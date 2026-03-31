@@ -145,6 +145,7 @@ class ExecTool(Tool):
             sandbox_launcher=cfg.sandbox_launcher,
             path_prepend=cfg.path_prepend,
             path_append=cfg.path_append,
+            command_wrapper=cfg.command_wrapper,
             sandbox_ro_binds=cfg.sandbox_ro_binds,
             sandbox_rw_binds=cfg.sandbox_rw_binds,
             allowed_env_keys=cfg.allowed_env_keys,
@@ -175,6 +176,7 @@ class ExecTool(Tool):
         idle_timeout: int = 300,
         idle_action: Literal["report", "terminate"] = "report",
         sandbox_launcher: str = "",
+        command_wrapper: str = "",
     ):
         if timeout is not None and max_runtime is not None:
             raise ValueError("timeout and max_runtime are mutually exclusive")
@@ -187,6 +189,7 @@ class ExecTool(Tool):
         self.working_dir = working_dir
         self.sandbox = sandbox
         self.sandbox_launcher = sandbox_launcher
+        self.command_wrapper = command_wrapper
         self.deny_patterns = tuple(deny_patterns or ())
         self._restricted_deny_patterns = (
             *self.deny_patterns,
@@ -389,6 +392,9 @@ class ExecTool(Tool):
             )
             if guard_error:
                 return guard_error
+
+        if self.command_wrapper and isinstance(command, str):
+            command = self.command_wrapper.replace("{cwd}", os.path.abspath(cwd)).replace("{command}", command)
 
         effective_timeout = self._resolve_timeout(timeout)
         env = self._build_env()
