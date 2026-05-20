@@ -170,7 +170,9 @@ def tool_arguments_json_for_replay(arguments: Any) -> str:
     return json.dumps(tool_arguments_object_for_replay(arguments), ensure_ascii=False)
 
 
-def _strip_media_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+def _strip_media_content(
+    messages: list[dict[str, Any]], *, responses: bool = False,
+) -> list[dict[str, Any]] | None:
     """Downgrade native audio/video without changing images or the caller's transcript."""
     result: list[dict[str, Any]] = []
     found = False
@@ -185,7 +187,10 @@ def _strip_media_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]
                 if block.get("type") == "video_url" or (
                     block.get("type") == "input_audio" and "input_audio" in block
                 ):
-                    blocks[index] = media_placeholder(block)
+                    placeholder = media_placeholder(block)
+                    if responses:
+                        placeholder["type"] = "input_text"
+                    blocks[index] = placeholder
                     found = True
             message = {**message, "content": blocks}
         result.append(message)
@@ -215,13 +220,19 @@ class ProviderConversationState:
         )
 
     def to_private_record(self) -> dict[str, Any]:
+        payload = deepcopy(self.payload)
+        items = payload.get("items")
+        if self.kind == "openai_responses" and isinstance(items, list):
+            stripped = _strip_media_content(cast(list[dict[str, Any]], items), responses=True)
+            if stripped is not None:
+                payload["items"] = stripped
         return {
             "kind": self.kind,
             "provider": self.provider,
             "model": self.model,
             "version": self.version,
-            "payload": deepcopy(self.payload),
-            "pending_messages": deepcopy(self.pending_messages),
+            "payload": payload,
+            "pending_messages": deepcopy(_strip_media_content(self.pending_messages) or self.pending_messages),
         }
 
     @classmethod

@@ -358,6 +358,37 @@ async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: P
         await loop3.aclose()
 
 
+def test_save_turn_replaces_audio_and_video_before_persistence() -> None:
+    content = [
+        {"type": "text", "text": "describe"},
+        {"type": "input_audio", "input_audio": {"data": "aGVsbG8=", "format": "wav"}, "_meta": {"path": "voice.wav"}},
+        {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,aGVsbG8="}, "_meta": {"path": "clip.mp4"}},
+    ]
+    session = Session(key="test:media")
+    _mk_loop()._save_turn(session, [{"role": "user", "content": content}], skip=0)
+    assert session.messages[0]["content"] == [
+        content[0], {"type": "text", "text": "[audio: voice.wav]"}, {"type": "text", "text": "[video: clip.mp4]"},
+    ]
+    assert content[1]["type"] == "input_audio"
+    assert content[2]["type"] == "video_url"
+
+
+def test_persisted_provider_state_replaces_audio_and_video_without_meta() -> None:
+    content = [
+        {"type": "input_audio", "input_audio": {"data": "aGVsbG8=", "format": "wav"}},
+        {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,aGVsbG8="}},
+    ]
+    state = _provider_state().with_pending_messages([{"role": "user", "content": content}])
+    state.payload["items"] = [{"role": "user", "content": [content[0]]}]
+    stored = state.to_private_record()
+    assert stored["pending_messages"][0]["content"] == [
+        {"type": "text", "text": "[audio]"}, {"type": "text", "text": "[video]"},
+    ]
+    assert stored["payload"]["items"][0]["content"] == [{"type": "input_text", "text": "[audio]"}]
+    assert state.pending_messages[0]["content"] == content
+    assert state.payload["items"][0]["content"] == [content[0]]
+
+
 def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path: Path) -> None:
     loop = _mk_loop()
 
