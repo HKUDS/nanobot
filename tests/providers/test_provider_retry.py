@@ -598,6 +598,29 @@ async def test_generation_settings_defaults_overrides_and_none_normalization() -
 
 
 @pytest.mark.asyncio
+async def test_retry_replaces_audio_and_video_once_but_preserves_images() -> None:
+    messages = copy.deepcopy(_IMAGE_MSG)
+    messages[0]["content"].extend([
+        {"type": "input_audio", "input_audio": {"data": "abc", "format": "wav"}, "_meta": {"path": "voice.wav"}},
+        {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,abc"}},
+    ])
+    original = copy.deepcopy(messages)
+    error = LLMResponse(content="invalid input", finish_reason="error", error_status_code=400)
+    for streaming in (False, True):
+        provider = ScriptedProvider([error, error])
+        call = provider.chat_stream_with_retry if streaming else provider.chat_with_retry
+        response = await call(messages=messages)
+        assert response.error_kind == "image_request_rejected"
+        assert provider.calls == 2
+        assert provider.last_kwargs["messages"][0]["content"] == [
+            *_IMAGE_MSG[0]["content"],
+            {"type": "text", "text": "[audio: voice.wav]"},
+            {"type": "text", "text": "[video]"},
+        ]
+        assert messages == original
+
+
+@pytest.mark.asyncio
 async def test_image_requests_error_handling_and_input_preservation(monkeypatch) -> None:
     account_errors = [
         LLMResponse(content="unauthorized", finish_reason="error", error_status_code=401),

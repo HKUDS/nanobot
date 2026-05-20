@@ -372,14 +372,15 @@ def _extract_element_content(element: Any) -> list[str]:
     return parts
 
 
-def _extract_post_content(content_json: dict[str, Any]) -> tuple[str, list[str]]:
+def _extract_post_content(content_json: dict[str, Any]) -> tuple[str, list[str], list[dict[str, Any]]]:
 
-    def _parse_block(block: dict[str, Any]) -> tuple[str | None, list[str]]:
+    def _parse_block(block: dict[str, Any]) -> tuple[str, list[str], list[dict[str, Any]]]:
         content = _as_json_list(block.get("content"))
         if content is None:
-            return None, []
+            return "", [], []
         texts: list[str] = []
         images: list[str] = []
+        media: list[dict[str, Any]] = []
         title = block.get("title")
         if isinstance(title, str) and title:
             texts.append(title)
@@ -409,7 +410,9 @@ def _extract_post_content(content_json: dict[str, Any]) -> tuple[str, list[str]]
                     texts.append(f"\n```{lang}\n{code_text}\n```\n")
                 elif tag == "img" and isinstance((key := element.get("image_key")), str):
                     images.append(key)
-        return (" ".join(texts).strip() or None), images
+                elif tag == "media" and isinstance((key := element.get("file_key")), str) and key:
+                    media.append({"tag": "media", "file_key": key})
+        return " ".join(texts).strip(), images, media
 
     root = content_json
     post = _as_json_object(root.get("post"))
@@ -417,26 +420,26 @@ def _extract_post_content(content_json: dict[str, Any]) -> tuple[str, list[str]]
         root = post
 
     if "content" in root:
-        text, imgs = _parse_block(root)
-        if text or imgs:
-            return text or "", imgs
+        parsed = _parse_block(root)
+        if any(parsed):
+            return parsed
 
     for key in ("zh_cn", "en_us", "ja_jp"):
         if key in root:
             block = _as_json_object(root[key])
             if block is None:
                 continue
-            text, imgs = _parse_block(block)
-            if text or imgs:
-                return text or "", imgs
+            parsed = _parse_block(block)
+            if any(parsed):
+                return parsed
     for val in root.values():
         block = _as_json_object(val)
         if block is not None:
-            text, imgs = _parse_block(block)
-            if text or imgs:
-                return text or "", imgs
+            parsed = _parse_block(block)
+            if any(parsed):
+                return parsed
 
-    return "", []
+    return "", [], []
 
 
 def _extract_post_attachments(
@@ -1734,7 +1737,7 @@ class FeishuChannel(BaseChannel):
             if msg_type == "text":
                 text = content_json.get("text", "").strip()
             elif msg_type == "post":
-                text, _ = _extract_post_content(content_json)
+                text, _, _ = _extract_post_content(content_json)
                 text = text.strip()
             else:
                 text = ""
@@ -2447,7 +2450,7 @@ class FeishuChannel(BaseChannel):
                     content_parts.append(text)
 
             elif msg_type == "post":
-                text, image_keys = _extract_post_content(content_json)
+                text, image_keys, media_items = _extract_post_content(content_json)
                 if text:
                     content_parts.append(text)
                 for img_key in image_keys:
@@ -2458,6 +2461,14 @@ class FeishuChannel(BaseChannel):
                         media_paths.append(file_path)
                     content_parts.append(content_text)
                 post_files, post_folders = _extract_post_attachments(content_json)
+                file_keys = {entry["file_key"] for entry in post_files}
+                for item in media_items:
+                    if item["file_key"] in file_keys:
+                        continue
+                    file_path, content_text = await self._download_and_save_media("media", item, message_id)
+                    if file_path:
+                        media_paths.append(file_path)
+                    content_parts.append(content_text)
                 for folder_name in post_folders:
                     content_parts.append(
                         f"[folder: {folder_name} — folder attachments cannot be downloaded; "

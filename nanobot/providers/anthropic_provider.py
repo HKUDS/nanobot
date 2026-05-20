@@ -27,6 +27,7 @@ from nanobot.providers.claude_models import (
 )
 from nanobot.providers.images import prepare_message_images
 from nanobot.providers.registry import MINIMAX_EFFORT_MODELS
+from nanobot.utils.helpers import media_placeholder
 
 if TYPE_CHECKING:
     from nanobot.providers.registry import ProviderSpec
@@ -296,6 +297,9 @@ class AnthropicProvider(LLMProvider):
                 converted = AnthropicProvider._convert_image_block(content_block)
                 if converted:
                     result.append(converted)
+                continue
+            if content_block.get("type") in ("input_audio", "video_url"):
+                result.append(media_placeholder(content_block))
                 continue
             if not content_block.get("type"):
                 result.append({

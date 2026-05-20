@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zipfile import BadZipFile, ZipFile
 
-from nanobot.utils.helpers import detect_image_mime
+from nanobot.utils.helpers import detect_audio_mime, detect_image_mime
 
 if TYPE_CHECKING:
     from pypdf import PdfReader
@@ -485,18 +485,21 @@ def _office_archive_error(path: Path) -> str | None:
     return None
 
 
-def is_image_file(path: str) -> bool:
+def media_file_mime(path: str) -> str:
     p = Path(path)
-    mime: str | None = None
+    header = b""
     if p.is_file():
         try:
             with p.open("rb") as f:
-                mime = detect_image_mime(f.read(16))
+                header = f.read(32)
         except OSError:
-            mime = None
-    if not mime:
-        mime = mimetypes.guess_type(path)[0]
-    return bool(mime and mime.startswith("image/") and mime != "image/svg+xml")
+            pass
+    return detect_image_mime(header) or detect_audio_mime(header) or mimetypes.guess_type(path)[0] or ""
+
+
+def is_image_file(path: str) -> bool:
+    mime = media_file_mime(path)
+    return mime.startswith("image/") and mime != "image/svg+xml"
 
 
 def _canonical_local_media_path(path: str) -> str:
@@ -512,15 +515,20 @@ def _canonical_local_media_path(path: str) -> str:
 def reference_non_image_attachments(
     content: str, media: list[str],
 ) -> tuple[str, list[str]]:
-    image_paths: list[str] = []
+    media_paths: list[str] = []
     attachment_refs: list[str] = []
     counts = {"File": 0, "Video": 0}
     has_references = "[File #" in content or "[Video #" in content
     for path in media:
         path = _canonical_local_media_path(path)
-        if is_image_file(path):
-            image_paths.append(path)
+        mime = media_file_mime(path)
+        if mime.startswith("image/") and mime != "image/svg+xml":
+            media_paths.append(path)
         else:
+            if mime.startswith(("audio/", "video/")) and Path(path).is_file():
+                media_paths.append(path)
+                if not has_references:
+                    continue
             reference = f"[Attachment: {path}]"
             if has_references:
                 kind = "Video" if (mimetypes.guess_type(path)[0] or "").startswith("video/") else "File"
@@ -532,4 +540,4 @@ def reference_non_image_attachments(
     if attachment_refs:
         suffix = "\n".join(attachment_refs)
         content = f"{content}\n\n{suffix}" if content else suffix
-    return content, image_paths
+    return content, media_paths

@@ -44,7 +44,7 @@ def test_extract_interactive_card_reads_table_rows() -> None:
 
 
 def test_extract_post_content_tolerates_null_fields() -> None:
-    text, images = _extract_post_content(
+    text, images, media = _extract_post_content(
         {
             "title": None,
             "content": [
@@ -61,6 +61,7 @@ def test_extract_post_content_tolerates_null_fields() -> None:
     assert "@user" in text
     assert "ok" in text
     assert images == []
+    assert media == []
 
 
 def test_extract_button_tolerates_null_multi_url() -> None:
