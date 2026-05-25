@@ -10,6 +10,7 @@ from nanobot.agent.hook import AgentHook
 from nanobot.agent.memory import MemoryStore
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import Config, ModelPresetConfig
+from nanobot.prompt_assembly import build_context_builder
 from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.security.workspace_access import (
     bind_workspace_scope,
@@ -113,6 +114,35 @@ class TestBuildDreamPrompt:
         assert "[skip]: audit-only" in rendered
         assert "[correction]: replace the older conflicting fact" in rendered
         assert "Always strip these bracketed tags from saved memory content" in rendered
+
+    @pytest.mark.parametrize("allow_user_edits", [False, True])
+    def test_skill_ownership_policy(self, tmp_path, allow_user_edits):
+        config = Config.model_validate({"agents": {"defaults": {
+            "workspace": str(tmp_path),
+            "dream": {"dreamEditUserSkills": True} if allow_user_edits else {},
+        }}})
+        store = build_context_builder(config).memory
+        for name, marker in (("generated", "dream_managed: true\n"), ("custom", "")):
+            folder = tmp_path / "skills" / name
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: Test\n{marker}---\ndream_managed: true\n",
+                encoding="utf-8",
+            )
+        if allow_user_edits:
+            store.dream_prompt_file.parent.mkdir(parents=True, exist_ok=True)
+            store.dream_prompt_file.write_text("Custom Dream prompt.", encoding="utf-8")
+        store.append_history("test")
+        prompt, _ = store.build_dream_prompt()
+        assert "generated — Test [dream]" in prompt
+        assert "custom — Test [user]" in prompt
+        assert any(
+            "skill-creator —" in line and line.endswith("[builtin]") for line in prompt.splitlines()
+        )
+        assert "dream_managed: true" in prompt
+        assert ("You MAY edit [user]" in prompt) is allow_user_edits
+        assert ("You MUST NOT modify, rename, or delete [user]" in prompt) is not allow_user_edits
+        assert "Never modify [builtin]" in prompt
 
     def test_history_range_retention_and_malformed_entries(self, tmp_path):
         s_ret = _make_store(tmp_path / "retention")

@@ -60,6 +60,7 @@ def test_system_domain_owns_runtime_dto_and_agent_updates(tmp_path, monkeypatch)
     assert config.agents.defaults.tool_hint_max_length == 120
     assert set(payload["runtime"]) == {"config_path", "workspace_path", "gateway_host", "gateway_port", "dream"}
     assert payload["runtime"]["config_path"] == str(tmp_path / "config.json")
+    assert payload["runtime"]["dream"]["dream_edit_user_skills"] is False
     assert payload["version"] == {"current": "0.3.0", "commit": "a" * 40}
     assert payload["environment"] == {
         "python_version": platform.python_version(),

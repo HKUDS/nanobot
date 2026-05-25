@@ -76,6 +76,8 @@ class DreamConfig(Base):
 
     enabled: bool = True
     interval_h: int = Field(default=2, ge=1)
+    # Prompt policy for existing workspace skills without dream_managed frontmatter.
+    dream_edit_user_skills: bool = False
     cron: str | None = Field(
         default=None,
         exclude_if=lambda value: value is None,

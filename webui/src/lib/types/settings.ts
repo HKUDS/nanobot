@@ -243,6 +243,7 @@ export interface SettingsPayload extends RestartState {
     gateway_port: number;
     dream: {
       schedule: string;
+      dream_edit_user_skills: boolean;
     };
   };
   usage?: {
