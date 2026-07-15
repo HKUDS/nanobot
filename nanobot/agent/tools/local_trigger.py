@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
-from nanobot.agent.tools.context import current_request_context
+from nanobot.agent.tools.context import ToolContext, current_request_context
 from nanobot.agent.tools.schema import StringSchema, tool_parameters_schema
-from nanobot.session.keys import UNIFIED_SESSION_KEY
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.triggers.local_types import LocalTrigger
 
@@ -38,11 +37,13 @@ class LocalTriggerTool(Tool):
         self._store = store
 
     @classmethod
-    def enabled(cls, ctx: Any) -> bool:
+    def enabled(cls, ctx: ToolContext) -> bool:
         return ctx.local_trigger_store is not None
 
     @classmethod
-    def create(cls, ctx: Any) -> Tool:
+    def create(cls, ctx: ToolContext) -> Tool:
+        if ctx.local_trigger_store is None:
+            raise RuntimeError("LocalTriggerTool requires a local trigger store")
         return cls(store=ctx.local_trigger_store)
 
     @property
@@ -73,15 +74,9 @@ class LocalTriggerTool(Tool):
     @staticmethod
     def _request_route() -> tuple[str, str, str, dict[str, Any]]:
         ctx = current_request_context()
-        if ctx is None:
+        if ctx is None or not ctx.persist_session:
             return "", "", "", {}
-        raw_key = f"{ctx.channel}:{ctx.chat_id}" if ctx.channel and ctx.chat_id else ""
-        session_key = raw_key if ctx.session_key == UNIFIED_SESSION_KEY else (ctx.session_key or "")
-        return session_key, ctx.channel or "", ctx.chat_id or "", dict(ctx.metadata or {})
-
-    @staticmethod
-    def _command(trigger_id: str) -> str:
-        return f'nanobot trigger {trigger_id} "message"'
+        return ctx.session_key or "", ctx.channel, ctx.chat_id, dict(ctx.metadata or {})
 
     def _for_current_session(self, trigger_id: str, session_key: str) -> LocalTrigger | None:
         trigger = self._store.get(trigger_id.strip())
@@ -108,7 +103,7 @@ class LocalTriggerTool(Tool):
         return (
             f"Created local trigger '{trigger.name}' (id: {trigger.id}).\n"
             "External delivery command:\n"
-            f"{self._command(trigger.id)}\n"
+            f"{self._store.command_for(trigger.id)}\n"
             "Run it with the same nanobot workspace/config as the gateway. The command queues "
             "an agent turn in this conversation; it does not poll or schedule the event source."
         )
@@ -123,12 +118,12 @@ class LocalTriggerTool(Tool):
             lines.extend(
                 [
                     f"- {trigger.name} (id: {trigger.id}, {state})",
-                    f"  Command: {self._command(trigger.id)}",
+                    f"  Command: {self._store.command_for(trigger.id)}",
                 ]
             )
         return "\n".join(lines)
 
-    async def execute(
+    async def execute(  # pyright: ignore[reportIncompatibleMethodOverride]
         self,
         action: str,
         name: str | None = None,

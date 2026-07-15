@@ -192,3 +192,11 @@ def test_scheduling_channel_format_and_memory_skill_contracts(tmp_path) -> None:
         assert ("**memory**" in system["content"]) is not disabled
         assert "Search Past Events" not in system["content"]
         assert ("Search Past Events" in user["content"]) is not disabled
+
+
+def test_local_trigger_skill_is_discoverable_on_demand(tmp_path: Path) -> None:
+    builder = ContextBuilder(_make_workspace(tmp_path, "local_trigger"))
+    system, user = builder.build_messages(history=[], current_message="$local-trigger Connect my watcher")
+    assert "**local-trigger**" in system["content"]
+    assert "Create the Handoff" not in system["content"]
+    assert "Create the Handoff" in user["content"]

@@ -1100,7 +1100,10 @@ async def test_session_automations_filtering_unified_and_local_triggers(
         url3 = f"http://127.0.0.1:{port3}/api/sessions/websocket%3Aabc/automations"
         fresh, = (await _http_get(url3, headers=auth3)).json()["jobs"]
         assert fresh["payload"]["message"] == ""
+        assert fresh["state"]["pending"] is True  # Runtime pending, without a queue file.
+        assert "pending_message" not in fresh["state"]
         trigger_store.enqueue(trigger.id, "First review")
+        trigger_store.claim_deliveries(limit=1)
         trigger_store.enqueue(trigger.id, "Review PR #4591\nthen report")
         r3 = await _http_get(url3, headers=auth3)
         assert r3.status_code == 200
@@ -1108,6 +1111,7 @@ async def test_session_automations_filtering_unified_and_local_triggers(
         assert (job["id"], job["kind"], job["schedule"]["kind"], job["payload"]["kind"]) == (trigger.id, "local_trigger", "local", "local_trigger")
         assert job["payload"]["message"] == "Review PR #4591\nthen report"
         assert job["state"]["last_run_at_ms"] is None and job["state"]["pending"] is True
+        assert job["state"]["pending_message"] == "First review"
         assert shlex.split(job["payload"]["command"])[-4:] == ["--workspace", str(d3), trigger.id, "message"]
     finally:
         await ch3.stop()
@@ -1295,8 +1299,8 @@ async def test_webui_automations_route_manages_local_triggers(
     trigger = trigger_store.create(name="PR review", channel="websocket", chat_id="abc", session_key="websocket:abc")
     delivery = trigger_store.enqueue(trigger.id, "Review queued PR")
     assert delivery.path is not None
-    channel = _ch(bus, session_manager=_seed_session(tmp_path, key="websocket:abc"), local_trigger_store=trigger_store,
-                  local_trigger_pending_ids=lambda key: {trigger.id} if key == "websocket:abc" else set(), port=port)
+    channel = _ch(bus, session_manager=_seed_session(tmp_path, key="websocket:abc"),
+                  local_trigger_store=trigger_store, port=port)
     server_task = asyncio.create_task(channel.start())
     try:
         auth = {"Authorization": f"Bearer {channel.gateway.tokens.issue_api_token(300)}"}
@@ -1304,6 +1308,7 @@ async def test_webui_automations_route_manages_local_triggers(
         assert listed.status_code == 200
         row = {j["id"]: j for j in listed.json()["jobs"]}[trigger.id]
         assert row["kind"] == "local_trigger" and row["state"]["pending"] is True and row["payload"]["message"] == "Review queued PR"
+        assert row["state"]["pending_message"] == "Review queued PR"
         command = row["trigger"]["command"]
         assert shlex.split(command)[-4:] == ["--workspace", str(tmp_path), trigger.id, "message"]
         assert row["payload"]["command"] == command

@@ -1,11 +1,11 @@
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from nanobot.agent.loop import AgentLoop
+from agent.session_helpers import make_agent_loop
+
 from nanobot.agent.tools.context import RequestContext, ToolContext, request_context
 from nanobot.agent.tools.local_trigger import LocalTriggerTool
 from nanobot.bus.queue import MessageBus
-from nanobot.session.keys import UNIFIED_SESSION_KEY
 from nanobot.triggers.local_store import LocalTriggerStore
 
 
@@ -15,7 +15,7 @@ def _context(*, session_key: str = "websocket:chat-1") -> RequestContext:
         chat_id="chat-1",
         session_key=session_key,
         sender_id="user-1",
-        metadata={"thread": "main"},
+        metadata={"webui": True, "thread": "main"},
     )
 
 
@@ -45,21 +45,21 @@ async def test_local_trigger_tool_creates_and_lists_current_session(tmp_path: Pa
     assert trigger.name == "release monitor"
     assert trigger.channel == "websocket"
     assert trigger.chat_id == "chat-1"
-    assert trigger.origin_metadata == {"thread": "main"}
-    assert f'nanobot trigger {trigger.id} "message"' in created
+    assert trigger.origin_metadata == {"webui": True}
+    assert store.command_for(trigger.id) in created and store.command_for(trigger.id) in listed
     assert "does not poll or schedule" in created
     assert trigger.id in listed
 
 
-async def test_local_trigger_tool_uses_conversation_key_in_unified_mode(tmp_path: Path) -> None:
+async def test_local_trigger_tool_binds_authoritative_session_key(tmp_path: Path) -> None:
     store = LocalTriggerStore(tmp_path)
     tool = LocalTriggerTool(store)
 
-    with request_context(_context(session_key=UNIFIED_SESSION_KEY)):
-        await tool.execute(action="create", name="unified release monitor")
+    with request_context(_context(session_key="websocket:topic-1")):
+        await tool.execute(action="create", name="topic release monitor")
 
     trigger = store.list_triggers()[0]
-    assert trigger.session_key == "websocket:chat-1"
+    assert trigger.session_key == "websocket:topic-1"
 
 
 async def test_local_trigger_tool_lifecycle_is_scoped_to_current_session(tmp_path: Path) -> None:
@@ -108,7 +108,7 @@ def test_agent_loop_registers_local_trigger_tool(tmp_path: Path) -> None:
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
     store = LocalTriggerStore(tmp_path)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,

@@ -365,6 +365,24 @@ describe("SessionInfoPopover", () => {
     }
   });
 
+  it("shows the pending local trigger message separately from its command in chat details", async () => {
+    const command = 'nanobot trigger trg_review "message"';
+    const pendingMessage = "Review the WebUI changes";
+    vi.mocked(fetch).mockResolvedValue(automationsResponse([{
+      ...automationJob(), id: "trg_review", name: "PR review", kind: "local_trigger",
+      schedule: { kind: "local" }, payload: { kind: "local_trigger", message: command, command },
+      state: { pending: true, pending_message: pendingMessage },
+    }]));
+    const user = userEvent.setup();
+    render(<SessionInfoPopover client={client} sessionKey="websocket:chat-1" token="tok" />);
+    await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
+    await user.click(await screen.findByRole("button", { name: /PR review/ }));
+
+    const detail = await screen.findByRole("dialog", { name: "PR review" });
+    expect(within(detail).getByText(pendingMessage)).toBeVisible();
+    expect(within(detail).getByText(command)).toBeVisible();
+  });
+
   it("refreshes while open so completed one-shot automations disappear", async () => {
     vi.stubGlobal(
       "fetch",
