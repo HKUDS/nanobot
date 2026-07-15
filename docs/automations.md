@@ -78,8 +78,10 @@ nanobot trigger --workspace ./bot-a/workspace trg_8K4P2Q9X "Nightly report"
 > [!NOTE]
 > nanobot does not expose a public webhook server for local triggers. To connect GitHub, CI, or another external service, have your own small webhook receiver call `nanobot trigger`.
 
-While a delivery is queued or running, the WebUI shows the next message that
-will be delivered. The `"message"` text in the copied command remains only a
+While a delivery is queued or running, the WebUI shows a bounded preview of the
+next message that will be delivered. Previews include up to 4,000 characters;
+longer payloads end with a truncation marker while the full message remains in
+the delivery queue. The `"message"` text in the copied command remains only a
 placeholder to replace at invocation time. If several messages are waiting for
 one trigger, the in-flight message is shown first, followed by the oldest queued
 message after it completes.
