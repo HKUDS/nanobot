@@ -76,7 +76,9 @@ nanobot trigger --workspace ./bot-a/workspace trg_8K4P2Q9X "Nightly report"
 ```
 
 > [!NOTE]
-> nanobot does not expose a public webhook server for local triggers. To connect GitHub, CI, or another external service, have your own small webhook receiver call `nanobot trigger`.
+> The trigger queue lives on the gateway host. Installing nanobot on a CI runner does not connect it to that queue. Forward remote events over SSH or through an authenticated adapter on the gateway host. Verify the provider's signature, accept only the events you need, limit payload size, and handle retries safely. Keep secrets out of chat and payloads; a trigger ID is not a credential.
+
+Pausing or removing the trigger affects delivery to this conversation. It does not stop the script or service sending the events.
 
 While a delivery is queued or running, the WebUI shows a bounded preview of the
 next message that will be delivered. Previews include up to 4,000 characters;
