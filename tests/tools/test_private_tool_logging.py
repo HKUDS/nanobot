@@ -7,8 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from agent.runner_helpers import make_run_spec
 from loguru import logger
-from mcp import types
-from mcp.shared.exceptions import McpError
+from mcp import MCPError, types
 
 from nanobot.agent.hook import AgentHook, AgentHookContext
 from nanobot.agent.runner import AgentRunner
@@ -53,7 +52,7 @@ async def test_mcp_reconnect_failure_obeys_private_log_policy(
         call_tool=AsyncMock(),
     )
     wrapper = MCPToolWrapper(session, "sample", SimpleNamespace(
-        name="search", description="synthetic", inputSchema={},
+        name="search", description="synthetic", input_schema={},
     ), server_info=MCPServerInfo("sample"))
     registry = ToolRegistry()
     registry.register(wrapper)
@@ -133,8 +132,8 @@ async def test_mcp_private_errors_exclude_exception_payloads(
 ):
     session = MagicMock()
     definition = SimpleNamespace(
-        name="sample", description="sample", inputSchema={},
-        annotations=types.ToolAnnotations(readOnlyHint=True) if kind == "retry" else None,
+        name="sample", description="sample", input_schema={},
+        annotations=types.ToolAnnotations(read_only_hint=True) if kind == "retry" else None,
     )
     error = ValueError(_SECRET)
     if kind in {"tool", "render", "retry"}:
@@ -155,7 +154,7 @@ async def test_mcp_private_errors_exclude_exception_payloads(
     else:
         tool = MCPPromptWrapper(session, "test", types.Prompt(name="sample"))
         if kind == "prompt_error":
-            error = McpError(types.ErrorData(code=-32602, message=_SECRET))
+            error = MCPError(-32602, _SECRET)
         session.get_prompt = AsyncMock(side_effect=error)
 
     with request_context(RequestContext(channel="websocket", chat_id="test", log_content=log_content)):

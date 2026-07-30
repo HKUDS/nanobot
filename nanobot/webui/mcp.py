@@ -38,23 +38,23 @@ _RENAME_SCHEMA: dict[str, Any] = {
 
 def create_nanobot_op_server(sessions: SessionManager, bus: MessageBus) -> Server:
     from mcp import types
-    from mcp.server import Server
+    from mcp.server import Server, ServerRequestContext
 
-    server = Server(NANOBOT_OP_SERVER)
     rename = types.Tool(
         name=_RENAME_TOOL_NAME,
         description=_RENAME_DESCRIPTION,
-        inputSchema=deepcopy(_RENAME_SCHEMA),
+        input_schema=deepcopy(_RENAME_SCHEMA),
     )
 
-    @server.list_tools()
-    async def list_tools() -> list[types.Tool]:
-        return [rename]
+    async def list_tools(
+        _ctx: ServerRequestContext, _params: types.PaginatedRequestParams | None,
+    ) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[rename])
 
-    @server.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextContent]:
+    async def call_tool(_ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
         request = current_request_context()
-        if name != rename.name or request is None or not webui_rename_allowed(request):
+        arguments = params.arguments or {}
+        if params.name != rename.name or request is None or not webui_rename_allowed(request):
             raise ValueError("Operation unavailable for this request.")
         if set(arguments) != {"title"}:
             raise ValueError("Pass only a single-line title.")
@@ -62,9 +62,10 @@ def create_nanobot_op_server(sessions: SessionManager, bus: MessageBus) -> Serve
         if title is None:
             raise ValueError("Use a non-empty, single-line title.")
         changed = await set_webui_title(sessions=sessions, bus=bus, context=request, title=title)
-        return [types.TextContent(type="text", text="Title updated." if changed else "Title unchanged.")]
+        text = "Title updated." if changed else "Title unchanged."
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
 
-    return server
+    return Server(NANOBOT_OP_SERVER, on_list_tools=list_tools, on_call_tool=call_tool)
 
 
 class _RenameSessionTool(MCPTool):
@@ -94,15 +95,14 @@ class _RenameSessionTool(MCPTool):
         return self._provider
 
     async def execute(self, **kwargs: Any) -> str:
-        from mcp import types
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from mcp import Client, types
 
         if self._server is None:
             self._server = create_nanobot_op_server(self._sessions, self._bus)
-        async with create_connected_server_and_client_session(self._server) as client:
+        async with Client(self._server) as client:
             result = await client.call_tool(_RENAME_TOOL_NAME, arguments=kwargs)
         text = "\n".join(block.text for block in result.content if isinstance(block, types.TextContent))
-        return ToolResult.error(text) if result.isError else text
+        return ToolResult.error(text) if result.is_error else text
 
 
 def register_nanobot_op_tools(registry: ToolRegistry, sessions: SessionManager, bus: MessageBus) -> None:

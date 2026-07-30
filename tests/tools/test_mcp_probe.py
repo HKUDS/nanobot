@@ -5,7 +5,7 @@ import socket
 from unittest.mock import patch
 from urllib.request import getproxies_environment
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from nanobot.agent.tools import mcp as mcp_mod
@@ -178,7 +178,7 @@ async def test_connect_mcp_servers_probe_skip_and_error_isolation(
         mp.setattr(mcp_mod, "_probe_http_url", _reachable)
         mp.setattr(
             mcp_mod,
-            "PinnedDNSAsyncTransport",
+            "Httpx2PinnedDNSAsyncTransport",
             lambda: httpx.MockTransport(_return_http_530),
         )
 

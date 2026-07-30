@@ -7,9 +7,14 @@ from pathlib import Path
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2 as httpx
 import pytest
-from mcp.shared.auth import OAuthClientInformationFull, OAuthMetadata, OAuthToken
+from mcp.shared.auth import (
+    AuthorizationCodeResult,
+    OAuthClientInformationFull,
+    OAuthMetadata,
+    OAuthToken,
+)
 
 from nanobot.agent.tools.mcp_oauth import (
     MCPAuthorizationRequiredError,
@@ -169,8 +174,8 @@ async def test_mcp_oauth_auth_creation_and_background_authorization_guards(
         async def redirect(_url: str) -> None:
             return None
 
-        async def callback() -> tuple[str, str | None]:
-            return "code", "state"
+        async def callback() -> AuthorizationCodeResult:
+            return AuthorizationCodeResult(code="code", state="state")
 
         handlers = MCPOAuthHandlers(
             redirect_uri="https://agent.example/auth/mcp/callback",
@@ -741,9 +746,9 @@ async def test_full_sdk_oauth_flow(
             nonlocal authorization_url
             authorization_url = url
 
-        async def callback() -> tuple[str, str | None]:
+        async def callback() -> AuthorizationCodeResult:
             state = parse_qs(urlsplit(authorization_url).query)["state"][0]
-            return "authorization-code", state
+            return AuthorizationCodeResult(code="authorization-code", state=state)
 
         handlers = MCPOAuthHandlers(
             redirect_uri=redirect_uri, redirect_handler=redirect, callback_handler=callback,

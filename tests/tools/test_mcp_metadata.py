@@ -46,12 +46,14 @@ def test_inline_icons_are_bounded_raster_metadata(remote_url):
     png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+k7uoAAAAASUVORK5CYII="
     huge = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(64 * 1024)).decode()
     icons = _icons(
-        {"src": png, "theme": {"untrusted": True}},
+        {"src": png},
         {"src": "data:image/png;base64," + huge},
         {"src": png, "mimeType": "image/jpeg"},
         {"src": "data:image/png;base64,////?"},
         {"src": "data:image/png;base64,PHN2Zy8+"},
         {"src": "data:image/svg+xml;base64,PHN2Zy8+"},
     )
+    # Inject after validation: v2 rejects non-string themes during the handshake.
+    icons[0] = icons[0].model_copy(update={"theme": {"untrusted": True}})
     assert server_icons(icons, remote_url=remote_url) == [{"src": png}]
     assert len(server_icons(_icons(*[{"src": png}] * 32), remote_url=remote_url)) == 8

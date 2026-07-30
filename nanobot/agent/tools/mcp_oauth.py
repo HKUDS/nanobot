@@ -15,11 +15,12 @@ from pathlib import Path
 from typing import Any, TypedDict, cast
 from urllib.parse import urlsplit
 
-import httpx
+import httpx2 as httpx
 from filelock import AsyncFileLock, BaseAsyncFileLock, FileLock
 from loguru import logger
 from mcp.client.auth import OAuthClientProvider
 from mcp.shared.auth import (
+    AuthorizationCodeResult,
     OAuthClientInformationFull,
     OAuthClientMetadata,
     OAuthMetadata,
@@ -588,8 +589,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         client_metadata: OAuthClientMetadata,
         storage: MCPOAuthStorage,
         redirect_handler: Callable[[str], Awaitable[None]] | None = None,
-        callback_handler: Callable[[], Awaitable[tuple[str, str | None]]] | None = None,
-        timeout: float = 300.0,
+        callback_handler: Callable[[], Awaitable[AuthorizationCodeResult]] | None = None,
         client_metadata_url: str | None = None,
     ) -> None:
         self._nanobot_storage = storage
@@ -609,7 +609,6 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             storage,
             redirect_handler=redirect_handler,
             callback_handler=callback_handler,
-            timeout=timeout,
             client_metadata_url=client_metadata_url,
         )
 
@@ -823,7 +822,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             await self._release_refresh_claim()
 
 
-async def _missing_callback() -> tuple[str, str | None]:
+async def _missing_callback() -> AuthorizationCodeResult:
     raise MCPAuthorizationRequiredError("MCP server requires browser authorization")
 
 
@@ -884,7 +883,6 @@ async def create_mcp_oauth_auth(
         storage,
         redirect_handler=redirect_handler,
         callback_handler=callback_handler,
-        timeout=300,
         client_metadata_url=client_metadata_url or _default_client_metadata_url(redirect_uri),
     )
 

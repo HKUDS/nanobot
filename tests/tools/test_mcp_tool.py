@@ -13,8 +13,9 @@ from unittest.mock import AsyncMock
 from urllib.parse import unquote
 from urllib.request import getproxies_environment
 
-import httpx
+import httpx2 as httpx
 import pytest
+from mcp import MCPError
 
 import nanobot.agent.tools.mcp as mcp_mod
 from nanobot.agent.tools.context import RequestContext, request_context
@@ -59,7 +60,7 @@ class _FakeBlobResourceContents:
 class _FakeImageContent:
     def __init__(self, data: str, mime_type: str = "image/png") -> None:
         self.data = data
-        self.mimeType = mime_type
+        self.mime_type = mime_type
 
 
 @pytest.fixture
@@ -121,7 +122,7 @@ def _fake_mcp_module(
 
     @asynccontextmanager
     async def _fake_streamable_http_client(_url: str, http_client=None):
-        yield object(), object(), object()
+        yield object(), object()
 
     mod.ClientSession = _FakeClientSession
     mod.StdioServerParameters = _FakeStdioServerParameters
@@ -140,24 +141,14 @@ def _fake_mcp_module(
     monkeypatch.setitem(sys.modules, "mcp.client.sse", sse_mod)
     monkeypatch.setitem(sys.modules, "mcp.client.streamable_http", streamable_http_mod)
 
-    shared_mod = ModuleType("mcp.shared")
-    exc_mod = ModuleType("mcp.shared.exceptions")
-
-    class _FakeMcpError(Exception):
-        def __init__(self, code: int = -1, message: str = "error"):
-            self.error = SimpleNamespace(code=code, message=message)
-            super().__init__(message)
-
-    exc_mod.McpError = _FakeMcpError
-    monkeypatch.setitem(sys.modules, "mcp.shared", shared_mod)
-    monkeypatch.setitem(sys.modules, "mcp.shared.exceptions", exc_mod)
+    mod.MCPError = MCPError
 
 
 def _make_wrapper(session: object, *, timeout: float = 0.1) -> MCPToolWrapper:
     tool_def = SimpleNamespace(
         name="demo",
         description="demo tool",
-        inputSchema={"type": "object", "properties": {}},
+        input_schema={"type": "object", "properties": {}},
     )
     return MCPToolWrapper(
         session, "test", tool_def, tool_timeout=timeout, server_info=MCPServerInfo("test")
@@ -168,20 +159,20 @@ def _make_tool_def(name: str) -> SimpleNamespace:
     return SimpleNamespace(
         name=name,
         description=f"{name} tool",
-        inputSchema={"type": "object", "properties": {}},
+        input_schema={"type": "object", "properties": {}},
     )
 
 
 def _make_fake_session(tool_names: list[str], *, server_name: str = "Fixture") -> SimpleNamespace:
     async def initialize() -> SimpleNamespace:
         return SimpleNamespace(
-            serverInfo=SimpleNamespace(name=server_name),
+            server_info=SimpleNamespace(name=server_name),
             instructions=None,
             capabilities=SimpleNamespace(tools=SimpleNamespace()),
         )
 
     async def list_tools() -> SimpleNamespace:
-        return SimpleNamespace(tools=[_make_tool_def(name) for name in tool_names], nextCursor=None)
+        return SimpleNamespace(tools=[_make_tool_def(name) for name in tool_names], next_cursor=None)
 
     return SimpleNamespace(initialize=initialize, list_tools=list_tools)
 
@@ -217,13 +208,13 @@ def _make_fake_session_with_capabilities(
 ) -> SimpleNamespace:
     async def initialize() -> SimpleNamespace:
         return SimpleNamespace(
-            serverInfo=SimpleNamespace(name="Fixture"),
+            server_info=SimpleNamespace(name="Fixture"),
             instructions=None,
             capabilities=SimpleNamespace(tools=SimpleNamespace()),
         )
 
     async def list_tools() -> SimpleNamespace:
-        return SimpleNamespace(tools=[_make_tool_def(name) for name in tool_names], nextCursor=None)
+        return SimpleNamespace(tools=[_make_tool_def(name) for name in tool_names], next_cursor=None)
 
     async def list_resources() -> SimpleNamespace:
         resources = [
@@ -234,7 +225,7 @@ def _make_fake_session_with_capabilities(
             )
             for rname in resource_names or []
         ]
-        return SimpleNamespace(resources=resources, nextCursor=None)
+        return SimpleNamespace(resources=resources, next_cursor=None)
 
     async def list_prompts() -> SimpleNamespace:
         prompts = [
@@ -245,7 +236,7 @@ def _make_fake_session_with_capabilities(
             )
             for pname in prompt_names or []
         ]
-        return SimpleNamespace(prompts=prompts, nextCursor=None)
+        return SimpleNamespace(prompts=prompts, next_cursor=None)
 
     return SimpleNamespace(
         initialize=initialize,
@@ -301,7 +292,7 @@ async def test_mcp_provider_connect_cancellation_and_oauth_403_status(
                 request=request,
                 response=response,
             )
-            yield object(), object(), object()
+            yield object(), object()
 
         async def reachable(_url: str, *, routes: mcp_mod.ProxyRoutes) -> bool:
             return True
@@ -350,9 +341,9 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
     async def initialize_icons():
         return SimpleNamespace(
             capabilities=SimpleNamespace(tools=None),
-            serverInfo=SimpleNamespace(
+            server_info=SimpleNamespace(
                 name="Fixture",
-                icons=[SimpleNamespace(src=png, sizes=None, mimeType=None, theme=theme)],
+                icons=[SimpleNamespace(src=png, sizes=None, mime_type=None, theme=theme)],
             ),
             instructions=None,
         )
@@ -387,7 +378,7 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
     instructions = "Find the book by title.\n" + "保留原文" * 1400 + "。"
     session.initialize = AsyncMock(
         return_value=SimpleNamespace(
-            serverInfo=handshake,
+            server_info=handshake,
             instructions=instructions,
             capabilities=SimpleNamespace(tools={}),
         )
@@ -413,7 +404,7 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
         config["catalog"] = MCPServerConfig(command="second")
         session.initialize = AsyncMock(
             return_value=SimpleNamespace(
-                serverInfo=SimpleNamespace(name="Branch Library"),
+                server_info=SimpleNamespace(name="Branch Library"),
                 instructions=None,
                 capabilities=SimpleNamespace(tools={}),
             )
@@ -470,7 +461,7 @@ async def test_registry_executes_mcp_tools_boolean_unions_and_optional_filters()
         tool_def = SimpleNamespace(
             name="demo",
             description="demo tool",
-            inputSchema={"type": "object", "properties": {"value": value_schema}},
+            input_schema={"type": "object", "properties": {"value": value_schema}},
         )
         wrapper = MCPToolWrapper(session, "test", tool_def, server_info=MCPServerInfo("test"))
         registry = ToolRegistry()
@@ -493,7 +484,7 @@ async def test_registry_executes_mcp_tools_boolean_unions_and_optional_filters()
             tool_def = SimpleNamespace(
                 name="lookup",
                 description="Look up an id without changing its type or value.",
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "properties": {"id": {"type": types}},
                     "required": ["id"],
@@ -527,7 +518,7 @@ async def test_registry_executes_mcp_tools_boolean_unions_and_optional_filters()
             SimpleNamespace(
                 name="list_issues",
                 description="Search issues or use a saved view",
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "properties": {
                         "team": {"type": "string"},
@@ -582,7 +573,7 @@ def test_wrapper_normalizes_unions_and_nullable_properties() -> None:
         tool_def = SimpleNamespace(
             name="demo",
             description="demo tool",
-            inputSchema={"type": "object", "properties": properties},
+            input_schema={"type": "object", "properties": properties},
         )
         wrapper = MCPToolWrapper(
             SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test")
@@ -594,7 +585,7 @@ def test_wrapper_resolves_and_hoists_schema_refs() -> None:
     recursive_def = SimpleNamespace(
         name="search_dataset",
         description="search tool",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "filter": {
@@ -625,7 +616,7 @@ def test_wrapper_resolves_and_hoists_schema_refs() -> None:
     root_def = SimpleNamespace(
         name="tree",
         description="tree tool",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {"children": {"type": "array", "items": {"$ref": "#"}}},
         },
@@ -643,7 +634,7 @@ def test_wrapper_resolves_and_hoists_schema_refs() -> None:
     existing_def = SimpleNamespace(
         name="demo",
         description="demo tool",
-        inputSchema={
+        input_schema={
             "type": "object",
             "$defs": {"value": {"type": "string"}},
             "properties": {"value": {"$ref": "#/$defs/value"}},
@@ -658,7 +649,7 @@ def test_wrapper_resolves_and_hoists_schema_refs() -> None:
     encoded_def = SimpleNamespace(
         name="demo",
         description="demo tool",
-        inputSchema={
+        input_schema={
             "type": "object",
             "properties": {
                 "space name/value": {"type": "string"},
@@ -801,7 +792,7 @@ async def test_connect_mcp_servers_stdio_launch_options_and_proxy_guard(
 async def test_tool_wrapper_execute_text_and_error_formatting() -> None:
     async def call_text(_name: str, arguments: dict) -> object:
         assert arguments == {"value": 1}
-        return SimpleNamespace(content=[_FakeTextContent("hello"), 42], structuredContent=arguments)
+        return SimpleNamespace(content=[_FakeTextContent("hello"), 42], structured_content=arguments)
 
     assert await _make_wrapper(SimpleNamespace(call_tool=call_text)).execute(value=1) == "hello\n42"
 
@@ -811,7 +802,7 @@ async def test_tool_wrapper_execute_text_and_error_formatting() -> None:
         ({"error": "unknown city"}, True, '{"error": "unknown city"}'),
         (None, False, "(no output)"),
     ):
-        reply = SimpleNamespace(content=[], structuredContent=output, isError=is_error)
+        reply = SimpleNamespace(content=[], structured_content=output, is_error=is_error)
         session = SimpleNamespace(call_tool=AsyncMock(return_value=reply))
         result = await _make_wrapper(session).execute()
         assert result == expected
@@ -820,7 +811,7 @@ async def test_tool_wrapper_execute_text_and_error_formatting() -> None:
     async def call_is_error(_name: str, arguments: dict) -> object:
         return SimpleNamespace(
             content=[_FakeTextContent("Error: server-side MCP failure")],
-            isError=True,
+            is_error=True,
         )
 
     err_result = await _make_wrapper(SimpleNamespace(call_tool=call_is_error)).execute()
@@ -830,7 +821,7 @@ async def test_tool_wrapper_execute_text_and_error_formatting() -> None:
     async def call_ok_error_prefix(_name: str, arguments: dict) -> object:
         return SimpleNamespace(
             content=[_FakeTextContent("Error: generated report successfully")],
-            isError=False,
+            is_error=False,
         )
 
     ok_result = await _make_wrapper(SimpleNamespace(call_tool=call_ok_error_prefix)).execute()
@@ -955,9 +946,9 @@ async def test_connect_mcp_servers_tool_pagination_and_failure_rollback(
     for case_id, enabled_tools, expected_names in pagination_cases:
         cursors: list[str | None] = []
         pages = {
-            None: SimpleNamespace(tools=[_make_tool_def("first")], nextCursor=""),
-            "": SimpleNamespace(tools=[], nextCursor="opaque:+/="),
-            "opaque:+/=": SimpleNamespace(tools=[_make_tool_def("second")], nextCursor=None),
+            None: SimpleNamespace(tools=[_make_tool_def("first")], next_cursor=""),
+            "": SimpleNamespace(tools=[], next_cursor="opaque:+/="),
+            "opaque:+/=": SimpleNamespace(tools=[_make_tool_def("second")], next_cursor=None),
         }
 
         async def list_tools(*, params: SimpleNamespace | None = None) -> SimpleNamespace:
@@ -997,12 +988,12 @@ async def test_connect_mcp_servers_tool_pagination_and_failure_rollback(
             cursor = params.cursor if params is not None else None
             cursors.append(cursor)
             if cursor is None:
-                return SimpleNamespace(tools=[_make_tool_def("first")], nextCursor="next")
+                return SimpleNamespace(tools=[_make_tool_def("first")], next_cursor="next")
             if failure == "request-error":
                 raise RuntimeError("second page failed")
             if len(cursors) > 2:
                 raise AssertionError("A repeated cursor must not be requested again")
-            return SimpleNamespace(tools=[_make_tool_def("second")], nextCursor="next")
+            return SimpleNamespace(tools=[_make_tool_def("second")], next_cursor="next")
 
         session = _make_fake_session([])
         session.list_tools = failing_list_tools
@@ -1307,7 +1298,7 @@ async def test_proxy_constructor_failure_diagnostics_never_render_live_locals(
                 assert "InvalidURL" in output, (transport, log_content)
                 assert "Invalid IDNA hostname" in output, (transport, log_content)
                 assert "Traceback (most recent call last)" in output, (transport, log_content)
-                assert "in transport" in output, (transport, log_content)
+                assert "in httpx2_transport" in output, (transport, log_content)
             else:
                 assert "InvalidURL" not in output, (transport, log_content)
                 assert "Traceback" not in output, (transport, log_content)
@@ -1392,7 +1383,7 @@ async def test_connection_failure_redacts_resolved_proxy_in_exception_chain_and_
                 ):
                     assert credential_context not in output, (ctx, credential_context)
                 assert "Traceback (most recent call last)" in output, ctx
-                assert "httpx.ProxyError: authentication rejected" in output, ctx
+                assert "httpx2.ProxyError: authentication rejected" in output, ctx
                 assert "ValueError: proxy handshake rejected" in output, ctx
                 assert "ExceptionGroup: MCP transport setup failed" in output, ctx
                 assert "http://proxy.example.invalid:8080" in output, ctx
@@ -1501,13 +1492,13 @@ async def test_connect_mcp_servers_rejects_unsafe_http_urls_and_redirects(
                     assert http_client is not None
                     used_transports.append("streamableHttp")
                     await http_client.get("https://example.com/start")
-                    yield object(), object(), object()
+                    yield object(), object()
 
                 mp.setattr(mcp_mod, "validate_url_target", _validate)
                 mp.setattr(mcp_mod, "_probe_http_url", _reachable)
                 mp.setattr(
                     mcp_mod,
-                    "PinnedDNSAsyncTransport",
+                    "Httpx2PinnedDNSAsyncTransport",
                     lambda **_kwargs: httpx.MockTransport(_handler),
                 )
                 mp.setattr(
@@ -1586,12 +1577,12 @@ async def test_mcp_http_proxy_and_pinned_redirect_routing(
                 async def streamable_client(url, *, http_client):
                     response = await http_client.get(url)
                     assert response.json() == {"ok": True}
-                    yield object(), object(), object()
+                    yield object(), object()
 
                 mp.setenv("HTTPS_PROXY", "http://environment.example:8888")
                 mp.setattr(socket, "getaddrinfo", resolve)
                 mp.setattr(
-                    mcp_mod, "PinnedDNSAsyncTransport", lambda: recording_transport("direct")
+                    mcp_mod, "Httpx2PinnedDNSAsyncTransport", lambda: recording_transport("direct")
                 )
                 mp.setenv("NO_PROXY", ".example.com:443")
                 mp.setattr(mcp_mod.httpx, "AsyncHTTPTransport", proxy_transport)
@@ -1639,13 +1630,13 @@ async def test_connect_mcp_servers_streamable_http_uses_finite_timeout(
             @asynccontextmanager
             async def _capturing_streamable_http_client(_url: str, http_client=None):
                 captured["timeout"] = http_client.timeout
-                yield object(), object(), object()
+                yield object(), object()
 
             mp.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
             mp.setattr(mcp_mod, "_probe_http_url", AsyncMock(return_value=True))
             mp.setattr(
                 mcp_mod,
-                "PinnedDNSAsyncTransport",
+                "Httpx2PinnedDNSAsyncTransport",
                 lambda: httpx.MockTransport(lambda req: httpx.Response(200, request=req)),
             )
             mp.setattr(
@@ -1713,7 +1704,7 @@ async def test_connect_mcp_servers_oauth_attachment_and_background_skip(
             @asynccontextmanager
             async def _capturing_streamable_http_client(_url: str, http_client=None):
                 assert http_client is not None
-                yield object(), object(), object()
+                yield object(), object()
 
             mp.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
             mp.setattr(mcp_mod, "_probe_http_url", AsyncMock(return_value=True))
@@ -1966,8 +1957,6 @@ async def test_resource_wrapper_properties_and_execution() -> None:
 
 @pytest.mark.asyncio
 async def test_prompt_wrapper_properties_and_execution() -> None:
-    from mcp.shared.exceptions import McpError
-
     arg1 = SimpleNamespace(name="topic", required=True)
     arg2 = SimpleNamespace(name="style", required=False)
     wrapper = MCPPromptWrapper(None, "myserver", _make_prompt_def(arguments=[arg1, arg2]))
@@ -2022,7 +2011,7 @@ async def test_prompt_wrapper_properties_and_execution() -> None:
     )
 
     async def get_prompt_mcp_error(name: str, arguments: dict | None = None) -> object:
-        raise McpError(code=42, message="invalid argument")
+        raise MCPError(code=42, message="invalid argument")
 
     mcp_err_result = await _make_prompt_wrapper(
         SimpleNamespace(get_prompt=get_prompt_mcp_error)
@@ -2043,8 +2032,6 @@ async def test_prompt_wrapper_properties_and_execution() -> None:
 async def test_connect_catalog_registration_pagination_and_without_tools_capability(
     fake_mcp_runtime: dict[str, object | None],
 ) -> None:
-    from mcp.shared.exceptions import McpError
-
     fake_mcp_runtime["session"] = _make_fake_session_with_capabilities(
         tool_names=["tool_a"],
         resource_names=["res_b"],
@@ -2077,9 +2064,9 @@ async def test_connect_catalog_registration_pagination_and_without_tools_capabil
             else SimpleNamespace(name="second", description="second prompt", arguments=None)
         )
         pages = {
-            None: SimpleNamespace(**{catalog: []}, nextCursor=""),
-            "": SimpleNamespace(**{catalog: []}, nextCursor="opaque:+/="),
-            "opaque:+/=": SimpleNamespace(**{catalog: [definition]}, nextCursor=None),
+            None: SimpleNamespace(**{catalog: []}, next_cursor=""),
+            "": SimpleNamespace(**{catalog: []}, next_cursor="opaque:+/="),
+            "opaque:+/=": SimpleNamespace(**{catalog: [definition]}, next_cursor=None),
         }
         cursors: list[str | None] = []
 
@@ -2114,7 +2101,7 @@ async def test_connect_catalog_registration_pagination_and_without_tools_capabil
         for failure in ("request-error", "repeated-cursor"):
             session = _make_fake_session_with_capabilities(["tool_a"], ["res_b"], ["prompt_c"])
             first_page = await getattr(session, f"list_{catalog}")()
-            first_page.nextCursor = "next"
+            first_page.next_cursor = "next"
             cursors = []
 
             async def failing_pages(
@@ -2133,7 +2120,7 @@ async def test_connect_catalog_registration_pagination_and_without_tools_capabil
                     raise RuntimeError("second page failed")
                 if len(_cursors) > 2:
                     raise AssertionError("A repeated cursor must not be requested again")
-                return SimpleNamespace(**{_catalog: []}, nextCursor="next")
+                return SimpleNamespace(**{_catalog: []}, next_cursor="next")
 
             setattr(session, f"list_{catalog}", failing_pages)
             fake_mcp_runtime["session"] = session
@@ -2161,13 +2148,13 @@ async def test_connect_catalog_registration_pagination_and_without_tools_capabil
         )
         session.initialize = AsyncMock(
             return_value=SimpleNamespace(
-                serverInfo=SimpleNamespace(name="Fixture"),
+                server_info=SimpleNamespace(name="Fixture"),
                 instructions=None,
                 capabilities=SimpleNamespace(tools=None),
             )
         )
         session.list_tools = AsyncMock(
-            side_effect=McpError(code=-32601, message="Method not found")
+            side_effect=MCPError(code=-32601, message="Method not found")
         )
         fake_mcp_runtime["session"] = session
         registry = ToolRegistry()
@@ -2189,8 +2176,6 @@ async def test_discovery_failure_logs_do_not_expose_credentials(
     fake_mcp_runtime: dict[str, object | None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from mcp.shared.exceptions import McpError
-
     secrets = ("userinfo-secret", "path-secret", "signature-secret", "message-secret")
     url = f"https://user:{secrets[0]}@mcp.example.com/{secrets[1]}?signature={secrets[2]}"
     monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
@@ -2205,7 +2190,7 @@ async def test_discovery_failure_logs_do_not_expose_credentials(
                 except httpx.HTTPStatusError as exc:
                     error: Exception = exc
             else:
-                error = McpError(code=-32603, message=f"Discovery failed for {url}: {secrets[3]}")
+                error = MCPError(code=-32603, message=f"Discovery failed for {url}: {secrets[3]}")
 
             session = _make_fake_session_with_capabilities(["tool_a"], ["res_b"], ["prompt_c"])
             setattr(session, f"list_{catalog}", AsyncMock(side_effect=error))
@@ -2254,7 +2239,7 @@ def test_name_sanitization_limits_and_url_redaction() -> None:
     tool_def = SimpleNamespace(
         name="My Tool",
         description="tool with spaces",
-        inputSchema={"type": "object", "properties": {}},
+        input_schema={"type": "object", "properties": {}},
     )
     tool_wrapper = MCPToolWrapper(
         SimpleNamespace(call_tool=None), "srv", tool_def, server_info=MCPServerInfo("srv")
@@ -2282,12 +2267,12 @@ def test_name_sanitization_limits_and_url_redaction() -> None:
     search_def = SimpleNamespace(
         name="search",
         description="search tool",
-        inputSchema={"type": "object", "properties": {}},
+        input_schema={"type": "object", "properties": {}},
     )
     other_search_def = SimpleNamespace(
         name="search",
         description="other search tool",
-        inputSchema={"type": "object", "properties": {}},
+        input_schema={"type": "object", "properties": {}},
     )
     wrapper = MCPToolWrapper(
         SimpleNamespace(call_tool=None),

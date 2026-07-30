@@ -4,7 +4,7 @@ import socket
 import time
 from ipaddress import ip_network
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from nanobot.agent.tools import mcp as mcp_module
@@ -26,26 +26,19 @@ def _free_port() -> int:
 
 def _run_mcp_server(port: int, ready_event: multiprocessing.Event) -> None:
     import uvicorn
-    from mcp.server.fastmcp import FastMCP
-    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    from mcp.server import MCPServer
     from starlette.responses import Response
     from starlette.types import Receive, Scope, Send
 
-    mcp = FastMCP("IdleTimeoutDemo", json_response=True, port=port)
+    mcp = MCPServer("IdleTimeoutDemo")
 
     @mcp.tool()
     def greet(name: str = "World") -> str:  # noqa: N802
         return f"Hello, {name}!"
 
-    mcp._session_manager = StreamableHTTPSessionManager(
-        app=mcp._mcp_server,
-        json_response=mcp.settings.json_response,
-        stateless=mcp.settings.stateless_http,
-        security_settings=mcp.settings.transport_security,
-        session_idle_timeout=_IDLE_TIMEOUT_SECONDS,
+    app = mcp.streamable_http_app(
+        json_response=True, host="127.0.0.1", session_idle_timeout=_IDLE_TIMEOUT_SECONDS,
     )
-
-    app = mcp.streamable_http_app()
 
     async def without_notification_stream(scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["method"] == "GET":
@@ -108,10 +101,10 @@ def _make_provider(*, mcp_servers: dict) -> tuple[MCPProvider, ToolRegistry]:
 
 @pytest.fixture(autouse=True)
 def allow_loopback_mcp_urls(monkeypatch: pytest.MonkeyPatch):
-    class TestPinnedDNSAsyncTransport(security_network.PinnedDNSAsyncTransport):
+    class TestPinnedDNSAsyncTransport(security_network.Httpx2PinnedDNSAsyncTransport):
         _resolver_lock = asyncio.Lock()
 
-    monkeypatch.setattr(mcp_module, "PinnedDNSAsyncTransport", TestPinnedDNSAsyncTransport)
+    monkeypatch.setattr(mcp_module, "Httpx2PinnedDNSAsyncTransport", TestPinnedDNSAsyncTransport)
     monkeypatch.setattr(security_network, "_allowed_networks", [ip_network("127.0.0.1/32")])
     monkeypatch.setattr(security_network, "getproxies", lambda: {})
 

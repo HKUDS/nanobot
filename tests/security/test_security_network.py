@@ -7,9 +7,11 @@ from unittest.mock import patch
 from urllib.request import getproxies_environment
 
 import httpx
+import httpx2
 import pytest
 
 from nanobot.security.network import (
+    Httpx2PinnedDNSAsyncTransport,
     PinnedDNSAsyncTransport,
     ProxyRoutes,
     configure_ssrf_whitelist,
@@ -245,8 +247,15 @@ def test_pin_resolved_url_dns_prevents_rebind_and_preserves_other_hosts() -> Non
         assert infos == expected, host
 
 
+def test_httpx_transports_share_global_dns_pin_lock():
+    assert Httpx2PinnedDNSAsyncTransport._resolver_lock is PinnedDNSAsyncTransport._resolver_lock
+
+
 @pytest.mark.asyncio
-async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch):
+@pytest.mark.parametrize("client_module, transport", [
+    (httpx, PinnedDNSAsyncTransport), (httpx2, Httpx2PinnedDNSAsyncTransport),
+])
+async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch, client_module, transport):
     public_ip = "93.184.216.34"
     requests: list[bytes] = []
     lookups: list[str | bytes] = []
@@ -288,13 +297,13 @@ async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch
     monkeypatch.setattr("nanobot.security.network._allowed_networks", [])
     monkeypatch.setattr(socket, "getaddrinfo", rebinding_resolver)
     monkeypatch.setattr(loop, "create_connection", controlled_connection)
-    async with server, httpx.AsyncClient(
-        transport=PinnedDNSAsyncTransport(), trust_env=False, timeout=3.0
+    async with server, client_module.AsyncClient(
+        transport=transport(), trust_env=False, timeout=3.0
     ) as client:
         response = None
         try:
             response = await client.get(f"http://rebind.example:{port}/secret")
-        except httpx.ConnectError:
+        except client_module.ConnectError:
             pass
 
     assert socket.getaddrinfo is rebinding_resolver

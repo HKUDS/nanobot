@@ -7,7 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import SplitResult, parse_qs, urlsplit, urlunsplit
 
 from nanobot.agent.tools.mcp import MCPConnection, connect_mcp_servers
@@ -18,6 +18,9 @@ from nanobot.config.schema import MCPServerConfig
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.security.network import validate_url_target
 from nanobot.webui.http_utils import is_loopback_host
+
+if TYPE_CHECKING:
+    from mcp.shared.auth import AuthorizationCodeResult
 
 McpReload = Callable[[], Awaitable[dict[str, Any]]]
 _FLOW_TTL_S = 300
@@ -46,7 +49,7 @@ class _McpOAuthFlow:
     manual_callback: bool
     expires_at: float
     authorization_ready: asyncio.Event = field(default_factory=asyncio.Event)
-    callback_result: asyncio.Future[tuple[str, str | None]] | None = None
+    callback_result: asyncio.Future[AuthorizationCodeResult] | None = None
     task: asyncio.Task[bool] | None = None
     authorization_url: str | None = None
     state: str | None = None
@@ -193,6 +196,7 @@ class McpOAuthManager:
         state: str,
         code: str | None,
         error: str | None,
+        iss: str | None = None,
     ) -> str:
         self._prune()
         flow_id = self._states.pop(state, None)
@@ -214,7 +218,9 @@ class McpOAuthManager:
             callback_result.set_exception(_OAuthCallbackError(flow.error))
             raise McpOAuthError(flow.error)
         else:
-            callback_result.set_result((code, state))
+            from mcp.shared.auth import AuthorizationCodeResult
+
+            callback_result.set_result(AuthorizationCodeResult(code=code, state=state, iss=iss))
         return flow.name
 
     def submit_callback_url(self, *, flow_id: str, callback_url: str) -> dict[str, Any]:
@@ -252,7 +258,8 @@ class McpOAuthManager:
 
         codes = query.get("code", [])
         errors = query.get("error", [])
-        if len(codes) > 1 or len(errors) > 1 or (codes and errors):
+        issuers = query.get("iss", [])
+        if len(codes) > 1 or len(errors) > 1 or len(issuers) > 1 or (codes and errors):
             raise McpOAuthError(
                 "Paste the complete callback URL from the browser address bar."
             )
@@ -263,7 +270,7 @@ class McpOAuthManager:
                 "Paste the complete callback URL from the browser address bar."
             )
 
-        self.submit_callback(state=state, code=code, error=error)
+        self.submit_callback(state=state, code=code, error=error, iss=issuers[0] if issuers else None)
         return self._payload(flow)
 
     async def cancel(self, flow_id: str) -> dict[str, Any]:
@@ -304,7 +311,7 @@ class McpOAuthManager:
         self._states[state] = flow.flow_id
         flow.authorization_ready.set()
 
-    async def _wait_for_callback(self, flow: _McpOAuthFlow) -> tuple[str, str | None]:
+    async def _wait_for_callback(self, flow: _McpOAuthFlow) -> AuthorizationCodeResult:
         callback_result = flow.callback_result
         if callback_result is None:
             raise _OAuthCallbackError("MCP OAuth callback is unavailable")
