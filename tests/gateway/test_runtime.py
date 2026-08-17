@@ -440,6 +440,31 @@ def test_restart_respects_stopped_foreground_and_background_states(tmp_path, mon
     assert bg_result.ok is True
 
 
+def test_windows_gateway_adopts_its_managed_venv_launcher(tmp_path, monkeypatch):
+    launcher_pid = os.getpid() + 1
+    runtime = GatewayRuntime(paths=_paths(tmp_path), platform_name="Windows")
+    monkeypatch.setattr(os, "getppid", lambda: launcher_pid)
+    monkeypatch.setattr(runtime, "_is_pid_running", lambda _pid: True)
+    monkeypatch.setattr(runtime, "_process_identity", lambda pid: f"created-at:{pid}")
+    _mark_ephemeral(GatewayClientLease(runtime, kind="tui"))
+    runtime._write_state({
+        "pid": launcher_pid,
+        "identity": f"created-at:{launcher_pid}",
+        "launch_mode": "background",
+        "pending_pid_handoff": True,
+    })
+
+    with runtime.foreground_instance(GatewayStartOptions(port=18790)):
+        status = runtime.status()
+        assert status.running is True
+        assert status.pid == os.getpid()
+        assert status.launch_mode == "background"
+        assert status.lifetime == "on_demand"
+        assert "pending_pid_handoff" not in runtime._read_state()
+
+    assert not runtime.paths.state_path.exists()
+
+
 def test_foreground_claim_discovery_cleanup_and_error_release(tmp_path, monkeypatch):
     discover_runtime = GatewayRuntime(
         paths=_paths(tmp_path / "discover"),
