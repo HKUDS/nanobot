@@ -60,6 +60,11 @@
         "label": "זמן בין בדיקות (שניות)",
         "placeholder": "30"
       },
+      "aliasAddress": {
+        "label": "כתובת כינוי",
+        "placeholder": "assistant@example.com",
+        "help": "לעבד רק דואר שנשלח בפועל לכינוי זה (To/Cc/Delivered-To). השאירו ריק כדי לעבד כל דואר שתיבת הדואר מקבלת."
+      },
       "allowFrom": {
         "label": "שולחים מורשים",
         "placeholder": "כתובות דוא״ל בהפרדה בפסיקים"
