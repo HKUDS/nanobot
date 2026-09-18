@@ -9,7 +9,7 @@ from typing import Any, cast
 from loguru import logger
 
 from nanobot.agent.hook import AgentHook, AgentHookContext
-from nanobot.agent.tools.base import ToolResult
+from nanobot.agent.tools.base import Tool, ToolResult
 from nanobot.agent.tools.context import tool_log_content_allowed
 from nanobot.agent.tools.file_state import file_read_context
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result, with_tool_error_hint
@@ -71,6 +71,7 @@ async def execute_tool_calls(
             and isinstance(message.get("content"), str)
             and message["tool_call_id"] not in (compacted_tool_results or ())
         }
+    preflight_errors = await _preflight_tool_calls(tools, tool_calls)
     tool_results: list[ToolCallResult | None] = [None] * len(tool_calls)
 
     async def execute(
@@ -91,7 +92,7 @@ async def execute_tool_calls(
             await hook.on_tool_execution_event(call_context)
             result, event = await _execute_tool_call_inner(
                 tools, tool_call, external_lookup_counts, workspace_violation_counts,
-                hook, context, read_results,
+                hook, context, read_results, preflight_errors,
             )
         except asyncio.CancelledError:
             cancelled = replace(call_context, tool_results=["Tool execution cancelled"], tool_events=[{
@@ -136,6 +137,53 @@ async def execute_tool_calls(
             await on_settled(settled)
 
 
+async def _preflight_tool_calls(
+    run_tools: ToolRegistry,
+    tool_calls: list[ToolCallRequest],
+) -> dict[str, ToolResult]:
+    """Run each tool's batch preflight before any call in the model response executes."""
+    if not callable(getattr(run_tools, "get", None)):
+        return {}
+
+    grouped: dict[str, list[ToolCallRequest]] = {}
+    grouped_tools: dict[str, Tool] = {}
+    for wire_call in tool_calls:
+        tools, call = discovery_target(run_tools, wire_call)
+        tool = tools.get(call.name)
+        if not isinstance(tool, Tool) or type(tool).preflight_tool_calls is Tool.preflight_tool_calls:
+            continue
+        if callable(getattr(tools, "prepare_call", None)):
+            tool, params, prep_error = tools.prepare_call(call.name, call.arguments)
+            if prep_error or tool is None:
+                continue
+            call = replace(call, arguments=params)
+        grouped.setdefault(call.name, []).append(call)
+        grouped_tools[call.name] = tool
+
+    errors: dict[str, ToolResult] = {}
+    for name, calls in grouped.items():
+        tool = grouped_tools[name]
+        try:
+            guarded = await tool.preflight_tool_calls(calls)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.opt(exception=exc if tool_log_content_allowed() else False).error(
+                "Tool {} batch preflight failed", name,
+            )
+            failure = ToolResult.error(f"Error: {name} preflight failed ({type(exc).__name__})")
+            errors.update({call.id: failure for call in calls})
+            continue
+
+        call_ids = {call.id for call in calls}
+        for call_id, error in guarded.items():
+            if call_id not in call_ids:
+                logger.warning("Tool {} preflight returned unknown call ID {}", name, call_id)
+                continue
+            errors[call_id] = error
+    return errors
+
+
 async def _execute_tool_call_inner(
     run_tools: ToolRegistry,
     wire_call: ToolCallRequest,
@@ -144,8 +192,16 @@ async def _execute_tool_call_inner(
     hook: AgentHook,
     context: AgentHookContext,
     read_results: Callable[[], dict[str, str]],
+    preflight_errors: dict[str, ToolResult],
 ) -> tuple[Any, dict[str, str]]:
     tools, tool_call = discovery_target(run_tools, wire_call)
+    if preflight_error := preflight_errors.get(tool_call.id):
+        return preflight_error, {
+            "name": tool_call.name,
+            "status": "error",
+            "detail": _event_detail("preflight_blocked: ", preflight_error),
+        }
+
     lookup_error = repeated_external_lookup_error(
         tool_call.name,
         tool_call.arguments,
