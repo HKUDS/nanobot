@@ -94,6 +94,7 @@ def _make_provider_core(
         provider = AzureOpenAIProvider(
             api_key=p.api_key or "",
             api_base=p.api_base,
+            proxy=proxy,
             default_model=model,
             provider_name=provider_name,
         )
@@ -102,6 +103,7 @@ def _make_provider_core(
 
         provider = GitHubCopilotProvider(
             default_model=model, provider_name=provider_name,
+            proxy=proxy,
             model_api=setup.model_api,
         )
     elif backend == "anthropic":
@@ -131,6 +133,7 @@ def _make_provider_core(
             default_model=model,
             region=getattr(p, "region", None) if p else None,
             profile=getattr(p, "profile", None) if p else None,
+            proxy=proxy,
             extra_body=p.extra_body if p else None,
             provider_name=provider_name,
         )

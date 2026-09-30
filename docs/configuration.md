@@ -312,7 +312,7 @@ A Base URL is the service address nanobot sends model requests to. Change it onl
 > - **Xiaomi MiMo 2.6** enables thinking by default. Set reasoning effort to `none` to turn it off. The model controls its temperature while thinking.
 > - **Xiaomi MiMo** has a standard endpoint and [Token Plan clusters](https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription) in mainland China, Singapore and Europe. Match the endpoint to the plan key. Only use it for tools and tasks covered by that subscription.
 > - **Custom providers**: Besides the built-in `custom` provider, any extra key under `providers` can define its own endpoint. For example, `providers.companyProxy.apiBase` plus `modelPresets.primary.provider: "companyProxy"` creates a separate custom provider. Set `apiBase`; set `apiKey` only when the endpoint requires it. Declare accepted protocols with `providers.<name>.api`; custom connections can use Chat Completions, Responses, or Anthropic Messages. See [custom connection APIs](#custom-connection-apis).
-> - **Use proxy**: `providers.<name>.useProxy` opts that provider into the [shared network proxy](#shared-network-proxy). It is supported for OpenAI-compatible providers, Anthropic Messages, `openai_codex`, and `xai_grok`. Native `bedrock`, `azure_openai`, and `github_copilot` backends do not support this switch.
+> - **Use proxy**: `providers.<name>.useProxy` opts that provider into the [shared network proxy](#shared-network-proxy). All providers support this switch, including custom providers, native backends, and transcription-only providers. It defaults to `false`, leaving each provider's default network behavior unchanged.
 
 </details>
 

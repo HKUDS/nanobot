@@ -1363,7 +1363,7 @@ def test_provider_settings_builtin_advanced_and_oauth_rules(
 
     with monkeypatch.context() as mp:
         _use_config(tmp_path, mp, "oauth_readonly")
-        with pytest.raises(WebUISettingsError, match="only supports use_proxy and extra_body settings"):
+        with pytest.raises(WebUISettingsError, match="only supports extra_body, use_proxy settings"):
             update_provider_settings({"provider": ["openai_codex"], "apiKey": ["not-allowed"]})
 
 

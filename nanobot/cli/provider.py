@@ -333,9 +333,11 @@ def _login_github_copilot() -> None:
     try:
         from nanobot.providers.github_copilot_provider import login_github_copilot
 
+        proxy = _login_proxy(lambda providers: providers.github_copilot.use_proxy)
         console.print("[cyan]Starting GitHub Copilot device flow...[/cyan]\n")
         token = login_github_copilot(
             print_fn=lambda s: console.print(s),
+            proxy=proxy,
         )
         account = token.account_id or "GitHub"
         console.print(

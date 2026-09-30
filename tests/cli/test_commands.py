@@ -1100,8 +1100,12 @@ async def test_builtin_provider_model_prefixes_proxies_and_copilot_refresh() -> 
             }
         },
     })
-    with pytest.raises(ValueError, match=r"providers\.azure_openai\.use_proxy"):
+    with pytest.raises(ValueError, match="Configure the shared proxy"):
         make_provider(azure_cfg)
+    azure_cfg.network.proxy = proxy
+    with patch("nanobot.providers.azure_openai_provider.AzureOpenAIProvider") as constructor:
+        make_provider(azure_cfg)
+    assert constructor.call_args.kwargs["proxy"] == proxy
 
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         copilot = GitHubCopilotProvider(default_model="github-copilot/gpt-5.1")
