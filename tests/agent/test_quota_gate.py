@@ -19,6 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from nanobot.agent import quota_gate as qg
+from nanobot.config.schema import Config, ModelPresetConfig, QuotaRequestConfig
 
 
 def _snap(
@@ -155,6 +156,84 @@ def test_fetch_for_model_success() -> None:
         assert qg.fetch_for_model(provider_name="ok_provider", model="m", api_key="k") is s
     finally:
         qg._FETCHERS.pop("ok_provider", None)
+
+
+def test_fetch_for_model_uses_quota_source_override() -> None:
+    s = _snap(provider="custom_gateway", model="model-a")
+    qg.register_quota_fetcher("gateway_alpha_quota", lambda api_key, model: s)
+    try:
+        assert qg.fetch_for_model(
+            provider_name="custom_yuanyuai",
+            model="model-a",
+            api_key="k",
+            quota_source="gateway_alpha_quota",
+        ) is s
+    finally:
+        qg._FETCHERS.pop("gateway_alpha_quota", None)
+
+
+def test_quota_preset_caps_snapshot_limits() -> None:
+    snapshot = _snap(remain_w=200, limit_w=500, remain_t=4000, limit_t=6000)
+    capped = qg.apply_quota_preset(
+        snapshot,
+        request_limit=100,
+        token_limit=3000,
+    )
+    assert capped.requests.limit == 100
+    assert capped.requests.remain == 100
+    assert capped.tokens.limit == 3000
+    assert capped.tokens.remain == 3000
+
+
+def test_config_quota_source_prefers_preset_over_provider() -> None:
+    config = Config(
+        model_presets={
+            "glm5": ModelPresetConfig(
+                model="glm-5.3",
+                provider="custom_yuanyuai",
+                quota_source="gateway_alpha_quota",
+            ),
+        },
+        providers={
+            "custom_yuanyuai": {"quota_source": "custom_yuanyuai_quota"},
+        },
+    )
+    assert config.get_quota_source_name(
+        model="glm-5.3",
+        preset=config.model_presets["glm5"],
+        provider_name="custom_yuanyuai",
+    ) == "gateway_alpha_quota"
+
+
+def test_fetch_for_model_supports_script_quota_source(tmp_path) -> None:
+    script = tmp_path / "quota_skill.py"
+    script.write_text(
+        "from nanobot.agent.quota_gate import QuotaLimit, QuotaSnapshot\n\n"
+        "def fetch_quota(api_key, model, *, timeout=8.0):\n"
+        "    return QuotaSnapshot(\n"
+        "        provider='scripted',\n"
+        "        model=model,\n"
+        "        fetched_at=0.0,\n"
+        "        requests=QuotaLimit(remain=10, limit=20, next_reset=1, label='requests'),\n"
+        "        tokens=QuotaLimit(remain=500, limit=1000, next_reset=2, label='tokens'),\n"
+        "    )\n",
+        encoding="utf-8",
+    )
+    request = QuotaRequestConfig(
+        kind="script",
+        script_path=str(script),
+        callable_name="fetch_quota",
+    )
+    snapshot = qg.fetch_for_model(
+        provider_name="custom_yuanyuai",
+        model="glm-5.3",
+        api_key="abc",
+        quota_source="scripted_quota",
+        quota_request=request,
+    )
+    assert snapshot is not None
+    assert snapshot.provider == "scripted"
+    assert snapshot.requests.remain == 10
 
 
 # ---------------------------------------------------------------------------

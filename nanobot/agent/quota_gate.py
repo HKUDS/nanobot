@@ -29,10 +29,12 @@ Design constraints:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Callable, Mapping, TypedDict, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -281,10 +283,79 @@ def _to_str(value: object, default: str = "") -> str:
 # provider fetchers
 # ---------------------------------------------------------------------------
 
-QuotaFetcher = Callable[[str, str], QuotaSnapshot]
+QuotaFetcher = Callable[..., QuotaSnapshot]
 """Fetch live quota for (api_key, model). Raises QuotaFetchError on failure."""
 
 _FETCHERS: dict[str, QuotaFetcher] = {}
+
+
+def register_script_quota_fetcher(
+    source_name: str,
+    script_path: str | Path,
+    *,
+    callable_name: str = "fetch_quota",
+) -> None:
+    """Register a quota fetcher backed by a Python script or function.
+
+    The callable receives ``(api_key, model)`` or ``(api_key, model, *, timeout=...)``
+    and must return either a ``QuotaSnapshot`` or a dict that can be converted by
+    ``QuotaSnapshot.from_dict``.
+    """
+    script_file = Path(script_path)
+    if not script_file.exists():
+        raise FileNotFoundError(f"quota script not found: {script_file}")
+
+    module_name = f"_nanobot_quota_script_{abs(hash(str(script_file.resolve())))}"
+    spec = importlib.util.spec_from_file_location(module_name, script_file)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"unable to load quota script: {script_file}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    target = getattr(module, callable_name, None)
+    if not callable(target):
+        for candidate in ("fetch_quota", "fetch_quota_for_model", "quota_fetcher"):
+            if hasattr(module, candidate):
+                target = getattr(module, candidate)
+                break
+    if not callable(target):
+        raise AttributeError(f"quota script {script_file} has no callable named {callable_name!r}")
+
+    def _wrapped(api_key: str, model: str, **kwargs: object) -> QuotaSnapshot:
+        timeout_value = kwargs.get("timeout", 8.0)
+        timeout = (
+            float(timeout_value)
+            if isinstance(timeout_value, (int, float, str))
+            else 8.0
+        )
+        attempts: list[tuple[tuple[object, ...], dict[str, object]]] = [
+            ((api_key, model), {"timeout": timeout}),
+            ((api_key, model), {}),
+            ((api_key, model, timeout), {}),
+            ((model, api_key), {"timeout": timeout}),
+            ((model, api_key), {}),
+        ]
+        last_error: object | None = None
+        for args, call_kwargs in attempts:
+            try:
+                result = target(*args, **call_kwargs)
+                if isinstance(result, QuotaSnapshot):
+                    return result
+                if isinstance(result, Mapping):
+                    return QuotaSnapshot.from_dict(cast(Mapping[str, object], result))
+                raise QuotaFetchError("script quota fetcher must return QuotaSnapshot or dict")
+            except TypeError as exc:
+                last_error = exc
+                continue
+            except QuotaFetchError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                continue
+        if last_error is not None:
+            raise QuotaFetchError(f"script quota fetch failed: {last_error}")
+        raise QuotaFetchError("script quota fetch failed without result")
+
+    _FETCHERS[source_name.strip().lower()] = _wrapped
 
 
 def register_quota_fetcher(provider_name: str, fetcher: QuotaFetcher) -> None:
@@ -295,6 +366,50 @@ def register_quota_fetcher(provider_name: str, fetcher: QuotaFetcher) -> None:
 def quota_fetcher_for(provider_name: str) -> QuotaFetcher | None:
     """Return the fetcher for a provider, or None when unsupported."""
     return _FETCHERS.get((provider_name or "").strip().lower())
+
+
+def resolve_quota_source_fetcher(
+    source_name: str | None,
+    *,
+    quota_request: object | None = None,
+    workspace: str | Path | None = None,
+) -> QuotaFetcher | None:
+    """Resolve a quota source from a registered fetcher, a script path, or a skill script."""
+    if not source_name:
+        return None
+    fetcher = quota_fetcher_for(source_name)
+    if fetcher is not None:
+        return fetcher
+    if quota_request is None:
+        return None
+    if not hasattr(quota_request, "kind"):
+        return None
+    kind = getattr(quota_request, "kind", "http")
+    if kind in {"http", "custom"}:
+        return quota_fetcher_for(str(getattr(quota_request, "fetcher", source_name) or source_name))
+    if kind in {"script", "skill"}:
+        script_path = getattr(quota_request, "script_path", None) or getattr(quota_request, "path", None)
+        if not script_path and getattr(quota_request, "skill_name", None):
+            base_dir = Path(workspace or Path.cwd())
+            for candidate in (
+                base_dir / "skills" / str(getattr(quota_request, "skill_name")) / "quota.py",
+                base_dir / "skills" / str(getattr(quota_request, "skill_name")) / "fetch_quota.py",
+                base_dir / "skills" / str(getattr(quota_request, "skill_name")) / "script.py",
+                base_dir / "skills" / str(getattr(quota_request, "skill_name")) / "quota_fetch.py",
+                base_dir / "skills" / f"{getattr(quota_request, 'skill_name')}.py",
+            ):
+                if candidate.exists():
+                    script_path = str(candidate)
+                    break
+        if not script_path:
+            return None
+        register_script_quota_fetcher(
+            source_name,
+            script_path,
+            callable_name=getattr(quota_request, "callable_name", "fetch_quota"),
+        )
+        return quota_fetcher_for(source_name)
+    return None
 
 
 def _http_get_json(url: str, headers: dict[str, str], timeout: float) -> dict[str, object]:
@@ -381,23 +496,67 @@ def fetch_for_model(
     model: str,
     api_key: str | None,
     timeout: float = 8.0,
+    quota_source: str | None = None,
+    quota_request: object | None = None,
 ) -> QuotaSnapshot | None:
-    """Fetch quota for one provider/model, or None when unsupported/unavailable.
+    """Fetch quota for one provider/model pair, or None when unsupported/unavailable.
+
+    ``quota_source`` is a provider-model-specific fetch key; when set it takes
+    precedence over the raw provider name so two providers can expose different
+    quota backends for the same model without ambiguous global defaults.
 
     Fail-open: any missing fetcher, key, or fetch error returns None so the
     caller runs the turn exactly as before.
     """
-    fetcher = quota_fetcher_for(provider_name)
+    source_name = (quota_source or provider_name or "").strip()
+    fetcher = resolve_quota_source_fetcher(source_name, quota_request=quota_request)
+    if fetcher is None and provider_name:
+        fetcher = quota_fetcher_for(provider_name)
     if fetcher is None or not api_key:
         return None
     try:
-        return fetcher(api_key, model)
+        try:
+            return fetcher(api_key, model, timeout=timeout)
+        except TypeError:
+            return fetcher(api_key, model)
     except QuotaFetchError as exc:
-        logger.debug("quota fetch skipped for {}: {}", provider_name, exc)
+        logger.debug("quota fetch skipped for {} (source {}): {}", provider_name, source_name, exc)
         return None
     except Exception as exc:  # noqa: BLE001 - fail open on any fetcher bug
-        logger.debug("quota fetch failed for {}: {!r}", provider_name, exc)
+        logger.debug("quota fetch failed for {} (source {}): {!r}", provider_name, source_name, exc)
         return None
+
+
+def apply_quota_preset(
+    snapshot: QuotaSnapshot,
+    *,
+    request_limit: int | None = None,
+    token_limit: int | None = None,
+) -> QuotaSnapshot:
+    """Apply preset caps to a live snapshot without mutating the original."""
+    def _cap(limit: QuotaLimit, cap: int | None, *, label: str) -> QuotaLimit:
+        if cap is None:
+            return QuotaLimit(
+                remain=limit.remain,
+                limit=limit.limit,
+                next_reset=limit.next_reset,
+                label=limit.label,
+            )
+        effective_limit = limit.limit if limit.limit else 0
+        if effective_limit and cap < effective_limit:
+            effective_limit = cap
+        remain = min(limit.remain, effective_limit) if effective_limit else 0
+        return QuotaLimit(remain=remain, limit=effective_limit, next_reset=limit.next_reset, label=label or limit.label)
+
+    return QuotaSnapshot(
+        provider=snapshot.provider,
+        model=snapshot.model,
+        fetched_at=snapshot.fetched_at,
+        requests=_cap(snapshot.requests, request_limit, label=snapshot.requests.label),
+        tokens=_cap(snapshot.tokens, token_limit, label=snapshot.tokens.label),
+        status=snapshot.status,
+        note=snapshot.note,
+    )
 
 
 # ---------------------------------------------------------------------------

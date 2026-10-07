@@ -353,10 +353,7 @@ class AgentLoop:
         self.tools_config = _tc
         self.web_config = _tc.web
         self.exec_config = _tc.exec
-        self.quota_gate_config: quota_gate.QuotaGateConfig = cast(
-            quota_gate.QuotaGateConfig,
-            _tc.quota_gate,
-        )
+        self.quota_gate_config: quota_gate.QuotaGateConfig = _tc.quota_gate
         self._image_generation_provider_configs = dict(image_generation_provider_configs or {})
         if (
             image_generation_provider_config is not None
@@ -2113,40 +2110,75 @@ class AgentLoop:
         provider_name = self._quota_provider_name(runtime)
         model = runtime.model
         api_key: str | None = None
+        quota_preset = None
+        quota_request = None
         try:
             from nanobot.config.loader import load_config
             config = load_config()
             preset = None
             if runtime.model_preset:
                 preset = config.model_presets.get(runtime.model_preset)
+            quota_preset = config.get_quota_preset(model, preset=preset)
             api_key = config.get_api_key(model, preset=preset)
+            quota_source = config.get_quota_source_name(
+                model,
+                preset=preset,
+                provider_name=provider_name,
+            )
+            quota_request = config.get_quota_request(quota_source)
         except Exception:  # noqa: BLE001 - fail open
             api_key = None
+            quota_source = None
+            quota_request = None
         snapshot = quota_gate.fetch_for_model(
             provider_name=provider_name,
             model=model,
             api_key=api_key,
+            quota_source=quota_source,
+            quota_request=quota_request,
             timeout=self.quota_gate_config.fetch_timeout_seconds,
         )
         if snapshot is None:
             return
+        if quota_preset is not None:
+            snapshot = quota_gate.apply_quota_preset(
+                snapshot,
+                request_limit=quota_preset.request_limit,
+                token_limit=quota_preset.token_limit,
+            )
         quota_gate.write_snapshot(ctx.session.metadata, snapshot)
         self.sessions.save(ctx.session)
-        if self.quota_gate_config.shrink_iterations:
+        request_buffer = (
+            quota_preset.request_buffer if quota_preset is not None else self.quota_gate_config.min_request_buffer
+        )
+        token_buffer = (
+            quota_preset.token_buffer if quota_preset is not None else self.quota_gate_config.min_token_buffer
+        )
+        shrink_iterations = (
+            self.quota_gate_config.shrink_iterations
+            if quota_preset is None or quota_preset.shrink_iterations is None
+            else quota_preset.shrink_iterations
+        )
+        suspend_on_exhaustion = (
+            self.quota_gate_config.suspend_on_exhaustion
+            if quota_preset is None or quota_preset.suspend_on_exhaustion is None
+            else quota_preset.suspend_on_exhaustion
+        )
+        if shrink_iterations:
             self.max_iterations = quota_gate.fit_iterations(
                 self.max_iterations,
                 snapshot,
-                min_request_buffer=self.quota_gate_config.min_request_buffer,
+                min_request_buffer=request_buffer,
             )
             self._sync_subagent_runtime_limits()
         blocking = snapshot.blocking(
-            min_request_buffer=self.quota_gate_config.min_request_buffer,
-            min_token_buffer=self.quota_gate_config.min_token_buffer,
+            min_request_buffer=request_buffer,
+            min_token_buffer=token_buffer,
         )
-        if blocking is not None and self.quota_gate_config.suspend_on_exhaustion:
+        if blocking is not None and suspend_on_exhaustion:
             resume_at = snapshot.next_resume_ts(
-                min_request_buffer=self.quota_gate_config.min_request_buffer,
-                min_token_buffer=self.quota_gate_config.min_token_buffer,
+                min_request_buffer=request_buffer,
+                min_token_buffer=token_buffer,
             )
             quota_gate.write_suspension(
                 ctx.session.metadata,
@@ -2179,35 +2211,63 @@ class AgentLoop:
             return
         provider_name = self._quota_provider_name(runtime)
         model = runtime.model
+        quota_preset = None
         if snapshot is None or (time.time() - snapshot.fetched_at) > self.quota_gate_config.snapshot_ttl_seconds:
+            quota_request = None
             try:
                 from nanobot.config.loader import load_config
                 config = load_config()
-                api_key = config.get_api_key(model)
+                preset = None
+                if runtime.model_preset:
+                    preset = config.model_presets.get(runtime.model_preset)
+                quota_preset = config.get_quota_preset(model, preset=preset)
+                api_key = config.get_api_key(model, preset=preset)
+                quota_source = config.get_quota_source_name(
+                    model,
+                    preset=preset,
+                    provider_name=provider_name,
+                )
+                quota_request = config.get_quota_request(quota_source)
             except Exception:  # noqa: BLE001 - fail open
                 api_key = None
+                quota_source = None
+                quota_request = None
             snapshot = quota_gate.fetch_for_model(
                 provider_name=provider_name,
                 model=model,
                 api_key=api_key,
+                quota_source=quota_source,
+                quota_request=quota_request,
                 timeout=self.quota_gate_config.fetch_timeout_seconds,
             )
             if snapshot is not None:
+                if quota_preset is not None:
+                    snapshot = quota_gate.apply_quota_preset(
+                        snapshot,
+                        request_limit=quota_preset.request_limit,
+                        token_limit=quota_preset.token_limit,
+                    )
                 quota_gate.write_snapshot(ctx.session.metadata, snapshot)
+        request_buffer = (
+            quota_preset.request_buffer if quota_preset is not None else self.quota_gate_config.min_request_buffer
+        )
+        token_buffer = (
+            quota_preset.token_buffer if quota_preset is not None else self.quota_gate_config.min_token_buffer
+        )
         if snapshot is not None and not snapshot.exhausted(
-            min_request_buffer=self.quota_gate_config.min_request_buffer,
-            min_token_buffer=self.quota_gate_config.min_token_buffer,
+            min_request_buffer=request_buffer,
+            min_token_buffer=token_buffer,
         ):
             quota_gate.clear_suspension(ctx.session.metadata)
             self.sessions.save(ctx.session)
             return
         if snapshot is not None and snapshot.exhausted(
-            min_request_buffer=self.quota_gate_config.min_request_buffer,
-            min_token_buffer=self.quota_gate_config.min_token_buffer,
+            min_request_buffer=request_buffer,
+            min_token_buffer=token_buffer,
         ):
             resume_at = snapshot.next_resume_ts(
-                min_request_buffer=self.quota_gate_config.min_request_buffer,
-                min_token_buffer=self.quota_gate_config.min_token_buffer,
+                min_request_buffer=request_buffer,
+                min_token_buffer=token_buffer,
             )
             quota_gate.write_suspension(
                 ctx.session.metadata,

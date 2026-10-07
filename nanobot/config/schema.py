@@ -12,6 +12,7 @@ from nanobot.config_base import Base
 from nanobot.cron.types import CronSchedule
 
 if TYPE_CHECKING:
+    from nanobot.agent.quota_gate import QuotaGateConfig
     from nanobot.agent.tools.cli_apps import CliAppsToolConfig
     from nanobot.agent.tools.filesystem import FileToolsConfig
     from nanobot.agent.tools.image_generation import ImageGenerationToolConfig
@@ -95,11 +96,42 @@ class InlineFallbackConfig(Base):
 FallbackCandidate = str | InlineFallbackConfig
 
 
+class QuotaRequestConfig(Base):
+    """How to fetch live quota for a provider/model request source."""
+
+    kind: Literal["http", "script", "skill", "custom"] = "http"
+    provider: str | None = None  # Which provider/model family this quota source resolves to
+    fetcher: str | None = None  # Optional registered fetcher key, e.g. "custom_yuanyuai"
+    api_key_ref: str | None = None  # Config path or key reference used to fetch quota
+    url: str | None = None  # HTTP request URL for custom fetchers
+    method: str = "GET"
+    headers: dict[str, str] = Field(default_factory=dict)
+    response_map: dict[str, str] = Field(default_factory=dict)
+    script_path: str | None = None  # Optional Python script path for custom runtime fetchers
+    skill_name: str | None = None  # Optional skill-based quota script; looked up under workspace/skills/<name>
+    callable_name: str = "fetch_quota"  # Function name to call inside the quota script
+    workspace_path: str | None = None  # Optional workspace root for resolving skill scripts
+
+
+class QuotaPresetConfig(Base):
+    """User-defined quota policy for a provider/model combination."""
+
+    quota_source: str | None = None  # Optional live source override for this preset
+    request_limit: int | None = Field(default=None, ge=0)
+    token_limit: int | None = Field(default=None, ge=0)
+    request_buffer: int = Field(default=2, ge=0)
+    token_buffer: int = Field(default=1000, ge=0)
+    suspend_on_exhaustion: bool | None = None
+    shrink_iterations: bool | None = None
+
+
 class ModelPresetConfig(Base):
     """A named set of model + generation parameters for quick switching."""
 
     model: str
     provider: str = "auto"
+    quota_source: str | None = None  # Optional live quota backend for this model/preset
+    quota_preset: str | None = None  # Optional named quota policy override for this model/preset
     max_tokens: int = 8192
     context_window_tokens: int = 200_000
     temperature: float = 0.1
@@ -206,6 +238,7 @@ class ProviderConfig(Base):
     extra_body: dict[str, Any] | None = None  # Extra provider request fields; shape depends on provider/API surface
     extra_query: dict[str, str] | None = None  # Extra query params (e.g. api-version for Azure-style gateways)
     proxy: str | None = None  # Explicit HTTP proxy; image downloads trust its DNS and egress
+    quota_source: str | None = None  # Optional quota backend key for this provider; may differ per model
     thinking_style: str | None = None  # Thinking/reasoning style for custom providers
 
     # Valid values mirror the keys of _THINKING_STYLE_MAP in
@@ -440,6 +473,16 @@ class Config(BaseSettings):
     api: ApiConfig = Field(default_factory=ApiConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
+    quota_requests: dict[str, QuotaRequestConfig] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("quotaRequests", "quota_requests"),
+        serialization_alias="quotaRequests",
+    )
+    quota_presets: dict[str, QuotaPresetConfig] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("quotaPresets", "quota_presets"),
+        serialization_alias="quotaPresets",
+    )
     model_presets: dict[str, ModelPresetConfig] = Field(
         default_factory=dict,
         validation_alias=AliasChoices("modelPresets", "model_presets"),
@@ -652,6 +695,52 @@ class Config(BaseSettings):
         p = self.get_provider(model, preset=preset)
         return p.api_key if p else None
 
+    def get_quota_request(
+        self,
+        name: str | None,
+    ) -> QuotaRequestConfig | None:
+        if not name:
+            return None
+        request = self.quota_requests.get(name)
+        return request if isinstance(request, QuotaRequestConfig) else None
+
+    def get_quota_preset(
+        self,
+        model: str | None = None,
+        *,
+        preset: ModelPresetConfig | None = None,
+    ) -> QuotaPresetConfig | None:
+        if preset is not None and preset.quota_preset:
+            named_preset = self.quota_presets.get(preset.quota_preset)
+            if isinstance(named_preset, QuotaPresetConfig):
+                return named_preset
+        return None
+
+    def get_quota_source_name(
+        self,
+        model: str | None = None,
+        *,
+        preset: ModelPresetConfig | None = None,
+        provider_name: str | None = None,
+    ) -> str | None:
+        """Resolve the effective quota fetcher key for this provider/model pair.
+
+        Model preset and quota preset selectors are evaluated before provider
+        defaults, so a provider-model pair can use a custom quota endpoint or a
+        local preset without duplicating provider configuration.
+        """
+        quota_preset = self.get_quota_preset(model, preset=preset)
+        if preset is not None and preset.quota_source:
+            return preset.quota_source
+        if quota_preset is not None and quota_preset.quota_source:
+            return quota_preset.quota_source
+        if provider_name is None:
+            provider_name = self.get_provider_name(model, preset=preset)
+        p = self.get_provider(model, preset=preset)
+        if p and p.quota_source:
+            return p.quota_source
+        return provider_name
+
     def get_api_base(
         self,
         model: str | None = None,
@@ -685,9 +774,9 @@ def _resolve_tool_config_refs() -> None:
     """
     import sys
 
+    from nanobot.agent.quota_gate import QuotaGateConfig
     from nanobot.agent.tools.cli_apps import CliAppsToolConfig
     from nanobot.agent.tools.filesystem import FileToolsConfig
-    from nanobot.agent.quota_gate import QuotaGateConfig
     from nanobot.agent.tools.image_generation import ImageGenerationToolConfig
     from nanobot.agent.tools.self import MyToolConfig
     from nanobot.agent.tools.shell import ExecToolConfig
