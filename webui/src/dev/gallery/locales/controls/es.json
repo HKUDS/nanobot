@@ -30,6 +30,17 @@
     "required": "Introduce un nombre de proyecto.",
     "disabledName": "Campo de nombre desactivado"
   },
+  "secretInput": {
+    "title": "Entrada de clave",
+    "description": "Muestra u oculta la clave sin enviar el formulario.",
+    "options": "El componente padre controla value y visible. Configura showToggle en false para ocultar el botón.",
+    "submissions": "Envíos: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Clave guardada",
+    "description": "Muestra la clave enmascarada y un botón de edición.",
+    "options": "hint es de solo lectura. onEdit abre un campo vacío para la nueva clave."
+  },
   "textarea": {
     "title": "Entrada multilínea",
     "description": "Texto de varias líneas con el estilo de foco compartido.",

@@ -30,6 +30,17 @@
     "required": "請輸入專案名稱。",
     "disabledName": "停用的名稱欄位"
   },
+  "secretInput": {
+    "title": "金鑰輸入",
+    "description": "顯示或隱藏金鑰，不送出表單。",
+    "options": "由呼叫端控制 value 和 visible。將 showToggle 設為 false 可隱藏按鈕。",
+    "submissions": "已送出 {{count}} 次"
+  },
+  "savedSecret": {
+    "title": "已存金鑰",
+    "description": "顯示遮罩和編輯按鈕。",
+    "options": "hint 僅供顯示。onEdit 開啟空白輸入框，供使用者輸入新金鑰。"
+  },
   "textarea": {
     "title": "多行輸入",
     "description": "採用共用焦點樣式的多行文字欄位。",

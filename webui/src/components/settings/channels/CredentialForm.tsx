@@ -1,13 +1,12 @@
-import { useId } from "react";
+import { useId, type ComponentPropsWithoutRef } from "react";
 import { LayoutGroup } from "motion/react";
-import { Eye, EyeOff } from "@/icons";
+import { SecretInput } from "@/components/ui/secret-input";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import {
   AnimatedPresencePanel,
-  BlurMorph,
   SegmentedHighlight,
 } from "@/components/ui/motion-primitives";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -129,7 +128,7 @@ export function CredentialForm({
           field.secret && configuredFields?.has(field.key) && !value.trim() && !clearSecret,
         );
         const showSecretToggle = Boolean(field.secret && value.trim());
-        const inputType = field.secret && !visible ? "password" : field.inputType ?? "text";
+        const inputType = field.inputType ?? "text";
         const selectedOption = channelFieldValue(field, values);
         const header = (
           <span className="flex items-center justify-between gap-2 text-[11px] font-medium text-foreground/85">
@@ -296,63 +295,35 @@ export function CredentialForm({
             </div>
           );
         }
+        const inputProps = {
+          id: inputId,
+          "aria-label": field.label,
+          "aria-invalid": Boolean(error),
+          "aria-describedby": describedBy,
+          step: field.kind === "float" ? "any" : undefined,
+          inputMode: field.kind === "float" ? "decimal" : field.inputType === "number" ? "numeric" : undefined,
+          placeholder: savedSecret ? tx("settings.channels.savedSecretPlaceholder", "Saved secret") : field.placeholder,
+          value,
+          disabled,
+          onChange: (event) => onChange(field.key, event.target.value),
+          onBlur: () => onFieldBlur?.(field.key),
+          className: cn(
+            "h-10 rounded-full border-border/40 bg-background text-base sm:h-9 sm:text-[13px]",
+            error && "border-destructive focus-visible:ring-destructive/30",
+            showSecretToggle && "pr-9",
+          ),
+        } satisfies ComponentPropsWithoutRef<typeof Input>;
         return (
           <div key={field.key} className="grid grid-cols-1 gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:items-start sm:gap-x-4 sm:gap-y-0">
             <label htmlFor={inputId} className="flex min-w-0 items-center self-start sm:min-h-9">{header}</label>
             <div className="min-w-0">
-            <span className="relative block">
-              <Input
-                id={inputId}
-                aria-label={field.label}
-                aria-invalid={Boolean(error)}
-                aria-describedby={describedBy}
-                type={inputType}
-                step={field.kind === "float" ? "any" : undefined}
-                autoComplete={field.secret ? "new-password" : undefined}
-                inputMode={
-                  field.kind === "float"
-                    ? "decimal"
-                    : field.inputType === "number"
-                      ? "numeric"
-                      : undefined
-                }
-                placeholder={
-                  savedSecret
-                    ? tx("settings.channels.savedSecretPlaceholder", "Saved secret")
-                    : field.placeholder
-                }
-                value={values[field.key] ?? ""}
-                disabled={disabled}
-                onChange={(event) => onChange(field.key, event.target.value)}
-                onBlur={() => onFieldBlur?.(field.key)}
-                className={cn(
-                  "h-10 rounded-full border-border/40 bg-background text-base sm:h-9 sm:text-[13px]",
-                  error && "border-destructive focus-visible:ring-destructive/30",
-                  showSecretToggle && "pr-9",
-                )}
-              />
-              {showSecretToggle ? (
-                <button
-                  type="button"
-                  aria-label={
-                    visible
-                      ? tx("settings.channels.hideSecret", "Hide secret")
-                      : tx("settings.channels.showSecret", "Show secret")
-                  }
-                  onClick={() => onToggleSecret(field.key)}
-                  disabled={disabled}
-                  className="absolute right-0 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground sm:right-1 sm:h-8 sm:w-8"
-                >
-                  <BlurMorph contentKey={visible ? "visible" : "hidden"} variant="icon">
-                    {visible ? (
-                      <EyeOff className="h-3.5 w-3.5" aria-hidden />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" aria-hidden />
-                    )}
-                  </BlurMorph>
-                </button>
-              ) : null}
-              </span>
+              {field.secret ? (
+                <SecretInput {...inputProps} autoComplete="new-password" visible={visible} visibleType={inputType}
+                  showToggle={showSecretToggle} onToggle={() => onToggleSecret(field.key)}
+                  toggleLabel={visible ? tx("settings.channels.hideSecret", "Hide secret")
+                    : tx("settings.channels.showSecret", "Show secret")}
+                  toggleClassName="absolute right-0 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground sm:right-1 sm:h-8 sm:w-8" />
+              ) : <Input {...inputProps} type={inputType} />}
             {descriptionMessage}
             {errorMessage}
             </div>

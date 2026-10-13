@@ -5,6 +5,7 @@ import { Plus } from "@/icons";
 import { Button } from "@/components/ui/button";
 import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { IconSearchField } from "@/components/ui/search";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleButton } from "@/components/ui/toggle-button";
@@ -67,6 +68,29 @@ function Inputs() {
       <p id="gallery-input-error" className="text-xs text-destructive">{t("controls.input.required")}</p></Sample>
     <Sample label={t("settings.values.disabled", { ns: "common" })}><Input aria-label={t("controls.input.disabledName")} disabled value={t("controls.common.unavailable")} /></Sample>
   </div>;
+}
+
+function SecretInputs() {
+  const { t } = useGalleryTranslation();
+  const [value, setValue] = useState("gallery-example-key");
+  const [visible, setVisible] = useState(false);
+  const [disabled, setDisabled] = useState(false);
+  const [submissions, setSubmissions] = useState(0);
+  return <form className="space-y-4" onSubmit={(event) => {
+    event.preventDefault(); setSubmissions((count) => count + 1);
+  }}>
+    <SecretInput aria-label={t("settings.byok.apiKey", { ns: "common" })} value={value} disabled={disabled}
+      onChange={(event) => setValue(event.target.value)} visible={visible}
+      onToggle={() => setVisible((current) => !current)}
+      toggleLabel={t(visible ? "settings.byok.hideApiKey" : "settings.byok.showApiKey", { ns: "common" })}
+      className="pe-11" />
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={disabled} onChange={(event) => setDisabled(event.target.checked)} />
+      {t("settings.values.disabled", { ns: "common" })}
+    </label>
+    <Button type="submit" disabled={disabled}>{t("settings.actions.save", { ns: "common" })}</Button>
+    <p role="status" className="text-sm text-muted-foreground">{t("controls.secretInput.submissions", { count: submissions })}</p>
+  </form>;
 }
 
 function Textareas() {
@@ -345,6 +369,9 @@ export const foundationExamples: ComponentExample[] = [
   { title: "controls.input.title", files: ["input", "search"], Preview: Inputs,
     description: "controls.input.description", options: "controls.input.options",
     code: '<Input aria-label="Project name" value={name} onChange={event => setName(event.target.value)} />\n<IconSearchField type="search" placeholder="Search projects" />' },
+  { title: "controls.secretInput.title", files: ["secret-input"], Preview: SecretInputs,
+    description: "controls.secretInput.description", options: "controls.secretInput.options",
+    code: '<SecretInput value={draft} onChange={event => setDraft(event.target.value)} visible={visible} onToggle={toggle} toggleLabel={label} className="pe-11" />' },
   { title: "controls.textarea.title", files: ["textarea"], Preview: Textareas,
     description: "controls.textarea.description", options: "controls.textarea.options", code: '<Textarea aria-label="Notes" value={notes} onChange={event => setNotes(event.target.value)} />' },
   { title: "controls.toggle.title", files: ["toggle-button"], Preview: Switches,

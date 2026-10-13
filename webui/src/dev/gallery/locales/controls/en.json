@@ -30,6 +30,17 @@
     "required": "Enter a project name.",
     "disabledName": "Disabled name"
   },
+  "secretInput": {
+    "title": "Secret input",
+    "description": "Show or hide a secret without submitting the form.",
+    "options": "The caller controls value and visible. Set showToggle to false to hide the button.",
+    "submissions": "Submissions: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Saved key",
+    "description": "Display a masked hint and an edit button.",
+    "options": "hint is display-only. onEdit opens an empty input for the replacement."
+  },
   "textarea": {
     "title": "Multiline inputs",
     "description": "Multiline text using the shared focus treatment.",

@@ -30,6 +30,17 @@
     "required": "Ange ett projektnamn.",
     "disabledName": "Inaktiverat namn"
   },
+  "secretInput": {
+    "title": "Nyckelfält",
+    "description": "Visa eller dölj nyckeln utan att skicka formuläret.",
+    "options": "Anroparen styr value och visible. Ange false för showToggle för att dölja knappen.",
+    "submissions": "Antal inskickade formulär: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Sparad nyckel",
+    "description": "Visar en maskerad nyckel och en redigeringsknapp.",
+    "options": "hint är endast för visning. onEdit öppnar ett tomt fält för den nya nyckeln."
+  },
   "textarea": {
     "title": "Flerradiga textfält",
     "description": "Flerradig text med den delade fokushanteringen.",

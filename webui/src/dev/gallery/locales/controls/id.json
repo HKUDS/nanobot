@@ -30,6 +30,17 @@
     "required": "Masukkan nama proyek.",
     "disabledName": "Kolom nama yang dinonaktifkan"
   },
+  "secretInput": {
+    "title": "Input kunci",
+    "description": "Tampilkan atau sembunyikan kunci tanpa mengirim formulir.",
+    "options": "Pemanggil mengontrol value dan visible. Atur showToggle ke false untuk menyembunyikan tombol.",
+    "submissions": "Jumlah pengiriman: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Kunci tersimpan",
+    "description": "Menampilkan kunci tersamarkan dan tombol edit.",
+    "options": "hint hanya untuk tampilan. onEdit membuka kolom kosong untuk kunci baru."
+  },
   "textarea": {
     "title": "Masukan multibaris",
     "description": "Teks multibaris dengan gaya fokus bersama.",

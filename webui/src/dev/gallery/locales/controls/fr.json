@@ -30,6 +30,17 @@
     "required": "Saisissez un nom de projet.",
     "disabledName": "Champ de nom désactivé"
   },
+  "secretInput": {
+    "title": "Saisie de clé",
+    "description": "Affichez ou masquez la clé sans envoyer le formulaire.",
+    "options": "Le composant parent contrôle value et visible. Définissez showToggle sur false pour masquer le bouton.",
+    "submissions": "Envois : {{count}}"
+  },
+  "savedSecret": {
+    "title": "Clé enregistrée",
+    "description": "Affiche la clé masquée et un bouton de modification.",
+    "options": "hint est en lecture seule. onEdit ouvre un champ vide pour la nouvelle clé."
+  },
   "textarea": {
     "title": "Saisie multiligne",
     "description": "Texte multiligne avec le style de focus partagé.",

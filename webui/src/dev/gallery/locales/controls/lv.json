@@ -30,6 +30,17 @@
     "required": "Ievadiet projekta nosaukumu.",
     "disabledName": "Atspējots nosaukums"
   },
+  "secretInput": {
+    "title": "Atslēgas ievade",
+    "description": "Rādiet vai paslēpiet atslēgu, nenosūtot veidlapu.",
+    "options": "Izsaucējs kontrolē value un visible. Lai paslēptu pogu, iestatiet showToggle vērtību false.",
+    "submissions": "Iesniegumu skaits: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Saglabātā atslēga",
+    "description": "Rāda maskētu atslēgu un rediģēšanas pogu.",
+    "options": "hint paredzēts tikai rādīšanai. onEdit atver tukšu lauku jaunajai atslēgai."
+  },
   "textarea": {
     "title": "Vairākrindu ievades lauki",
     "description": "Vairākrindu teksts ar kopīgo fokusa noformējumu.",

@@ -19,6 +19,8 @@ import { ProviderSearchList } from "@/components/settings/models/ProviderSearchL
 import { ReasoningEffortPicker } from "@/components/settings/models/ReasoningEffortPicker";
 import { OverviewSettings } from "@/components/settings/overview/OverviewSettings";
 import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
+import { SavedSecret } from "@/components/settings/SavedSecret";
+import { SecretInput } from "@/components/ui/secret-input";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { ModelIdPicker, ProviderPicker, ProviderPickerIcon } from "@/components/settings/shared/ModelControls";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
@@ -440,8 +442,30 @@ function AutomationCalendarPreview() {
     }} /><p role="status" className="mt-4 text-xs text-muted-foreground">{selected ? t("controls.automationCalendar.selected", { name: selected }) : t("controls.automationCalendar.hint")}</p></>;
 }
 
+function SavedSecrets() {
+  const { t } = useGalleryTranslation();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [visible, setVisible] = useState(false);
+  return <div className="space-y-4">
+    {editing ? <SecretInput aria-label={t("settings.byok.apiKey", { ns: "common" })} value={draft}
+      onChange={(event) => setDraft(event.target.value)} visible={visible}
+      onToggle={() => setVisible((current) => !current)}
+      toggleLabel={t(visible ? "settings.byok.hideApiKey" : "settings.byok.showApiKey", { ns: "common" })}
+      placeholder={t("settings.byok.apiKeyConfiguredPlaceholder", { ns: "common" })} className="h-9 pe-11" />
+      : <SavedSecret hint="••••example" editLabel={t("settings.actions.edit", { ns: "common" })} onEdit={() => setEditing(true)} />}
+    <Button type="button" variant="outline" onClick={() => {
+      setDraft(""); setVisible(false); setEditing(false);
+    }}>{t("controls.common.reset")}</Button>
+    <SavedSecret hint="••••disabled" editLabel={t("settings.values.disabled", { ns: "common" })} onEdit={() => {}} disabled />
+  </div>;
+}
+
 const components = "webui/src/components/settings/";
 export const settingsExamples: ComponentExample[] = [
+  { title: "controls.savedSecret.title", files: ["SavedSecret"], Preview: SavedSecrets,
+    description: "controls.savedSecret.description", options: "controls.savedSecret.options",
+    code: '<SavedSecret hint="••••example" editLabel={label} onEdit={startEditing} />' },
   { title: "controls.modelPickers.title", files: ["shared/ModelControls", "models/ReasoningEffortPicker"], Preview: ModelPickerPreview,
     description: "controls.modelPickers.description",
     options: "controls.modelPickers.options",

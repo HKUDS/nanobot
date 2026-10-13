@@ -30,6 +30,17 @@
     "required": "Digite um nome de projeto.",
     "disabledName": "Campo de nome desativado"
   },
+  "secretInput": {
+    "title": "Entrada de chave",
+    "description": "Mostre ou oculte a chave sem enviar o formulário.",
+    "options": "O componente pai controla value e visible. Defina showToggle como false para ocultar o botão.",
+    "submissions": "Envios: {{count}}"
+  },
+  "savedSecret": {
+    "title": "Chave salva",
+    "description": "Exibe a chave mascarada e um botão de edição.",
+    "options": "hint é apenas para exibição. onEdit abre um campo vazio para a nova chave."
+  },
   "textarea": {
     "title": "Entrada de várias linhas",
     "description": "Texto de várias linhas com o estilo de foco compartilhado.",

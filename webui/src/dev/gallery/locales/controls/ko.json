@@ -30,6 +30,17 @@
     "required": "프로젝트 이름을 입력하세요.",
     "disabledName": "비활성화된 이름 필드"
   },
+  "secretInput": {
+    "title": "키 입력",
+    "description": "양식을 제출하지 않고 키를 표시하거나 숨깁니다.",
+    "options": "호출자가 value와 visible을 제어합니다. showToggle을 false로 설정하면 버튼이 숨겨집니다.",
+    "submissions": "제출 횟수: {{count}}"
+  },
+  "savedSecret": {
+    "title": "저장된 키",
+    "description": "마스킹된 키와 편집 버튼을 표시합니다.",
+    "options": "hint는 표시 전용입니다. onEdit은 새 키를 입력할 빈 필드를 엽니다."
+  },
   "textarea": {
     "title": "여러 줄 입력",
     "description": "공통 포커스 스타일을 사용하는 여러 줄 텍스트입니다.",
