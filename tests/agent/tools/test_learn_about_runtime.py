@@ -1,9 +1,10 @@
+import json
 from dataclasses import replace
 
 import pytest
 
 from nanobot.agent.tools.context import RequestContext, request_context
-from nanobot.config.schema import ToolsConfig
+from nanobot.config.schema import ModelPresetConfig, ToolsConfig
 
 
 @pytest.mark.asyncio
@@ -41,3 +42,34 @@ async def test_dot_paths_are_confined_to_public_snapshot(loop_factory):
     for key in ("web_config.search.api_key", "__class__", "provider", "scratchpad", "sessions", "subagents"):
         result = await loop.tools.execute("learn_about_runtime", {"key": key})
         assert result.is_error and "do-not-expose" not in result
+
+
+@pytest.mark.asyncio
+async def test_inspect_model_preset_catalog_includes_usage_descriptions(loop_factory):
+    presets = {
+        f"coding.{index}": ModelPresetConfig(
+            model=f"model-{index}", description=f"用途 {index}\nCode review",
+        )
+        for index in range(16)
+    }
+    presets["legacy"] = ModelPresetConfig(model="legacy-model")
+    loop = loop_factory(model_presets=presets)
+    result = await loop.tools.execute("learn_about_runtime", {"key": "model_presets"})
+
+    catalog = json.loads(result.removeprefix("model_presets: "))
+    assert list(catalog) == list(presets)
+    for name, preset in presets.items():
+        assert catalog[name]["description"] == preset.description
+        assert catalog[name]["model"] == preset.model
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field, value", [("model", "fast-model"), ("description", "Everyday coding")])
+async def test_inspect_read_only_model_preset_dotpath(loop_factory, field, value):
+    loop = loop_factory(model_presets={
+        "fast": ModelPresetConfig(model="fast-model", description="Everyday coding"),
+    })
+    key = f"model_presets.fast.{field}"
+    result = await loop.tools.execute("learn_about_runtime", {"key": key})
+
+    assert result == f"{key}: {value!r}"

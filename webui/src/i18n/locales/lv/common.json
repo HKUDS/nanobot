@@ -803,6 +803,8 @@
       "newPresetHelp": "Saglabājiet modeli un iestatījumus atkārtotai izmantošanai.",
       "presets": "Modeļu sagataves",
       "presetName": "Sagataves nosaukums",
+      "presetDescription": "Apraksts",
+      "presetDescriptionHelp": "Neobligātas piezīmes par to, kad izmantot šo sagatavi.",
       "presetNameHelp": "Nosaukumiem jābūt unikāliem; tos izmanto arī komanda /model.",
       "presetNameDuplicate": "Sagatave ar šādu nosaukumu jau pastāv.",
       "presetNamePlaceholder": "piem., Ātra rakstīšana",
