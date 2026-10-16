@@ -873,6 +873,7 @@ export interface SettingsPayload extends RestartState {
     name: string;
     /** @deprecated Compatibility alias. New clients must use `name`. */
     label?: string;
+    description?: string;
     active: boolean;
     is_default: boolean;
     model: string;
@@ -1472,6 +1473,7 @@ export interface ModelGenerationSettings {
 
 export interface ModelConfigurationCreate extends ModelGenerationSettings {
   name: string;
+  description?: string;
   provider: string;
   model: string;
 }
@@ -1479,6 +1481,7 @@ export interface ModelConfigurationCreate extends ModelGenerationSettings {
 export interface ModelConfigurationUpdate extends ModelGenerationSettings {
   name: string;
   newName?: string;
+  description?: string;
   provider?: string;
   model?: string;
 }

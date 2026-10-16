@@ -47,6 +47,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { CodexFastMode, ModelAPIConfig, SettingsPayload } from "@/lib/types";
 import { ProviderParameterFields, type RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
@@ -56,6 +57,7 @@ export interface AgentSettingsDraft {
   model: string;
   provider: string;
   modelPreset: string;
+  description: string;
   maxTokens: number;
   contextWindowTokens: number;
   temperature: number;
@@ -101,6 +103,7 @@ export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
   model: "",
   provider: "",
   modelPreset: "",
+  description: "",
   maxTokens: 8192,
   contextWindowTokens: 200_000,
   temperature: 0.1,
@@ -127,6 +130,7 @@ export function agentDraftFromPayload(
     model: activePreset?.model ?? payload.agent.model,
     provider: activePreset?.provider ?? payload.agent.provider ?? payload.agent.resolved_provider ?? "",
     modelPreset: activePresetName,
+    description: activePreset?.description ?? "",
     maxTokens: activePreset?.max_tokens ?? payload.agent.max_tokens,
     contextWindowTokens: normalizeContextWindowTokens(
       activePreset?.context_window_tokens ?? payload.agent.context_window_tokens,
@@ -427,6 +431,7 @@ export function ModelsSettings({
     setForm((prev) => ({
       ...prev,
       modelPreset: preset.name,
+      description: preset.description ?? "",
       model: preset.model,
       provider: preset.provider,
       maxTokens: preset.max_tokens,
@@ -527,6 +532,22 @@ export function ModelsSettings({
             </p>
           ) : null}
         </div>
+      </SettingsRow>
+      <SettingsRow
+        title={t("settings.models.presetDescription")}
+        description={t("settings.models.presetDescriptionHelp")}
+      >
+        <Textarea
+          aria-label={t("settings.models.presetDescription")}
+          aria-describedby="model-preset-description-help"
+          value={form.description}
+          rows={2}
+          onChange={(event) => setForm((prev) => ({ ...prev, description: event.target.value }))}
+          className="text-[13px]"
+        />
+        <span id="model-preset-description-help" className="sr-only">
+          {t("settings.models.presetDescriptionHelp")}
+        </span>
       </SettingsRow>
       <SettingsRow title={t("settings.rows.provider")}>
         <ProviderPicker
@@ -928,6 +949,11 @@ export function ModelsSettings({
                                   </span>
                                 ) : null}
                               </span>
+                              {preset?.description?.trim() ? (
+                                <span className="mt-1 block min-w-0 truncate text-[12px] text-muted-foreground">
+                                  {preset.description}
+                                </span>
+                              ) : null}
                               {preset ? (
                                 <span className={cn("mt-1 flex min-w-0 items-baseline gap-2 text-muted-foreground", primary ? "text-[13px] leading-5" : "text-[12px]")}>
                                   <span className="min-w-0 truncate">{preset.model}</span>

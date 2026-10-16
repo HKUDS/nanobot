@@ -168,7 +168,7 @@ export function useModelSettingsActions({
   // A display-only snapshot of the submitted fields, not a settings payload:
   // provider credentials, request overrides and runtime facts stay with their owners.
   const previewPreset = (previousName: string | null) => state.setPresetPreview({ previousName, preset: {
-    name: form.modelPreset.trim(), provider: form.provider, model: form.model,
+    name: form.modelPreset.trim(), description: form.description, provider: form.provider, model: form.model,
     context_window_tokens: form.contextWindowTokens, max_tokens: form.maxTokens,
     temperature: form.temperature, reasoning_effort: form.reasoningEffort || null,
     is_default: false, active: false,
@@ -213,6 +213,7 @@ export function useModelSettingsActions({
       try {
         const result = await createModelConfiguration(client, {
           name,
+          description: form.description,
           provider,
           model,
           maxTokens: form.maxTokens,
@@ -288,6 +289,7 @@ export function useModelSettingsActions({
       const result = await updateModelConfiguration(client, {
         name: selectedPreset.name,
         newName: nameChanged ? nextName : undefined,
+        description: form.description !== (selectedPreset.description ?? "") ? form.description : undefined,
         model: form.model !== selectedPreset.model ? form.model : undefined,
         provider: form.provider !== selectedPreset.provider ? form.provider : undefined,
         maxTokens:
@@ -368,6 +370,7 @@ export function useModelSettingsActions({
     setForm((prev) => ({
       ...prev,
       modelPreset: "",
+      description: "",
       provider,
       model: "",
       supportsImages: true,

@@ -45,6 +45,7 @@ def test_resolve_preset_defaults_legacy_and_named() -> None:
     assert resolved_legacy.context_window_tokens == 128_000
     assert resolved_legacy.temperature == 0.2
     assert resolved_legacy.reasoning_effort == "low"
+    assert resolved_legacy.description == ""
 
     # Active named preset resolves all preset fields.
     active = Config.model_validate({
@@ -113,13 +114,18 @@ def test_model_presets_serialization_and_validation() -> None:
 
     snake = Config.model_validate({
         "model_presets": {
-            "fast": {"model": "openai/gpt-4.1", "provider": "openai"},
+            "fast": {
+                "model": "openai/gpt-4.1",
+                "provider": "openai",
+                "description": "Everyday coding and tests",
+            },
         },
     })
     dumped = snake.model_dump(mode="json", by_alias=True)
     assert "modelPresets" in dumped
     assert "model_presets" not in dumped
     assert dumped["modelPresets"]["fast"]["model"] == "openai/gpt-4.1"
+    assert dumped["modelPresets"]["fast"]["description"] == "Everyday coding and tests"
 
     # Earlier-release preset names remain loadable.
     for model_presets in (

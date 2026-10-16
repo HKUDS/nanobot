@@ -822,6 +822,8 @@
       "newPresetHelp": "שמירת מודל והגדרות לשימוש חוזר.",
       "presets": "תצורות מודלים",
       "presetName": "שם התצורה",
+      "presetDescription": "תיאור",
+      "presetDescriptionHelp": "הערות אופציונליות לגבי מתי להשתמש בתצורה זו.",
       "presetNameHelp": "בחרו שם ייחודי. הפקודה ‎/model‎ משתמשת בשם הזה.",
       "presetNameDuplicate": "כבר קיימת תצורה בשם הזה.",
       "presetNamePlaceholder": "לדוגמה, כתיבה מהירה",
