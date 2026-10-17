@@ -300,7 +300,7 @@ def test_qq_credentials_serialization_and_login_save(
 
     from nanobot.channels.qq import runtime
     from nanobot.config import loader
-    from nanobot.webui import settings_api
+    from nanobot.webui import settings_api, settings_services
     from nanobot.webui.settings_services import WebUISettingsServices
 
     with monkeypatch.context() as mp:
@@ -311,7 +311,7 @@ def test_qq_credentials_serialization_and_login_save(
         settings_saved = threading.Event()
         qq_started = threading.Event()
         errors: list[BaseException] = []
-        original_settings_load = settings_api._load_settings_config
+        original_settings_load = settings_services.load_config
         original_load = loader.load_config
         original_acquire = FileLock.acquire
 
@@ -334,14 +334,13 @@ def test_qq_credentials_serialization_and_login_save(
                 qq_started.set()
             return original_acquire(lock, *args, **kwargs)
 
-        mp.setattr(settings_api, "_load_settings_config", settings_load)
+        mp.setattr(settings_services, "load_config", settings_load)
         mp.setattr(loader, "load_config", qq_load)
         mp.setattr(FileLock, "acquire", acquire)
 
         def save_settings() -> None:
             try:
-                settings.mutate(
-                    settings_api.update_runtime_config_settings,
+                settings_api.SettingsOperations(settings.config).update_runtime_config(
                     {"tools.restrict_to_workspace": True},
                     local_browser=True,
                 )

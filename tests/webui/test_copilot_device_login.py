@@ -37,7 +37,7 @@ def test_copilot_prompt_poll_and_owned_cancellation(monkeypatch):
     assert payload["user_code"] == "ABCD-EFGH"
     assert payload["completion_input"] == "device_code"
     query = {"provider": ["github_copilot"], "flow_id": [payload["flow_id"]]}
-    kwargs = dict(oauth_flows=registry, config_path=None, settings_payload=lambda **_: {})
+    kwargs = dict(oauth_flows=registry, read_settings=lambda: {})
     try:
         assert complete_oauth_provider(query, **kwargs)["status"] == "pending"
         with pytest.raises(ValueError, match="expired"):
@@ -78,7 +78,7 @@ def test_cancels_copilot_login_while_device_prompt_is_loading(monkeypatch, tmp_p
         try:
             assert entered.wait(2)
             if action == "logout":
-                logout_oauth_provider(query, **kwargs, settings_payload=lambda **_: {})
+                logout_oauth_provider(query, oauth_flows=registry, read_settings=lambda: {})
             else:
                 replacement = login_oauth_provider(Config(), query, **kwargs)
                 assert registry.get("github_copilot", replacement["flow_id"]) is not None

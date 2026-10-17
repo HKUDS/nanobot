@@ -1358,12 +1358,12 @@ async def test_webui_skills_read_management_and_marketplace_routes(
     c_skill.mkdir(parents=True)
     (c_skill / "SKILL.md").write_text("---\nname: custom-skill\ndescription: Custom skill.\n---\n", encoding="utf-8")
 
-    def set_enabled(workspace: Path, name: str, *, enabled: bool, disabled_skills: set[str], config_path: Path | None = None) -> dict[str, Any]:
+    def set_enabled(_store, workspace: Path, name: str, *, enabled: bool, disabled_skills: set[str]) -> dict[str, Any]:
         assert (workspace, name, enabled) == (d2, "custom-skill", False)
         disabled_skills.add(name)
         return {"name": name, "enabled": enabled, "deleted": False}
 
-    def delete_skill(workspace: Path, name: str, *, disabled_skills: set[str], config_path: Path | None = None) -> dict[str, Any]:
+    def delete_skill(_store, workspace: Path, name: str, *, disabled_skills: set[str]) -> dict[str, Any]:
         assert (workspace, name) == (d2, "custom-skill")
         disabled_skills.discard(name)
         for child in c_skill.iterdir():
@@ -1372,8 +1372,8 @@ async def test_webui_skills_read_management_and_marketplace_routes(
         return {"name": name, "enabled": False, "deleted": True}
 
     with monkeypatch.context() as mp:
-        mp.setattr("nanobot.webui.ws_http.set_webui_skill_enabled", set_enabled)
-        mp.setattr("nanobot.webui.ws_http.delete_webui_skill", delete_skill)
+        mp.setattr("nanobot.webui.ws_http.set_skill_enabled", set_enabled)
+        mp.setattr("nanobot.webui.ws_http.delete_skill", delete_skill)
         ch2 = _ch(bus, session_manager=_seed_session(d2), workspace_path=d2, port=_free_port())
         t2 = asyncio.create_task(ch2.start())
         try:
@@ -1552,7 +1552,7 @@ async def test_webui_skill_install_concurrency_and_remote_policies(
     policy_mock.tools.webui_allow_remote_package_install = True
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.config.loader.load_config", lambda: policy_mock)
-        mp.setattr("nanobot.webui.ws_http.delete_webui_skill", delete_mock)
+        mp.setattr("nanobot.webui.ws_http.delete_skill", delete_mock)
         ch2 = _ch(bus, session_manager=_seed_session(d2), workspace_path=d2, port=_free_port())
         r_del = await _webui_mutate(ch2, "skill.delete", {"name": "custom-skill"}, connection=_REMOTE)
         assert r_del.status_code == 403 and "remote skill deletion is disabled" in r_del.message
@@ -1739,8 +1739,11 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
             "last_action": {"ok": True, "message": f"{action}:{params.values.get('name', 'config')}"},
         }
 
-    monkeypatch.setattr("nanobot.webui.mcp_presets_api.mcp_presets_action", _mcp_preset_action)
-    monkeypatch.setattr("nanobot.webui.mcp_presets_api.custom_mcp_action", _custom_action)
+    def update_mcp_settings(_store, action: str, params: MutationParams) -> dict[str, Any]:
+        mutate = _custom_action if action in {"custom", "import", "tools"} else _mcp_preset_action
+        return mutate(action, params)
+
+    monkeypatch.setattr("nanobot.webui.mcp_presets_api.update_mcp_settings", update_mcp_settings)
 
     async def _hot_reload():
         return {"ok": True, "message": "MCP config reloaded.", "requires_restart": False}
@@ -1866,7 +1869,7 @@ async def test_nanobot_feature_routes_enable_disable_failure_and_hot_reload(
         d4.mkdir()
         runtime_calls: list[tuple[str, str, str | None]] = []
 
-        def features_payload(**_kwargs: Any) -> dict[str, Any]:
+        def features_payload(_self) -> dict[str, Any]:
             return {
                 "features": [{
                     "name": n, "type": "channel", "enabled": False, "installed": True,
@@ -1875,17 +1878,17 @@ async def test_nanobot_feature_routes_enable_disable_failure_and_hot_reload(
                 "enabled_count": 0,
             }
 
-        def feature_action(action: str, params: MutationParams, *, allow_install: bool, config_path: Path, _in=installed_now) -> dict[str, Any]:
+        def feature_action(_self, action: str, params: MutationParams, *, allow_install: bool, _in=installed_now) -> dict[str, Any]:
             assert action == "enable" and params.values == {"name": "whatsapp", "install_only": True} and allow_install is True
-            return {**features_payload(), "requires_restart": _in}
+            return {**features_payload(_self), "requires_restart": _in}
 
         async def ch_action(action: str, name: str, instance_id: str | None) -> dict[str, Any]:
             runtime_calls.append((action, name, instance_id))
             return {"handled": True, "ok": True, "requires_restart": False}
 
         with monkeypatch.context() as mp:
-            mp.setattr("nanobot.webui.settings_routes.nanobot_features_payload", features_payload)
-            mp.setattr("nanobot.webui.settings_routes.nanobot_features_action", feature_action)
+            mp.setattr("nanobot.webui.settings_api.SettingsOperations.features_payload", features_payload)
+            mp.setattr("nanobot.webui.settings_api.SettingsOperations.feature_action", feature_action)
             ch4 = _ch(bus, session_manager=_seed_session(d4), port=_free_port(), channel_feature_action=ch_action)
             r4 = await _webui_mutate(ch4, "settings.feature.enable", {"name": "whatsapp", "install_only": True})
             assert r4.status_code == 200 and runtime_calls == []
@@ -2079,7 +2082,7 @@ async def test_channel_connect_and_configure_routes(
         mp.setattr(feishu_module, "fetch_feishu_app_identity", lambda app_id, app_secret, domain: {
             "displayName": "Voraflare Bot", "avatarUrl": "https://example.com/feishu.png", "identityFetchedAt": "2026-07-06T00:00:00Z",
         })
-        mp.setattr("nanobot.webui.settings_routes.nanobot_features_action", lambda _a, _q, *, allow_install=True, config_path=None: {
+        mp.setattr("nanobot.webui.settings_api.SettingsOperations.feature_action", lambda _self, _a, _q, *, allow_install=True: {
             "features": [{"name": "feishu", "display_name": "Feishu", "type": "channel", "enabled": True, "installed": True,
                           "ready": True, "status": "enabled", "install_supported": True, "requires_restart": True}],
             "enabled_count": 1, "requires_restart": True,
@@ -2143,7 +2146,7 @@ async def test_channel_connect_and_configure_routes(
     with monkeypatch.context() as mp:
         mp.setattr(loader, "_current_config_path", cfg_disc)
 
-        def fake_disc_action(action: str, query: dict[str, list[str]], *, allow_install: bool = True, config_path: Path | None = None) -> dict[str, Any]:
+        def fake_disc_action(_self, action: str, query: dict[str, list[str]], *, allow_install: bool = True) -> dict[str, Any]:
             assert action == "enable" and query == {"name": ["discord"], "instance_id": ["default"]}
             cfg = loader.load_config()
             sec = dict(getattr(cfg.channels, "discord", {}) or {})
@@ -2157,7 +2160,7 @@ async def test_channel_connect_and_configure_routes(
                 "last_action": {"ok": True, "message": "Enabled channel 'discord'", "enabled": True},
             }
 
-        mp.setattr("nanobot.webui.settings_routes.nanobot_features_action", fake_disc_action)
+        mp.setattr("nanobot.webui.settings_api.SettingsOperations.feature_action", fake_disc_action)
         d_calls: list[tuple[str, str, str]] = []
 
         async def disc_hot(action: str, name: str, instance_id: str) -> dict[str, Any]:

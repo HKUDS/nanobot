@@ -8,7 +8,7 @@ import pytest
 
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config
-from nanobot.webui.settings_api import update_runtime_config_settings
+from nanobot.webui.settings_api import SettingsOperations, update_runtime_config_settings
 from nanobot.webui.settings_contracts import WebUISettingsError
 from nanobot.webui.settings_runtime import (
     runtime_config_payload,
@@ -272,7 +272,7 @@ def test_idle_compaction_roundtrip_and_legacy_migration(tmp_path):
     assert runtime_config_payload(config)[key] == 15
 
     for minutes in (0, 720, 721, 37, 15):
-        payload = services.mutate(update_runtime_config_settings, {key: minutes})
+        payload = SettingsOperations(services.config).update_runtime_config({key: minutes})
         assert payload["runtime_config"][key] == minutes
         assert payload["requires_restart"] is True
         saved = load_config(roundtrip_path)
@@ -284,7 +284,7 @@ def test_idle_compaction_roundtrip_and_legacy_migration(tmp_path):
         assert "sessionTtlMinutes" not in defaults
         assert "session_ttl_minutes" not in defaults
 
-        unchanged = services.mutate(update_runtime_config_settings, {key: minutes})
+        unchanged = SettingsOperations(services.config).update_runtime_config({key: minutes})
         assert unchanged["runtime_config"][key] == minutes
         assert unchanged["requires_restart"] is False
 

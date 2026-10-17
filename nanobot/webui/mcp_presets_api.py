@@ -9,9 +9,10 @@ import shutil
 import urllib.parse
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Mapping, cast
+from typing import Any, Literal, Mapping, cast
 
 from loguru import logger
 
@@ -26,7 +27,7 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.apps.cli import CliAppManager
 from nanobot.apps.protocol import app_manifest, compact_dict
 from nanobot.config.errors import ConfigLoadError
-from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
+from nanobot.config.loader import get_config_path, load_config, resolve_config_env_vars
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_runtime_subdir
 from nanobot.config.schema import Config, MCPServerConfig
@@ -35,9 +36,7 @@ from nanobot.webui.mcp_presets import MCP_PRESETS, McpPreset, McpPresetField
 from nanobot.webui.mentions import MENTION_NAME, mention_rows
 from nanobot.webui.settings_contracts import MutationParams, QueryParams, parameter_value
 from nanobot.webui.settings_contracts import query_first as _query_first
-
-if TYPE_CHECKING:
-    from nanobot.webui.settings_services import WebUISettingsConfig
+from nanobot.webui.settings_services import WebUISettingsConfig
 
 _MCP_PRESET_NAME_RE = MENTION_NAME
 _SECRET_QUERY_RE = re.compile(
@@ -564,6 +563,20 @@ def mcp_presets_payload(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     config = load_config(config_path) if config_path is not None else load_config()
+    return _mcp_presets_payload(
+        config, last_action=last_action, tool_preview=tool_preview, tool_descriptions=tool_descriptions,
+        runtime_snapshot=runtime_snapshot,
+    )
+
+
+def _mcp_presets_payload(
+    config: Config,
+    *,
+    last_action: dict[str, Any] | None = None,
+    tool_preview: Mapping[str, list[str]] | None = None,
+    tool_descriptions: Mapping[str, Mapping[str, str]] | None = None,
+    runtime_snapshot: MCPRuntimeSnapshot | None = None,
+) -> dict[str, Any]:
     known = _known_preset_names()
     preset_rows = [
         _preset_payload(preset, config.tools.mcp_servers)
@@ -1166,56 +1179,108 @@ def _oauth_credentials_replaced(
     )
 
 
-def custom_mcp_action(
-    action: str,
-    query: QueryParams,
-    *,
-    config_path: Path | None = None,
-) -> dict[str, Any]:
-    config = load_config(config_path) if config_path is not None else load_config()
+@dataclass(frozen=True)
+class _McpMutation:
+    config: Config
+    last_action: dict[str, Any]
+    credentials: tuple[str, ...] = ()
+    removed: tuple[str, MCPServerConfig] | None = None
+
+
+def _mutate_mcp(config: Config, action: str, query: QueryParams) -> _McpMutation:
+    if action == "custom":
+        name, cfg = _custom_server_from_query(query)
+        _validate_proxy(cfg, config.network)
+        credentials = (name,) if _oauth_credentials_replaced(config.tools.mcp_servers.get(name), cfg) else ()
+        config.tools.mcp_servers[name] = cfg
+        return _McpMutation(config, _server_action_message(action, name), credentials)
+    if action == "import":
+        servers = _import_mcp_servers(parameter_value(query, "config"))
+        for cfg in servers.values():
+            _validate_proxy(cfg, config.network)
+        credentials = tuple(
+            name for name, cfg in servers.items()
+            if _oauth_credentials_replaced(config.tools.mcp_servers.get(name), cfg)
+        )
+        config.tools.mcp_servers.update(servers)
+        return _McpMutation(config, {"ok": True, "message": f"Imported {len(servers)} MCP server(s)."}, credentials)
+    name = (_query_first(query, "name") or "").strip()
+    if not name:
+        raise McpPresetError("missing MCP preset name")
     if action == "tools":
-        name = _validated_server_name((_query_first(query, "name") or "").strip())
+        name = _validated_server_name(name)
         cfg = config.tools.mcp_servers.get(name)
         if cfg is None:
             raise McpPresetError("unknown MCP server", status=404)
         cfg.enabled_tools = _parse_enabled_tools(parameter_value(query, "enabled_tools"))
-        config.tools.mcp_servers[name] = cfg
-        save_config(config, config_path)
-        return _restart_required_payload(config_path, _server_action_message(action, name))
-
-    if action == "custom":
-        name, cfg = _custom_server_from_query(query)
-        servers = {name: cfg}
-        last_action = _server_action_message(action, name)
-    elif action == "import":
-        servers = _import_mcp_servers(parameter_value(query, "config"))
-        last_action = {"ok": True, "message": f"Imported {len(servers)} MCP server(s)."}
-    else:
-        raise McpPresetError(f"unknown MCP action '{action}'", status=404)
-
-    for cfg in servers.values():
+        return _McpMutation(config, _server_action_message(action, name))
+    preset = _preset_by_name_optional(name)
+    existing = config.tools.mcp_servers.get(name)
+    if action == "enable":
+        if preset is None:
+            raise McpPresetError("unknown MCP preset", status=404)
+        cfg = _materialize_server(preset, query, existing)
         _validate_proxy(cfg, config.network)
-    delete_credentials = [
-        name for name, cfg in servers.items()
-        if _oauth_credentials_replaced(config.tools.mcp_servers.get(name), cfg)
-    ]
-    config.tools.mcp_servers.update(servers)
-    save_config(config, config_path)
-    if delete_credentials:
-        from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
+        config.tools.mcp_servers[preset.name] = cfg
+        return _McpMutation(config, _action_message(action, preset))
+    if action == "sign_out":
+        if existing is None:
+            raise McpPresetError("unknown MCP server", status=404)
+        if existing.auth != "oauth":
+            raise McpPresetError("MCP server is not configured for OAuth", status=409)
+        return _McpMutation(config, _server_action_message(action, name), (name,))
+    if action == "remove":
+        if preset is None and existing is None:
+            raise McpPresetError("unknown MCP server", status=404)
+        config.tools.mcp_servers.pop(name, None)
+        message = _action_message(action, preset) if preset is not None else _server_action_message(action, name)
+        return _McpMutation(
+            config, message,
+            (name,) if existing is not None else (),
+            (name, existing) if existing is not None else None,
+        )
+    if action == "test":
+        raise McpPresetError("MCP preset test must run through the async test action", status=500)
+    raise McpPresetError(f"unknown MCP preset action '{action}'", status=404)
 
-        for name in delete_credentials:
-            delete_mcp_oauth_credentials(name)
-    return _restart_required_payload(config_path, last_action)
+
+def update_mcp_settings(store: WebUISettingsConfig, action: str, query: QueryParams) -> dict[str, Any]:
+    def cleanup(result: _McpMutation) -> None:
+        if result.credentials:
+            from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
+
+            for name in result.credentials:
+                delete_mcp_oauth_credentials(name)
+        if result.removed is not None:
+            name, previous = result.removed
+            try:
+                if _remove_managed_stdio_cwd(name, previous):
+                    result.last_action["message"] = f"{result.last_action['message']} Removed managed runtime files."
+                    result.last_action["managed_paths_removed"] = [f"runtime:mcp/{name}"]
+                    result.last_action["verification"] = ["config_absent", "managed_paths_absent"]
+            except OSError as exc:
+                result.last_action["ok"] = False
+                result.last_action["message"] = (
+                    f"{result.last_action['message']} Could not remove managed runtime files: {exc}"
+                )
+                result.last_action["verification_failed"] = ["managed_paths_absent"]
+
+    result = store.update(lambda config: _mutate_mcp(config, action, query), on_commit=cleanup)
+    payload = _mcp_presets_payload(result.config, last_action=result.last_action)
+    payload["requires_restart"] = True
+    return payload
 
 
-def ensure_mcp_oauth_server(
-    query: QueryParams,
-    *,
-    config_path: Path | None = None,
-) -> tuple[str, MCPServerConfig, NetworkConfig]:
+def custom_mcp_action(
+    action: str, query: QueryParams, *, config_path: Path | None = None,
+) -> dict[str, Any]:
+    if action not in _CUSTOM_ACTIONS:
+        raise McpPresetError(f"unknown MCP action '{action}'", status=404)
+    return update_mcp_settings(WebUISettingsConfig(config_path or get_config_path()), action, query)
+
+
+def materialize_mcp_oauth_server(config: Config, query: QueryParams) -> tuple[str, MCPServerConfig, NetworkConfig]:
     name = _validated_server_name((_query_first(query, "name") or "").strip())
-    config = load_config(config_path) if config_path is not None else load_config()
     cfg = config.tools.mcp_servers.get(name)
     preset = _preset_by_name_optional(name)
     fields_provided = preset is not None and any(
@@ -1233,8 +1298,15 @@ def ensure_mcp_oauth_server(
     if cfg.auth != "oauth" or cfg.type not in {"sse", "streamableHttp"} or not cfg.url:
         raise McpPresetError("MCP server is not configured for OAuth", status=409)
     config.tools.mcp_servers[name] = cfg
-    save_config(config, config_path)
     return name, cfg, config.network
+
+
+def ensure_mcp_oauth_server(
+    query: QueryParams, *, config_path: Path | None = None,
+) -> tuple[str, MCPServerConfig, NetworkConfig]:
+    return WebUISettingsConfig(config_path or get_config_path()).update(
+        lambda config: materialize_mcp_oauth_server(config, query)
+    )
 
 
 def _desired_target(cfg: MCPServerConfig, network: NetworkConfig) -> str | None:
@@ -1244,8 +1316,7 @@ def _desired_target(cfg: MCPServerConfig, network: NetworkConfig) -> str | None:
         return None
 
 
-def _save_mcp_proxy(name: str, query: QueryParams, config_path: Path | None) -> str:
-    config = load_config(config_path)
+def _save_mcp_proxy(config: Config, name: str, query: QueryParams) -> tuple[Config, str]:
     existing = config.tools.mcp_servers.get(name)
     if existing is None:
         preset = _preset_by_name(name)
@@ -1258,8 +1329,7 @@ def _save_mcp_proxy(name: str, query: QueryParams, config_path: Path | None) -> 
     if target is None:
         raise McpPresetError("Could not resolve MCP connection settings")
     config.tools.mcp_servers[name] = cfg
-    save_config(config, config_path)
-    return target
+    return config, target
 
 
 def mcp_presets_action(
@@ -1268,73 +1338,14 @@ def mcp_presets_action(
     *,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
-    name = (_query_first(query, "name") or "").strip()
-    if not name:
-        raise McpPresetError("missing MCP preset name")
+    store = WebUISettingsConfig(config_path or get_config_path())
     if action == "proxy":
-        _save_mcp_proxy(name, query, config_path)
-        return mcp_presets_payload(config_path=config_path)
-
-    preset = _preset_by_name_optional(name)
-    config = load_config(config_path) if config_path is not None else load_config()
-    existing = config.tools.mcp_servers.get(name)
-
-    if action == "enable":
-        if preset is None:
-            raise McpPresetError("unknown MCP preset", status=404)
-        cfg = _materialize_server(preset, query, existing)
-        _validate_proxy(cfg, config.network)
-        config.tools.mcp_servers[preset.name] = cfg
-        save_config(config, config_path)
-        return _restart_required_payload(config_path, _action_message(action, preset))
-
-    if action == "sign_out":
-        if existing is None:
-            raise McpPresetError("unknown MCP server", status=404)
-        if existing.auth != "oauth":
-            raise McpPresetError("MCP server is not configured for OAuth", status=409)
-        from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
-
-        delete_mcp_oauth_credentials(name)
-        return _restart_required_payload(config_path, _server_action_message(action, name))
-
-    if action == "remove":
-        if preset is None and name not in config.tools.mcp_servers:
-            raise McpPresetError("unknown MCP server", status=404)
-        removed_runtime_files = False
-        cleanup_error = ""
-        if name in config.tools.mcp_servers:
-            existing_cfg = config.tools.mcp_servers[name]
-            try:
-                removed_runtime_files = _remove_managed_stdio_cwd(name, existing_cfg)
-            except OSError as exc:
-                cleanup_error = str(exc)
-            from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
-
-            del config.tools.mcp_servers[name]
-            save_config(config, config_path)
-            delete_mcp_oauth_credentials(name)
-        last_action = (
-            _action_message(action, preset)
-            if preset is not None
-            else _server_action_message(action, name)
-        )
-        if removed_runtime_files:
-            last_action["message"] = f"{last_action['message']} Removed managed runtime files."
-            last_action["managed_paths_removed"] = [f"runtime:mcp/{name}"]
-            last_action["verification"] = ["config_absent", "managed_paths_absent"]
-        if cleanup_error:
-            last_action["ok"] = False
-            last_action["message"] = (
-                f"{last_action['message']} Could not remove managed runtime files: {cleanup_error}"
-            )
-            last_action["verification_failed"] = ["managed_paths_absent"]
-        return _restart_required_payload(config_path, last_action)
-
-    if action == "test":
-        raise McpPresetError("MCP preset test must run through the async test action", status=500)
-
-    raise McpPresetError(f"unknown MCP preset action '{action}'", status=404)
+        name = (_query_first(query, "name") or "").strip()
+        if not name:
+            raise McpPresetError("missing MCP preset name")
+        config, _ = store.update(lambda config: _save_mcp_proxy(config, name, query))
+        return _mcp_presets_payload(config)
+    return update_mcp_settings(store, action, query)
 
 
 def attach_mcp_hot_reload_result(
@@ -1366,7 +1377,8 @@ async def mcp_presets_settings_action(
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     config: WebUISettingsConfig | None = None,
 ) -> dict[str, Any]:
-    config_path = config.path if config is not None else None
+    store = config if config is not None else WebUISettingsConfig(get_config_path())
+    config_path = store.path
     if action is None:
         return await asyncio.to_thread(
             mcp_presets_payload,
@@ -1375,9 +1387,7 @@ async def mcp_presets_settings_action(
         )
     name = (_query_first(query, "name") or "").strip()
     if name.startswith("plugin-"):
-        plugin_config = await asyncio.to_thread(
-            load_config if config_path is None else (lambda: load_config(config_path))
-        )
+        plugin_config = await asyncio.to_thread(store.load)
         plugin_name = name.removeprefix("plugin-")
         plugins = await asyncio.to_thread(discover_agent_plugins, plugin_config.workspace_path)
         plugin = next((item for item in plugins if item.name == plugin_name), None)
@@ -1408,19 +1418,16 @@ async def mcp_presets_settings_action(
             raise McpPresetError("missing MCP preset name")
         if apply_mcp_proxy is None:
             raise McpPresetError("This gateway cannot apply MCP proxy changes", status=503)
-        if config is not None:
-            target = await asyncio.to_thread(config.run_serialized, lambda path: _save_mcp_proxy(name, query, path))
-        else:
-            target = await asyncio.to_thread(_save_mcp_proxy, name, query, config_path)
+        committed, target = await asyncio.to_thread(store.update, lambda cfg: _save_mcp_proxy(cfg, name, query))
         last_action = None
         try:
             apply_mcp_proxy(name, target)
         except Exception:
             last_action = {"ok": False, "message": "Proxy setting saved but MCP reconnect is unavailable"}
         return await asyncio.to_thread(
-            mcp_presets_payload,
+            _mcp_presets_payload,
+            committed,
             last_action=last_action,
-            config_path=config_path,
             runtime_snapshot=mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
         )
     if action == "test":
@@ -1436,16 +1443,8 @@ async def mcp_presets_settings_action(
             query,
             config_path=config_path,
         )
-    elif config is not None:
-        operation = custom_mcp_action if action in _CUSTOM_ACTIONS else mcp_presets_action
-        payload = await asyncio.to_thread(
-            config.run_serialized,
-            lambda path: operation(action, query, config_path=path),
-        )
-    elif action in _CUSTOM_ACTIONS:
-        payload = await asyncio.to_thread(custom_mcp_action, action, query)
     else:
-        payload = await asyncio.to_thread(mcp_presets_action, action, query)
+        payload = await asyncio.to_thread(update_mcp_settings, store, action, query)
     if reload_mcp is not None:
         payload = attach_mcp_hot_reload_result(payload, await reload_mcp())
     return await asyncio.to_thread(

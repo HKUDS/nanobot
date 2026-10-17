@@ -95,7 +95,7 @@ async def test_maintenance_pause_waits_for_active_uploads_settings_and_http_rout
 
     entered, release = threading.Event(), threading.Event()
     settings = channel.gateway.settings
-    original = settings.config.run_serialized
+    original = settings.config.update
 
     def delayed_save(*args, **kwargs):
         entered.set()
@@ -114,7 +114,7 @@ async def test_maintenance_pause_waits_for_active_uploads_settings_and_http_rout
         })
 
     with monkeypatch.context() as mp:
-        mp.setattr(settings.config, "run_serialized", delayed_save)
+        mp.setattr(settings.config, "update", delayed_save)
         try:
             async with connect(connection_url()) as ws:
                 await event(ws, "ready")

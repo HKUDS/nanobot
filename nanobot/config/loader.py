@@ -161,7 +161,7 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
     path = config_path or get_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    data = config.model_dump(mode="json", by_alias=True)
+    data = config_persistence_data(config)
     try:
         enabled = read_legacy_heartbeat_enabled(path)
     except ValueError:
@@ -169,6 +169,11 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
     if enabled is not None:
         data["gateway"]["heartbeat"] = {"enabled": enabled}
 
+    write_text_atomic(path, json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def config_persistence_data(config: Config) -> dict[str, Any]:
+    data = config.model_dump(mode="json", by_alias=True)
     for alias, provider in (
         ("openaiCodex", config.providers.openai_codex),
         ("xaiGrok", config.providers.xai_grok),
@@ -182,8 +187,7 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
         )
         if settings:
             data.setdefault("providers", {})[alias] = settings
-
-    write_text_atomic(path, json.dumps(data, indent=2, ensure_ascii=False))
+    return data
 
 
 def merge_missing_defaults(existing: object, defaults: object) -> object:

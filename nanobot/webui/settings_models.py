@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Literal, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, NotRequired, Protocol, TypedDict, cast
 
 import httpx
 
@@ -79,16 +79,35 @@ if TYPE_CHECKING:
     )
 
 OAuthStatusReader = Callable[[Any], dict[str, Any]]
-SettingsPayloadBuilder = Callable[..., dict[str, Any]]
+SettingsPayloadReader = Callable[[], dict[str, Any]]
 HttpGet = Callable[..., httpx.Response]
-SettingsOperation = Callable[..., dict[str, Any]]
+SettingsOperation = Callable[[QueryParams], dict[str, Any]]
+
+
+class ModelUpdate(Protocol):
+    def __call__(
+        self, query: QueryParams, *, rename_model_preset: Callable[[str, str], int] | None = None,
+    ) -> dict[str, Any]: ...
+
+
+class OAuthAction(Protocol):
+    def __call__(
+        self, query: QueryParams, *, oauth_flows: WebUIOAuthFlowRegistry,
+    ) -> dict[str, Any]: ...
+
+
+class OAuthCompletion(Protocol):
+    def __call__(
+        self, query: QueryParams, authorization_response: str | None = None,
+        *, oauth_flows: WebUIOAuthFlowRegistry,
+    ) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
 class ModelSettingsOperations:
     update_agent: SettingsOperation
     create_model: SettingsOperation
-    update_model: SettingsOperation
+    update_model: ModelUpdate
     delete_model: SettingsOperation
     migrate_models: SettingsOperation
     update_call_order: SettingsOperation
@@ -97,9 +116,9 @@ class ModelSettingsOperations:
     test_provider: SettingsOperation
     provider_models: SettingsOperation
     model_api: SettingsOperation
-    oauth_login: SettingsOperation
-    oauth_complete: SettingsOperation
-    oauth_logout: SettingsOperation
+    oauth_login: OAuthAction
+    oauth_complete: OAuthCompletion
+    oauth_logout: OAuthAction
 
 
 class ModelSettingsPayload(TypedDict):
@@ -1837,8 +1856,7 @@ def complete_oauth_provider(
     authorization_response: str | None = None,
     *,
     oauth_flows: WebUIOAuthFlowRegistry,
-    config_path: Path | None,
-    settings_payload: SettingsPayloadBuilder,
+    read_settings: SettingsPayloadReader,
 ) -> dict[str, Any]:
     spec, adapter = _requested_oauth_provider(query, "completion")
     flow_id = (query_first(query, "flow_id") or "").strip()
@@ -1873,20 +1891,19 @@ def complete_oauth_provider(
     if not token.access:
         raise WebUISettingsError("OAuth login failed", status=401)
     invalidate_oauth_model_catalog(spec.name)
-    return settings_payload(config_path=config_path)
+    return read_settings()
 
 
 def logout_oauth_provider(
     query: QueryParams,
     *,
     oauth_flows: WebUIOAuthFlowRegistry,
-    config_path: Path | None,
-    settings_payload: SettingsPayloadBuilder,
+    read_settings: SettingsPayloadReader,
 ) -> dict[str, Any]:
     spec, adapter = _requested_oauth_provider(query, "logout")
     adapter.logout(spec.name, oauth_flows)
     invalidate_oauth_model_catalog(spec.name)
-    return settings_payload(config_path=config_path)
+    return read_settings()
 
 
 class ModelSettingsHandler:
@@ -1923,9 +1940,15 @@ class ModelSettingsHandler:
                     lambda: self.settings.oauth_flows.has_pending_work,
                 )
         try:
+            if action == "model-update":
+                payload = await asyncio.to_thread(
+                    operations.update_model, request.query, rename_model_preset=self.settings.rename_model_preset,
+                )
+                if self.settings.refresh_runtime_config is not None:
+                    self.settings.refresh_runtime_config()
+                return SettingsRouteResult.success(payload, decorate_restart=True)
             mutation = {
                 "agent-update": operations.update_agent,
-                "model-update": operations.update_model,
                 "provider-update": operations.update_provider,
                 "model-create": operations.create_model,
                 "model-delete": operations.delete_model,
@@ -1934,26 +1957,20 @@ class ModelSettingsHandler:
                 "provider-create": operations.create_provider,
             }.get(action)
             if mutation is not None:
-                payload = await asyncio.to_thread(
-                    self.settings.mutate,
-                    mutation,
-                    request.query,
-                    **({"rename_model_preset": self.settings.rename_model_preset} if action == "model-update" else {}),
-                )
+                payload = await asyncio.to_thread(mutation, request.query)
                 if self.settings.refresh_runtime_config is not None:
                     self.settings.refresh_runtime_config()
                 return SettingsRouteResult.success(payload, decorate_restart=True)
 
             if action == "model-api":
                 payload = await asyncio.to_thread(
-                    self.settings.read, operations.model_api, request.query,
+                    operations.model_api, request.query,
                 )
                 return SettingsRouteResult.success(payload)
 
             if action == "provider-test":
                 try:
                     payload = await asyncio.to_thread(
-                        self.settings.read,
                         operations.test_provider,
                         request.query,
                     )
@@ -1970,7 +1987,6 @@ class ModelSettingsHandler:
             if action == "provider-models":
                 try:
                     payload = await asyncio.to_thread(
-                        self.settings.read,
                         operations.provider_models,
                         request.query,
                     )
@@ -1986,7 +2002,6 @@ class ModelSettingsHandler:
 
             if action == "oauth-login":
                 payload = await asyncio.to_thread(
-                    self.settings.read,
                     operations.oauth_login,
                     request.query,
                     oauth_flows=self.settings.oauth_flows,
@@ -1998,7 +2013,6 @@ class ModelSettingsHandler:
                         "OAuth authorization response must be a string"
                     )
                 payload = await asyncio.to_thread(
-                    self.settings.read,
                     operations.oauth_complete,
                     request.query,
                     raw_response or None,
@@ -2006,7 +2020,6 @@ class ModelSettingsHandler:
                 )
             elif action == "oauth-logout":
                 payload = await asyncio.to_thread(
-                    self.settings.read,
                     operations.oauth_logout,
                     request.query,
                     oauth_flows=self.settings.oauth_flows,

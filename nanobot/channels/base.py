@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import uuid4
 
 from loguru import logger
@@ -27,6 +27,9 @@ from nanobot.pairing import (
 )
 from nanobot.pairing.events import PairingChanged
 from nanobot.utils.tool_hints import format_tool_event_hints
+
+if TYPE_CHECKING:
+    from nanobot.config.schema import Config
 
 
 class BaseChannel(ABC):
@@ -290,7 +293,7 @@ class BaseChannel(ABC):
     @classmethod
     def refresh_feature_metadata(
         cls,
-        config_path: Path,
+        config: Config,
         *,
         instance_id: str = "default",
     ) -> bool:

@@ -240,11 +240,10 @@ async def test_provider_oauth_lifecycle_retains_admission_and_reads_completion_p
         captured: dict[str, object] = {}
 
         def complete(
-            query,
+            _self, query,
             authorization_response=None,
             *,
             oauth_flows=None,
-            config_path=None,
             _provider=provider,
             _captured=captured,
         ):
@@ -256,7 +255,7 @@ async def test_provider_oauth_lifecycle_retains_admission_and_reads_completion_p
             }
 
         with monkeypatch.context() as mp:
-            mp.setattr("nanobot.webui.settings_routes.complete_oauth_provider", complete)
+            mp.setattr("nanobot.webui.settings_api.SettingsOperations.oauth_complete", complete)
             request = _mutation_request(
                 "/api/settings/provider/oauth-login/complete",
                 {
@@ -436,8 +435,8 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
 
     with monkeypatch.context() as mp:
         mp.setattr(
-            "nanobot.webui.settings_routes.ensure_mcp_oauth_server",
-            lambda _query, *, config_path=None: ("linear", oauth_cfg, NetworkConfig()),
+            "nanobot.webui.settings_routes.materialize_mcp_oauth_server",
+            lambda _config, _query: ("linear", oauth_cfg, NetworkConfig()),
         )
         mp.setattr("nanobot.webui.mcp_oauth_api.validate_url_target", lambda _: (True, ""))
         mp.setattr("nanobot.webui.mcp_oauth_api.connect_mcp_servers", connect)
@@ -464,8 +463,8 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
     network = SimpleNamespace(proxy="http://shared.example:8080")
     with monkeypatch.context() as mp:
         mp.setattr(
-            "nanobot.webui.settings_routes.ensure_mcp_oauth_server",
-            lambda _query, *, config_path=None: ("xmind", xmind_cfg, network),
+            "nanobot.webui.settings_routes.materialize_mcp_oauth_server",
+            lambda _config, _query: ("xmind", xmind_cfg, network),
         )
         router = _router()
         start = AsyncMock(return_value={
@@ -781,11 +780,11 @@ async def test_read_queries_offload_from_event_loop_and_support_caching(
 
     usage_threads: list[int] = []
     with monkeypatch.context() as mp:
-        def usage_payload(**_kwargs):
+        def usage_payload(_self, **_kwargs):
             usage_threads.append(threading.get_ident())
             return {"days": []}
 
-        mp.setattr("nanobot.webui.settings_routes.settings_usage_payload", usage_payload)
+        mp.setattr("nanobot.webui.settings_api.SettingsOperations.usage_payload", usage_payload)
         req = SimpleNamespace(
             path="/api/settings/usage?details=true",
             headers=Headers([("Accept-Encoding", "br"), ("Accept-Encoding", "gzip")]),
@@ -811,11 +810,11 @@ async def test_read_queries_offload_from_event_loop_and_support_caching(
     calls: list[bool] = []
     payload = {"days": [{"date": "2026-06-03", "total_tokens": 12}] * 100, "revision": "overview"}
     with monkeypatch.context() as mp:
-        def cached_usage(**kwargs):
+        def cached_usage(_self, **kwargs):
             calls.append(kwargs["details"])
             return {**payload, "revision": "models" if kwargs["details"] else "overview"}
 
-        mp.setattr("nanobot.webui.settings_routes.settings_usage_payload", cached_usage)
+        mp.setattr("nanobot.webui.settings_api.SettingsOperations.usage_payload", cached_usage)
         router = _router()
         path = "/api/settings/usage"
         request = SimpleNamespace(path=path, headers=Headers({"Accept-Encoding": "gzip"}))
@@ -907,24 +906,24 @@ async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_sche
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     routes = (
-        ("/api/settings/update", "update_agent_settings", {"model_preset": "Codex"}),
-        ("/api/settings/model-configurations/create", "create_model_configuration", {"name": "Codex", "model": "openai-codex/gpt-5.6"}),
-        ("/api/settings/model-configurations/delete", "delete_model_configuration", {"name": "spare"}),
-        ("/api/settings/model-configurations/migrate", "migrate_model_configurations", {}),
-        ("/api/settings/model-call-order/update", "update_model_call_order", {"order": ["backup"]}),
-        ("/api/settings/provider/create", "create_provider_settings", {"name": "team", "api_base": "https://llm.example/v1"}),
-        ("/api/settings/provider/update", "update_provider_settings", {"provider": "team", "api_base": "https://llm.example/v2"}),
+        ("/api/settings/update", "update_agent", {"model_preset": "Codex"}),
+        ("/api/settings/model-configurations/create", "create_model", {"name": "Codex", "model": "openai-codex/gpt-5.6"}),
+        ("/api/settings/model-configurations/delete", "delete_model", {"name": "spare"}),
+        ("/api/settings/model-configurations/migrate", "migrate_models", {}),
+        ("/api/settings/model-call-order/update", "update_call_order", {"order": ["backup"]}),
+        ("/api/settings/provider/create", "create_provider", {"name": "team", "api_base": "https://llm.example/v1"}),
+        ("/api/settings/provider/update", "update_provider", {"provider": "team", "api_base": "https://llm.example/v2"}),
     )
     for route_path, function_name, payload in routes:
         captured: dict[str, object] = {}
         refresh_runtime_config = MagicMock()
 
-        def mutate(query, *, config_path=None, _fn=function_name, _captured=captured):
+        def mutate(_self, query, *, _fn=function_name, _captured=captured):
             _captured["query"] = query
             return {"routed": _fn}
 
         with monkeypatch.context() as mp:
-            mp.setattr(f"nanobot.webui.settings_routes.{function_name}", mutate)
+            mp.setattr(f"nanobot.webui.settings_api.SettingsOperations.{function_name}", mutate)
             response = await _mutate(
                 _router(refresh_runtime_config=refresh_runtime_config),
                 _mutation_request(route_path, payload),
@@ -939,12 +938,12 @@ async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_sche
     refresh_runtime_config = MagicMock()
     captured_update: dict[str, object] = {}
 
-    def update(query, *, config_path=None, rename_model_preset=None):
+    def update(_self, query, *, rename_model_preset=None):
         captured_update.update(query=query, rename_model_preset=rename_model_preset)
         return {"updated": True}
 
     with monkeypatch.context() as mp:
-        mp.setattr("nanobot.webui.settings_routes.update_model_configuration", update)
+        mp.setattr("nanobot.webui.settings_api.SettingsOperations.update_model", update)
         response = await _mutate(
             _router(rename_model_preset=rename_model_preset, refresh_runtime_config=refresh_runtime_config),
             _mutation_request("/api/settings/model-configurations/update", {"name": "openai", "new_name": "Codex"}),
