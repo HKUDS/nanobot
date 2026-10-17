@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from nanobot.agent.plugins import AgentPlugins
 from nanobot.apps.cli import CliAppError, CliAppManager, CliAppsRuntimeConfig
-from nanobot.config.loader import load_config
+from nanobot.config.loader import get_config_path, load_config
 from nanobot.webui.mentions import mention_rows
 from nanobot.webui.settings_contracts import QueryParams
 from nanobot.webui.settings_contracts import query_first as _query_first
@@ -54,6 +55,10 @@ def _manager(config_path: Path | None = None) -> CliAppManager:
     cli_cfg = config.tools.cli_apps
     return CliAppManager(
         workspace=config.workspace_path,
+        plugins=AgentPlugins(
+            home=config.runtime_data_dir or get_config_path().expanduser().resolve().parent,
+            workspace=config.workspace_path,
+        ),
         runtime=CliAppsRuntimeConfig(
             install_timeout=cli_cfg.install_timeout,
             run_timeout=cli_cfg.run_timeout,

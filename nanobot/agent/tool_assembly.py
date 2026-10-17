@@ -40,6 +40,7 @@ def register_default_tools(
         config=tools_config,
         network=network_config,
         workspace=str(loop.workspace),
+        plugins=loop.context.skills.plugins,
         bus=loop.bus,
         cron_service=loop.cron_service,
         local_trigger_store=loop.local_trigger_store,

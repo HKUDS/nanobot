@@ -17,16 +17,15 @@ from loguru import logger
 
 from nanobot.agent.plugins import (
     AgentPlugin,
-    discover_agent_plugins,
+    AgentPlugins,
     plugin_mcp_server_name,
-    set_agent_plugin_enabled,
 )
 from nanobot.agent.tools.mcp_metadata import MCPIcon, MCPRuntimeSnapshot, mcp_connection_target
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.apps.cli import CliAppManager
 from nanobot.apps.protocol import app_manifest, compact_dict
 from nanobot.config.errors import ConfigLoadError
-from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
+from nanobot.config.loader import get_config_path, load_config, resolve_config_env_vars, save_config
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_runtime_subdir
 from nanobot.config.schema import Config, MCPServerConfig
@@ -586,10 +585,14 @@ def mcp_presets_payload(
         if name not in known
     ]
     existing_names = {str(row["name"]) for row in (*preset_rows, *custom_rows)}
-    managed_plugins = CliAppManager(workspace=config.workspace_path).managed_plugin_owners()
+    plugins = AgentPlugins(
+        home=config.runtime_data_dir or get_config_path().expanduser().resolve().parent,
+        workspace=config.workspace_path,
+    )
+    managed_plugins = CliAppManager(workspace=config.workspace_path, plugins=plugins).managed_plugin_owners()
     plugin_rows: list[dict[str, Any]] = [
         _agent_plugin_payload(plugin, config.tools.mcp_servers) | {"managed_by_cli": managed_plugins.get(plugin.root)}
-        for plugin in discover_agent_plugins(config.workspace_path)
+        for plugin in plugins.discover()
     ]
     plugin_server_icons: dict[str, list[MCPIcon]] = {
         name: [] for row in plugin_rows if row["enabled"] for name in row["mcp_server_names"]
@@ -1376,14 +1379,16 @@ async def mcp_presets_settings_action(
             load_config if config_path is None else (lambda: load_config(config_path))
         )
         plugin_name = name.removeprefix("plugin-")
-        plugins = await asyncio.to_thread(discover_agent_plugins, plugin_config.workspace_path)
-        plugin = next((item for item in plugins if item.name == plugin_name), None)
+        plugins = AgentPlugins(
+            home=plugin_config.runtime_data_dir or get_config_path().expanduser().resolve().parent,
+            workspace=plugin_config.workspace_path,
+        )
+        plugin = await asyncio.to_thread(plugins.find, plugin_name)
         if name not in plugin_config.tools.mcp_servers and plugin is not None:
             if action not in {"enable", "disable"}:
                 raise McpPresetError("Agent Plugins support enable and disable actions only")
             await asyncio.to_thread(
-                set_agent_plugin_enabled,
-                plugin_config.workspace_path,
+                plugins.set_enabled,
                 plugin_name,
                 action == "enable",
             )
