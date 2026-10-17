@@ -67,7 +67,6 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
         if cached is not None:
             clone = cached.model_copy(deep=True)
             clone.bind_source_path(path)
-            _apply_ssrf_whitelist(clone)
             return clone, False
         with path.open(encoding="utf-8") as handle:
             data = json.load(handle)
@@ -91,7 +90,6 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
                 issues=validation_issues(exc),
             ) from exc
         config.bind_source_path(path)
-        _apply_ssrf_whitelist(config)
         return config, True
     except json.JSONDecodeError as exc:
         raise ConfigLoadError(
@@ -143,18 +141,11 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
         ) from exc
 
     config.bind_source_path(path)
-    _apply_ssrf_whitelist(config)
     with _CONFIG_CACHE_LOCK:
         if len(_CONFIG_CACHE) >= _CONFIG_CACHE_MAX:
             _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
         _CONFIG_CACHE[cache_key] = config.model_copy(deep=True)
     return config, False
-
-
-def _apply_ssrf_whitelist(config: Config) -> None:
-    from nanobot.security.network import configure_ssrf_whitelist
-
-    configure_ssrf_whitelist(config.tools.ssrf_whitelist)
 
 
 def read_legacy_heartbeat_enabled(path: Path) -> object:
@@ -228,6 +219,23 @@ def resolve_config_env_vars(
             issues=missing,
         )
     return _resolve_in_place(config)
+
+
+def resolve_ssrf_whitelist(
+    config: Config,
+    *,
+    config_path: Path | None = None,
+) -> list[str]:
+    """Resolve network policy references without requiring unrelated credentials."""
+    missing = tuple(_missing_env_issues(config.tools.ssrf_whitelist, ("tools", "ssrfWhitelist")))
+    if missing:
+        raise ConfigLoadError(
+            config_path or get_config_path(),
+            kind="missing_env",
+            summary=f"Found {len(missing)} missing environment variable reference(s).",
+            issues=missing,
+        )
+    return _resolve_in_place(config.tools.ssrf_whitelist)
 
 
 @overload

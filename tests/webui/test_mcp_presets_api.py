@@ -15,6 +15,7 @@ from nanobot.agent.tools.mcp_oauth import MCPOAuthStorage, mcp_oauth_has_credent
 from nanobot.apps.cli import CliAppManager
 from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
 from nanobot.config.schema import Config
+from nanobot.security.network import validate_url_target
 from nanobot.webui.mcp_presets_api import (
     McpPresetError,
     custom_mcp_action,
@@ -665,10 +666,15 @@ def test_mcp_preset_connection_testing_and_error_scrubbing(
 
     with monkeypatch.context() as mp:
         _use_config(tmp_path / "connect_ok", mp)
+        mp.setattr("nanobot.security.network._allowed_networks", [])
         mcp_presets_action("enable", {"name": ["playwright"]})
+        config = load_config()
+        config.tools.ssrf_whitelist = ["10.0.0.0/8"]
+        save_config(config)
 
         async def fake_connect_one(servers, registry, *, network):
             assert list(servers) == ["playwright"]
+            assert validate_url_target("http://10.23.45.67/api")[0]
             registry.register(FakeTool("mcp_playwright_browser_navigate", "Navigate to a URL\nin the active page."))
             registry.register(FakeTool("mcp_playwright_browser_close", "browser_close"))
             return {"playwright": FakeStack()}

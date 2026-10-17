@@ -31,6 +31,7 @@ from nanobot.config.network import NetworkConfig
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
     ProxyRoutes,
+    configure_ssrf_whitelist,
     resolve_url_target,
     validate_url_target,
 )
@@ -1349,7 +1350,9 @@ def _load_current_servers() -> tuple[dict[str, MCPServerConfig], NetworkConfig]:
     from nanobot.config.loader import load_config, resolve_config_env_vars
 
     config = resolve_config_env_vars(load_config())
-    return _configured_servers(config), config.network
+    servers = _configured_servers(config)
+    configure_ssrf_whitelist(config.tools.ssrf_whitelist)
+    return servers, config.network
 
 
 class MCPProvider:

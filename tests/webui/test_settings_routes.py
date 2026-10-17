@@ -368,6 +368,52 @@ async def test_channel_connector_lifecycle_blocks_maintenance_until_confirmed_cl
 
 
 @pytest.mark.asyncio
+async def test_mcp_oauth_start_activates_resolved_policy_without_unrelated_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.config.loader import save_config
+    from nanobot.config.schema import Config
+    from nanobot.security.network import validate_url_target
+
+    monkeypatch.setattr("nanobot.security.network._allowed_networks", [])
+    monkeypatch.setenv("NANOBOT_TEST_OAUTH_CIDR", "10.0.0.0/8")
+    monkeypatch.delenv("NANOBOT_TEST_OAUTH_UNRELATED_KEY", raising=False)
+    config = Config()
+    config.tools.ssrf_whitelist = ["${NANOBOT_TEST_OAUTH_CIDR}"]
+    config.providers.openai.api_key = "${NANOBOT_TEST_OAUTH_UNRELATED_KEY}"
+    config.tools.mcp_servers["demo"] = MCPServerConfig(
+        type="streamableHttp", auth="oauth", url="http://10.23.45.67/mcp",
+    )
+    config_path = tmp_path / "config.json"
+    save_config(config, config_path)
+    before = config_path.read_bytes()
+    accepted: list[bool] = []
+
+    async def connect(servers, _registry, *, oauth_handlers, network):
+        accepted.append(validate_url_target(servers["demo"].url)[0])
+        return {}
+
+    monkeypatch.setattr("nanobot.webui.mcp_oauth_api.connect_mcp_servers", connect)
+    router = _router(config_path=config_path)
+    request = _mutation_request("/api/settings/mcp-oauth/start", {"name": "demo"})
+    try:
+        response = await _mutate(router, request)
+        assert response.status_code == 200
+        assert accepted == [True]
+        assert config_path.read_bytes() == before
+
+        monkeypatch.delenv("NANOBOT_TEST_OAUTH_CIDR")
+        failed = await _mutate(router, request)
+        assert failed.status_code == 500
+        assert failed.message == "MCP OAuth start failed"
+        assert accepted == [True]
+        assert validate_url_target("http://10.23.45.67/mcp")[0]
+    finally:
+        await router.close()
+
+
+@pytest.mark.asyncio
 async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -441,6 +487,7 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
             reload_mcp=ANY,
             network=network,
             reset_credentials=False,
+            ssrf_whitelist=[],
         )
 
         failed = _router()
@@ -501,7 +548,7 @@ async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
     proxy_router = _router(config_path=config_path)
     captured: dict[str, object] = {}
 
-    async def start_with_proxy(name, cfg, redirect_uri, *, reload_mcp, network, reset_credentials):
+    async def start_with_proxy(name, cfg, redirect_uri, *, reload_mcp, network, reset_credentials, ssrf_whitelist):
         saved = load_config(config_path)
         assert name == "xmind"
         assert cfg.auth == "oauth"
@@ -1087,9 +1134,12 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_path: Path) -> None:
+async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_path: Path, monkeypatch) -> None:
     from nanobot.config.loader import load_config, save_config
     from nanobot.config.schema import Config
+    from nanobot.security.network import validate_url_target
+
+    monkeypatch.setattr("nanobot.security.network._allowed_networks", [])
 
     runtime_path = "/api/settings/runtime-config/update"
 
@@ -1137,6 +1187,10 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
         assert resp.status_code == 200
         return resp.result
 
+    assert not (await update_runtime({"tools.ssrf_whitelist": ["10.0.0.0/8"]}))["requires_restart"]
+    assert validate_url_target("http://10.23.45.67/api")[0]
+    await update_runtime({"tools.ssrf_whitelist": []})
+    assert not validate_url_target("http://10.23.45.67/api")[0]
     assert (await update_runtime({"agents.defaults.dream.enabled": not original_memory}))["requires_restart"]
     await update_runtime({"tools.web.enable": not original_web})
     assert (await update_runtime({"agents.defaults.dream.enabled": original_memory}))["requires_restart"]

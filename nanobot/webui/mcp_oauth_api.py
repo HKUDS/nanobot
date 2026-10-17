@@ -16,7 +16,7 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import MCPServerConfig
 from nanobot.runtime_admission import RuntimeAdmission
-from nanobot.security.network import validate_url_target
+from nanobot.security.network import configure_ssrf_whitelist, validate_url_target
 from nanobot.webui.http_utils import is_loopback_host
 
 McpReload = Callable[[], Awaitable[dict[str, Any]]]
@@ -132,6 +132,7 @@ class McpOAuthManager:
         reload_mcp: McpReload,
         network: NetworkConfig | None = None,
         reset_credentials: bool = False,
+        ssrf_whitelist: list[str] | None = None,
     ) -> dict[str, Any]:
         self._admission.check()
         self._prune()
@@ -142,6 +143,8 @@ class McpOAuthManager:
             self._remove_pending_work = self._admission.register_pending_work(
                 lambda: bool(self._tasks or self._cleanup_tasks),
             )
+        if ssrf_whitelist is not None:
+            configure_ssrf_whitelist(ssrf_whitelist)
 
         loop = asyncio.get_running_loop()
         now = time.monotonic()
