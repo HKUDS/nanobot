@@ -16,7 +16,6 @@ from nanobot.config.paths import (
     DREAM_CURSOR_PATH,
     MEMORY_CURSOR_PATH,
     MEMORY_JOURNAL_PATH,
-    get_media_dir,
 )
 from nanobot.security.workspace_access import current_tool_workspace
 from nanobot.security.workspace_policy import (
@@ -529,7 +528,7 @@ class WorkspaceFiles:
         workspace, root = self._roots()
         extra_roots: list[Path] = []
         if root is not None:
-            extra_roots = [get_media_dir(), *self._read_dirs]
+            extra_roots.extend(self._read_dirs)
             if self._workspace is not None:
                 try:
                     extra_roots.extend(self._skill_read_roots(self._workspace, resolve_path(path, workspace)))

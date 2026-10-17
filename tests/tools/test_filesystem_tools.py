@@ -427,7 +427,7 @@ class TestListDirTool:
 class TestWorkspaceRestriction:
 
     @pytest.mark.asyncio
-    async def test_read_workspace_restrictions_and_extra_dirs(self, tmp_path, monkeypatch):
+    async def test_read_workspace_restrictions_and_extra_dirs(self, tmp_path):
         workspace = tmp_path / "ws"
         workspace.mkdir()
         ws_file = workspace / "README.md"
@@ -449,7 +449,7 @@ class TestWorkspaceRestriction:
         media_file = media_dir / "photo.txt"
         media_file.write_text("shared media", encoding="utf-8")
 
-        strict_tool = ReadFileTool(workspace=workspace, allowed_dir=workspace)
+        strict_tool = ReadFileTool(workspace=workspace, allowed_dir=workspace, media_root=media_dir)
         blocked = await strict_tool.execute(path=str(secret))
         assert "Error" in blocked
         assert "outside" in blocked.lower()
@@ -462,9 +462,7 @@ class TestWorkspaceRestriction:
         assert "Test Skill" in skill_res
         assert "Error" not in skill_res
 
-        with monkeypatch.context() as mp:
-            mp.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
-            media_res = await strict_tool.execute(path=str(media_file))
+        media_res = await strict_tool.execute(path=str(media_file))
         assert "shared media" in media_res
         assert "Error" not in media_res
 
@@ -481,7 +479,7 @@ class TestWorkspaceRestriction:
         assert "Error" not in ws_res
 
     @pytest.mark.asyncio
-    async def test_write_workspace_restrictions_and_extra_grants(self, tmp_path, monkeypatch):
+    async def test_write_workspace_restrictions_and_extra_grants(self, tmp_path):
         workspace = tmp_path / "ws"
         workspace.mkdir()
         media_dir = tmp_path / "media"
@@ -495,11 +493,9 @@ class TestWorkspaceRestriction:
         allowed_file = outside / "allowed.txt"
         child_path = allowed_file / "child.txt"
 
-        with monkeypatch.context() as mp:
-            mp.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
-            media_write = await WriteFileTool(workspace=workspace, allowed_dir=workspace).execute(
-                path=str(media_dir / "hack.txt"), content="pwned"
-            )
+        media_write = await WriteFileTool(workspace=workspace, allowed_dir=workspace, media_root=media_dir).execute(
+            path=str(media_dir / "hack.txt"), content="pwned"
+        )
         assert "Error" in media_write
         assert "outside" in media_write.lower()
         assert not (media_dir / "hack.txt").exists()

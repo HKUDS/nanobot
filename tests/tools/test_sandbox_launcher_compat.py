@@ -80,8 +80,7 @@ async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
         mp.setattr(os, "defpath", str(default_bin))
         mp.setattr(sys, "platform", "linux")
         mp.setenv("PATH", str(extra_bin))
-        mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda: workspace)
-        tool = ExecTool(working_dir=str(workspace), sandbox="bwrap")
+        tool = ExecTool(working_dir=str(workspace), sandbox="bwrap", media_root=workspace)
 
         result = await tool.execute(command="printf ran > command-ran")
         assert "sandbox launcher not found: bwrap" in result

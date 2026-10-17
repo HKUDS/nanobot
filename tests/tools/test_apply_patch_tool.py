@@ -154,7 +154,7 @@ def test_apply_patch_validation_dry_run_and_error_handling(tmp_path):
     assert first.read_text() == "before\n"
 
 
-def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeypatch):
+def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path):
     u_base = tmp_path / "unrestricted"
     u_ws, u_out = u_base / "workspace", u_base / "outside"
     u_ws.mkdir(parents=True)
@@ -175,7 +175,7 @@ def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeyp
     r_ws, r_out = r_base / "workspace", r_base / "outside"
     r_ws.mkdir(parents=True)
     r_out.mkdir(parents=True)
-    r_tool = ApplyPatchTool(workspace=r_ws, allowed_dir=r_ws)
+    r_tool = ApplyPatchTool(workspace=r_ws, allowed_dir=r_ws, media_root=r_base / "media")
     assert "outside allowed directory" in asyncio.run(r_tool.execute(edits=[{
         "path": str(r_out / "absolute.txt"), "action": "add", "new_text": "nope",
     }]))
@@ -200,11 +200,9 @@ def test_apply_patch_workspace_and_directory_access_boundaries(tmp_path, monkeyp
     media.mkdir()
     media_file = media / "demo.md"
     media_file.write_text("before\n", encoding="utf-8")
-    with monkeypatch.context() as mp:
-        mp.setattr("nanobot.config.loader._current_config_path", r_base / "config.json")
-        res_media = asyncio.run(r_tool.execute(edits=[{
-            "path": str(media_file), "action": "replace", "old_text": "before", "new_text": "after",
-        }]))
+    res_media = asyncio.run(r_tool.execute(edits=[{
+        "path": str(media_file), "action": "replace", "old_text": "before", "new_text": "after",
+    }]))
     assert "outside allowed directory" in res_media
     assert media_file.read_text(encoding="utf-8") == "before\n"
 
