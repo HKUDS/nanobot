@@ -171,11 +171,11 @@ describe("useSessions", () => {
   it("protects a cached server generation while reconciling a delayed pre-reset event", async () => {
     const row = { key: "websocket:one", chatId: "one", channel: "websocket", createdAt: null, updatedAt: null,
       preview: "one", readState: { generation: "B", latest: 1, read: 0 } };
-    activateReloadCache("ws://localhost:8765/");
-    writeReloadCache("sessions", [row]);
+    const cache = new ReloadCache("ws://localhost:8765/");
+    cache.write("activeSessions", [row]);
     let finish!: (rows: typeof row[]) => void;
     vi.mocked(api.listSessions).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue([row]);
-    const client = fakeClient();
+    const client = fakeClient(cache);
     const hook = renderHook(() => useSessions(), { wrapper: wrap(client) });
     try {
       expect(hook.result.current.sessions[0].readState).toEqual(row.readState);
@@ -185,7 +185,7 @@ describe("useSessions", () => {
       await waitFor(() => expect(hook.result.current.loading).toBe(false));
       expect(hook.result.current.sessions[0].readState).toEqual(row.readState);
       expect(api.listSessions).toHaveBeenCalledTimes(2);
-    } finally { hook.unmount(); clearReloadCache(); }
+    } finally { hook.unmount(); cache.remove("activeSessions"); }
   });
 
   it("drops read snapshots for rows deleted by a successful list before the channel session is recreated", async () => {
