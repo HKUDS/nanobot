@@ -71,6 +71,9 @@ interface ThreadViewportProps {
   conversationKey?: string | null;
   messagesKey?: string | null;
   fromWelcome?: boolean;
+  previewOpen?: boolean;
+  /** Reports the physical live-tail position after content commits and scroll/resize. */
+  onLatestVisible?: (visible: boolean) => void;
   conversationReady?: boolean;
   showScrollToBottomButton?: boolean;
   cliApps?: CliAppInfo[];
@@ -318,6 +321,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   conversationKey = null,
   messagesKey = conversationKey,
   fromWelcome = false,
+  previewOpen = false,
+  onLatestVisible,
   conversationReady = true,
   showScrollToBottomButton = true,
   cliApps = EMPTY_CLI_APPS,
@@ -370,6 +375,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const lastConversationKeyRef = useRef<string | null>(conversationIdentity);
   const conversationHandoffPendingRef = useRef(false);
   const conversationHandoffAnimationRef = useRef<Animation | null>(null);
+  const reportLatestVisibleRef = useRef<() => void>(() => {});
   const pendingConversationScrollRef = useRef(true);
   const pendingPromptJumpRef = useRef<string | null>(null);
   const restoreScrollAfterPrependRef =
@@ -1121,6 +1127,20 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     threadMotionRef.current?.dispose();
   }, []);
 
+  const reportLatestVisible = useCallback(() => {
+    const el = scrollRef.current;
+    const visibility = el ? getComputedStyle(el).visibility : "hidden";
+    onLatestVisible?.(Boolean(el && visibility !== "hidden" && visibility !== "collapse"
+      && el.clientHeight > 0 && hasMessages && conversationReady
+      && !historyWindow && !pendingConversationScrollRef.current
+      && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX));
+  }, [conversationReady, hasMessages, historyWindow, onLatestVisible]);
+
+  useLayoutEffect(() => {
+    reportLatestVisibleRef.current = reportLatestVisible;
+    reportLatestVisible();
+  }, [messages, previewOpen, reportLatestVisible]);
+
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const content = contentRef.current;
@@ -1144,6 +1164,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         reconcilingObservedGeometryRef.current = false;
       }
       updateContentVisibility();
+      reportLatestVisibleRef.current();
     };
     const observer = typeof ResizeObserver === "undefined"
       ? null
@@ -1223,6 +1244,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       const previousScrollTop = lastScrollTop;
       lastScrollTop = el.scrollTop;
       deps.updateContentVisibility();
+      reportLatestVisibleRef.current();
       setAtHistoryTop(el.scrollTop <= 1);
       if (el.scrollTop > 1) historySpringRef.current?.leaveBoundary();
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;

@@ -15,7 +15,12 @@ from uuid import uuid4
 
 from nanobot.providers.base import ProviderConversationState
 from nanobot.session import sqlite_archive, sqlite_catalog
-from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
+from nanobot.session.display_history import (
+    HistoryFact,
+    HistoryKind,
+    HistoryReader,
+    SessionReadState,
+)
 from nanobot.session.history_graph import history_record_size
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import (
@@ -156,9 +161,20 @@ def _create_schema_v6(db: sqlite3.Connection) -> None:
     ) WHERE {_SUBAGENT_ORIGIN_FILTER}""")
 
 
+def _create_schema_v8(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE history_heads ADD COLUMN latest_result INTEGER NOT NULL DEFAULT 0")
+    db.execute("ALTER TABLE history_heads ADD COLUMN read_result INTEGER NOT NULL DEFAULT 0")
+    # Existing history is the rollout baseline, not a backlog of new notifications.
+    db.execute("""UPDATE history_heads SET latest_result=coalesce((
+        SELECT max(ordinal)+1 FROM history_turns
+        WHERE session_key=history_heads.session_key AND completed=1
+    ), 0)""")
+    db.execute("UPDATE history_heads SET read_result=latest_result")
+
+
 _SCHEMA_MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _create_schema_v1, _create_schema_v2, _create_schema_v3, _create_schema_v4, _create_schema_v5,
-    _create_schema_v6, sqlite_archive.migrate_v7,
+    _create_schema_v6, sqlite_archive.migrate_v7, _create_schema_v8,
 )
 
 
@@ -728,8 +744,8 @@ class SqliteSessionStore:
 
     def append_history(
         self, key: str, facts: list[HistoryFact], *, expected_generation: str | None,
-        skip_invalid: bool = False,
-    ) -> list[str]:
+        skip_invalid: bool = False, notify_completion: bool = True,
+    ) -> tuple[list[str], SessionReadState | None]:
         encoded: list[tuple[HistoryKind, int, str, str]] = []
         errors: list[str] = []
         for fact in facts:
@@ -753,7 +769,7 @@ class SqliteSessionStore:
                     raise
                 errors.append(str(exc))
         if not encoded and errors:
-            return errors
+            return errors, None
         with self.transaction() as db:
             row = db.execute("SELECT generation FROM sessions WHERE key=?", (key,)).fetchone()
             if row is None or (expected_generation is not None and row[0] != expected_generation):
@@ -765,6 +781,7 @@ class SqliteSessionStore:
             ).fetchone()
             ordinal, position = (int(tail[0]), int(tail[1])) if tail is not None else (0, 0)
             completed = tail is not None and bool(tail[2])
+            result_changed = False
             appended = False
             for kind, created_at_ms, record, preview in encoded:
                 if kind is HistoryKind.INPUT and db.execute(
@@ -784,6 +801,9 @@ class SqliteSessionStore:
                     key, ordinal, position, kind.value, record,
                 ))
                 completed = kind is HistoryKind.COMPLETION
+                if completed and notify_completion:
+                    db.execute("UPDATE history_heads SET latest_result=? WHERE session_key=?", (ordinal + 1, key))
+                    result_changed = True
                 db.execute(
                     """UPDATE history_turns SET record_count=record_count+1, byte_count=byte_count+?,
                        user_count=user_count+?, completed=? WHERE session_key=? AND ordinal=?""",
@@ -798,7 +818,31 @@ class SqliteSessionStore:
                            (created_at_ms, key))
             if appended:
                 db.execute("UPDATE history_heads SET revision=revision+1 WHERE session_key=?", (key,))
-        return errors
+            return errors, HistoryReader(db, key, self.path).read_state if result_changed else None
+
+    def baseline_history_read(self, key: str) -> None:
+        """Copied/imported history is already known, not a newly delivered result."""
+        with self.transaction() as db:
+            db.execute("UPDATE history_heads SET read_result=latest_result WHERE session_key=?", (key,))
+
+    def mark_read(self, key: str, generation: str, cursor: int) -> tuple[SessionReadState, bool]:
+        """Advance only the acknowledged generation and persisted result position."""
+        with self.transaction() as db:
+            state = HistoryReader(db, key, self.path).read_state
+            if state is None or state["generation"] != generation:
+                raise SessionConflictError("read receipt belongs to a deleted or replaced session")
+            if cursor < 0 or cursor > state["latest"]:
+                raise ValueError("read receipt is beyond the persisted result")
+            if cursor <= state["read"]:
+                return state, False
+            completed = db.execute(
+                "SELECT completed FROM history_turns WHERE session_key=? AND ordinal=?",
+                (key, cursor - 1),
+            ).fetchone()
+            if completed is None or not completed[0]:
+                raise ValueError("read receipt does not identify a completed result")
+            db.execute("UPDATE history_heads SET read_result=? WHERE session_key=?", (cursor, key))
+            return {**state, "read": cursor}, True
 
     def _truncate_display_history(self, key: str, ordinal: int, position: int) -> None:
         with self.transaction() as db:
@@ -863,6 +907,10 @@ class SqliteSessionStore:
             db.execute("DELETE FROM messages WHERE session_key=? AND position>=?", (key, len(session.messages)))
             self._write_metadata(db, key, session.metadata, bump_revision=False)
             self._truncate_display_history(key, ordinal, position)
+            db.execute(
+                "UPDATE history_heads SET latest_result=min(latest_result, ?), read_result=min(read_result, ?) WHERE session_key=?",
+                (ordinal, ordinal, key),
+            )
             self.append_history(key, [new_input], expected_generation=generation)
         session.generation = generation
         session.revision += 1
@@ -889,6 +937,7 @@ class SqliteSessionStore:
             return False
         facts.append(HistoryFact(HistoryKind.FORK_BOUNDARY, created_at_ms=int(target.created_at.timestamp() * 1000)))
         self.append_history(target.key, facts, expected_generation=target.generation)
+        self.baseline_history_read(target.key)
         return True
 
     def archive_candidates(self, cutoff: str) -> list[str]:

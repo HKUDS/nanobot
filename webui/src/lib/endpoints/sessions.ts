@@ -2,6 +2,7 @@ import type {
   ChatSummary, SessionModelOptions, RecoveryState, SessionDeleteResult, SessionHandle,
   SidebarStatePayload, WorkspacesPayload, WorkspaceDirectoriesPayload, WorkspaceScopePayload,
 } from "../types";
+import { parseSessionReadState } from "../../../../packages/client-events/read-state";
 import { normalizeSessionHandle } from "../session-handle";
 import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } from "../history-search";
 import { isChannelChatAlias, isSessionKey } from "../session-identity";
@@ -46,6 +47,7 @@ export async function listSessions(
     model_preset?: string | null;
     model_options?: SessionModelOptions;
     run_started_at?: number | null;
+    read_state?: unknown;
     recovery_state?: RecoveryState | null;
     workspace_scope?: WorkspaceScopePayload | null;
     archived?: boolean;
@@ -79,6 +81,7 @@ export async function listSessions(
       modelPreset: s.model_preset ?? null,
       modelOptions: s.model_options ?? { reasoning_effort: null, codex_fast_mode: null },
       runStartedAt: s.run_started_at ?? null,
+      readState: parseSessionReadState(s.read_state) ?? undefined,
       recoveryState: channelSession ? null : s.recovery_state ?? null,
       workspaceScope: s.workspace_scope ?? null,
       projectLocked: channelSession || (s.project_locked ?? true),

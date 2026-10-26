@@ -1428,6 +1428,11 @@ class WebUICommandRouter:
                 if 200 <= response.status_code < 300:
                     if action == "sidebar.update":
                         await self.broadcast_webui_event("sidebar_state_updated", state=response.result)
+                    elif action == "session.mark_read" and response.result and response.result.get("changed"):
+                        await self.broadcast_webui_event(
+                            "session_read_state", chat_id=payload["session_key"].split(":", 1)[1],
+                            state=response.result["state"],
+                        )
                     elif action == "sessions.archive":
                         await self._dialogues.changed(payload["keys"], confirmed_removal=payload["archived"])
                         await self.broadcast_webui_event("sessions_changed")

@@ -9,7 +9,7 @@ afterEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); });
 const scope = gatewayScope("ws://localhost:8765/");
 const threadKey = `nanobot.reload.v2.${encodeURIComponent(scope)}.thread`;
 
-const thread = canonicalThreadPayload({ schemaVersion: 3, revision: "rev-1", messages: [
+const thread = canonicalThreadPayload({ schemaVersion: 3, revision: "rev-1", read_cursor: 0, messages: [
   { id: "a", role: "assistant", content: "Saved answer", createdAt: 1 },
 ] })!;
 
@@ -88,6 +88,17 @@ describe("tab reload cache", () => {
     const rotated = new ReloadCache(gatewayScope("ws://localhost:8888/remote-session/new", "gateway-b"));
     expect(new WebuiThreadCache(rotated).get("websocket:a")?.revision).toBe("remote");
     expect(Object.keys(sessionStorage).join()).not.toContain("secret");
+  });
+
+  it("restores only validated server read snapshots within the authenticated gateway scope", () => {
+    const reload = new ReloadCache(scope);
+    const row = { key: "websocket:a", channel: "websocket", chatId: "a", preview: "Answer" };
+    const state = { generation: "B", latest: 2, read: 1 };
+    reload.write("activeSessions", [{ ...row, readState: state },
+      { ...row, key: "websocket:b", chatId: "b", readState: { ...state, latest: "2" } }]);
+    expect(readReloadSessions(reload)[0].readState).toEqual(state);
+    expect(readReloadSessions(reload)[1].readState).toBeUndefined();
+    expect(readReloadSessions(new ReloadCache(gatewayScope("ws://localhost:8888/")))).toEqual([]);
   });
 
   it("removes deleted sessions and ignores malformed replay", () => {

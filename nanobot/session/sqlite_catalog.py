@@ -130,12 +130,15 @@ def list_metadata(
             'key', key, 'created_at', created_at, 'updated_at', updated_at,
             'archived', archived, 'generation', generation, 'title', title, 'preview', preview,
             'visible_updated_at', visible_updated_at, 'metadata', json(listed_metadata),
-            'history_updated_at_ms', history_updated_at_ms, 'history_preview', history_preview
+            'history_updated_at_ms', history_updated_at_ms, 'history_preview', history_preview,
+            'read_state', json_object('generation', generation, 'latest', latest_result, 'read', read_result)
         )) FROM (
             SELECT sessions.key, created_at, updated_at, {metadata} AS listed_metadata, generation, title,
                    sessions.preview, visible_updated_at, session_archives.key IS NOT NULL AS archived,
                    coalesce(history_heads.updated_at_ms, 0) AS history_updated_at_ms,
-                   coalesce(nullif(history_heads.user_preview, ''), history_heads.preview, '') AS history_preview
+                   coalesce(nullif(history_heads.user_preview, ''), history_heads.preview, '') AS history_preview,
+                   coalesce(history_heads.latest_result, 0) AS latest_result,
+                   coalesce(history_heads.read_result, 0) AS read_result
             FROM {source} {archive_join} session_archives ON session_archives.key=sessions.key
             LEFT JOIN history_heads ON history_heads.session_key=sessions.key
             {where}

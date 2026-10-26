@@ -1,3 +1,4 @@
+import { parseSessionReadState } from "../../../packages/client-events/read-state";
 import { normalizeSessionHandle } from "./session-handle";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
 import type { ChatSummary, WorkspaceScopePayload } from "./types";
@@ -61,9 +62,11 @@ export function readReloadSessions(cache: ReloadCache): ChatSummary[] {
     if (channelSession ? row.channel === "websocket" || !isChannelChatAlias(row.chatId)
       : row.key !== `websocket:${row.chatId}`) return [];
     const workspaceScope = readWorkspaceScope(row.workspaceScope);
+    const readState = parseSessionReadState(row.readState);
     const handle = normalizeSessionHandle(row.handle, channelSession);
     return [{
       key: row.key, channel: row.channel, chatId: row.chatId, preview: row.preview,
+      ...(readState ? { readState } : {}),
       ...(channelSession ? { kind: "channel" } : {}),
       title: typeof row.title === "string" ? row.title : undefined,
       createdAt: typeof row.createdAt === "string" ? row.createdAt : null,

@@ -58,6 +58,7 @@ export function setRunning(active: boolean) {
   runs.observe({ kind: "status", chatId: "chat-a", turnId: null,
     activity: active ? "running" : "idle", startedAt: active ? 12_345 : undefined });
 }
+export const readStateHandlers = new Set<(chatId: string, state: import("@/lib/types").SessionReadState) => void>();
 export const sessionsChangedHandlers = new Set<() => void>();
 function onSessionsChanged(handler: () => void) {
   sessionsChangedHandlers.add(handler);
@@ -362,6 +363,11 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
     };
     onChat = () => () => {};
     onTranscript = () => () => {};
+    onSessionReadState = (handler: (chatId: string, state: import("@/lib/types").SessionReadState) => void) => {
+      readStateHandlers.add(handler);
+      return () => readStateHandlers.delete(handler);
+    };
+    markRead = vi.fn();
     onSessionUpdate = (handler: (
       chatId: string,
       scope?: string,
@@ -461,6 +467,7 @@ export async function resetAppScenario(): Promise<void> {
   activeDialogueHandlers.clear();
   updateActiveDialogueSpy.mockClear();
   runs = new ClientRunLedger();
+  readStateHandlers.clear();
   sessionUpdateHandlers.clear();
   sessionsChangedHandlers.clear();
   sidebarStateUpdateHandlers.clear();

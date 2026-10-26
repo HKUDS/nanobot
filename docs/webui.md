@@ -82,6 +82,10 @@ Other tabs open to the same topic update automatically. A message sent before th
 
 Original attachments stay with the message; you can add, change, or clear the caption without uploading them again. You cannot add or remove files while editing. If an attachment is missing or you no longer have access to it, resend leaves both the conversation and your draft unchanged. Messages with quotes, mentions, or commands cannot be edited this way.
 
+Unread activity is shared across authorized WebUI devices connected to the same gateway. Viewing the latest result in a foreground chat clears its indicator on the other devices too. Background tabs and reading older history do not mark a new result as read; reconnecting restores the shared state. Temporary chats remain private to their connection. Notification sounds and browser notification permissions remain device-local.
+
+When upgrading from browser-local activity indicators, existing history starts as read, so earlier unread indicators may reset once.
+
 ### Conversation groups and panes
 
 Open a topic's menu and choose **Open in split** (or select multiple topics in **Overview** and choose **Create group**) to arrange up to four topics side by side. Use **Add pane** in the header to start a new blank pane or add an existing topic alongside it.
