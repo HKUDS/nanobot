@@ -527,6 +527,28 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
             assert stream.closed, bad
 
 
+@pytest.mark.parametrize("reason", ["insufficient_system_resource", "aborted"])
+async def test_deepseek_interruption_is_not_a_completed_chat(chat_sdk, reason):
+    partial = {"content": "partial reply", "tool_calls": [{
+        "index": 0, "id": "call_1", "type": "function",
+        "function": {"name": "write_file", "arguments": '{"path":"unfinished'},
+    }]}
+    usage = {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
+    stream = _EventStream([_chat_event(partial), _chat_event({}, finish=reason), _chat_event(usage=usage)])
+    provider, requests = chat_sdk([stream])
+    response = {"choices": [{"message": partial, "finish_reason": reason}], "usage": usage}
+    assert provider._parse(response).finish_reason == reason  # Not a DeepSeek provider.
+    provider._spec = find_by_name("deepseek")
+    streamed = await provider.chat_stream_with_retry(messages=[{"role": "user", "content": "work"}])
+    assert len(requests) == 1
+    for result in (provider._parse(response), streamed):
+        assert result.finish_reason == "error"
+        assert result.error_code == reason and result.error_should_retry is False
+        assert "partial reply" not in result.content
+        assert not result.tool_calls
+        assert result.usage.total_tokens == 7
+
+
 async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
     for first_bad in ("usage", "index"):
         other_bad = "index" if first_bad == "usage" else "usage"
