@@ -195,6 +195,7 @@ class AgentRunResult:
     summary_checkpoint: SessionSummaryCheckpoint | None = field(default=None, repr=False)
     provider_compaction_applied: bool = field(default=False, repr=False)
     archive_input_digest: str | None = field(default=None, repr=False)
+    terminal_failure: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,13 +500,16 @@ class _AgentRunSession:
             )
             await self.hook.on_stream_end(segment.context, resuming=True)
 
-    async def build_result(self) -> AgentRunResult:
+    async def build_result(self, finish_reason: str | None = None) -> AgentRunResult:
         digest = None
         if self.stop_reason == "completed" and self.spec.checkpoint_callback is not None:
             if (prefix := self.request_state.measured_prefix()) is not None:
                 digest = await asyncio.to_thread(prefix.digest, self.spec.runtime)
+        # A truncated or refused response can still have text to deliver.
+        failure = self.stop_reason if self.error else None
         return AgentRunResult(
             archive_input_digest=digest,
+            terminal_failure=finish_reason if finish_reason in _NON_NORMAL_FINISH_REASONS else failure,
             final_content=self.final_content,
             messages=self.messages,
             tools_used=self.tools_used,
@@ -798,7 +802,7 @@ class AgentRunner:
                     clear_final_content=True,
                 ):
                     continue
-                return await session.build_result()
+                return await session.build_result(response.finish_reason)
 
             if is_blank_text(clean):
                 session.final_content = recovered_text or None
@@ -810,7 +814,7 @@ class AgentRunner:
             context.final_content = session.final_content
             context.stop_reason = session.stop_reason
             await hook.after_iteration(context)
-            return await session.build_result()
+            return await session.build_result(response.finish_reason)
 
         await self._finalize_budget_exhausted(session)
         return await session.build_result()

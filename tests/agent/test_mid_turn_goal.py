@@ -9,6 +9,7 @@ from nanobot.agent.goal_permission import goal_mutation_allowed, goal_mutation_p
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import CommandResultEvent, GoalStatusEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import GoalStateChanged
 from nanobot.command.router import CommandContext, CommandExpansion
 from nanobot.goal.assembly import install_goal
 from nanobot.providers.base import (
@@ -472,6 +473,69 @@ async def test_active_goal_continuation_history_and_replacement(tmp_path):
         await loop.aclose()
 
 
+@pytest.mark.parametrize(("finish", "content", "attempts"), [
+    ("length", "Partial", 4), ("length", "", 4), ("stop", "", 3),
+    ("error", "Private error", 1), ("refusal", "Refused", 1), ("content_filter", "", 1),
+])
+async def test_terminal_failure_blocks_only_after_goal_recovery(tmp_path, finish, content, attempts):
+    provider = _mock_provider()
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
+    key = (await loop.sessions.state.get("cli:goal-failure")).key
+    changes = []
+    loop.bus.subscribe(changes.append, GoalStateChanged)
+    await loop.sessions.state.update_metadata(key, {
+        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the task."},
+    })
+
+    async def respond(**kwargs):
+        assert not changes
+        return LLMResponse(content=content, finish_reason=finish)
+
+    provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    try:
+        await loop.process_direct("Continue", session_key=key)
+        saved = await loop.sessions.state.read_header(key)
+        goal = saved.metadata[GOAL_STATE_KEY]
+        assert goal["status"] == "blocked"
+        assert goal["objective"] == "Verify the task."
+        assert goal["blocked_reason"] == ("empty_final_response" if finish == "stop" else finish)
+        assert goal["ended_at"] and "Private error" not in goal["recap"]
+        assert provider.chat_stream_with_retry.await_count == attempts
+        change, = changes
+        assert change.context.session_generation == saved.generation
+        assert change.session_metadata[GOAL_STATE_KEY] == goal
+    finally:
+        await loop.aclose()
+
+
+async def test_stop_during_stream_cleanup_keeps_goal_active(tmp_path):
+    provider = _mock_provider()
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
+    key = (await loop.sessions.state.get("cli:goal-stop")).key
+    await loop.sessions.state.update_metadata(key, {
+        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the task."},
+    })
+    started = asyncio.Event()
+
+    async def respond(**kwargs):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            raise OSError("stream closed during cancellation")
+
+    provider.chat_stream_with_retry = respond
+    try:
+        turn = asyncio.create_task(loop.process_direct("Continue", session_key=key))
+        await asyncio.wait_for(started.wait(), 5)
+        turn.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        assert (await loop.sessions.state.read_header(key)).metadata[GOAL_STATE_KEY]["status"] == "active"
+    finally:
+        await loop.aclose()
+
+
 async def test_goal_persistence_failure_handling(tmp_path, monkeypatch):
     ckpt_dir = tmp_path / "checkpoint_fail"
     ckpt_dir.mkdir()
@@ -518,7 +582,8 @@ async def test_goal_persistence_failure_handling(tmp_path, monkeypatch):
             loop.runner.run.assert_awaited_once()
             assert session.key not in loop._pending_queues
             saved = await loop.sessions.state.read(session.key)
-            assert saved.metadata[GOAL_STATE_KEY]["status"] == "active"
+            assert saved.metadata[GOAL_STATE_KEY]["status"] == "blocked"
+            assert saved.metadata[GOAL_STATE_KEY]["blocked_reason"] == "exception"
         finally:
             await loop.aclose()
 

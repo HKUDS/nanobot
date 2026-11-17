@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager
 from typing import Protocol
 
 from nanobot.bus.events import InboundMessage
+from nanobot.bus.runtime_events import RuntimeEventContext
 
 
 class ExecutionControlError(RuntimeError):
@@ -21,3 +22,5 @@ class ExecutionPolicy(Protocol):
     def scope(
         self, session_key: str | None, generation: str | None, *, persistent: bool,
     ) -> AbstractContextManager[ExecutionScope]: ...
+
+    async def on_failure(self, context: RuntimeEventContext, reason: str) -> None: ...
