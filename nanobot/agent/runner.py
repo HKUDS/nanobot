@@ -993,10 +993,14 @@ class AgentRunner:
                     continue
                 failure_error_kind = kind
                 break
+            if response.finish_reason in {"length", "refusal", "content_filter"}:
+                stop_reason = response.finish_reason
+                error = stop_reason
             if is_blank_text(clean) and not has_answer:
                 final_content = None
-                stop_reason = "empty_final_response"
-                error = stop_reason
+                if error is None:
+                    stop_reason = "empty_final_response"
+                    error = stop_reason
                 context.final_content = None
                 context.error = error
                 context.stop_reason = stop_reason
@@ -1014,6 +1018,7 @@ class AgentRunner:
                 final_content = length_recovery.join_with_final(clean or "", original_content)
             context.final_content = final_content
             context.stop_reason = stop_reason
+            context.error = error
             await hook.after_iteration(context)
             break
         else:

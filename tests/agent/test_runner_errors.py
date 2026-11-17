@@ -362,11 +362,7 @@ async def test_runner_provider_errors_blocked_finish_reasons_and_length_recovery
             assert ctx.error == kind and ctx.final_content is None
 
     # 3) Blocking finish reasons ignore any returned tool calls.
-    for finish_reason, expected_stop_reason in (
-        ("refusal", "completed"),
-        ("content_filter", "completed"),
-        ("error", "error"),
-    ):
+    for finish_reason in ("refusal", "content_filter", "error"):
         provider = MagicMock(spec=LLMProvider)
         provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
             content="Request blocked by provider policy.",
@@ -387,9 +383,9 @@ async def test_runner_provider_errors_blocked_finish_reasons_and_length_recovery
         ))
 
         tools.execute.assert_not_awaited()
-        assert result.stop_reason == expected_stop_reason, finish_reason
+        assert result.stop_reason == finish_reason
         assert result.tools_used == [], finish_reason
-        if expected_stop_reason == "error":
+        if finish_reason == "error":
             assert result.final_content is None, finish_reason
             assert result.error == "Request blocked by provider policy.", finish_reason
         else:
@@ -516,8 +512,8 @@ async def test_runner_length_recovery_reasoning_tool_truncation_and_salvage():
             max_iterations=6,
             max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
         ))
-        assert result.stop_reason == "completed", terminal_finish
-        assert result.error is None, terminal_finish
+        assert result.stop_reason == ("length" if terminal_finish == "length" else "completed")
+        assert result.error == ("length" if terminal_finish == "length" else None)
         assert result.final_content == "part1 part2 part3", terminal_finish
         assert provider.chat_stream_with_retry.await_count == 4, terminal_finish
 

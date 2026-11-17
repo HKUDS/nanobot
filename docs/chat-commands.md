@@ -63,6 +63,10 @@ Switching persists for future turns in this conversation (even across restarts) 
 
 Use `/goal <task>` to start a sustained goal. Only you can cancel a goal—either run `/cancel_goal` or expand the goal in the WebUI and click **Cancel goal**. Cancelling an active goal stops its work while keeping chat history; cancelling a blocked goal leaves unrelated replies running.
 
+If a model request or execution fails after automatic recovery ends, nanobot marks an active goal **blocked** and records the reason. This includes exhausted output-limit continuations, repeated empty responses, and model refusals. Retrying a request or an ordinary tool error does not block the goal while work can still continue. `/stop` interrupts execution and keeps the goal active.
+
+To resume a blocked goal, ask the agent to continue it. The agent resumes the same objective with the existing history and progress; you do not need to submit a new `/goal`. Ordinary conversation and background notifications do not automatically resume it.
+
 ## Local Triggers
 
 Create a local trigger inside the chat where future messages should appear:

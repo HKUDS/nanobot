@@ -717,7 +717,7 @@ async def test_runner_policy_terminals_and_length_recovery():
         assert r_blank.final_content is None
         assert r_blank.failure_error_kind == "empty_final_response"
         assert r_blank.messages == [{"role": "user", "content": "do task"}]
-        assert r_blank.stop_reason == "empty_final_response"
+        assert r_blank.stop_reason == finish_reason
 
         p_policy = MagicMock(spec=LLMProvider)
         p_policy.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
@@ -733,7 +733,7 @@ async def test_runner_policy_terminals_and_length_recovery():
         assert p_policy.chat_stream_with_retry.await_count == 1
         terminal_inj.assert_not_awaited()
         assert r_policy.final_content == "Request blocked by provider policy."
-        assert r_policy.stop_reason == "completed"
+        assert r_policy.stop_reason == finish_reason
 
     # 2. Length recovery concatenates all segments and keeps response_input_ids
     p_len = MagicMock(spec=LLMProvider)

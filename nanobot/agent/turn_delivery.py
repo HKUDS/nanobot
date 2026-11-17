@@ -302,7 +302,7 @@ class TurnDelivery:
         failure_message: str | None = None,
     ) -> TurnFailureNotice | None:
         self._stop_reason = stop_reason
-        if stop_reason in {"error", "empty_final_response"}:
+        if stop_reason in {"error", "empty_final_response", "length", "refusal", "content_filter"}:
             error_kind = failure_error_kind or (self._retry_status.error_kind if self._retry_status else None)
             self._failure = TurnFailureNotice("model", error_kind)
             self._failure_message = None if error_kind == "context_window_exceeded" else failure_message
@@ -365,7 +365,7 @@ class TurnDelivery:
                 response = dataclasses.replace(response, metadata={**response.metadata, **metadata})
             # A websocket turn_end already carries the failure. A standalone
             # notice has no such lifecycle event and must reach the destination.
-            if not (failure and response.channel == "websocket" and publish_completion):
+            if not (isinstance(response.event, TurnFailureNotice) and response.channel == "websocket" and publish_completion):
                 delivery = DeliveryRequest.from_context(
                     self.input_message.metadata, self.session_key,
                     self.delivery_message.session_generation,

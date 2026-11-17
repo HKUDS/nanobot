@@ -1919,6 +1919,9 @@ class AgentLoop:
                             if restore_runtime_checkpoint(failed) or restore_pending_interruption(failed):
                                 await self.sessions.state.finish_turn(failed)
                     raise
+            if self.execution_policy is not None:
+                assert ctx.request_context is not None
+                await self.execution_policy.finish(ctx.request_context, ctx.stop_reason, ctx.failure_error_kind)
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
             self.subagents.complete_turn(
@@ -1956,6 +1959,14 @@ class AgentLoop:
                 name,
                 duration_ms,
             )
+            if self.execution_policy is not None:
+                request = ctx.request_context or RequestContext(
+                    channel=ctx.delivery.route.channel, chat_id=ctx.delivery.route.chat_id,
+                    session_key=ctx.session_key, session_generation=ctx.session.generation,
+                    metadata=dict(ctx.msg.metadata),
+                    persist_session=ctx.session.policy.persist and not ctx.ephemeral,
+                )
+                await self.execution_policy.finish(request, "exception")
             raise
         duration_ms = (time.perf_counter() - started_at) * 1000
         logger.bind(
@@ -2302,7 +2313,7 @@ class AgentLoop:
         if ctx.suppress_response or ctx.delivery.route.channel == "subagent":
             ctx.outbound = None
             return
-        if failure:
+        if failure and not ctx.final_content:
             ctx.outbound = ctx.delivery.failure_response(failure)
         elif ctx.kind is TurnKind.SYSTEM:
             ctx.outbound = ctx.delivery.background_response(
