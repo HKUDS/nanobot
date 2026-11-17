@@ -210,7 +210,7 @@ async def test_goal_permission_gates_and_disallowed_agent_cancel(tmp_path):
             before = (await sm.state.read_header("websocket:c1")).metadata[GOAL_STATE_KEY]
             result = await _execute(update, ctx, action="cancel", recap="Cancelled by agent")
             assert result.is_error, f"status={status}"
-            assert "complete, block, replace, or resume" in result, f"status={status}"
+            assert "complete, block, or replace" in result, f"status={status}"
             assert (await sm.state.read_header("websocket:c1")).metadata[GOAL_STATE_KEY] == before
             guidance = await create.runtime_context_provider()(_request_context(metadata={}))
             assert guidance is not None and "/cancel_goal" in guidance.content
