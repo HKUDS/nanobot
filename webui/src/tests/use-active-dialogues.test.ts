@@ -159,6 +159,30 @@ it.each([false, true])("publishes only real durable composer queue edges, tempor
   expect(a.socket.intents).toEqual(temporary ? [] : [intent, { ...intent, queued: false }]);
 });
 
+it("reports channel unread and queue edges under the catalog key, even when the notice arrives first", () => {
+  const a = host();
+  const id = "channel.dG9waWM", key = "telegram:123:topic:5";
+  const item = catalog(id).values().next().value!;
+  const session = { ...item.session, key, kind: "channel" as const, channel: "telegram" };
+  const shell = mount(a.client, initial);
+  const updatedChatIds = new Set([id]);
+  shell.rerender({ ...initial, updatedChatIds });
+  expect(a.socket.intents).toEqual([]);
+  a.client.setChannelSessions([session]);
+  shell.rerender({ ...initial, catalog: new Map([[key, { ...item, session }]]), updatedChatIds });
+  const composer = renderHook(() => useQueuedPrompt(id, { isStreaming: true, activeTurnId: "turn" },
+    { disabled: false, onSend: vi.fn(), validate: () => true, onSendAttempt: vi.fn() }));
+  act(() => { composer.result.current.enqueue(composer.result.current.collect({ text: "follow up" })); });
+  a.client.setChannelSessions([]);
+  shell.rerender(initial);
+  act(() => composer.result.current.clear());
+  expect(a.socket.intents).toEqual([
+    { type: "update_active_dialogue", key, unread: true },
+    { type: "update_active_dialogue", key, queued: true },
+    { type: "update_active_dialogue", key, queued: false },
+  ]);
+});
+
 it("counts a private live turn completion and expires it without any shared state or storage", async () => {
   vi.useFakeTimers();
   const a = host();

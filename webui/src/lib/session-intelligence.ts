@@ -238,7 +238,7 @@ export function buildSessionIntelligence(
     const updatedMs = parseTimestampMs(session.updatedAt ?? session.createdAt);
     const createdMs = parseTimestampMs(session.createdAt ?? session.updatedAt);
     const automationCount = options.automationCountsByKey === null ? null : options.automationCountsByKey.get(session.key) ?? 0;
-    const cleanupReason = classifyCleanupReason({
+    const cleanupReason = session.kind === "channel" ? null : classifyCleanupReason({
       archived,
       pinned,
       attention,

@@ -25,6 +25,7 @@ import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shel
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import {
   AutomationProtectedBadge,
+  MutedHandleBadge,
   RunningSessionElapsed,
   SessionAge,
   SessionStatusDot,
@@ -213,7 +214,8 @@ export function MissionControlView({
   }, [doneFilter, projectScopedArchived]);
 
   const selectableSessions = useMemo(
-    () => [...liveNowItems, ...visibleProjects.flatMap((group) => group.openSessions)],
+    () => [...liveNowItems, ...visibleProjects.flatMap((group) => group.openSessions)]
+      .filter((item) => item.session.kind !== "channel"),
     [liveNowItems, visibleProjects],
   );
   const selectableKeySet = useMemo(
@@ -284,7 +286,7 @@ export function MissionControlView({
       const down = event.key === "j" || event.key === "ArrowDown";
       const up = event.key === "k" || event.key === "ArrowUp";
       if (!up && !down && !(event.key === "e" && row)) return;
-      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
+      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]:not([disabled])"));
       if (!rows.length) return;
       const index = row ? rows.indexOf(row) : -1;
       if (up || down) {
@@ -837,6 +839,7 @@ export function MissionControlView({
                       onClick={() => onSelectSession(item.session.key)}
                       className="flex min-w-0 flex-1 items-baseline gap-2.5 text-left"
                     >
+                      {item.session.kind === "channel" ? <MutedHandleBadge handle={item.session.handle} /> : null}
                       <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground/75 transition-colors group-hover:text-foreground">
                         {item.title}
                       </span>
@@ -862,14 +865,16 @@ export function MissionControlView({
                           <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
                           <span className="hidden media-hover:inline">{t("chat.unarchive")}</span>
                         </button>
-                        <button
-                          type="button"
-                          aria-label={t("chat.delete")}
-                          onClick={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                        </button>
+                        {item.session.kind !== "channel" ? (
+                          <button
+                            type="button"
+                            aria-label={t("chat.delete")}
+                            onClick={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   </li>
@@ -1224,15 +1229,16 @@ function SessionRows({
   return (
       <ul>
         {items.map((item) => {
-          const isRenaming = renamingKey === item.session.key;
+          const nativeSession = item.session.kind !== "channel";
+          const isRenaming = nativeSession && renamingKey === item.session.key;
           const canArchive = canArchiveSession(item);
           const isLive = item.attention === "running" || item.attention === "recovery";
           const isSelected = selectedKeys.has(item.session.key);
           const isRecentlyGrouped = recentlyGroupedKeys.has(item.session.key);
           const hasSelection = selectedKeys.size > 0;
-          const showStatus = !hasSelection && (isLive || item.attention === "updated");
+          const showStatus = (!hasSelection || !nativeSession) && (isLive || item.attention === "updated");
 
-          const selectCircle = (
+          const selectCircle = nativeSession ? (
             <button
               type="button"
               onClick={() => onToggleSelect(item.session.key)}
@@ -1257,7 +1263,7 @@ function SessionRows({
                 />
               </span>
             </button>
-          );
+          ) : null;
 
           return (
             <li key={item.session.key} data-archive-row={item.session.key}>
@@ -1271,7 +1277,8 @@ function SessionRows({
                 {/* Left slot: 16px box aligns SessionStatusDot and selection circle on the exact same optical axis */}
                 <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
                   {showStatus ? (
-                    <span className="absolute inset-0 inline-flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
+                    <span className={cn("absolute inset-0 inline-flex items-center justify-center transition-opacity duration-150",
+                      nativeSession && "group-hover:opacity-0 group-focus-within:opacity-0")}>
                       <SessionStatusDot state={item.attention} size="md" />
                     </span>
                   ) : null}
@@ -1292,23 +1299,25 @@ function SessionRows({
                     <button
                       data-mission-session-row={item.session.key}
                       type="button"
+                      disabled={hasSelection && !nativeSession}
                       onMouseEnter={hasSelection ? undefined : preloadThreadShellOnIntent}
                       onFocus={hasSelection ? undefined : preloadThreadShellOnIntent}
                       onClick={(event) => {
                         if (hasSelection || event.metaKey || event.ctrlKey) {
                           event.preventDefault();
-                          onToggleSelect(item.session.key);
+                          if (nativeSession) onToggleSelect(item.session.key);
                         } else {
                           onSelectSession(item.session.key);
                         }
                       }}
-                      onDoubleClick={(event) => {
+                      onDoubleClick={nativeSession ? (event) => {
                         if (hasSelection) return;
                         event.preventDefault();
                         onBeginRename(item);
-                      }}
+                      } : undefined}
                       className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
                     >
+                      {!nativeSession ? <MutedHandleBadge handle={item.session.handle} /> : null}
                       <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
                         {item.title}
                       </span>
@@ -1374,7 +1383,7 @@ function SessionRows({
                             <Ungroup className="h-3.5 w-3.5" aria-hidden />
                           </button>
                         </HoverHint>
-                      ) : onCreateTab && !item.workbenchTabKey ? (
+                      ) : nativeSession && onCreateTab && !item.workbenchTabKey ? (
                         <DropdownMenu modal={false}>
                           <HoverHint content={t("missionControl.group")} side="top">
                             <DropdownMenuTrigger asChild>
@@ -1418,13 +1427,15 @@ function SessionRows({
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-40">
-                          <DropdownMenuItem onSelect={() => onBeginRename(item)}>
-                            {t("chat.rename")}
-                          </DropdownMenuItem>
+                          {nativeSession ? (
+                            <DropdownMenuItem onSelect={() => onBeginRename(item)}>
+                              {t("chat.rename")}
+                            </DropdownMenuItem>
+                          ) : null}
                           <DropdownMenuItem onSelect={() => onTogglePin(item.session.key)}>
                             {item.pinned ? t("chat.unpin") : t("chat.pin")}
                           </DropdownMenuItem>
-                          {onCreateTab && !item.workbenchTabKey ? (
+                          {nativeSession && onCreateTab && !item.workbenchTabKey ? (
                             <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
                               {t("workbench.createGroup")}
                             </DropdownMenuItem>
@@ -1434,13 +1445,17 @@ function SessionRows({
                               {t("chat.archive")}
                             </DropdownMenuItem>
                           ) : null}
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            tone="destructive"
-                            onSelect={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
-                          >
-                            {t("chat.delete")}
-                          </DropdownMenuItem>
+                          {nativeSession ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                tone="destructive"
+                                onSelect={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
+                              >
+                                {t("chat.delete")}
+                              </DropdownMenuItem>
+                            </>
+                          ) : null}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>

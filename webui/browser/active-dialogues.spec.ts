@@ -5,9 +5,11 @@ import type { ActiveDialogueRow } from "../src/lib/types";
 test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
-  const titles = ["Review release notes", "Check browser layout", "Update the guide"];
-  const sessions = titles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
-    handle: i < 2 ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: ["notes", "layout"][i] } : null,
+  const titles = ["Review release notes", "Telegram", "Update the guide"];
+  const channelKey = "telegram:123:topic:5", channelAlias = "channel.dGVsZWdyYW06MTIzOnRvcGljOjU";
+  const sessions = titles.map((title, i) => ({ key: i === 1 ? channelKey : `websocket:topic-${i}`, title,
+    ...(i === 1 ? { kind: "channel", chat_id: channelAlias } : {}),
+    handle: i < 2 ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: ["notes", "cats"][i] } : null,
     created_at: "2025-01-02T10:00:00Z", updated_at: "2025-01-02T10:05:00Z", preview: title }));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
     token: "fixture", api_token: "fixture", ws_path: "/active-dialogues-events", expires_in: 300,
@@ -23,12 +25,15 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
     return route.fulfill({ status: 404, json: {} });
   });
   let socket: WebSocketRoute;
+  const commands: unknown[] = [];
   const rows: ActiveDialogueRow[] = [];
   const snapshot = () => JSON.stringify({ event: "active_dialogues", rows });
   await page.routeWebSocket("**/active-dialogues-events*", ws => {
     socket = ws;
     ws.onMessage(raw => {
-      if (JSON.parse(String(raw)).type === "get_active_dialogues") ws.send(snapshot());
+      const command = JSON.parse(String(raw));
+      commands.push(command);
+      if (command.type === "get_active_dialogues") ws.send(snapshot());
     });
   });
   await page.goto("/#/chat/websocket%3Atopic-0");
@@ -66,7 +71,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   const panelRows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
   await expect(panelRows.last()).toContainText(titles[2]);
   await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
-  const row = page.getByRole("button", { name: /^Check browser layout @layout Running$/ });
+  const row = page.getByRole("button", { name: /^Telegram @cats Running$/ });
   const logo = page.getByTestId("topbar-overview-button");
   const chatLogo = (await logo.boundingBox())!;
   await page.getByRole("button", { name: "Switch host" }).click();
@@ -76,8 +81,12 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await expect(grip).toBeVisible();
   expect(await grip.boundingBox()).toEqual(moved);
   await row.click();
-  await expect(page.getByRole("textbox", { name: "Message Check browser layout" })).toBeVisible();
-  await expect(page).toHaveURL(/topic-1$/);
+  await expect(page.getByRole("textbox", { name: "Message input" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${encodeURIComponent(channelKey)}$`));
+  await expect.poll(() => commands).toEqual(expect.arrayContaining([
+    { type: "attach", chat_id: channelAlias },
+    { type: "update_active_dialogue", key: channelKey, viewed: true, unread: false },
+  ]));
   await expect(grip).toBeVisible();
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(grip).toHaveCount(0);

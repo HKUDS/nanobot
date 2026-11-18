@@ -18,6 +18,7 @@ import { useRemoteConnections } from "@/components/remote/remote-context";
 import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { matchSidebarShortcut } from "@/lib/sidebar-shortcuts";
+import { isChannelChatAlias } from "@/lib/session-identity";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { StartupShell } from "@/components/StartupShell";
@@ -79,6 +80,7 @@ import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
+import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { FilePreviewStore } from "@/hooks/useFilePreviewState";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
 import { BackgroundProvider } from "@/providers/BackgroundProvider";
@@ -488,6 +490,9 @@ function Shell({
   const topicSessions = useMemo(() => deletingKeys.size === 0 ? archiveSessions
     : archiveSessions.filter((session) => !deletingKeys.has(session.key)), [deletingKeys, archiveSessions]);
   const archivedPaneKeys = useMemo(() => new Set(archivedKeys), [archivedKeys]);
+  const nativeSessionKeys = useMemo(() => new Set(sessions
+    .filter((session) => session.kind !== "channel")
+    .map((session) => session.key)), [sessions]);
   const [pendingTabRename, setPendingTabRename] = useState<{
     key: string;
     label: string;
@@ -746,10 +751,10 @@ function Shell({
     return topicSessions.find((s) => s.key === activeKey) ?? null;
   }, [topicSessions, activeKey, temporarySessions]);
   const activeTabMatch = useMemo(() => (
-    activeKey && !temporarySessions[activeKey]
+    activeKey && activeSession?.kind !== "channel" && !temporarySessions[activeKey]
       ? workbenchTabForPane(workbenchState, activeKey)
       : null
-  ), [activeKey, temporarySessions, workbenchState]);
+  ), [activeKey, activeSession?.kind, temporarySessions, workbenchState]);
   const activeTabKey = activeTabMatch?.tabKey ?? null;
   const activeTabState = activeTabMatch?.tab ?? null;
   const activePaneSession = activeSession;
@@ -800,8 +805,10 @@ function Shell({
         ? normalizeWorkspaceScope(scopeWithAccessMode(workspaces.default_scope, "restricted"))
         : null;
     }
+    if (activePaneSession?.kind === "channel") return activePaneSession.workspaceScope ?? null;
     return sessionWorkspaceScope ?? draftWorkspaceScope ?? workspaces?.default_scope ?? null;
   }, [
+    activePaneSession,
     sessionWorkspaceScope,
     draftWorkspaceScope,
     temporaryChatRequested,
@@ -851,17 +858,19 @@ function Shell({
 
   useEffect(() => {
     if (!catalogLoaded || sidebarStateLoading) return;
-    const listed = new Set(sessions.map(session => session.key));
-    if (Object.values(workbenchState.tabs).every(tab => tab.paneKeys.every(key => listed.has(key)))) return;
+    if (Object.values(workbenchState.tabs).every(tab => tab.paneKeys.every(key => nativeSessionKeys.has(key)))) return;
     // Other windows' unsent panes are not in the session list. Confirm before pruning shared layout.
     let cancelled = false;
     void fetchWorkbenchKeys(getToken()).then(keys => {
       if (cancelled) return;
-      for (const key of keys) listed.add(key);
+      const listed = new Set(nativeSessionKeys);
+      for (const key of keys) {
+        if (key.startsWith("websocket:")) listed.add(key);
+      }
       updateWorkbenchState(current => current === workbenchState ? reconcileWorkbench(current, listed) : current);
     }).catch(() => { /* A failed read cannot confirm deletion. */ });
     return () => { cancelled = true; };
-  }, [catalogLoaded, getToken, sessions, sidebarStateLoading, updateWorkbenchState, workbenchState]);
+  }, [catalogLoaded, getToken, nativeSessionKeys, sidebarStateLoading, updateWorkbenchState, workbenchState]);
 
   useEffect(() => {
     if (loading) return;
@@ -905,9 +914,16 @@ function Shell({
   }, []);
   useEffect(() => {
     return client.onSessionUpdate((chatId, scope, workspaceScope) => {
-      if (scope === "history_invalidated") threadMessageCache.delete(chatId);
+      const channelSession = isChannelChatAlias(chatId);
+      if (scope === "history_invalidated" || (scope === "thread" && channelSession && !client.hasTranscript(chatId))) {
+        const key = client.sessionKeyForChat(chatId);
+        if (key) {
+          threadMessageCache.delete(key);
+          if (scope === "thread") webuiThreadCache.delete(key);
+        }
+      }
       if (scope === "thread" || scope === "history_invalidated") recordThreadUpdate(chatId);
-      if (!workspaceScope) return;
+      if (channelSession || !workspaceScope) return;
       setScopeEdits(current => {
         if (!current[chatId]) return current;
         const next = { ...current };
@@ -966,6 +982,7 @@ function Shell({
       const next = normalizeWorkspaceScope(scope);
       setWorkspaceError(null);
       if (activeChatId) {
+        if (isChannelChatAlias(activeChatId)) return;
         if (temporaryChatActive) {
           setTemporarySessions((current) => {
             if (!activeKey || !current[activeKey]) return current;
@@ -1093,13 +1110,12 @@ function Shell({
     beforeUserIndex: number,
   ) => {
     if (forkingChatId) return null;
+    const sourceSession = sessions.find((session) => session.chatId === sourceChatId);
+    if (!sourceSession || sourceSession.kind === "channel") return null;
     const visit = ++creationNavigation.current;
     setForkingChatId(sourceChatId);
     try {
-      const sourceSession = sessions.find((session) => session.chatId === sourceChatId);
-      const sourceTitle = sourceSession
-        ? displayTitle(sourceSession, sidebarState.title_overrides, t("chat.newChat"))
-        : t("chat.newChat");
+      const sourceTitle = displayTitle(sourceSession, sidebarState.title_overrides, t("chat.newChat"));
       const chatId = await forkChat(
         sourceChatId,
         beforeUserIndex,
@@ -1185,7 +1201,7 @@ function Shell({
       const selectedTemporary = temporarySessionsRef.current[key];
       const selected = selectedTemporary
         ?? sessions.find((session) => session.key === key);
-      if (selected?.workspaceScope) {
+      if (selected?.kind !== "channel" && selected?.workspaceScope) {
         setDraftWorkspaceScope(normalizeWorkspaceScope(selected.workspaceScope));
       } else {
         setDraftWorkspaceScope(null);
@@ -1234,6 +1250,7 @@ function Shell({
 
   const renameIntents = useRef(new Map<string, symbol>());
   const onRequestRename = useCallback(async (key: string, title: string) => {
+    if (!nativeSessionKeys.has(key)) return;
     const intent = Symbol();
     renameIntents.current.set(key, intent);
     const isLatest = () => renameIntents.current.get(key) === intent;
@@ -1249,7 +1266,7 @@ function Shell({
         onExpire: release,
       });
     }
-  }, [saveSessionTitle, showToast, t]);
+  }, [nativeSessionKeys, saveSessionTitle, showToast, t]);
 
   const onRequestRenameTab = useCallback((key: string, label: string) => {
     setPendingTabRename({ key, label });
@@ -1348,6 +1365,7 @@ function Shell({
       !tabKey
       || !activeKey
       || !activeSession
+      || activeSession.kind === "channel"
       || creatingPane
       || (activeTabState?.paneKeys.length ?? 0) >= MAX_WORKBENCH_PANES
       || temporarySessionsRef.current[activeKey]
@@ -1491,7 +1509,7 @@ function Shell({
   );
 
   const onRestart = useCallback(() => {
-    const chatId = activeSession?.chatId ?? client.defaultChatId;
+    const chatId = activeSession?.kind === "channel" ? client.defaultChatId : activeSession?.chatId ?? client.defaultChatId;
     if (!chatId) return;
     restartSawDisconnectRef.current = false;
     restartStartedAtRef.current = Date.now();
@@ -1503,7 +1521,7 @@ function Shell({
       // ignore storage errors
     }
     void client.sendSystemCommand(chatId, "/restart").catch(() => {});
-  }, [activeSession?.chatId, client]);
+  }, [activeSession, client]);
 
   useEffect(() => {
     return client.onRuntimeModelUpdate((modelName) => {
@@ -1618,7 +1636,8 @@ function Shell({
   const pendingDeleteKeys = useRef(new Set<string>());
   const onRequestDeleteMany = useCallback((requested: SessionDeleteItem[]) => {
     const pending = pendingDeleteKeys.current;
-    const live = new Set(deleteContext.current.topicSessions.map(session => session.key));
+    const live = new Set(deleteContext.current.topicSessions
+      .filter(session => session.kind !== "channel").map(session => session.key));
     const unique = requested.filter(item => {
       if (!live.has(item.key) || pending.has(item.key)) return false;
       pending.add(item.key);
@@ -1703,10 +1722,8 @@ function Shell({
     ? titleForSession(activeSession)
     : t("app.brand");
   const workbenchPaneSessions = useMemo(() => (activeTabState?.layoutPaneKeys ?? [])
-    .flatMap(key => sessionsByKey.get(key) ?? []), [activeTabState, sessionsByKey]);
-  const paneChromeEnabled = Boolean(
-    activeKey && activeSession && !temporaryChatActive && activeTabState,
-  );
+    .flatMap(key => nativeSessionKeys.has(key) ? sessionsByKey.get(key) ?? [] : []), [activeTabState, nativeSessionKeys, sessionsByKey]);
+  const paneChromeEnabled = Boolean(activeKey && activeSession && !temporaryChatActive && activeTabState);
   const activeTabVisible = Boolean(
     activeTabState
     && (activeTabState.explicit || activeTabState.paneKeys.length > 1),
@@ -1743,11 +1760,11 @@ function Shell({
     ? activeTabState.splitRatios
     : [];
   const paneGroups = useMemo(() => Object.fromEntries(Object.entries(workbenchState.tabs).flatMap(([tabKey, tab]) => {
-    const panes = tab.paneKeys.flatMap(key => sessionsByKey.get(key) ?? []);
+    const panes = tab.paneKeys.flatMap(key => nativeSessionKeys.has(key) ? sessionsByKey.get(key) ?? [] : []);
     if (!panes.length) return [];
     return [[tabKey, { tabKey, title: tab.title ?? titleForSession(panes[0]), panes,
       visible: tab.explicit || panes.length > 1 }] as const];
-  })), [sessionsByKey, titleForSession, workbenchState.tabs]);
+  })), [nativeSessionKeys, sessionsByKey, titleForSession, workbenchState.tabs]);
   const activePaneLimitReached = Boolean(
     activeTabState && activeTabState.paneKeys.length >= MAX_WORKBENCH_PANES,
   );
@@ -1759,20 +1776,21 @@ function Shell({
   const onSelectSidebarTab = useCallback((tabKey: string) => {
     const tab = workbenchTab(workbenchState, tabKey);
     if (!tab) return;
-    const visiblePaneKeys = tab.paneKeys.filter((key) => sessionsByKey.has(key));
+    const visiblePaneKeys = tab.paneKeys.filter((key) => nativeSessionKeys.has(key) && sessionsByKey.has(key));
     const rememberedPaneKey = lastActivePaneByTabRef.current.get(tabKey);
     const paneKey = rememberedPaneKey && visiblePaneKeys.includes(rememberedPaneKey)
       ? rememberedPaneKey
       : visiblePaneKeys[0];
     if (paneKey) onSelectChat(paneKey);
-  }, [sessionsByKey, onSelectChat, workbenchState]);
+  }, [nativeSessionKeys, sessionsByKey, onSelectChat, workbenchState]);
 
   const onCreateWorkbenchTab = useCallback((paneKey: string) => {
+    if (!nativeSessionKeys.has(paneKey)) return;
     updateWorkbenchState((current) => createWorkbenchTab(current, paneKey));
-  }, [updateWorkbenchState]);
+  }, [nativeSessionKeys, updateWorkbenchState]);
 
   const onCreateWorkbenchGroup = useCallback((paneKeys: string[]) => {
-    const valid = paneKeys.slice(0, MAX_WORKBENCH_PANES);
+    const valid = paneKeys.filter(key => nativeSessionKeys.has(key)).slice(0, MAX_WORKBENCH_PANES);
     if (valid.length === 0) return;
     updateWorkbenchState((current) => {
       let next = createWorkbenchTab(current, valid[0]);
@@ -1782,17 +1800,17 @@ function Shell({
       }
       return next;
     });
-  }, [updateWorkbenchState]);
+  }, [nativeSessionKeys, updateWorkbenchState]);
 
   const onAttachPanesToTab = useCallback((tabKey: string, paneKeys: string[]) => {
     updateWorkbenchState((current) => {
       let next = current;
       for (const paneKey of paneKeys) {
-        next = attachWorkbenchPane(next, tabKey, paneKey);
+        if (nativeSessionKeys.has(paneKey)) next = attachWorkbenchPane(next, tabKey, paneKey);
       }
       return next;
     });
-  }, [updateWorkbenchState]);
+  }, [nativeSessionKeys, updateWorkbenchState]);
 
   const onDetachPaneFromTab = useCallback((tabKey: string, paneKey: string) => {
     updateWorkbenchState((current) => detachWorkbenchPane(current, tabKey, paneKey));

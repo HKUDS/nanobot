@@ -40,15 +40,15 @@ describe("MarkdownTextRenderer", () => {
     );
   });
 
-  it("does not link non-WebUI session references", () => {
-    const { container } = render(
+  it("links a channel topic by its canonical key, not its transport alias", () => {
+    render(
       <MarkdownTextRenderer>
-        {"[private channel](#session/telegram%3Aprivate)"}
+        {"[Saved topic](#session/telegram%3A123%3Atopic%3A5) and [transport alias](#session/channel.dG9waWM)"}
       </MarkdownTextRenderer>,
     );
 
-    expect(container).toHaveTextContent("private channel");
-    expect(container.querySelector("a")).toBeNull();
+    expect(screen.getByRole("link", { name: "Saved topic" })).toHaveAttribute("href", "#/chat/telegram%3A123%3Atopic%3A5");
+    expect(screen.getByText(/transport alias/).closest("a")).toBeNull();
   });
 
   it("does not render active URL protocols from untrusted markdown", () => {
