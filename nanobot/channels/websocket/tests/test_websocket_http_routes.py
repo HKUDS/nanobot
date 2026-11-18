@@ -511,7 +511,7 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         await ch1.stop()
         await t1
 
-    # 2. Filters to websocket sessions, exposes workbench-keys, handles, and workspace_scope
+    # 2. Lists native and known public channels, exposes workbench-keys, handles, and workspace_scope
     d2 = tmp_path / "filter_list"
     d2.mkdir()
     sm2 = _seed_many(d2, ["cli:direct", "slack:C123", "lark:oc_abc", "websocket:alpha", "websocket:beta"])
@@ -532,8 +532,10 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         listing2 = await _http_get(f"http://127.0.0.1:{port2}/api/sessions", headers=auth2)
         assert listing2.status_code == 200
         sessions = listing2.json()["sessions"]
-        assert {s["key"] for s in sessions} == {"websocket:alpha", "websocket:beta"}
+        assert {s["key"] for s in sessions} == {"websocket:alpha", "websocket:beta", "slack:C123"}
         rows = {row["key"]: row for row in sessions}
+        assert rows["slack:C123"]["title"] == "Slack"
+        assert rows["slack:C123"]["chat_id"].startswith("channel.")
         handles = {h.session_key: h for h in await SessionHandleResolver(sm2).alist_all()}
         assert rows["websocket:alpha"]["handle"] == handles["websocket:alpha"].public_payload()
         assert rows["websocket:beta"]["handle"] == handles["websocket:beta"].public_payload()

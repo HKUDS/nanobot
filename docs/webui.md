@@ -176,6 +176,14 @@ Choose **New topic → Temporary chat** when you want a throwaway conversation t
 > [!WARNING]
 > Temporary does not mean consequence-free. Prompts still go to your AI provider, and tools can still edit files, run commands, or call external services. Files created by tools are not automatically deleted when the chat closes.
 
+## Channel Chats
+
+Open a saved channel conversation from **Overview**, or use the toolbar search to find it by `@handle`. Recent conversations and those needing attention also appear in **Chats**. The title is the channel name (such as Telegram); the handle distinguishes individual chats and threads, including Telegram topics.
+
+Nanobot shares the conversation history across the channel and WebUI, but each reply goes only to the place that started the turn. Replies to messages you send in WebUI stream in the browser. For messages sent from the channel, WebUI shows when the conversation is running and refreshes the history after the turn ends. **Stop** can stop work started from either place.
+
+Only give trusted people access to this WebUI: channel history can include group messages. Channel chats use the gateway's workspace and cannot be renamed, cleared, or deleted from WebUI. Older history may not have source labels or tool activity.
+
 ## Channels
 
 Open **Channels** to connect Telegram, Discord, Slack, Feishu, WeChat, Linear, and other platforms with credential forms or QR codes. On a local WebUI, nanobot can install missing channel packages for you and prompt to restart if needed.

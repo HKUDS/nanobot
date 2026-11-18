@@ -1473,8 +1473,11 @@ async def test_webui_sidebar_state_and_archive_broadcasts(
         arch_dir.mkdir()
         mp.setattr("nanobot.config.paths.get_data_dir", lambda: arch_dir)
         sessions = SessionManager(arch_dir)
-        for key in ("websocket:a", "websocket:b"):
+        for key in ("websocket:a", "websocket:b", "slack:C1"):
             await sessions.state.import_messages(key, [{"role": "user", "content": "saved"}])
+        await sessions.state.import_messages(
+            "slack:private", [{"role": "user", "content": "saved"}], metadata={"session_type": "private"},
+        )
         channel = _ch(bus, session_manager=sessions)
         source, peer = AsyncMock(), AsyncMock()
         source.request = SimpleNamespace(headers=Headers())
@@ -1497,9 +1500,15 @@ async def test_webui_sidebar_state_and_archive_broadcasts(
             assert await sessions.state.archived_keys() == ["websocket:a", "websocket:b"]
             assert (await request("restore", ["websocket:a"], False))["ok"]
             assert await sessions.state.archived_keys() == ["websocket:b"]
+            assert (await request("archive-channel", ["slack:C1"], True))["ok"]
+            assert await sessions.state.archived_keys() == ["slack:C1", "websocket:b"]
+            assert (await request("restore-channel", ["slack:C1"], False))["ok"]
             peer.send.reset_mock()
+            for key in ("slack:missing", "slack:private"):
+                unavailable = await request(f"unavailable-{key}", [key], True)
+                assert not unavailable["ok"] and unavailable["error"]["status"] == 404
             for i, (keys, archived) in enumerate([
-                (["websocket:b", 1], False), (["slack:C1"], True), ("websocket:b", True),
+                (["websocket:b", 1], False), (["cli:tty"], True), ("websocket:b", True),
                 (["websocket:b"], "false"), (["websocket:"], True),
             ]):
                 result = await request(f"invalid-{i}", keys, archived)

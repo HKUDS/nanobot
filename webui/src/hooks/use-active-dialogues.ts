@@ -18,7 +18,7 @@ export interface ActiveDialogue {
 export const RECENT_CONVERSATION_MS = 30 * 60_000;
 export const RECENT_VIEW_MS = 8 * 60 * 60_000;
 
-type DialogueClient = Pick<NanobotClient, "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue">;
+type DialogueClient = Pick<NanobotClient, "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
 
 function renew(previous: ReadonlyMap<string, number>, key: string, duration: number) {
   const now = Date.now();
@@ -98,30 +98,33 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
       previousUpdates.current = updatedChatIds;
     }
     for (const id of pendingUpdates.current) {
-      const key = `websocket:${id}`;
-      if (updatedChatIds.has(id) && !visible.has(key) && !archived.has(key)) {
-        if (!online || !catalog.has(key)) continue; // The first notice can precede its catalog row.
-        client.updateActiveDialogue(key, { unread: true });
+      const key = client.sessionKeyForChat(id);
+      if (updatedChatIds.has(id)) {
+        if (!key) continue; // The first channel notice can precede its catalog mapping.
+        if (!visible.has(key) && !archived.has(key)) {
+          if (!online || !catalog.has(key)) continue;
+          client.updateActiveDialogue(key, { unread: true });
+        }
       }
       pendingUpdates.current.delete(id);
     }
   }, [archived, catalog, client, online, updatedChatIds, visible]);
 
   const queued = useQueuedGuidanceChatIds();
-  const reportedQueues = useRef(new Set<string>());
+  const reportedQueues = useRef(new Map<string, string>());
   useEffect(() => {
     if (!online) return;
     // Scan only actual local queues. A missing catalog row (including staged delete)
     // isn't a dequeue, and an empty composer here can't clear another host's queue.
     for (const id of queued) {
-      const key = `websocket:${id}`;
-      if (reportedQueues.current.has(id) || !catalog.has(key) || archived.has(key)) continue;
+      const key = client.sessionKeyForChat(id);
+      if (!key || reportedQueues.current.has(id) || !catalog.has(key) || archived.has(key)) continue;
       client.updateActiveDialogue(key, { queued: true });
-      reportedQueues.current.add(id);
+      reportedQueues.current.set(id, key);
     }
-    for (const id of reportedQueues.current) {
+    for (const [id, key] of reportedQueues.current) {
       if (queued.has(id)) continue;
-      client.updateActiveDialogue(`websocket:${id}`, { queued: false });
+      client.updateActiveDialogue(key, { queued: false });
       reportedQueues.current.delete(id);
     }
   }, [archived, catalog, client, online, queued]);

@@ -91,7 +91,8 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     projected_manager = SessionManager(projected_dir)
     key = "websocket:projected"
     public_fields = {WORKSPACE_SCOPE_METADATA_KEY: None, SESSION_MODEL_PRESET_METADATA_KEY: "fast"}
-    for session_key in (key, "cli:foreign"):
+    channel_key = "telegram:projected"
+    for session_key in (key, channel_key, "cli:foreign"):
         item = projected_manager.get_or_create(session_key)
         item.metadata.update(public_fields, extension_state="x" * 65_536)
         projected_manager.save(item)
@@ -102,11 +103,13 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     store = projected_manager._store
     with store.transaction(write=False) as db:
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16_384)
-        row, = store.list_webui_metadata()
-        assert row["key"] == key
-        assert row["metadata"] == public_fields
+        rows = store.list_webui_metadata()
+        assert {row["key"] for row in rows} == {key, channel_key}
+        assert all(row["metadata"] == public_fields for row in rows)
+        selected, = store.list_webui_metadata(keys=[channel_key, "cli:foreign"])
+        assert selected["key"] == channel_key
         assert [k for k, _ in store.list_webui_key_types()] == [key]
-        assert {h["key"] for h in store.list_handle_metadata()} == {key, "cli:foreign"}
+        assert {h["key"] for h in store.list_handle_metadata()} == {key, channel_key, "cli:foreign"}
 
     exact_dir = tmp_path / "exact_keys"
     exact_dir.mkdir()

@@ -1973,6 +1973,7 @@
       "collapseDraft": "כיווץ העורך",
       "send": "שליחת הודעה",
       "stop": "עצירת התשובה",
+      "stopSharedTurn": "הפעולה עוצרת את התור הנוכחי בשיחה המשותפת, גם אם הוא התחיל בערוץ אחר.",
       "quotedContext": "הקשר מצוטט",
       "removeQuotedContext": "הסרת הציטוט",
       "configureModel": "הגדרת מודל",

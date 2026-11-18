@@ -206,14 +206,15 @@ export function WorkspaceTopBar({
   const isSplitChat = inChat && !mobile && visiblePanes.length > 1;
   const isCompactSplitChat = inChat && mobile && activeGroupPanes.length > 1;
   const activeKey = activeSession?.session.key ?? null;
+  const renameKey = activeSession?.session.kind === "channel" ? null : activeKey;
   const activeGroupIndex = Math.max(0, activeGroupPanes.findIndex(pane => pane.session.key === activeKey));
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const pendingMenuRename = useRef<string | null>(null);
   const globalMenuButton = useRef<HTMLButtonElement>(null);
-  if (editingKey && (!inChat || editingKey !== activeKey)) setEditingKey(null);
-  const editing = editingKey !== null && editingKey === activeKey;
+  if (editingKey && (!inChat || editingKey !== renameKey)) setEditingKey(null);
+  const editing = editingKey !== null && editingKey === renameKey;
   const editor = editing && activeSession && (
     <div className="host-no-drag relative min-w-0 max-w-md flex-1 leading-normal [&_[role=alert]]:absolute [&_[role=alert]]:rounded-md [&_[role=alert]]:bg-background">
       <SidebarTopicRename key={editingKey} title={activeSession.title}
@@ -229,6 +230,7 @@ export function WorkspaceTopBar({
   function sessionTitle(pane: EnrichedSession) {
     const key = pane.session.key;
     const current = key === activeKey;
+    if (current && !renameKey) return <span key={key} className="min-w-0 truncate font-medium text-foreground/90">{pane.title}</span>;
     if (isSplitChat) {
       return (
         <div
@@ -914,8 +916,8 @@ export function WorkspaceTopBar({
                       {t("thread.sessionInfo.automations")}
                     </DropdownMenuItem>
                   ) : null}
-                  {activeKey ? (
-                    <DropdownMenuItem onSelect={() => { pendingMenuRename.current = activeKey; }}>
+                  {renameKey ? (
+                    <DropdownMenuItem onSelect={() => { pendingMenuRename.current = renameKey; }}>
                       <Pencil className="h-3.5 w-3.5" />
                       {t("chat.rename")}
                     </DropdownMenuItem>

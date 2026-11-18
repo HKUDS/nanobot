@@ -247,7 +247,7 @@ export function SessionSearchDialog({
     const results: SessionSearchResult[] = [];
     for (const { entry, rank } of candidates) {
       const hit: ({ preview: string } & SearchMessageTarget) | undefined = rank === 3 ? history.matches?.get(entry.session.chatId) ?? (messageCache
-        && findLoadedMessage(messageCache.readLoadedMessages(entry.session.chatId), parsed.textQuery)) : undefined;
+        && findLoadedMessage(messageCache.readLoadedMessages(entry.session.key), parsed.textQuery)) : undefined;
       if (rank === 3 && !hit && (history.pending || !parsed.terms.every(term => entry.summaryText.includes(term)))) continue;
       results.push({
         session: entry.session,

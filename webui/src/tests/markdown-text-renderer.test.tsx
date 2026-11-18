@@ -38,13 +38,13 @@ describe("MarkdownTextRenderer", () => {
       cleanup();
     }
 
-    const nonWebui = render(
+    render(
       <MarkdownTextRenderer>
-        {"[private channel](#session/telegram%3Aprivate)"}
+        {"[Saved topic](#session/telegram%3A123%3Atopic%3A5) and [transport alias](#session/channel.dG9waWM)"}
       </MarkdownTextRenderer>,
     );
-    expect(nonWebui.container).toHaveTextContent("private channel");
-    expect(nonWebui.container.querySelector("a")).toBeNull();
+    expect(screen.getByRole("link", { name: "Saved topic" })).toHaveAttribute("href", "#/chat/telegram%3A123%3Atopic%3A5");
+    expect(screen.getByText(/transport alias/).closest("a")).toBeNull();
     cleanup();
 
     const activeUrls = render(

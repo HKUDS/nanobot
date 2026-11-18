@@ -13,11 +13,14 @@ from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.session_handles import SESSION_HANDLE_METADATA_KEY
 from nanobot.session.types import CONVERSATION, SESSION_TYPE_KEY
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
-from nanobot.webui.session_identity import WEBUI_SESSION_STORAGE_PREFIX
+from nanobot.webui.session_identity import (
+    WEBUI_SESSION_STORAGE_PREFIX,
+    session_catalog_key_patterns,
+)
 
 # Expressions and field order are persisted in the indexes. Replace the index
 # when changing its definition; an IF NOT EXISTS alone would leave old data.
-_WEBUI_INDEX = "sessions_webui_catalog_exact"
+_WEBUI_INDEX = "sessions_catalog_exact"
 _HANDLE_INDEX = "sessions_handle_catalog_exact"
 _WEBUI_NAMESPACE = f"key GLOB '{WEBUI_SESSION_STORAGE_PREFIX}*'"
 _WEBUI_FIELDS = (
@@ -64,7 +67,8 @@ def ensure_indexes(db: sqlite3.Connection) -> None:
     # also maintain the indexes, with no backfill transaction on later opens.
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_WEBUI_INDEX} ON sessions (
         key, updated_at, created_at, generation, title, preview, visible_updated_at, {_WEBUI_METADATA}
-    ) WHERE {_WEBUI_NAMESPACE}""")
+    )""")
+    db.execute("DROP INDEX IF EXISTS sessions_webui_catalog_exact")
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_HANDLE_INDEX} ON sessions (
         key, {_KIND}, created_at, {_HANDLE}
     )""")
@@ -104,14 +108,22 @@ def list_metadata(
         return []
     archive_join = "JOIN" if archived is True else "LEFT JOIN"
     filters = ["session_archives.key IS NULL"] if archived is False else []
-    if keys is not None:
-        filters.append("sessions.key IN (SELECT value FROM json_each(?))")
+    parameters = [] if keys is None else [json.dumps(keys)]
+    candidates = "SELECT key FROM sessions" if keys is None else "SELECT value FROM json_each(?)"
     source = "sessions"
     metadata = "CASE WHEN json_valid(metadata) AND json_type(metadata)='object' THEN metadata ELSE '{}' END"
     if webui:
         source += f" INDEXED BY {_WEBUI_INDEX}"
-        filters.append(f"sessions.{_WEBUI_NAMESPACE}")
+        patterns = session_catalog_key_patterns()
+        # Resolve namespace ranges using the key index, then read each compact
+        # row from the projection index (multi-index OR can re-read raw metadata).
+        field = "key" if keys is None else "value"
+        namespaces = " OR ".join(f"{field} GLOB ?" for _ in patterns)
+        candidates += f" WHERE {namespaces}"
+        parameters.extend(patterns)
         metadata = _exact_or(_WEBUI_METADATA)
+    if webui or keys is not None:
+        filters.append(f"sessions.key IN ({candidates})")
     where = "WHERE " + " AND ".join(filters) if filters else ""
     # Return one JSON value rather than crossing the SQLite/Python boundary for
     # every session when concurrent workers are busy. Only catalog reads narrow
@@ -132,7 +144,7 @@ def list_metadata(
             {where}
             ORDER BY sessions.updated_at DESC, sessions.rowid
         )
-    """, (json.dumps(keys),) if keys is not None else ()).fetchone()[0]
+    """, parameters).fetchone()[0]
     rows = cast(list[dict[str, Any]], json.loads(encoded))
     for row in rows:
         row["path"] = path
