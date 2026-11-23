@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "此网关随应用安装。请在运行网关的电脑上更新该应用，不是其他电脑。",
+      "applicationBefore": "先完成正在运行的任务并备份重要数据。应用会管理内置网关的停止和重启。",
       "entry": "通过{{method}}更新",
       "methods": {
+        "application": "桌面应用",
         "managed": "nanobot 安装器",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "更新命令",
       "versionCommand": "已安装的版本",
       "reasons": {
+        "application": "请使用应用菜单中的“检查更新”或应用安装包，不要用 pip 或 uv 修改应用内的 Python 文件。",
         "restart": "目标版本的文件已安装，无需再次安装。请停止旧网关，用原启动器和配置重新启动，再核对实际运行版本。",
         "registry": "沿用原软件源和凭据。包管理器会保留记录的可选依赖和版本约束，实际选中的稳定版可能与提示不同。请检查命令输出，失败时不要强制覆盖。",
         "preview": "Preview 通过 GitHub 分发，不一定在你的软件源中。选择本次发布中适合网关 Python 和平台的 wheel，校验文件后用原安装工具安装，并保留可选依赖。普通 upgrade 命令不能保证装到此 Preview。",

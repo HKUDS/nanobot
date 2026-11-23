@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 RECEIPT_NAME = "nanobot-install.json"
+APPLICATION_RECEIPT_NAME = "nanobot-application"
 
 
 def managed_extras(environment: str, expected_sha256: str) -> list[str]:

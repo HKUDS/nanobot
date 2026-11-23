@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "이 게이트웨이는 앱에 포함되어 있습니다. 다른 컴퓨터가 아니라 게이트웨이를 실행하는 컴퓨터에서 해당 앱을 업데이트하세요.",
+      "applicationBefore": "실행 중인 작업을 마치고 중요한 데이터를 백업하세요. 앱이 내장 게이트웨이의 중지와 재시작을 관리합니다.",
       "entry": "{{method}}로 업데이트",
       "methods": {
+        "application": "설치된 앱",
         "managed": "nanobot 설치 프로그램",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "업데이트 명령",
       "versionCommand": "설치된 버전",
       "reasons": {
+        "application": "앱의 업데이트 확인 메뉴나 설치 프로그램을 사용하세요. pip 또는 uv로 앱 내부의 Python 파일을 변경하지 마세요.",
         "restart": "대상 패키지는 이미 설치되어 있습니다. 다시 설치하지 마세요. 이전 게이트웨이를 중지하고 기존 실행기와 프로필로 재시작한 뒤 실행 버전을 확인하세요.",
         "registry": "기존 저장소와 인증 정보를 사용하세요. 관리자는 기록된 extras와 버전 제한을 유지하므로 알림과 다른 안정 버전을 선택할 수 있습니다. 출력을 확인하고 실패한 업데이트를 강제하지 마세요.",
         "preview": "Preview는 GitHub로 배포되며 패키지 저장소에 없을 수 있습니다. 게이트웨이의 Python과 플랫폼에 맞는 wheel을 선택하고 체크섬을 검증한 뒤 기존 도구와 extras로 설치하세요. 일반 upgrade 명령으로 해당 Preview를 보장할 수 없습니다.",

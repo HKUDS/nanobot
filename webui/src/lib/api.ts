@@ -970,7 +970,8 @@ export async function fetchWorkspaces(
   );
 }
 
-export type UpdateMethod = "managed" | "uv" | "pipx" | "pip" | "source" | "container" | "system";
+export const UPDATE_METHODS = ["managed", "uv", "pipx", "pip", "source", "container", "system", "application"] as const;
+export type UpdateMethod = (typeof UPDATE_METHODS)[number];
 export interface UpdateGuide {
   method: UpdateMethod;
   host: string;
@@ -979,7 +980,7 @@ export interface UpdateGuide {
   inspect_command: string | null;
   update_command: string | null;
   verify_command: string | null;
-  reason: "registry" | "preview" | "policy" | "extras" | "manager" | "source" | "container" | "system" | "review" | "restart";
+  reason: "registry" | "preview" | "policy" | "extras" | "manager" | "source" | "container" | "system" | "application" | "review" | "restart";
 }
 export interface UpdateReview {
   id: string;

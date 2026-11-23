@@ -26,6 +26,7 @@ from nanobot.installation_lock import (
     installation_id,
     pending_update_path,
 )
+from nanobot.installation_receipt import APPLICATION_RECEIPT_NAME
 
 _SOURCE_URL = "https://github.com/HKUDS/nanobot.git"
 
@@ -92,6 +93,8 @@ def update_blocked_reason(*, dev: bool = False) -> str:
     if Path("/.dockerenv").exists() or os.environ.get("RENDER") == "true":
         return "This installation is deployed in a container. Rebuild and redeploy its image."
     prefix = Path(sys.prefix)
+    if (prefix / APPLICATION_RECEIPT_NAME).is_file():
+        return "This Python environment belongs to an application. Update through its update menu or installer, not pip or uv."
     if (prefix / "uv-receipt.toml").exists():
         return "Use `uv tool upgrade nanobot-ai` in the gateway's account to preserve its uv tool settings."
     if (prefix / "pipx_metadata.json").exists():

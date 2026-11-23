@@ -15,7 +15,7 @@ from nanobot.releases import ReleaseRecord
 if TYPE_CHECKING:
     from nanobot.update_plan import InstallationSnapshot
 
-Method = Literal["managed", "uv", "pipx", "pip", "source", "container", "system"]
+Method = Literal["managed", "uv", "pipx", "pip", "source", "container", "system", "application"]
 
 
 def installation_method(installation: InstallationSnapshot) -> Method:
@@ -47,7 +47,7 @@ class UpdateGuide(ReleaseRecord):
     inspect_command: str | None = None
     update_command: str | None = None
     verify_command: str | None = None
-    reason: Literal["registry", "preview", "policy", "extras", "manager", "source", "container", "system", "review", "restart"]
+    reason: Literal["registry", "preview", "policy", "extras", "manager", "source", "container", "system", "application", "review", "restart"]
 
 
 def update_guide(installation: InstallationSnapshot, target_version: str, *,
@@ -62,6 +62,8 @@ def update_guide(installation: InstallationSnapshot, target_version: str, *,
     windows = os.name == "nt"
     guide = UpdateGuide(method=method, host=platform.node(), environment=installation.environment,
                         shell="powershell" if windows else "sh", reason="review")
+    if method == "application":
+        return guide.model_copy(update={"reason": "application"})
     if not current or Version(target_version) < Version(installation.installed_version) or any(ord(char) < 32 for value in (installation.python, installation.environment,
                                                      installation.running_package) for char in value):
         return guide

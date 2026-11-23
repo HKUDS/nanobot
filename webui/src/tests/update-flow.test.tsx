@@ -56,6 +56,24 @@ beforeEach(() => {
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.useRealTimers(); });
 
 describe("Real update consent and recovery", () => {
+  it.each([
+    { host: "test Mac", shell: "sh", environment: "/Applications/nanobot.app/Contents/Resources/runtime/venv" },
+    { host: "test Windows PC", shell: "powershell", environment: "C:\\Program Files\\nanobot\\runtime\\tools\\nanobot-ai" },
+  ] as const)("guides $host to its application updater without treating a Python release as an app update", async ({ host, shell, environment }) => {
+    vi.mocked(api.createUpdateReview).mockResolvedValue({ ...externalReview, plan: { ...externalReview.plan,
+      guide: { method: "application", host, environment, shell, reason: "application",
+        inspect_command: null, update_command: null, verify_command: null } } });
+    render(view());
+    fireEvent.click(screen.getByText("Update entry"));
+    await screen.findByRole("heading", { name: "Update via installed application" });
+    expect(screen.getByText(/Use the application's Check for Updates menu/)).toBeVisible();
+    expect(screen.getByText(/application manages stopping and restarting/)).toBeVisible();
+    expect(screen.getByText(environment)).toBeVisible();
+    expect(screen.queryByLabelText("Update command")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check running gateway" })).not.toBeInTheDocument();
+    expect(api.prepareUpdate).not.toHaveBeenCalled();
+    expect(api.executeUpdate).not.toHaveBeenCalled();
+  });
   it("opens the original confirmation from an automatically checked About update without consenting to installation", async () => {
     vi.mocked(api.checkVersion).mockResolvedValue({ installation_method: "managed",
       updateAvailable: { currentVersion: "0.3.5", latestVersion: "0.3.6" } });

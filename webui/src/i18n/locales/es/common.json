@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "Esta puerta de enlace está incluida en una aplicación. Actualice esa aplicación en el equipo de la puerta de enlace, no en otro equipo.",
+      "applicationBefore": "Finalice las tareas activas y respalde los datos importantes. La aplicación gestiona la parada y el reinicio de su puerta de enlace integrada.",
       "entry": "Actualizar mediante {{method}}",
       "methods": {
+        "application": "aplicación instalada",
         "managed": "el instalador de nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "Comando de actualización",
       "versionCommand": "Versión instalada",
       "reasons": {
+        "application": "Use el menú Buscar actualizaciones de la aplicación o su instalador. No modifique sus archivos Python con pip ni uv.",
         "restart": "El paquete objetivo ya está instalado. No lo reinstales. Detén el gateway antiguo, inicia con el lanzador y perfil originales y comprueba la versión activa.",
         "registry": "Mantén el registro y las credenciales originales. El gestor conserva extras y restricciones, por lo que puede elegir otra versión estable permitida distinta del aviso. Revisa la salida; no fuerces una actualización fallida.",
         "preview": "Las Preview se distribuyen en GitHub, no necesariamente en tu índice. Elige el wheel de esta versión para el Python y la plataforma del gateway, verifica su checksum e instálalo con el gestor y extras originales. Un upgrade genérico no garantiza esta Preview.",

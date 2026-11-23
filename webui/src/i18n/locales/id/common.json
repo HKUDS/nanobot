@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "Gateway ini disertakan dalam aplikasi. Perbarui aplikasi tersebut di komputer gateway, bukan di komputer lain.",
+      "applicationBefore": "Selesaikan tugas aktif dan cadangkan data penting. Aplikasi mengelola penghentian dan mulai ulang gateway bawaannya.",
       "entry": "Perbarui melalui {{method}}",
       "methods": {
+        "application": "aplikasi terpasang",
         "managed": "penginstal nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "Perintah pembaruan",
       "versionCommand": "Versi terpasang",
       "reasons": {
+        "application": "Gunakan menu pemeriksaan pembaruan aplikasi atau pemasangnya. Jangan ubah berkas Python di dalam aplikasi menggunakan pip atau uv.",
         "restart": "Paket tujuan sudah terpasang. Jangan instal ulang. Hentikan gateway lama, mulai dengan peluncur dan profil awal, lalu periksa versi yang berjalan.",
         "registry": "Gunakan sumber paket dan kredensial awal. Pengelola mempertahankan extras dan batasan versi sehingga dapat memilih versi stabil lain dari pemberitahuan. Periksa hasilnya; jangan paksa pembaruan yang gagal.",
         "preview": "Preview didistribusikan di GitHub dan mungkin tidak tersedia di indeks paket. Pilih wheel yang sesuai dengan Python dan platform gateway, verifikasi checksum lalu instal dengan pengelola awal dan extras yang sama. Perintah upgrade umum tidak menjamin Preview ini.",

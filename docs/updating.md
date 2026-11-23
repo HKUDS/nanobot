@@ -26,6 +26,7 @@ When in-app updating is unavailable, update on the **gateway computer** using th
 
 | Installation method | How to update |
 |---|---|
+| Bundled desktop application | Update the application with its **Check for Updates** menu, if available, or its installer. Do not modify its bundled Python environment with `pip` or `uv`. |
 | Official installer | Use WebUI **Update & restart** |
 | `uv` tool | Use WebUI **Update & restart**, or run `uv tool upgrade nanobot-ai` in the original environment |
 | `pipx` | Run `pipx upgrade nanobot-ai` (preserve any custom options or injected packages) |

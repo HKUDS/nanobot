@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "此閘道隨應用程式安裝。請在執行閘道的電腦上更新該應用程式，而非其他電腦。",
+      "applicationBefore": "先完成執行中的工作並備份重要資料。應用程式會管理內建閘道的停止與重新啟動。",
       "entry": "透過{{method}}更新",
       "methods": {
+        "application": "桌面應用程式",
         "managed": "nanobot 安裝程式",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "更新指令",
       "versionCommand": "已安裝版本",
       "reasons": {
+        "application": "請使用應用程式選單中的「檢查更新」或安裝程式，勿以 pip 或 uv 修改應用程式內的 Python 檔案。",
         "restart": "目標版本的檔案已安裝，無須再次安裝。請停止舊閘道，以原啟動器與設定重新啟動，再核對執行版本。",
         "registry": "沿用原套件來源與憑證。套件管理員會保留記錄的選用依賴與版本限制，實際選取的穩定版可能與提示不同。請檢查輸出，失敗時不要強制覆寫。",
         "preview": "Preview 透過 GitHub 分發，不一定在套件來源中。選擇適合閘道 Python 與平台的 wheel，驗證檔案後用原工具安裝並保留選用依賴。一般 upgrade 指令無法保證安裝此 Preview。",

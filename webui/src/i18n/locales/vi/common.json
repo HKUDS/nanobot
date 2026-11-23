@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "Gateway này được tích hợp trong một ứng dụng. Hãy cập nhật ứng dụng trên máy chạy gateway, không phải máy khác.",
+      "applicationBefore": "Hoàn tất tác vụ đang chạy và sao lưu dữ liệu quan trọng. Ứng dụng quản lý việc dừng và khởi động lại gateway tích hợp.",
       "entry": "Cập nhật qua {{method}}",
       "methods": {
+        "application": "ứng dụng đã cài đặt",
         "managed": "trình cài đặt nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "Lệnh cập nhật",
       "versionCommand": "Phiên bản đã cài",
       "reasons": {
+        "application": "Dùng mục kiểm tra bản cập nhật của ứng dụng hoặc trình cài đặt. Không dùng pip hay uv để sửa tệp Python bên trong ứng dụng.",
         "restart": "Gói đích đã được cài. Không cài lại. Dừng gateway cũ, khởi động bằng trình khởi chạy và hồ sơ ban đầu, rồi kiểm tra phiên bản đang chạy.",
         "registry": "Dùng nguồn gói và thông tin xác thực ban đầu. Trình quản lý giữ extras và giới hạn phiên bản, nên có thể chọn bản ổn định khác với thông báo. Kiểm tra đầu ra; không ép cập nhật khi lỗi.",
         "preview": "Preview được phát hành trên GitHub, có thể chưa có trên nguồn gói. Chọn wheel phù hợp Python và nền tảng của gateway, kiểm tra checksum rồi cài bằng công cụ ban đầu và cùng extras. Lệnh upgrade chung không đảm bảo cài đúng Preview này.",

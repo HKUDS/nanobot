@@ -25,7 +25,7 @@ from pydantic import Field, field_validator, model_validator
 
 import nanobot
 from nanobot.installation_lock import installation_access, installation_id, installation_state_dir
-from nanobot.installation_receipt import RECEIPT_NAME, managed_extras
+from nanobot.installation_receipt import APPLICATION_RECEIPT_NAME, RECEIPT_NAME, managed_extras
 from nanobot.release_feed import ReleaseFeed, ReleaseTarget
 from nanobot.releases import Channel, ReleaseRecord, Sha256
 from nanobot.update_channel import read_update_channel, validate_channel_revision
@@ -41,7 +41,7 @@ from nanobot.update_profiles import (
 from nanobot.update_uv import UV_TRANSACTION_VERSION
 from nanobot.utils.atomic_file import atomic_write_lines
 
-Owner = Literal["venv", "uv", "pipx", "source", "container", "system"]
+Owner = Literal["venv", "uv", "pipx", "source", "container", "system", "application"]
 
 
 def _managed_background(profile: ProfileReceipt, environment: str) -> bool:
@@ -57,7 +57,7 @@ from importlib.metadata import distribution
 d = distribution('nanobot-ai')
 prefix = Path(sys.prefix).resolve()
 records = {}
-for name in ('pyvenv.cfg', 'uv-receipt.toml', 'pipx_metadata.json', 'nanobot-install.json'):
+for name in ('pyvenv.cfg', 'uv-receipt.toml', 'pipx_metadata.json', 'nanobot-install.json', 'nanobot-application'):
     path = prefix / name
     if path.is_file():
         records[name] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -116,6 +116,8 @@ def inspect_installation() -> InstallationSnapshot:
     owner: Owner = "venv"
     if Path("/.dockerenv").exists() or os.environ.get("RENDER") == "true":
         owner = "container"
+    elif APPLICATION_RECEIPT_NAME in fresh.records:
+        owner = "application"
     elif (root / "pyproject.toml").is_file() and (root / "tui/package.json").is_file():
         owner = "source"
     elif "uv-receipt.toml" in fresh.records:

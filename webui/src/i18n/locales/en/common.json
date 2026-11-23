@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "This gateway is bundled with an application. Update that application on the gateway computer, not a different computer.",
+      "applicationBefore": "Finish active tasks and back up important data. The application manages stopping and restarting its bundled gateway.",
       "entry": "Update via {{method}}",
       "methods": {
+        "application": "installed application",
         "managed": "nanobot installer",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "Update command",
       "versionCommand": "Installed version",
       "reasons": {
+        "application": "Use the application's Check for Updates menu or its installer. Do not use pip or uv to change Python files inside the application.",
         "restart": "The target package is already installed. Do not install it again. Stop the old gateway and restart with the original launcher and profile, then check its running version.",
         "registry": "Use the original registry and credentials. Manager upgrades keep recorded extras and constraints and may select a different allowed stable version than the notice. Check the command output; do not force a failed update.",
         "preview": "Preview packages are distributed on GitHub, not necessarily your package index. Select this release’s wheel for the gateway’s Python/platform, verify its checksum, then install it through the original owner with the same extras. A generic upgrade command cannot guarantee this Preview.",

@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "Cette passerelle est intégrée à une application. Mettez cette application à jour sur l’ordinateur de la passerelle, pas sur un autre ordinateur.",
+      "applicationBefore": "Terminez les tâches en cours et sauvegardez les données importantes. L’application gère l’arrêt et le redémarrage de sa passerelle intégrée.",
       "entry": "Mettre à jour via {{method}}",
       "methods": {
+        "application": "application installée",
         "managed": "l’installateur nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "Commande de mise à jour",
       "versionCommand": "Version installée",
       "reasons": {
+        "application": "Utilisez le menu de recherche de mises à jour de l’application ou son programme d’installation. Ne modifiez pas ses fichiers Python avec pip ou uv.",
         "restart": "Le paquet cible est déjà installé. Ne le réinstallez pas. Arrêtez l’ancienne passerelle, relancez avec le même lanceur et profil, puis vérifiez la version active.",
         "registry": "Conservez le registre et les identifiants d’origine. Le gestionnaire conserve les extras et contraintes ; il peut choisir une autre version stable autorisée que celle annoncée. Vérifiez la sortie et ne forcez pas une mise à jour en échec.",
         "preview": "Les Preview sont distribuées sur GitHub, pas nécessairement dans votre index. Choisissez le wheel adapté au Python et à la plateforme de la passerelle, vérifiez sa somme de contrôle, puis utilisez l’outil d’origine avec les mêmes extras. Une commande upgrade générique ne garantit pas cette Preview.",

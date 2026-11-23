@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
-import { checkVersion, changeUpdateChannel, type ReleaseStatus, type UpdateChannel, type UpdateMethod, type WebUIMutationTransport } from "@/lib/api";
+import { checkVersion, changeUpdateChannel, UPDATE_METHODS, type ReleaseStatus, type UpdateChannel, type UpdateMethod, type WebUIMutationTransport } from "@/lib/api";
 
 export type VersionResult =
   | { type: "up-to-date" }
@@ -46,8 +46,7 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
       try {
         const response = await checkVersion(token, "", channels);
         if (channels && !response.releaseStatus) throw new Error("The gateway did not return its update channel. Check again.");
-        const method = response.installation_method;
-        update({ installationMethod: method && ["managed", "uv", "pipx", "pip", "source", "container", "system"].includes(method) ? method : null });
+        update({ installationMethod: UPDATE_METHODS.find((method) => method === response.installation_method) ?? null });
         if (channels && response.releaseStatus) update({ releaseStatus: response.releaseStatus, canChangeChannel: response.can_change_channel === true });
         update({ result: response.updateAvailable
           ? { type: "update", ...response.updateAvailable }

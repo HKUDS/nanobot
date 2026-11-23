@@ -1,8 +1,11 @@
 {
   "updates": {
     "guide": {
+      "applicationHost": "Este gateway faz parte de um aplicativo. Atualize esse aplicativo no computador do gateway, não em outro computador.",
+      "applicationBefore": "Conclua as tarefas em andamento e faça backup dos dados importantes. O aplicativo gerencia a parada e a reinicialização do gateway integrado.",
       "entry": "Atualizar via {{method}}",
       "methods": {
+        "application": "aplicativo instalado",
         "managed": "instalador do nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -21,6 +24,7 @@
       "updateCommand": "Comando de atualização",
       "versionCommand": "Versão instalada",
       "reasons": {
+        "application": "Use o menu de verificação de atualizações do aplicativo ou seu instalador. Não altere os arquivos Python internos com pip ou uv.",
         "restart": "O pacote de destino já está instalado. Não reinstale. Pare o gateway antigo, reinicie com o iniciador e perfil originais e confira a versão em execução.",
         "registry": "Use o registro e as credenciais originais. O gerenciador preserva extras e restrições e pode selecionar outra versão estável permitida, diferente do aviso. Confira a saída e não force uma atualização com falha.",
         "preview": "As Preview são distribuídas no GitHub, não necessariamente no seu índice. Selecione o wheel adequado ao Python e à plataforma do gateway, verifique o checksum e instale pelo gerenciador original com os mesmos extras. Um upgrade genérico não garante esta Preview.",

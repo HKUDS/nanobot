@@ -104,7 +104,11 @@ async def test_prepare_and_revalidate_cross_the_same_feed_interface_without_inst
     assert requests == ["https://pypi.org/pypi/nanobot-ai/json", "https://pypi.org/pypi/nanobot-ai/0.3.5/json"]
 
 
-def test_probe_reads_fresh_interpreter_and_owner_receipt(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("owner", "has_uv_receipt"), [
+    ("venv", False), ("pipx", False), ("uv", True), ("application", False),
+    pytest.param("application", True, id="desktop-with-private-uv"),
+])
+def test_probe_reads_fresh_interpreter_and_owner_receipt(tmp_path, monkeypatch, owner, has_uv_receipt):
     import venv
 
     from nanobot import update_plan, update_process
@@ -129,7 +133,15 @@ def test_probe_reads_fresh_interpreter_and_owner_receipt(tmp_path, monkeypatch):
     receipt = {"pipx_metadata_version": "0.12", "main_package": {
         "package": "nanobot-ai", "package_or_url": "nanobot-ai[webui]", "pinned": False,
     }}
-    (root / "pipx_metadata.json").write_text(json.dumps(receipt))
+    if has_uv_receipt:
+        (root / "uv-receipt.toml").write_text(
+            '[tool]\nrequirements = [{ name = "nanobot-ai", extras = ["webui"] }]\n',
+            encoding="utf-8",
+        )
+    if owner == "pipx":
+        (root / "pipx_metadata.json").write_text(json.dumps(receipt))
+    elif owner == "application":
+        (root / "nanobot-application").write_text("Owned by the application installer.\n")
     monkeypatch.setattr(sys, "prefix", str(root))
     monkeypatch.setattr(sys, "executable", str(executable))
     monkeypatch.setattr(update_plan.nanobot, "__version__", "0.3.4")
@@ -138,13 +150,22 @@ def test_probe_reads_fresh_interpreter_and_owner_receipt(tmp_path, monkeypatch):
     snapshot = inspect_installation()
     assert snapshot.installed_version == "0.3.5"
     assert snapshot.running_version == "0.3.4"
-    assert snapshot.owner == ("container" if Path("/.dockerenv").exists() else "pipx")
-    assert snapshot.records["pipx_metadata.json"] == hashlib.sha256((root / "pipx_metadata.json").read_bytes()).hexdigest()
-    if snapshot.owner == "pipx":
+    assert snapshot.owner == ("container" if Path("/.dockerenv").exists() else owner)
+    if snapshot.owner in {"uv", "pipx"}:
+        assert snapshot.manager is not None
         assert snapshot.manager.extras == ["webui"]
+    elif snapshot.owner == "application":
+        assert snapshot.manager is None
+        assert ("uv-receipt.toml" in snapshot.records) == has_uv_receipt
     before = snapshot.fingerprint
-    receipt["main_package"]["pinned"] = True
-    (root / "pipx_metadata.json").write_text(json.dumps(receipt))
+    if owner == "pipx":
+        assert snapshot.records["pipx_metadata.json"] == hashlib.sha256((root / "pipx_metadata.json").read_bytes()).hexdigest()
+        receipt["main_package"]["pinned"] = True
+        (root / "pipx_metadata.json").write_text(json.dumps(receipt))
+    else:
+        record = root / ("nanobot-application" if owner == "application" else "pyvenv.cfg")
+        assert snapshot.records[record.name] == hashlib.sha256(record.read_bytes()).hexdigest()
+        record.write_text(record.read_text() + "\n# installation metadata changed\n")
     assert inspect_installation().fingerprint != before
 
 
