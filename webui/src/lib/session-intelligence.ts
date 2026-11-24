@@ -102,6 +102,7 @@ export interface SessionIntelligenceSnapshot {
   all: EnrichedSession[];
   open: EnrichedSession[];
   archived: EnrichedSession[];
+  archivedCount: number;
   attention: EnrichedSession[];
   recovery: EnrichedSession[];
   running: EnrichedSession[];
@@ -407,6 +408,7 @@ export function buildSessionIntelligence(
     all,
     open,
     archived,
+    archivedCount: Math.max(archived.length, archivedSet.size),
     attention,
     recovery,
     running,

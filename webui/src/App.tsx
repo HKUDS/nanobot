@@ -553,7 +553,7 @@ function Shell({
   const [settingsLoading, setSettingsLoading] = useState(true);
   const settingsSnapshotRef = useRef(settingsSnapshot);
   settingsSnapshotRef.current = settingsSnapshot;
-  const settingsOwnsSnapshot = view !== "chat" && view !== "remote";
+  const settingsOwnsSnapshot = view === "settings" || view === "apps" || view === "automations";
   const settingsRefreshGenerationRef = useRef(0);
   const [pendingAutomationMessage, setPendingAutomationMessage] = useState<{
     id: string;
@@ -862,11 +862,11 @@ function Shell({
     const validKeys = new Set(sessions.map((session) => session.key));
     const active = (key: string) => validKeys.has(key) && !archivedPaneKeys.has(key);
     const missingPane = Object.values(workbenchState.tabs).some(({ paneKeys }) => !paneKeys.every(active));
-    setIncludeArchived(sidebarState.view.show_archived || sessionSearchOpen || missingPane
+    setIncludeArchived(sidebarState.view.show_archived || sessionSearchOpen || view === "overview" || missingPane
       || Boolean(activeKey && !temporarySessions[activeKey] && !active(activeKey)));
     if (archivesLoaded) updateWorkbenchState(current => reconcileWorkbench(current, validKeys));
   }, [activeKey, archivedPaneKeys, archivesLoaded, sessionSearchOpen, sessions, sessionsLoaded, sidebarState.view.show_archived,
-    sidebarStateLoading, temporarySessions, updateWorkbenchState, workbenchState]);
+    sidebarStateLoading, temporarySessions, updateWorkbenchState, view, workbenchState]);
 
   useEffect(() => {
     if (loading) return;
@@ -2180,9 +2180,9 @@ function Shell({
           onNewChat={onNewChat}
           onDoneSession={(key) => onArchiveMany([key], true)}
           onOpenSearch={onOpenSessionSearch}
-          onOpenApps={onOpenApps}
-          onOpenAutomations={onOpenAutomations}
-          onOpenSettings={() => onOpenSettings()}
+          onOpenApps={() => (!managingConnections && view === "apps" ? onBackToChat() : onOpenApps())}
+          onOpenAutomations={() => (!managingConnections && view === "automations" ? onBackToChat() : onOpenAutomations())}
+          onOpenSettings={() => (!managingConnections && view === "settings" ? onBackToChat() : onOpenSettings())}
           onOpenUpdates={() => onOpenSettings("about")}
           onSettingsIntent={onSettingsIntent}
           onToggleTheme={toggle}
@@ -2193,6 +2193,7 @@ function Shell({
           <ActiveSessionDrawer
             open={drawerOpen}
             pinned={effectiveDrawerPinned && showMainSidebar}
+            loading={sidebarStateLoading}
               intelligence={sessionIntelligence}
               temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
               activeKey={!managingConnections && view === "chat" ? activeKey : null}
