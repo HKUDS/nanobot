@@ -513,11 +513,12 @@ describe("Settings models", () => {
     }
   });
 
-  it("shows fixed single-API connections for Codex, Anthropic, and Bedrock", async () => {
+  it("shows fixed single-API connections for Codex, Anthropic, Bedrock, and Google AI Ultra", async () => {
     for (const [provider, label, api, apiLabel] of [
       ["openai_codex", "OpenAI Codex", "responses", "Responses"],
       ["anthropic", "Anthropic", "anthropic_messages", "Anthropic Messages"],
       ["bedrock", "AWS Bedrock", "bedrock_converse", "Bedrock Converse"],
+      ["google_ai_plan", "Google AI Ultra", "google_interactions", "Google Interactions"],
     ] as const) {
       const payload = settingsPayload();
       payload.providers = [{ name: provider, label, configured: true, request_apis: [api] }];

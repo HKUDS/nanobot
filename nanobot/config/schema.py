@@ -388,6 +388,7 @@ class ProvidersConfig(Base):
     byteplus: ProviderConfig = Field(default_factory=ProviderConfig)
     byteplus_coding_plan: ProviderConfig = Field(default_factory=ProviderConfig)
     openai_codex: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)
+    google_ai_plan: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)
     xai_grok: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)
     github_copilot: ProviderConfig = Field(default_factory=ProviderConfig, exclude=True)
     qianfan: ProviderConfig = Field(default_factory=ProviderConfig)
