@@ -1,4 +1,3 @@
-import { DEFAULT_SKILL_SCOPE, type SkillScope } from "@/lib/skill-events";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
@@ -52,7 +51,6 @@ export function useSkillsCatalogSearch() {
 }
 
 type SkillsCatalogProps = {
-  skillScope?: SkillScope;
   skills: SkillSummary[];
   loading?: boolean;
   error?: boolean;
@@ -63,7 +61,7 @@ export function SkillsCatalogSettings(props: SkillsCatalogProps) {
   return <SkillsCatalogPage {...props} searchState={searchState} showSearch />;
 }
 
-export function SkillsCatalogPage({ skillScope = DEFAULT_SKILL_SCOPE, skills: confirmedSkills, loading = false, error = false, searchState, showSearch }: SkillsCatalogProps & {
+export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, error = false, searchState, showSearch }: SkillsCatalogProps & {
   searchState: ReturnType<typeof useSkillsCatalogSearch>;
   showSearch?: boolean;
 }) {
@@ -185,7 +183,6 @@ export function SkillsCatalogPage({ skillScope = DEFAULT_SKILL_SCOPE, skills: co
         <SkillsMarketplace
           query={search.value}
           provider={marketplaceProvider}
-          skillScope={skillScope}
           installedSkills={skills}
           installing={installingSkill}
           onInstallingChange={setInstallingSkill}
@@ -193,7 +190,6 @@ export function SkillsCatalogPage({ skillScope = DEFAULT_SKILL_SCOPE, skills: co
       )}
 
       <SkillDetailSheet
-        skillScope={skillScope}
         key={selectedSkill ? `${selectedSkill.source}:${selectedSkill.name}` : "closed"}
         skill={selectedSkill}
         preview={selectedSkill ? pending[selectedSkill.name] : undefined}
@@ -273,14 +269,12 @@ function SkillCatalogRow({
 }
 
 function SkillDetailSheet({
-  skillScope,
   skill,
   preview,
   patchSkill,
   open,
   onOpenChange,
 }: {
-  skillScope: SkillScope;
   skill: SkillSummary | null;
   preview?: boolean | "remove";
   patchSkill: (name: string, change?: boolean | "remove") => void;
@@ -308,7 +302,7 @@ function SkillDetailSheet({
     setActionError("");
     setDeleteOpen(false);
     setDescriptionExpanded(false);
-    fetchSkillDetail(getToken(), skill.name, skillScope)
+    fetchSkillDetail(getToken(), skill.name)
       .then((payload) => {
         if (!cancelled) setDetail(payload);
       })
@@ -321,7 +315,7 @@ function SkillDetailSheet({
     return () => {
       cancelled = true;
     };
-  }, [getToken, open, refreshKey, skill, skillScope]);
+  }, [getToken, open, refreshKey, skill]);
 
   if (!skill) return null;
 
@@ -341,8 +335,8 @@ function SkillDetailSheet({
     setActionError("");
     patchSkill(activeSkill.name, !enabled);
     try {
-      const payload = await updateSkillEnabled(client, activeSkill.name, !enabled, skillScope);
-      notifySkillsChanged(payload, skillScope);
+      const payload = await updateSkillEnabled(client, activeSkill.name, !enabled);
+      notifySkillsChanged(payload);
       const updated = payload.skills.find((item) => item.name === activeSkill.name);
       if (updated) {
         setDetail((current) => current ? { ...current, ...updated } : current);
@@ -367,8 +361,8 @@ function SkillDetailSheet({
     setActionError("");
     patchSkill(activeSkill.name, "remove");
     try {
-      const payload = await deleteSkill(client, activeSkill.name, skillScope);
-      notifySkillsChanged(payload, skillScope);
+      const payload = await deleteSkill(client, activeSkill.name);
+      notifySkillsChanged(payload);
       onOpenChange(false);
     } catch (reason) {
       setActionError(
