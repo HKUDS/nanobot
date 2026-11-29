@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ToastProvider } from "@/components/ui/toast";
@@ -685,6 +685,8 @@ describe("local attachment paths and video ingress", () => {
   });
 
   it("keeps mixed local and uploaded attachment order across draft remounts", async () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL");
+    onTestFinished(() => revoke.mockRestore());
     encodeImage.mockImplementation(async (file) => resolveReady(file));
     const firstLocal = { ...local, path: "C:\\project\\first.png", name: "first.png", kind: "image" as const, mime: "image/png" };
     const lastLocal = { ...firstLocal, path: "C:\\project\\last.png", name: "last.png" };
@@ -697,7 +699,8 @@ describe("local attachment paths and video ingress", () => {
     fireEvent.paste(input, { clipboardData: { items: [], getData: () => firstLocal.path } });
     await screen.findByRole("img", { name: firstLocal.name });
     fireEvent.change(input.closest("form")!.querySelector('input[type="file"]')!, { target: { files: [pngFile("middle.png")] } });
-    await screen.findByRole("img", { name: "middle.png" });
+    const upload = await screen.findByRole("img", { name: "middle.png" });
+    const originalPreview = upload.getAttribute("src");
     fireEvent.paste(input, { clipboardData: { items: [], getData: () => lastLocal.path } });
     await screen.findByRole("img", { name: lastLocal.name });
     fireEvent.change(input, { target: { value: "compare the first, second and third images" } });
@@ -706,6 +709,8 @@ describe("local attachment paths and video ingress", () => {
       "first.png", "middle.png", "last.png",
     ]);
     view.unmount();
+    expect(revoke).toHaveBeenCalledWith(originalPreview);
+    expect(revoke).not.toHaveBeenCalledWith(firstLocal.url);
     render(composer());
     await waitFor(() => expect(screen.getByRole("button", { name: /send message/i })).toBeEnabled());
     fireEvent.keyDown(screen.getByLabelText(/message input/i), { key: "Enter" });

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import type { LinkedAttachment } from "@/lib/inline-attachments";
 import type { UIMediaAttachment } from "@/lib/types";
 import { ImageThumbnail } from "@/components/ImageGallery";
 import { ImageLightbox } from "@/components/ImageLightbox";
@@ -11,8 +12,7 @@ import { AttachmentCard, AttachmentTypeFace, attachmentCardActionClassName } fro
 import { PendingEdgeOverlay, type PendingEdgeState } from "@/components/PendingEdgeOverlay";
 
 interface AttachmentTileProps {
-  attachment: UIMediaAttachment;
-  referenceId?: string;
+  attachment: LinkedAttachment;
   className?: string;
   inline?: boolean;
   variant?: "default" | "compact";
@@ -21,7 +21,7 @@ interface AttachmentTileProps {
   onSealEnd?: () => void;
 }
 
-export function AttachmentTile({ attachment, referenceId, className, inline = false, variant = "default", pending = false, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
+export function AttachmentTile({ attachment, className, inline = false, variant = "default", pending = false, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
   const { t } = useTranslation();
   const videoUrl = attachment.url;
   const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
@@ -54,7 +54,7 @@ export function AttachmentTile({ attachment, referenceId, className, inline = fa
         onSealEnd={onSealEnd}
       >
         <video
-          id={referenceId}
+          id={attachment.referenceId}
           src={videoUrl}
           controls
           preload="metadata"
@@ -80,7 +80,7 @@ export function AttachmentTile({ attachment, referenceId, className, inline = fa
   </a> : undefined;
 
   return <span data-file-attachment className={cn("not-prose inline-flex w-24 max-w-full shrink-0 flex-col gap-1 align-top", className)}>
-    <AttachmentCard buttonId={referenceId} name={name} description={status} action={download} edgeState={edgeState} onSealEnd={onSealEnd}>
+    <AttachmentCard buttonId={attachment.referenceId} name={name} description={status} action={download} edgeState={edgeState} onSealEnd={onSealEnd}>
       <AttachmentTypeFace name={filePath} kind={attachment.kind} />
     </AttachmentCard>
     {status ? <span className="break-words text-center text-[11px] leading-4 text-muted-foreground">{status}</span> : null}
