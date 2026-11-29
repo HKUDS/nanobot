@@ -127,7 +127,7 @@ import {
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { cn } from "@/lib/utils";
 import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
-import { attachmentCaption, boundAnchors, spliceAnchors, splitRanges, type AttachmentAnchor } from "@/lib/inline-attachments";
+import { attachmentCaption, boundAnchors, replaceRange, splitRanges, type AnchoredDraft } from "@/lib/inline-attachments";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import {
   queuedImagesToSendImages,
@@ -265,32 +265,16 @@ interface CliAppMentionQuery {
   end: number;
 }
 
-interface MentionInsertion {
-  value: string;
-  cursor: number;
-  tokenStart: number;
-  tokenEnd: number;
-}
-
-function mentionInsertion(
-  value: string,
-  name: string,
-  start: number,
-  end: number,
-): MentionInsertion {
+function mentionInsertion(draft: AnchoredDraft, name: string, start: number, end: number) {
+  const { value } = draft;
   const from = Math.min(Math.max(start, 0), value.length);
   const to = Math.min(Math.max(end, from), value.length);
-  const prefix = value.slice(0, from);
-  const suffix = value.slice(to);
-  const leadingSpace = prefix && !isCapabilityMentionStart(value, from) ? " " : "";
-  const trailingSpace = /^\s/.test(suffix) ? "" : " ";
-  const tokenStart = prefix.length + leadingSpace.length;
-  const tokenEnd = tokenStart + name.length + 1;
+  const leadingSpace = isCapabilityMentionStart(value, from) ? "" : " ";
+  const trailingSpace = /\s/.test(value.charAt(to)) ? "" : " ";
+  const tokenStart = from + leadingSpace.length;
   return {
-    value: `${prefix}${leadingSpace}@${name}${trailingSpace}${suffix}`,
-    cursor: tokenEnd + trailingSpace.length,
-    tokenStart,
-    tokenEnd,
+    ...replaceRange(draft, { start: from, end: to }, `${leadingSpace}@${name}${trailingSpace}`),
+    tokenStart, tokenEnd: tokenStart + name.length + 1,
   };
 }
 
@@ -510,8 +494,8 @@ export function ThreadComposer({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const [initialDraft] = useState(() => draftKey ? draftStore?.get(draftKey, persistDraft) : undefined);
-  const [value, setValue] = useState(initialDraft?.text ?? "");
-  const [anchors, setAnchors] = useState<AttachmentAnchor[]>(initialDraft?.anchors ?? []);
+  const [draft, setDraft] = useState<AnchoredDraft>(() => ({ value: initialDraft?.text ?? "", anchors: initialDraft?.anchors ?? [] }));
+  const { value, anchors } = draft;
   const [composerFocused, setComposerFocused] = useState(false);
   const [compactPlaceholder, setCompactPlaceholder] = useState(false);
   const blurFrame = useRef<number | null>(null);
@@ -996,8 +980,7 @@ export function ThreadComposer({
   );
   const editMentionInput = useCallback((edit: ComposerInputEdit, fromHistory = false) => {
     // Undo restores references, not files that were explicitly removed from the tray.
-    setAnchors(fromHistory ? edit.anchors.filter(r => images.some(i => i.local?.path === r.path)) : edit.anchors);
-    setValue(edit.value);
+    setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => i.local?.path === r.path)) : edit.anchors });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(edit.cursor);
@@ -1017,11 +1000,11 @@ export function ThreadComposer({
     const path = pastedFilePath(raw);
     if (!path) return;
     event.preventDefault();
-    const { start, end } = rawSelection();
-    const pasted = value.slice(0, start) + raw + value.slice(end);
+    const selection = rawSelection();
+    const pasted = replaceRange(draft, selection, raw);
     const generation = ++pathCheckGeneration.current;
-    replaceMentionInput({ value: pasted, cursor: start + raw.length, anchors: spliceAnchors(anchors, start, end, raw.length) });
-    setPathInspection({ generation, scope: scopeIdentity, range: new PastedPathRange(pasted, start, start + raw.length) });
+    replaceMentionInput(pasted);
+    setPathInspection({ generation, scope: scopeIdentity, range: new PastedPathRange(pasted.value, selection.start, pasted.cursor) });
     void onInspectAttachment(path).then((attachment) => {
       if (generation !== pathCheckGeneration.current) return;
       setPathInspection((current) => current?.generation === generation ? { ...current, attachment } : current);
@@ -1030,11 +1013,11 @@ export function ThreadComposer({
       // Attachment recognition is optional; the pasted text is already in the draft.
       setPathInspection(null);
     });
-  }, [anchors, interactionDisabled, isUserShell, onAttachmentPaste, onInspectAttachment, rawSelection, replaceMentionInput, scopeIdentity, value]);
+  }, [draft, interactionDisabled, isUserShell, onAttachmentPaste, onInspectAttachment, rawSelection, replaceMentionInput, scopeIdentity]);
 
   useLayoutEffect(() => {
     if (!pathInspection) return;
-    if (isUserShell || pathInspection.scope !== scopeIdentity || !pathInspection.range.update(value)) {
+    if (isUserShell || pathInspection.scope !== scopeIdentity || !pathInspection.range.update(draft.value)) {
       pathCheckGeneration.current += 1;
       setPathInspection(null);
       return;
@@ -1042,19 +1025,16 @@ export function ThreadComposer({
     // Let the native IME commit before replacing the path with a reference.
     if (!pathInspection.attachment || mentionInput.isComposing) return;
     const file = pathInspection.attachment;
-    const { start, end } = pathInspection.range.bounds;
-    const edited = pathInspection.range.replace(file.name, rawSelection().start);
-    if (edited && (images.some(img => img.local?.path === file.path) || !addLocal(file))) {
-      replaceMentionInput({ ...edited, anchors: [...spliceAnchors(anchors, start, end, file.name.length),
-        { start, end: start + file.name.length, path: file.path }] }, { preserveFocus: true });
+    if (images.some(img => img.local?.path === file.path) || !addLocal(file)) {
+      replaceMentionInput(replaceRange(draft, pathInspection.range.bounds, file, rawSelection().start), { preserveFocus: true });
     }
     setPathInspection(null);
-  }, [addLocal, anchors, images, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity, value]);
+  }, [addLocal, draft, images, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity]);
 
   const draftText = composerMentionText(mentionInput.segments).raw;
   const sessionDragInsertion = sessionDragPreview
     ? mentionInsertion(
-        value,
+        draft,
         sessionDragPreview.mention.name,
         sessionDragPreview.start,
         sessionDragPreview.end,
@@ -1315,10 +1295,10 @@ export function ThreadComposer({
   const appendTranscription = useCallback((text: string) => {
     const transcript = text.trim();
     if (!transcript) return;
-    setValue((current) => {
-      if (!current.trim()) return transcript;
-      const separator = /[\s\n]$/.test(current) ? "" : " ";
-      return `${current}${separator}${transcript}`;
+    setDraft((current) => {
+      if (!current.value.trim()) return { value: transcript, anchors: [] };
+      const end = current.value.length;
+      return replaceRange(current, { start: end, end }, /\s$/.test(current.value) ? transcript : " " + transcript);
     });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
@@ -1337,8 +1317,7 @@ export function ThreadComposer({
   useLayoutEffect(() => {
     if (previousPendingQueueKeyRef.current === pendingQueueKey) return;
     previousPendingQueueKeyRef.current = pendingQueueKey;
-    setValue("");
-    setAnchors([]);
+    setDraft({ value: "", anchors: [] });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(0);
@@ -1363,24 +1342,20 @@ export function ThreadComposer({
     (skill: SkillPaletteItem) => {
       if (skillQuery === null) return;
       recordSlashRecent(skill.command);
-      const suffix = value.slice(skillQuery.end);
-      const inserted = `${skill.command}${suffix.startsWith(" ") ? "" : " "}`;
-      const next = `${value.slice(0, skillQuery.start)}${inserted}${suffix}`;
-      const nextCursor = skillQuery.start + inserted.length;
-      replaceMentionInput({ value: next, cursor: nextCursor, anchors: spliceAnchors(anchors, skillQuery.start, skillQuery.end, inserted.length) });
+      const inserted = skill.command + (draft.value[skillQuery.end] === " " ? "" : " ");
+      replaceMentionInput(replaceRange(draft, skillQuery, inserted));
       setSlashMenuDismissed(true);
       setCliAppMenuDismissed(false);
       focusTextarea();
     },
-    [anchors, focusTextarea, recordSlashRecent, replaceMentionInput, skillQuery, value],
+    [draft, focusTextarea, recordSlashRecent, replaceMentionInput, skillQuery],
   );
 
   const chooseSlashCommand = useCallback(
     (command: SlashPaletteCommand) => {
-      setAnchors([]);
       if (command.command === "/stop" && isStreaming && onStop) {
         handleStop();
-        setValue("");
+        setDraft({ value: "", anchors: [] });
         setSlashMenuDismissed(true);
         setCliAppMenuDismissed(false);
         focusTextarea();
@@ -1388,7 +1363,7 @@ export function ThreadComposer({
       }
 
       recordSlashRecent(command.command);
-      setValue(command.argHint ? `${command.command} ` : command.command);
+      setDraft({ value: command.argHint ? `${command.command} ` : command.command, anchors: [] });
       setSlashMenuDismissed(true);
       setCliAppMenuDismissed(false);
       focusTextarea();
@@ -1398,13 +1373,12 @@ export function ThreadComposer({
 
   const insertMention = useCallback(
     (name: string, start: number, end: number) => {
-      const insertion = mentionInsertion(value, name, start, end);
-      replaceMentionInput({ ...insertion, anchors: spliceAnchors(anchors, start, end, insertion.cursor - start) });
+      replaceMentionInput(mentionInsertion(draft, name, start, end));
       setCliAppMenuDismissed(true);
       setSlashMenuDismissed(false);
       focusTextarea();
     },
-    [anchors, replaceMentionInput, focusTextarea, value],
+    [draft, replaceMentionInput, focusTextarea],
   );
 
   const chooseMentionCandidate = useCallback(
@@ -1472,8 +1446,7 @@ export function ThreadComposer({
   }, [sessionDragPreview]);
 
   const clearComposerText = useCallback((restoreFocus = true) => {
-    setValue("");
-    setAnchors([]);
+    setDraft({ value: "", anchors: [] });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(0);
@@ -1784,13 +1757,8 @@ export function ThreadComposer({
       const path = images.find(image => image.id === id)?.local?.path;
       const removed = anchored.filter(ref => ref.path === path);
       if (removed.length) {
-        let next = value, refs = anchors;
-        for (const ref of removed.reverse()) {
-          const edited = next.slice(0, ref.start) + next.slice(ref.end);
-          refs = spliceAnchors(refs, ref.start, ref.end, 0);
-          next = edited;
-        }
-        replaceMentionInput({ value: next, cursor: removed.at(-1)!.start, anchors: refs }, { preserveFocus: true });
+        const next = removed.reduceRight((current, ref) => replaceRange(current, ref, ""), draft);
+        replaceMentionInput({ ...next, cursor: removed[0].start }, { preserveFocus: true });
       }
       const { nextFocusId } = remove(id);
       requestAnimationFrame(() => {
@@ -1802,7 +1770,7 @@ export function ThreadComposer({
         }
       });
     },
-    [anchored, anchors, images, remove, replaceMentionInput, value],
+    [anchored, draft, images, remove, replaceMentionInput],
   );
 
   const onChipKey = useCallback(
