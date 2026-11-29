@@ -1,3 +1,5 @@
+import { changedTextRange, replaceTextRange } from "./text-edit";
+
 export interface LocalAttachment {
   path: string;
   name: string;
@@ -14,6 +16,18 @@ export function attachmentReferences(items: readonly { kind?: LocalAttachment["k
     const number = ++counts[kind];
     return { number, label: `[${kind.charAt(0).toUpperCase()}${kind.slice(1)} #${number}${name ? ": " + name : ""}]` };
   });
+}
+
+/** Match whole known labels in reading order; brackets inside a filename belong to that label. */
+export function* attachmentLabelRanges(text: string, labels: readonly string[]) {
+  for (let start = labels.length ? text.indexOf("[") : -1; start >= 0; start = text.indexOf("[", start + 1)) {
+    const index = labels.findIndex(label => text.startsWith(label, start));
+    if (index < 0) continue;
+    const label = labels[index]!;
+    const end = start + label.length;
+    yield { start, end, label, index };
+    start = end - 1;
+  }
 }
 
 export function isLocalAttachment(value: unknown): value is LocalAttachment {
@@ -46,12 +60,6 @@ export function pastedFilePath(text: string): string | null {
   return (quoted || !/\s/.test(value)) && /(?:[\\/]|\.[\w-]+$)/u.test(value)
     ? value : null;
 }
-/** Replace one raw text range. A delayed edit carries the current caret with it. */
-export function replaceTextRange(value: string, { start, end }: { start: number; end: number }, text: string, caret?: number) {
-  const after = start + text.length;
-  const cursor = caret === undefined ? after : caret <= start ? caret : caret >= end ? caret + after - end : after;
-  return { value: value.slice(0, start) + text + value.slice(end), cursor };
-}
 
 /** One in-flight paste owns only its original text range, not the whole composer. */
 export class PastedPathRange {
@@ -63,16 +71,9 @@ export class PastedPathRange {
 
   update(next: string): boolean {
     if (!this.valid || next === this.value) return this.valid;
-    let start = 0;
-    while (start < this.value.length && start < next.length && this.value[start] === next[start]) start += 1;
-    let oldEnd = this.value.length;
-    let newEnd = next.length;
-    while (oldEnd > start && newEnd > start && this.value[oldEnd - 1] === next[newEnd - 1]) {
-      oldEnd -= 1;
-      newEnd -= 1;
-    }
-    if (oldEnd <= this.start) {
-      const shift = newEnd - oldEnd;
+    const { start, end, nextEnd } = changedTextRange(this.value, next);
+    if (end <= this.start) {
+      const shift = nextEnd - end;
       this.start += shift;
       this.end += shift;
     } else if (start < this.end) {

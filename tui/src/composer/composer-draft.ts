@@ -1,5 +1,6 @@
 import type { OutboundMedia } from "../client"
-import { attachmentReferences, type LocalAttachment } from "../../../packages/client-events/attachments"
+import { attachmentLabelRanges, attachmentReferences, type LocalAttachment } from "../../../packages/client-events/attachments"
+import { changedTextRange, replaceTextRange } from "../../../packages/client-events/text-edit"
 
 const LARGE_PASTE_CHARS = 1_000
 const LARGE_PASTE_LINES = 10
@@ -108,15 +109,7 @@ export class ComposerDraft {
   }
 
   imagePlaceholderRanges(visible: string) {
-    const ranges: Array<{ label: string; start: number; end: number }> = []
-    for (const label of this.images.keys()) {
-      let start = visible.indexOf(label)
-      while (start >= 0) {
-        ranges.push({ label, start, end: start + label.length })
-        start = visible.indexOf(label, start + label.length)
-      }
-    }
-    return ranges.sort((left, right) => left.start - right.start)
+    return [...attachmentLabelRanges(visible, [...this.images.keys()])]
   }
 
   snapImageCursor(visible: string, cursor: number, previousCursor: number): number {
@@ -138,39 +131,16 @@ export class ComposerDraft {
     return direction < 0 ? range.start : range.end
   }
 
-  reconcileImageEdit(
-    previous: string,
-    value: string,
-    cursor: number,
-  ): DraftEditReconciliation {
-    let oldStart = 0
-    const sharedLength = Math.min(previous.length, value.length)
-    while (oldStart < sharedLength && previous[oldStart] === value[oldStart]) oldStart += 1
-
-    let oldEnd = previous.length
-    let newEnd = value.length
-    while (
-      oldEnd > oldStart
-      && newEnd > oldStart
-      && previous[oldEnd - 1] === value[newEnd - 1]
-    ) {
-      oldEnd -= 1
-      newEnd -= 1
-    }
-
-    const ranges = this.imagePlaceholderRanges(previous).filter(({ start, end }) => (
-      oldStart === oldEnd
-        ? oldStart > start && oldStart < end
-        : oldStart < end && oldEnd > start
-    ))
+  reconcileImageEdit(previous: string, value: string, cursor: number): DraftEditReconciliation {
+    const change = changedTextRange(previous, value)
+    const ranges = this.imagePlaceholderRanges(previous).filter(r => change.start < r.end && change.end > r.start)
+    let edit = { value, cursor }
     if (ranges.length) {
-      const replaceStart = Math.min(oldStart, ...ranges.map((range) => range.start))
-      const replaceEnd = Math.max(oldEnd, ...ranges.map((range) => range.end))
-      const inserted = value.slice(oldStart, newEnd)
-      value = previous.slice(0, replaceStart) + inserted + previous.slice(replaceEnd)
-      cursor = replaceStart + inserted.length
+      const start = Math.min(change.start, ranges[0]!.start)
+      const end = Math.max(change.end, ranges.at(-1)!.end)
+      edit = replaceTextRange(previous, { start, end }, value.slice(change.start, change.nextEnd))
     }
-    const removedImages = this.prune(value)
+    const removedImages = this.prune(edit.value)
     if ((removedImages.length || [...this.images.keys()].some(label => !previous.includes(label)))
       && [...this.images.values()].some(item => item.path)) {
       // The editor, not Send, updates slot numbers when an attachment is removed.
@@ -180,21 +150,19 @@ export class ComposerDraft {
         const slot = slots[i]!
         const bare = `[Image #${slot.number}]`
         // A clipboard label may have skipped a number that the user typed literally.
-        const next = item.path || (!this.images.has(bare) && this.imageLabelInUse(bare, value)) ? slot.label : bare
+        const next = item.path || (!this.images.has(bare) && this.imageLabelInUse(bare, edit.value)) ? slot.label : bare
         if (next !== label) changes.set(label, next)
         return [next, item]
       })
       if (changes.size) {
-        for (const { label, start, end } of this.imagePlaceholderRanges(value).reverse()) {
-          const next = changes.get(label)
-          if (!next) continue
-          value = value.slice(0, start) + next + value.slice(end)
-          if (cursor > start) cursor = Math.max(start + next.length, cursor + next.length - label.length)
+        for (const range of this.imagePlaceholderRanges(edit.value).reverse()) {
+          const next = changes.get(range.label)
+          if (next) edit = replaceTextRange(edit.value, range, next, edit.cursor)
         }
         this.images = new Map(entries)
       }
     }
-    return { value, cursor, removedImages }
+    return { ...edit, removedImages }
   }
 
   hasImageLabelConflict(visible: string): boolean {

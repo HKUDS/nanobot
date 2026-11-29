@@ -29,7 +29,7 @@ import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
-import { linkMessageAttachments } from "@/lib/inline-attachments";
+import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
 import { HoverHint } from "@/components/ui/tooltip";
 import { EditIcon } from "@/components/icons/product-icons";
 import { useToast } from "@/components/ui/toast";
@@ -45,7 +45,6 @@ import type {
   SlashCommand,
   UICliAppAttachment,
   UIMcpPresetAttachment,
-  UIImage,
   UIMediaAttachment,
   UIMessage,
   MessageDeliveryErrorKind,
@@ -883,34 +882,30 @@ function MessageMedia({
   edgeState = "solid",
   onSealEnd,
 }: {
-  media: (UIMediaAttachment & { referenceId?: string })[];
+  media: LinkedAttachment[];
   align: "left" | "right";
   pending?: boolean;
   edgeState?: PendingEdgeState;
   onSealEnd?: () => void;
 }) {
   const inlineImages = useInlineImages();
-  if (media.length === 0) return null;
-  const images: (UIImage & { referenceId?: string })[] = [];
   const seen = new Set<string>();
-  const videos: typeof media = [];
-  const files: typeof media = [];
+  const groups: Record<UIMediaAttachment["kind"], LinkedAttachment[]> = { image: [], video: [], file: [] };
   for (const item of media) {
     const normalized = { ...toMediaAttachment(item), referenceId: item.referenceId };
-    if (normalized.kind === "image") {
-      if (!item.referenceId && normalized.url && (inlineImages.has(normalized.url) || seen.has(normalized.url))) continue;
-      if (normalized.url) seen.add(normalized.url);
-      images.push(normalized);
-    } else if (normalized.kind === "video") {
-      videos.push(normalized);
-    } else {
-      files.push(normalized);
+    if (normalized.kind === "image" && normalized.url) {
+      if (!item.referenceId && (inlineImages.has(normalized.url) || seen.has(normalized.url))) continue;
+      seen.add(normalized.url);
     }
+    groups[normalized.kind].push(normalized);
   }
-  if (images.length === 0 && videos.length === 0 && files.length === 0) return null;
-  const attachSealToImages = images.length > 0;
-  const attachSealToVideos = !attachSealToImages && videos.length > 0;
-  const attachSealToFiles = !attachSealToImages && !attachSealToVideos;
+  const { image: images, video: videos, file: files } = groups;
+  const first = images[0] ?? videos[0] ?? files[0];
+  if (!first) return null;
+  const tile = (item: LinkedAttachment, i: number) => (
+    <AttachmentTile key={`${item.kind}-${i}`} attachment={item} pending={pending} edgeState={edgeState}
+      onSealEnd={item === first ? onSealEnd : undefined} className={item.kind === "video" ? "my-0" : undefined} />
+  );
 
   return (
     <div
@@ -925,32 +920,13 @@ function MessageMedia({
           align={align}
           size={align === "left" ? "large" : "compact"}
           edgeState={edgeState}
-          onSealEnd={attachSealToImages ? onSealEnd : undefined}
+          onSealEnd={onSealEnd}
         />
       ) : null}
-      {videos.map((item, i) => (
-        <AttachmentTile
-          key={`video-${i}`}
-          attachment={item}
-          referenceId={item.referenceId}
-          pending={pending}
-          edgeState={edgeState}
-          onSealEnd={attachSealToVideos && i === 0 ? onSealEnd : undefined}
-          className="my-0"
-        />
-      ))}
+      {videos.map(tile)}
       {files.length > 0 ? (
         <div className={cn("flex w-full min-w-0 flex-wrap items-start gap-2", align === "right" && "justify-end")}>
-          {files.map((item, i) => (
-            <AttachmentTile
-              key={`file-${i}`}
-              attachment={item}
-              referenceId={item.referenceId}
-              pending={pending}
-              edgeState={edgeState}
-              onSealEnd={attachSealToFiles && i === 0 ? onSealEnd : undefined}
-            />
-          ))}
+          {files.map(tile)}
         </div>
       ) : null}
     </div>
