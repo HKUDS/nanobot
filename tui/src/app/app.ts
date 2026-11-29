@@ -567,7 +567,7 @@ export class NanobotTui {
       return
     }
     const command = this.commandMenu.resolve(visibleContent)
-    if ((command || visibleContent.startsWith("!")) && this.draft.media(visibleContent).length) {
+    if ((command || visibleContent.startsWith("!")) && this.draft.project(visibleContent).media.length) {
       this.status.content = "Remove attachments before running a command."
       return
     }
@@ -1256,7 +1256,7 @@ export class NanobotTui {
     const queued = this.promptQueue.restore()
     if (!queued.length) return
     this.syncQueuePreview()
-    const current = this.draft.expand(this.composer.plainText).trim()
+    const current = this.draft.project(this.composer.plainText).content.trim()
     this.setComposer([current, ...queued.map((prompt) => prompt.content)].filter(Boolean).join("\n\n"))
   }
 
@@ -1291,7 +1291,7 @@ export class NanobotTui {
   private editLastFollowUp(): boolean {
     const prompt = this.promptQueue.takeLast()
     if (!prompt) return false
-    const current = this.draft.expand(this.composer.plainText).trim()
+    const current = this.draft.project(this.composer.plainText).content.trim()
     this.setComposer([prompt.content, current].filter(Boolean).join("\n\n"))
     this.syncQueuePreview()
     this.renderActiveStatus()
