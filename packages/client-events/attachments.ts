@@ -46,6 +46,13 @@ export function pastedFilePath(text: string): string | null {
   return (quoted || !/\s/.test(value)) && /(?:[\\/]|\.[\w-]+$)/u.test(value)
     ? value : null;
 }
+/** Replace one raw text range. A delayed edit carries the current caret with it. */
+export function replaceTextRange(value: string, { start, end }: { start: number; end: number }, text: string, caret?: number) {
+  const after = start + text.length;
+  const cursor = caret === undefined ? after : caret <= start ? caret : caret >= end ? caret + after - end : after;
+  return { value: value.slice(0, start) + text + value.slice(end), cursor };
+}
+
 /** One in-flight paste owns only its original text range, not the whole composer. */
 export class PastedPathRange {
   private valid = true;
@@ -76,12 +83,7 @@ export class PastedPathRange {
   }
 
   replace(text: string, cursor: number): { value: string; cursor: number } | null {
-    if (!this.valid) return null;
-    const shift = text.length - (this.end - this.start);
-    return {
-      value: this.value.slice(0, this.start) + text + this.value.slice(this.end),
-      cursor: cursor <= this.start ? cursor : cursor >= this.end ? cursor + shift : this.start + text.length,
-    };
+    return this.valid ? replaceTextRange(this.value, this.bounds, text, cursor) : null;
   }
 }
 

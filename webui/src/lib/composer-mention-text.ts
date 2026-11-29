@@ -1,5 +1,5 @@
 import type { CliAppInfo, McpPresetInfo, SessionMention } from "@/lib/types";
-import { spliceAnchors, type AttachmentAnchor } from "./inline-attachments";
+import { replaceRange, type AttachmentAnchor } from "./inline-attachments";
 
 const MENTION_START_BOUNDARY = /[\s([{,，、;；:：!?！？。]/u;
 
@@ -136,7 +136,6 @@ export function editComposerMentionText(
   const rawStart = mentionTextOffset(text, start, "toRaw", "start");
   const rawEnd = mentionTextOffset(text, end, "toRaw", "end");
   const inserted = nextDisplay.slice(start, nextEnd);
-  const value = text.raw.slice(0, rawStart) + inserted + text.raw.slice(rawEnd);
-  return { value, cursor: Math.min(value.length, rawStart + Math.max(0, caret - start)),
-    anchors: spliceAnchors(anchors, rawStart, rawEnd, inserted.length) };
+  const edit = replaceRange({ value: text.raw, anchors }, { start: rawStart, end: rawEnd }, inserted);
+  return { ...edit, cursor: Math.min(edit.value.length, rawStart + Math.max(0, caret - start)) };
 }

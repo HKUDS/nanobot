@@ -29,7 +29,7 @@ import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
-import { attachmentReferences } from "../../../packages/client-events/attachments";
+import { linkMessageAttachments } from "@/lib/inline-attachments";
 import { HoverHint } from "@/components/ui/tooltip";
 import { EditIcon } from "@/components/icons/product-icons";
 import { useToast } from "@/components/ui/toast";
@@ -423,14 +423,10 @@ export function MessageBubble({
   if (message.role === "user") {
     const parsedMessage = parseQuotedUserMessage(message.content);
     const userContent = parsedMessage.content;
-    const media = message.media?.length ? message.media : (message.images ?? []).map(image => ({ ...image, kind: "image" as const }));
-    const refs = userContent.includes("[") ? attachmentReferences(media) : [];
-    const referenceMedia = media.map((item, i) => ({
-      ...item, referenceId: item.name && refs[i] && userContent.includes(refs[i].label) ? `${mediaId}-${i}` : undefined,
-    }));
-    const attachments = referenceMedia.flatMap((item, i) => item.referenceId && item.name
-      ? [{ label: refs[i].label, name: media.some((other, j) => j !== i && other.name === item.name)
-        ? `${item.name} · ${refs[i].number}` : item.name, target: item.referenceId }] : []);
+    const slashCommand = matchingSlashCommand(userContent, slashCommands);
+    const body = slashCommand ? userContent.slice(slashCommand.command.length) : userContent;
+    const { media, ranges } = linkMessageAttachments(body,
+      message.media?.length ? message.media : (message.images ?? []).map(image => ({ ...image, kind: "image" })), mediaId);
     const showTextBubble = !!editor || userContent.trim().length > 0;
     const isSending = message.deliveryStatus === "sending";
     const isFailed = message.deliveryStatus === "failed";
@@ -439,8 +435,8 @@ export function MessageBubble({
     const mediaEdgeState: PendingEdgeState = showTextBubble ? "solid" : edgeState;
     const mediaSealEnd = showTextBubble ? undefined : completeSeal;
     const userMedia = message.images?.length
-      ? <ImageGallery images={referenceMedia} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
-      : media.length ? <MessageMedia media={referenceMedia} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
+      ? <ImageGallery images={media} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
+      : media.length ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
     const sendingIndicator = isSending ? (
       <span
         aria-hidden="true"
@@ -451,7 +447,6 @@ export function MessageBubble({
       </span>
     ) : null;
     const quotedContext = parsedMessage.quotedContext;
-    const slashCommand = matchingSlashCommand(userContent, slashCommands);
     const bangPrefix = /^(\s*)!/.exec(userContent);
     const messageText = bangPrefix ? (
       <>
@@ -461,25 +456,17 @@ export function MessageBubble({
         </InlineTokenHighlight>
         {userContent.slice(bangPrefix[0].length)}
       </>
-    ) : slashCommand ? (
+    ) : (
       <>
-        <SlashCommandText command={slashCommand.command} />
+        {slashCommand && <SlashCommandText command={slashCommand.command} />}
         <UserMessageText
-          text={userContent.slice(slashCommand.command.length)}
-          attachments={attachments}
+          text={body}
+          attachments={ranges}
           cliApps={mentionCliApps}
           mcpPresets={mentionMcpPresets}
           sessionMentions={message.sessionMentions}
         />
       </>
-    ) : (
-      <UserMessageText
-        text={userContent}
-        attachments={attachments}
-        cliApps={mentionCliApps}
-        mcpPresets={mentionMcpPresets}
-        sessionMentions={message.sessionMentions}
-      />
     );
     return (
       <div className="group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5">

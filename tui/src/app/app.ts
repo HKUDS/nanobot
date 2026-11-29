@@ -1263,7 +1263,8 @@ export class NanobotTui {
   private queueFollowUp(): void {
     if (!this.activeTurn || !this.ready) return
     const visibleContent = this.composer.plainText.trim()
-    if (this.draft.media(visibleContent).length) {
+    const { content: caption, media } = this.draft.project(visibleContent)
+    if (media.length) {
       this.status.content = "Attachments cannot be queued. Press Enter to send now."
       return
     }
@@ -1271,7 +1272,7 @@ export class NanobotTui {
       this.status.content = "Local commands cannot be queued. Press Enter to run."
       return
     }
-    const content = this.draft.expand(visibleContent).trim()
+    const content = caption.trim()
     if (!content) return
     this.promptQueue.enqueue({
       content,

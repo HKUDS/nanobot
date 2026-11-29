@@ -2,10 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ChangeEvent, ClipboardEvent, KeyboardEvent, RefObject } from "react";
 
 import { composerCompositionSegments, composerMentionText, editComposerMentionText, mentionTextOffset, type CapabilityMentionSegment } from "@/lib/composer-mention-text";
-import { spliceAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
+import { replaceRange, type AnchoredDraft, type AttachmentAnchor } from "@/lib/inline-attachments";
 
-type Snapshot = { value: string; anchors: AttachmentAnchor[]; start: number; end: number };
-export type ComposerInputEdit = Pick<Snapshot, "value" | "anchors"> & { cursor: number };
+type Snapshot = AnchoredDraft & { start: number; end: number };
+export type ComposerInputEdit = AnchoredDraft & { cursor: number };
 const HISTORY_LIMIT = 100;
 
 export function useComposerMentionInput({
@@ -171,8 +171,7 @@ export function useComposerMentionInput({
     if (selection.start === selection.end) return;
     event.preventDefault();
     event.clipboardData.setData("text/plain", textRef.current.raw.slice(selection.start, selection.end));
-    if (cut) apply({ value: textRef.current.raw.slice(0, selection.start) + textRef.current.raw.slice(selection.end),
-      cursor: selection.start, anchors: spliceAnchors(anchorsRef.current, selection.start, selection.end, 0) });
+    if (cut) apply(replaceRange({ value: textRef.current.raw, anchors: anchorsRef.current }, selection, ""));
   };
 
   return {
