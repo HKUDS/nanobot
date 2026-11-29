@@ -8,13 +8,15 @@ describe("ComposerDraft", () => {
     const file = { name: "chart.png", size: 6, kind: "image" as const, mime: "image/png", url: "" }
     const before = draft.localFile({ ...file, path: "/before/chart.png" })!.text
     const after = draft.localFile({ ...file, path: "/after/chart.png" }, before)!.text
-    const text = `改${after}，保留${before}。`
-    expect(draft.expand(text)).toBe("改[Image #1: chart.png]，保留[Image #2: chart.png]。")
+    const text = `改${after}，保留${before}。只改第 2 张。`
+    expect(draft.expand(text)).toBe("改[Image #2: chart.png]，保留[Image #1: chart.png]。只改第 2 张。")
     expect(draft.project(text).displayContent).toBe(draft.expand(text))
-    expect(draft.media(text).map(item => item.path)).toEqual(["/after/chart.png", "/before/chart.png"])
+    expect(draft.media(text).map(item => item.path)).toEqual(["/before/chart.png", "/after/chart.png"])
     const again = draft.localFile({ ...file, path: "/after/chart.png" }, text)!.text
     const repeated = draft.project(text + again)
-    expect(repeated.content).toBe(draft.expand(text) + "[Image #1: chart.png]")
+    expect(again).toBe(after)
+    expect(repeated.content).toBe(text + after)
+    expect(draft.hasImageLabelConflict(text + again)).toBeFalse()
     expect(repeated.media).toHaveLength(2)
   })
 
@@ -24,6 +26,21 @@ describe("ComposerDraft", () => {
 
     expect(insertion).toEqual({ text: "first\nsecond", compacted: false, description: "" })
     expect(draft.expand(`before ${insertion.text} after`)).toBe("before first\nsecond after")
+  })
+
+  test("shows the remaining slots before sending after removing a mixed attachment", () => {
+    const draft = new ComposerDraft()
+    const file = { name: "chart.png", size: 6, kind: "image" as const, mime: "image/png", url: "" }
+    const first = draft.localFile({ ...file, path: "/old/chart.png" })!.text
+    const clip = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" }, first)!.text
+    const last = draft.localFile({ ...file, path: "/new/chart.png" }, first + clip)!.text
+    const visible = `${last} / ${first} / ${clip}`
+    const edit = draft.reconcileImageEdit(visible, visible.replace(first, ""), visible.indexOf(first))
+    expect(edit.value).toBe("[Image #2: chart.png] /  / [Image #1] ")
+    expect(edit.cursor).toBe(edit.value.indexOf(" / [Image #1]"))
+    const sent = draft.project(edit.value + "Edit #2.")
+    expect(sent.content).toBe("[Image #2: chart.png] /  /  Edit #2.")
+    expect(sent.media.map(item => item.path ?? item.name)).toEqual(["clipboard-image-2.png", "/new/chart.png"])
   })
 
   test("compacts large pastes and expands only placeholders that remain", () => {
@@ -113,6 +130,11 @@ describe("ComposerDraft", () => {
 
     expect(insertion?.text).toBe("[Image #2] ")
     expect(draft.expand(`${content} ${insertion?.text}`.trim())).toBe(`${content} `)
+    const previous = `${content} ${insertion!.text}`
+    const local = draft.localFile({ path: "/chart.png", name: "chart.png", size: 6, kind: "image", mime: "image/png", url: "" }, previous)!
+    const edit = draft.reconcileImageEdit(previous, previous + local.text, previous.length + local.text.length)
+    expect(draft.hasImageLabelConflict(edit.value)).toBeFalse()
+    expect(draft.expand(edit.value)).toBe("Explain [Image #1]  [Image #2: chart.png]")
   })
 
   test("detects image labels duplicated after insertion without deleting text", () => {

@@ -64,8 +64,20 @@ test("locates two same-named pasted images before sending and in the sent senten
   }
   await page.reload();
   await expect(input).toHaveValue("Edit chart.png; keep chart.png.");
-  const filename = page.locator('form [aria-hidden="true"]').getByText("chart.png", { exact: true }).first();
-  const box = (await filename.boundingBox())!;
+  await input.evaluate((node: HTMLTextAreaElement) => {
+    node.focus();
+    node.setSelectionRange(5, 14);
+  });
+  await page.keyboard.insertText("other.png");
+  await input.press("Control+z");
+  await expect(input).toHaveValue("Edit chart.png; keep chart.png.");
+  await input.press("Control+Shift+z");
+  await expect(input).toHaveValue("Edit other.png; keep chart.png.");
+  await input.press("Control+z");
+  const filenames = page.locator('form [aria-hidden="true"]').getByText("chart.png", { exact: true });
+  await expect(filenames).toHaveCount(2);
+  await input.press("ArrowLeft");
+  const box = (await filenames.first().boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   const target = page.getByTestId("composer-chip").nth(1).getByRole("button", { name: "chart.png", exact: true });
   await expect(target).toBeFocused();
