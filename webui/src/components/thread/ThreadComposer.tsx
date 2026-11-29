@@ -1004,7 +1004,7 @@ export function ThreadComposer({
     const pasted = replaceRange(draft, selection, raw);
     const generation = ++pathCheckGeneration.current;
     replaceMentionInput(pasted);
-    setPathInspection({ generation, scope: scopeIdentity, range: new PastedPathRange(pasted.value, selection.start, pasted.cursor) });
+    setPathInspection({ generation, scope: scopeIdentity, range: new PastedPathRange(pasted.value, { start: selection.start, end: pasted.cursor }) });
     void onInspectAttachment(path).then((attachment) => {
       if (generation !== pathCheckGeneration.current) return;
       setPathInspection((current) => current?.generation === generation ? { ...current, attachment } : current);
@@ -1017,7 +1017,9 @@ export function ThreadComposer({
 
   useLayoutEffect(() => {
     if (!pathInspection) return;
-    if (isUserShell || pathInspection.scope !== scopeIdentity || !pathInspection.range.update(draft.value)) {
+    const caret = rawSelection().start;
+    const bounds = !isUserShell && pathInspection.scope === scopeIdentity && pathInspection.range.update(draft.value, caret);
+    if (!bounds) {
       pathCheckGeneration.current += 1;
       setPathInspection(null);
       return;
@@ -1026,7 +1028,7 @@ export function ThreadComposer({
     if (!pathInspection.attachment || mentionInput.isComposing) return;
     const file = pathInspection.attachment;
     if (images.some(img => img.local?.path === file.path) || !addLocal(file)) {
-      replaceMentionInput(replaceRange(draft, pathInspection.range.bounds, file, rawSelection().start), { preserveFocus: true });
+      replaceMentionInput(replaceRange(draft, bounds, file, caret), { preserveFocus: true });
     }
     setPathInspection(null);
   }, [addLocal, draft, images, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity]);

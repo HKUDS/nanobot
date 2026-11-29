@@ -16,6 +16,14 @@ export function changedTextRange(before: string, after: string, selection?: Text
   return { start, end, nextEnd };
 }
 
+/** A snapshot can change away from the caret. Anchor its tail only if it actually survived the edit. */
+export function snapshotEditRange(before: string, after: string, caret: number) {
+  const tail = after.slice(caret);
+  return tail && before !== after && before.endsWith(tail)
+    ? changedTextRange(before.slice(0, -tail.length), after.slice(0, caret))
+    : changedTextRange(before, after);
+}
+
 /** Carry a pre-edit caret across a replacement. Without one, leave it after the inserted text. */
 export function replaceTextRange(value: string, { start, end }: TextRange, text: string, caret?: number) {
   const after = start + text.length;
