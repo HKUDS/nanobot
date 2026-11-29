@@ -127,6 +127,7 @@ import {
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { cn } from "@/lib/utils";
 import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
+import { attachmentCaption, boundAnchors, editAnchors, splitRanges, type AttachmentAnchor } from "@/lib/inline-attachments";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import {
   queuedImagesToSendImages,
@@ -510,6 +511,7 @@ export function ThreadComposer({
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const [initialDraft] = useState(() => draftKey ? draftStore?.get(draftKey, persistDraft) : undefined);
   const [value, setValue] = useState(initialDraft?.text ?? "");
+  const [anchors, setAnchors] = useState<AttachmentAnchor[]>(initialDraft?.anchors ?? []);
   const [composerFocused, setComposerFocused] = useState(false);
   const [compactPlaceholder, setCompactPlaceholder] = useState(false);
   const blurFrame = useRef<number | null>(null);
@@ -581,7 +583,7 @@ export function ThreadComposer({
   );
 
   const queuedPromptError = useCallback((prompt: QueuedPromptContent): string | null => {
-    if (utf8Bytes(formatQuotedUserMessage(prompt.text, prompt.quotedContext)) > maxTextBytes) {
+    if (utf8Bytes(formatQuotedUserMessage(attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim(), prompt.quotedContext)) > maxTextBytes) {
       return textTooLargeMessage();
     }
     const attachments = prompt.images ?? [];
@@ -984,17 +986,21 @@ export function ThreadComposer({
     () => [...availableSessionMentions, ...boundSessionMentions],
     [availableSessionMentions, boundSessionMentions],
   );
+  const anchored = useMemo(() => anchors.length ? boundAnchors(value, anchors, readyImagesToQueuedImages(images)) : [], [value, anchors, images]);
   const mentionSegments = useMemo<CapabilityMentionSegment[]>(
     () => isUserShell ? [{ kind: "text", text: value }]
-      : splitCapabilityMentionSegments(value, cliApps, mcpPresets, sessionMentionCatalog),
-    [cliApps, isUserShell, mcpPresets, sessionMentionCatalog, value],
+      : splitRanges(value, anchored).flatMap<CapabilityMentionSegment>(({ text, ref }) => ref
+        ? [{ kind: "attachment", text }]
+        : splitCapabilityMentionSegments(text, cliApps, mcpPresets, sessionMentionCatalog)),
+    [anchored, cliApps, isUserShell, mcpPresets, sessionMentionCatalog, value],
   );
   const editMentionInput = useCallback((next: string, cursor: number) => {
+    setAnchors(current => editAnchors(current, value, next, cursor));
     setValue(next);
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(cursor);
-  }, []);
+  }, [value]);
   const mentionInput = useComposerMentionInput({
     segments: mentionSegments,
     inputRef: textareaRef,
@@ -1031,14 +1037,17 @@ export function ThreadComposer({
       setPathInspection(null);
       return;
     }
-    // Let the native IME commit before removing the confirmed path from its text.
+    // Let the native IME commit before replacing the path with a reference.
     if (!pathInspection.attachment || mentionInput.isComposing) return;
-    const edited = pathInspection.range.replace("", rawSelection().start);
-    if (edited && !addLocal(pathInspection.attachment)) {
+    const file = pathInspection.attachment;
+    const start = pathInspection.range.offset;
+    const edited = pathInspection.range.replace(file.name, rawSelection().start);
+    if (edited && (images.some(img => img.local?.path === file.path) || !addLocal(file))) {
       replaceMentionInput(edited.value, edited.cursor, { preserveFocus: true });
+      setAnchors(current => [...current, { start, end: start + file.name.length, path: file.path }]);
     }
     setPathInspection(null);
-  }, [addLocal, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity, value]);
+  }, [addLocal, images, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity, value]);
 
   const draftText = composerMentionText(mentionInput.segments).raw;
   const sessionDragInsertion = sessionDragPreview
@@ -1080,13 +1089,14 @@ export function ThreadComposer({
     }
     draftStore.set(draftKey, {
       text: draftText,
+      ...(anchors.length ? { anchors } : {}),
       attachments: images.flatMap((image): ComposerDraft["attachments"] => (
         image.local ? [image.local] : image.file instanceof File ? [image.file] : []
       )),
       sessionMentions: activeSessionMentions,
       quotedContext,
     }, persistDraft);
-  }, [activeSessionMentions, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext, draftText]);
+  }, [activeSessionMentions, anchors, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext, draftText]);
   const insertableSessionMentions = useMemo(() => availableSessionMentions.filter((mention) => {
     const bound = activeSessionMentions.find(
       (active) => active.name.toLowerCase() === mention.name.toLowerCase(),
@@ -1326,6 +1336,7 @@ export function ThreadComposer({
     if (previousPendingQueueKeyRef.current === pendingQueueKey) return;
     previousPendingQueueKeyRef.current = pendingQueueKey;
     setValue("");
+    setAnchors([]);
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(0);
@@ -1364,6 +1375,7 @@ export function ThreadComposer({
 
   const chooseSlashCommand = useCallback(
     (command: SlashPaletteCommand) => {
+      setAnchors([]);
       if (command.command === "/stop" && isStreaming && onStop) {
         handleStop();
         setValue("");
@@ -1459,6 +1471,7 @@ export function ThreadComposer({
 
   const clearComposerText = useCallback((restoreFocus = true) => {
     setValue("");
+    setAnchors([]);
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(0);
@@ -1467,10 +1480,11 @@ export function ThreadComposer({
 
   const collectGuidancePrompt = useCallback(() => collectQueuedPrompt({
     text: value,
+    ...(anchors.length ? { anchors } : {}),
     images: readyImagesToQueuedImages(readyImages),
     ...(normalizedQuotedContext ? { quotedContext: normalizedQuotedContext } : {}),
     sessionMentions: activeSessionMentions,
-  }), [activeSessionMentions, collectQueuedPrompt, normalizedQuotedContext, readyImages, value]);
+  }), [activeSessionMentions, anchors, collectQueuedPrompt, normalizedQuotedContext, readyImages, value]);
 
   const queueGuidancePrompt = useCallback(() => {
     if (!canQueueGuidance) return;
@@ -1489,6 +1503,7 @@ export function ThreadComposer({
     const prompt = hasComposerContent || normalizedQuotedContext ? collectGuidancePrompt() : pending;
     clearQueuedPrompt();
     replaceMentionInput(prompt.text, prompt.text.length);
+    setAnchors(prompt.anchors ?? []);
     setBoundSessionMentions(prompt.sessionMentions ?? []);
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
@@ -1513,15 +1528,15 @@ export function ThreadComposer({
       reportError(t("thread.composer.shell.removeContext"));
       return;
     }
-    const trimmed = value.trim();
-    const content = trimmed;
+    const outgoingImages = readyImagesToQueuedImages(readyImages);
+    const content = attachmentCaption(value, anchors, outgoingImages).trim();
     if (utf8Bytes(formatQuotedUserMessage(content, normalizedQuotedContext)) > maxTextBytes) {
       reportError(textTooLargeMessage());
       return;
     }
     // Keep self-contained local previews across drafts and optimistic bubbles.
     // The client decodes these to HTTP binary; WS messages contain only refs.
-    const payload = queuedImagesToSendImages(readyImagesToQueuedImages(readyImages));
+    const payload = queuedImagesToSendImages(outgoingImages);
     const attachedCliApps = activeCliMentionApps.map(cliAppMentionPayload);
     const attachedMcpPresets = activeMcpPresetMentions.map(mcpPresetMentionPayload);
     const options: SendOptions | undefined = !isUserShell && (
@@ -1612,6 +1627,7 @@ export function ThreadComposer({
     if (result !== false) finishSend();
   }, [
     activeCliMentionApps,
+    anchors,
     activeMcpPresetMentions,
     activeSessionMentions,
     canSend,
@@ -1764,6 +1780,18 @@ export function ThreadComposer({
 
   const removeChip = useCallback(
     (id: string) => {
+      const path = images.find(image => image.id === id)?.local?.path;
+      const removed = anchored.filter(ref => ref.path === path);
+      if (removed.length) {
+        let next = value, refs = anchors;
+        for (const ref of removed.reverse()) {
+          const edited = next.slice(0, ref.start) + next.slice(ref.end);
+          refs = editAnchors(refs, next, edited, ref.start);
+          next = edited;
+        }
+        replaceMentionInput(next, removed.at(-1)!.start, { preserveFocus: true });
+        setAnchors(refs);
+      }
       const { nextFocusId } = remove(id);
       requestAnimationFrame(() => {
         const el = nextFocusId ? chipRefs.current.get(nextFocusId) : null;
@@ -1774,7 +1802,7 @@ export function ThreadComposer({
         }
       });
     },
-    [remove],
+    [anchored, anchors, images, remove, replaceMentionInput, value],
   );
 
   const onChipKey = useCallback(
@@ -2124,7 +2152,12 @@ export function ThreadComposer({
             onKeyDown={onKeyDown}
             onKeyUp={() => setCursorPosition(rawSelection().start)}
             onSelect={() => setCursorPosition(rawSelection().start)}
-            onClick={() => setCursorPosition(rawSelection().start)}
+            onClick={() => {
+              const { start, end } = rawSelection();
+              setCursorPosition(start);
+              const ref = start === end && anchored.find(r => r.start < start && start < r.end);
+              if (ref) document.getElementById(`attachment-info-${images[ref.index].id}`)?.focus();
+            }}
             onCopy={mentionInput.onCopy}
             onCut={mentionInput.onCut}
             onScroll={(e) => {
@@ -2454,7 +2487,7 @@ function ComposerInlineReferenceOverlay({
           />;
         }
         const isGhost = ghostRange?.start === start && ghostRange.end === offset;
-        const identity = `${segment.kind}-${segment.kind === "cli"
+        const identity = `${segment.kind}-${segment.kind === "attachment" ? segment.text : segment.kind === "cli"
           ? segment.app.name : segment.kind === "mcp" ? segment.preset.name : segment.mention.session_key}`;
         const occurrence = occurrences.get(identity) ?? 0;
         occurrences.set(identity, occurrence + 1);
@@ -2507,7 +2540,7 @@ function AttachmentChip({
 
   return (
     <div className="flex w-24 max-w-full shrink-0 flex-col gap-1" data-testid="composer-chip">
-      <AttachmentCard name={image.file.name} description={sizeLabel} invalid={!!error}
+      <AttachmentCard buttonId={`attachment-info-${image.id}`} name={image.file.name} description={sizeLabel} invalid={!!error}
         action={<button type="button" ref={registerRef} onClick={onRemove} onKeyDown={onKeyDown}
           aria-label={labelRemove} aria-description={image.file.name} title={labelRemove}
           className={cn(attachmentCardActionClassName, "group/remove focus-visible:bg-black/50 focus-visible:ring-white")}>

@@ -29,6 +29,7 @@ import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
+import { attachmentReferences } from "../../../packages/client-events/attachments";
 import { HoverHint } from "@/components/ui/tooltip";
 import { EditIcon } from "@/components/icons/product-icons";
 import { useToast } from "@/components/ui/toast";
@@ -386,6 +387,7 @@ export function MessageBubble({
   editor,
 }: MessageBubbleProps) {
   const { t } = useTranslation();
+  const mediaId = useId();
   const mentionCliApps = useMemo(
     () => mergeCliMentionApps(cliApps, message.cliApps),
     [cliApps, message.cliApps],
@@ -419,12 +421,16 @@ export function MessageBubble({
   }
 
   if (message.role === "user") {
-    const images = message.images ?? [];
-    const media = message.media ?? [];
-    const hasImages = images.length > 0;
-    const hasMedia = media.length > 0;
     const parsedMessage = parseQuotedUserMessage(message.content);
     const userContent = parsedMessage.content;
+    const media = message.media?.length ? message.media : (message.images ?? []).map(image => ({ ...image, kind: "image" as const }));
+    const refs = userContent.includes("[") ? attachmentReferences(media) : [];
+    const referenceMedia = media.map((item, i) => ({
+      ...item, referenceId: item.name && refs[i] && userContent.includes(refs[i].label) ? `${mediaId}-${i}` : undefined,
+    }));
+    const attachments = referenceMedia.flatMap((item, i) => item.referenceId && item.name
+      ? [{ label: refs[i].label, name: media.some((other, j) => j !== i && other.name === item.name)
+        ? `${item.name} · ${refs[i].number}` : item.name, target: item.referenceId }] : []);
     const showTextBubble = !!editor || userContent.trim().length > 0;
     const isSending = message.deliveryStatus === "sending";
     const isFailed = message.deliveryStatus === "failed";
@@ -432,11 +438,9 @@ export function MessageBubble({
     const showProcessingStatus = !temporary && processingStatus === "pending";
     const mediaEdgeState: PendingEdgeState = showTextBubble ? "solid" : edgeState;
     const mediaSealEnd = showTextBubble ? undefined : completeSeal;
-    const userMedia = hasImages
-      ? <ImageGallery images={images} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
-      : hasMedia
-        ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
-        : null;
+    const userMedia = message.images?.length
+      ? <ImageGallery images={referenceMedia} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
+      : media.length ? <MessageMedia media={referenceMedia} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
     const sendingIndicator = isSending ? (
       <span
         aria-hidden="true"
@@ -462,6 +466,7 @@ export function MessageBubble({
         <SlashCommandText command={slashCommand.command} />
         <UserMessageText
           text={userContent.slice(slashCommand.command.length)}
+          attachments={attachments}
           cliApps={mentionCliApps}
           mcpPresets={mentionMcpPresets}
           sessionMentions={message.sessionMentions}
@@ -470,6 +475,7 @@ export function MessageBubble({
     ) : (
       <UserMessageText
         text={userContent}
+        attachments={attachments}
         cliApps={mentionCliApps}
         mcpPresets={mentionMcpPresets}
         sessionMentions={message.sessionMentions}
@@ -890,7 +896,7 @@ function MessageMedia({
   edgeState = "solid",
   onSealEnd,
 }: {
-  media: UIMediaAttachment[];
+  media: (UIMediaAttachment & { referenceId?: string })[];
   align: "left" | "right";
   pending?: boolean;
   edgeState?: PendingEdgeState;
@@ -898,16 +904,16 @@ function MessageMedia({
 }) {
   const inlineImages = useInlineImages();
   if (media.length === 0) return null;
-  const images: UIImage[] = [];
+  const images: (UIImage & { referenceId?: string })[] = [];
   const seen = new Set<string>();
-  const videos: UIMediaAttachment[] = [];
-  const files: UIMediaAttachment[] = [];
+  const videos: typeof media = [];
+  const files: typeof media = [];
   for (const item of media) {
-    const normalized = toMediaAttachment(item);
+    const normalized = { ...toMediaAttachment(item), referenceId: item.referenceId };
     if (normalized.kind === "image") {
-      if (normalized.url && (inlineImages.has(normalized.url) || seen.has(normalized.url))) continue;
+      if (!item.referenceId && normalized.url && (inlineImages.has(normalized.url) || seen.has(normalized.url))) continue;
       if (normalized.url) seen.add(normalized.url);
-      images.push({ url: normalized.url, name: normalized.name });
+      images.push(normalized);
     } else if (normalized.kind === "video") {
       videos.push(normalized);
     } else {
@@ -939,6 +945,7 @@ function MessageMedia({
         <AttachmentTile
           key={`video-${i}`}
           attachment={item}
+          referenceId={item.referenceId}
           pending={pending}
           edgeState={edgeState}
           onSealEnd={attachSealToVideos && i === 0 ? onSealEnd : undefined}
@@ -951,6 +958,7 @@ function MessageMedia({
             <AttachmentTile
               key={`file-${i}`}
               attachment={item}
+              referenceId={item.referenceId}
               pending={pending}
               edgeState={edgeState}
               onSealEnd={attachSealToFiles && i === 0 ? onSealEnd : undefined}

@@ -6,6 +6,16 @@ export interface LocalAttachment {
   kind: "image" | "video" | "file";
   url: string;
 }
+
+/** Number by kind in the final attachment list, not by mention order in the sentence. */
+export function attachmentReferences(items: readonly { kind?: LocalAttachment["kind"]; name?: string }[]) {
+  const counts = { image: 0, file: 0, video: 0 };
+  return items.map(({ kind = "file", name }) => {
+    const number = ++counts[kind];
+    return { number, label: `[${kind.charAt(0).toUpperCase()}${kind.slice(1)} #${number}${name ? ": " + name : ""}]` };
+  });
+}
+
 export function isLocalAttachment(value: unknown): value is LocalAttachment {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
@@ -41,6 +51,8 @@ export class PastedPathRange {
   private valid = true;
 
   constructor(private value: string, private start: number, private end: number) {}
+
+  get offset(): number { return this.start; }
 
   update(next: string): boolean {
     if (!this.valid || next === this.value) return this.valid;

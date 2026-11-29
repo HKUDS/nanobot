@@ -11,8 +11,9 @@ import { cn } from "@/lib/utils";
 export const attachmentCardActionClassName = "absolute right-0 top-0 grid h-11 w-11 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 /** The card owns only its information surface; callers own removal, download, and status. */
-export function AttachmentCard({ name, description, children, action, invalid = false, edgeState = "solid", onSealEnd }: {
+export function AttachmentCard({ name, description, children, action, buttonId, invalid = false, edgeState = "solid", onSealEnd }: {
   name: string;
+  buttonId?: string;
   description?: string;
   children: ReactNode;
   action?: ReactNode;
@@ -39,7 +40,7 @@ export function AttachmentCard({ name, description, children, action, invalid = 
         <Popover open={detailsOpen} onOpenChange={changeDetailsOpen}>
           <PopoverTrigger asChild>
             <TooltipTrigger asChild>
-              <button type="button" aria-label={name} aria-description={description}
+              <button type="button" id={buttonId} aria-label={name} aria-description={description}
                 onKeyDown={(event) => {
                   // The trigger retains focus while details are open, including during the layer handoff.
                   if (event.key === "Escape" && detailsOpen) {
@@ -48,7 +49,7 @@ export function AttachmentCard({ name, description, children, action, invalid = 
                     changeDetailsOpen(false);
                   }
                 }}
-                className="absolute inset-0 overflow-hidden rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                className={cn("absolute inset-0 overflow-hidden rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", buttonId && "focus:outline focus:outline-2 focus:outline-ring")}>
                 {children}
               </button>
             </TooltipTrigger>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { isLocalAttachment } from "../../../../packages/client-events/attachments";
+import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { SessionMention } from "@/lib/types";
@@ -13,6 +14,7 @@ type QueuedPromptImage = RestoredReadyImage;
 
 export interface QueuedPromptContent {
   text: string;
+  anchors?: AttachmentAnchor[];
   images?: QueuedPromptImage[];
   quotedContext?: string;
   sessionMentions?: SessionMention[];
@@ -47,10 +49,15 @@ function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPromp
       if (!mentions.has(mention.session_key)) mentions.set(mention.session_key, mention);
     }
   }
+  const shift = first.text ? first.text.length + 1 : 0;
+  const anchors = [...(first.anchors ?? []), ...(next.anchors ?? []).map(r => ({ ...r, start: r.start + shift, end: r.end + shift }))];
+  const images = prompts.flatMap(prompt => prompt.images ?? []).filter((image, i, all) =>
+    !image.local || all.findIndex(other => other.local?.path === image.local!.path) === i);
   return {
     id: first.id,
     text: prompts.map((prompt) => prompt.text).filter(Boolean).join("\n"),
-    images: prompts.flatMap((prompt) => prompt.images ?? []),
+    ...(anchors.length ? { anchors } : {}),
+    images,
     quotedContext: [...new Set(prompts.map((prompt) => prompt.quotedContext).filter(Boolean))].join("\n\n"),
     sessionMentions: [...mentions.values()],
     autoAfterTurnId: first.autoAfterTurnId,
@@ -91,7 +98,8 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   if (!item || typeof item !== "object") return null;
   const record = item as Partial<QueuedPrompt>;
   if (typeof record.text !== "string") return null;
-  const text = record.text.trim();
+  const anchors = readAnchors(record.anchors);
+  const text = anchors.length ? record.text : record.text.trim();
   const images = Array.isArray(record.images)
     ? record.images.flatMap((image): QueuedPromptImage[] => {
         if (!image || typeof image !== "object") return [];
@@ -127,6 +135,7 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   const prompt: QueuedPrompt = {
     id,
     text,
+    ...(anchors.length ? { anchors } : {}),
     ...(images.length > 0 ? { images } : {}),
     ...(quotedContext ? { quotedContext } : {}),
     ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
@@ -344,7 +353,8 @@ export function useQueuedPrompt(
     queuedPromptCounterRef.current += 1;
     const prompt: QueuedPrompt = {
       id: `queued-prompt-${Date.now()}-${queuedPromptCounterRef.current}`,
-      text: content.text.trim(),
+      text: content.anchors?.length ? content.text : content.text.trim(),
+      anchors: content.anchors,
       autoSendPageId: getQueuedPromptPageId(),
       images: content.images,
       ...(activeTurnId ? { autoAfterTurnId: activeTurnId } : {}),
@@ -375,7 +385,7 @@ export function useQueuedPrompt(
         setQueuedPrompt(pauseQueuedPrompt(prompt));
         return;
       }
-      const text = prompt.text.trim();
+      const text = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
       const queuedImages = queuedImagesToSendImages(prompt.images);
       const options: SendOptions | undefined = (
         extraOptions || prompt.quotedContext || prompt.sessionMentions?.length || isStreaming

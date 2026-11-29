@@ -267,6 +267,15 @@ class TestBuildUserContent:
         assert image_indexes == [0, 1]
         assert converted[2:] == [{"type": "input_text", "text": "compare these"}]
 
+    def test_disappearing_borrowed_image_does_not_renumber_its_namesake(self, tmp_path):
+        missing = tmp_path / "gone" / "chart.png"
+        present = tmp_path / "chart.png"
+        present.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(16))
+        caption = "Keep [Image #1: chart.png], edit [Image #2: chart.png]."
+        image, text = _builder(tmp_path).build_user_content(caption, [str(missing), str(present)])
+        assert image["type"] == "image_url"
+        assert text["text"] == f"{caption}\n\nUnavailable: [Image #1: chart.png]. Supplied images, in order: [Image #2: chart.png]."
+
 
 class TestBuildSystemPrompt:
     def test_includes_identity_section(self, tmp_path):

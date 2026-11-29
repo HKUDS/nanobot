@@ -3,6 +3,21 @@ import { describe, expect, test } from "bun:test"
 import { ComposerDraft, MAX_DRAFT_IMAGES } from "./composer-draft"
 
 describe("ComposerDraft", () => {
+  test("binds same-named local images in the final media order without moving text or punctuation", () => {
+    const draft = new ComposerDraft()
+    const file = { name: "chart.png", size: 6, kind: "image" as const, mime: "image/png", url: "" }
+    const before = draft.localFile({ ...file, path: "/before/chart.png" })!.text
+    const after = draft.localFile({ ...file, path: "/after/chart.png" }, before)!.text
+    const text = `改${after}，保留${before}。`
+    expect(draft.expand(text)).toBe("改[Image #1: chart.png]，保留[Image #2: chart.png]。")
+    expect(draft.project(text).displayContent).toBe(draft.expand(text))
+    expect(draft.media(text).map(item => item.path)).toEqual(["/after/chart.png", "/before/chart.png"])
+    const again = draft.localFile({ ...file, path: "/after/chart.png" }, text)!.text
+    const repeated = draft.project(text + again)
+    expect(repeated.content).toBe(draft.expand(text) + "[Image #1: chart.png]")
+    expect(repeated.media).toHaveLength(2)
+  })
+
   test("keeps ordinary pastes editable as ordinary text", () => {
     const draft = new ComposerDraft()
     const insertion = draft.paste("first\r\nsecond")
@@ -35,7 +50,7 @@ describe("ComposerDraft", () => {
     expect(second?.text).toBe("[Image #2] ")
     const visible = `compare ${second?.text}${first?.text}`
     expect(draft.expand(visible)).toBe("compare   ")
-    expect(draft.display(visible)).toBe(visible)
+    expect(draft.project(visible).displayContent).toBe(visible)
     expect(draft.media(visible)).toEqual([
       { data_url: "data:image/jpeg;base64,BBBB", name: "clipboard-image-2.jpg" },
       { data_url: "data:image/png;base64,AAAA", name: "clipboard-image-1.png" },

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 /** A bounded, quiet preview; the viewer still contains every delivered image. */
 export function ImageGallery({ images, align = "left", size = "large", edgeState = "solid", onSealEnd }: {
-  images: UIImage[];
+  images: (UIImage & { referenceId?: string })[];
   align?: "left" | "right";
   size?: "compact" | "large";
   edgeState?: PendingEdgeState;
@@ -82,13 +82,19 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
           overlay={overflow ? `+${remaining}` : undefined} />;
       })}
     </span>
+    {images.slice(4).map(image => image.referenceId && (
+      <span id={image.referenceId} key={image.referenceId} tabIndex={-1} className="sr-only focus:not-sr-only"
+        onFocus={() => { if (image.url) setIndex(viewable.indexOf(image)); }}>
+        {image.url ? image.name : t("message.attachmentUnavailable")}
+      </span>
+    ))}
     <ImageLightbox images={viewable} index={index} onIndexChange={setIndex}
       onOpenChange={(open) => { if (!open) setIndex(null); }} />
   </>;
 }
 
 export function ImageThumbnail({ image, size = "large", frame, onOpen, label, overlay, onLoad, onError, edgeState = "solid", onSealEnd }: {
-  image: UIImage;
+  image: UIImage & { referenceId?: string };
   size?: "compact" | "large";
   edgeState?: PendingEdgeState;
   onSealEnd?: () => void;
@@ -104,6 +110,7 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
   const classes = cn(
     "relative block max-w-full shrink-0 overflow-hidden rounded-control bg-muted/25",
     edgeState === "solid" && "ring-1 ring-inset ring-border/60",
+    image.referenceId && "focus:outline focus:outline-2 focus:outline-ring",
     !frame && (size === "large" ? "w-[min(100%,28rem)]" : "w-48"),
   );
   const style: CSSProperties | undefined = frame ? { ...frame, position: "absolute" } : undefined;
@@ -122,8 +129,8 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
       <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">{unavailable}</span>
     </span>;
-  if (!onOpen || ((!image.url || failed) && !overlay)) return <span className={classes} style={style}>{content}{edgeOverlay}</span>;
-  return <button type="button" onClick={onOpen} style={style}
+  if (!onOpen || ((!image.url || failed) && !overlay)) return <span id={image.referenceId} tabIndex={image.referenceId ? -1 : undefined} className={classes} style={style}>{content}{edgeOverlay}</span>;
+  return <button id={image.referenceId} type="button" onClick={onOpen} style={style}
     aria-label={label ?? (image.name ? `${t("lightbox.open")}: ${image.name}` : t("lightbox.open"))}
     className={cn(classes, "cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}>
     {content}

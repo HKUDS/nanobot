@@ -499,6 +499,43 @@ describe("local attachment paths and video ingress", () => {
   const local = { path: "C:\\project\\my clip.mp4", name: "my clip.mp4", size: 12,
     mime: "video/mp4", kind: "video" as const, url: "/api/media/sig/local" };
 
+  it("binds two same-named files at their paste sites even when the second is inserted first in the sentence", async () => {
+    const onSend = vi.fn();
+    const inspect = async (path: string) => ({
+      path, name: "chart.png", kind: "image" as const, mime: "image/png", size: 12, url: "",
+    });
+    render(<ThreadComposer onSend={onSend} onInspectAttachment={inspect} />);
+    const input = screen.getByLabelText(/message input/i) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Edit ; keep ." } });
+    for (const [offset, path] of [[12, "./before/chart.png"], [5, "./after/chart.png"]] as const) {
+      input.setSelectionRange(offset, offset);
+      await act(async () => { fireEvent.paste(input, { clipboardData: { items: [], getData: () => path } }); });
+    }
+    expect(input).toHaveValue("Edit chart.png; keep chart.png.");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend.mock.calls[0][0]).toBe("Edit [Image #2: chart.png]; keep [Image #1: chart.png].");
+    expect(onSend.mock.calls[0][1].map((item: { media: { path: string } }) => item.media.path))
+      .toEqual(["./before/chart.png", "./after/chart.png"]);
+  });
+
+  it("removing one namesake drops only its own inline reference and keeps a typed filename literal", async () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} onInspectAttachment={async (path) => ({
+      path, name: "report.csv", kind: "file", mime: "text/csv", url: "", size: 12,
+    })} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Literal report.csv; old: ; new: ." } });
+    for (const [before, path] of [["; new:", "./old/report.csv"], [".", "./new/report.csv"]]) {
+      const offset = input.value.lastIndexOf(before);
+      input.setSelectionRange(offset, offset);
+      await act(async () => { fireEvent.paste(input, { clipboardData: { items: [], getData: () => path } }); });
+    }
+    fireEvent.click(within(screen.getAllByTestId("composer-chip")[0]).getByRole("button", { name: "Remove attachment" }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend.mock.calls[0][0]).toBe("Literal report.csv; old: ; new: [File #1: report.csv].");
+    expect(onSend.mock.calls[0][1][0].media.path).toBe("./new/report.csv");
+  });
+
   it("leaves a path pasted into a bang command as Shell text", () => {
     const inspect = vi.fn().mockResolvedValue(local);
     render(<ThreadComposer onSend={vi.fn()} onInspectAttachment={inspect} />);
@@ -533,7 +570,7 @@ describe("local attachment paths and video ingress", () => {
     (input as HTMLTextAreaElement).setSelectionRange(10, 10);
     fireEvent.paste(input, { clipboardData: { items: [], getData: () => '"C:\\project\\my clip.mp4"' } });
     await waitFor(() => expect(screen.getByRole("button", { name: "my clip.mp4" })).toBeInTheDocument());
-    expect(input).toHaveValue("keep this ");
+    expect(input).toHaveValue("keep this my clip.mp4");
     expect(inspect).toHaveBeenCalledWith(local.path);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSend.mock.calls[0][1][0].media).toEqual({ path: local.path, name: local.name });
@@ -550,9 +587,9 @@ describe("local attachment paths and video ingress", () => {
     fireEvent.change(input, { target: { value: typed, selectionStart: typed.length } });
     await act(async () => complete(local));
     await screen.findByTestId("composer-chip");
-    expect(input).toHaveValue(edit === "append" ? " describe it" : "请看 ");
+    expect(input).toHaveValue(typed.replace(local.path, local.name));
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSend.mock.calls[0][0]).toBe(edit === "append" ? "describe it" : "请看");
+    expect(onSend.mock.calls[0][0]).toBe(typed.replace(local.path, "[Video #1: my clip.mp4]"));
     expect(onSend.mock.calls[0][1][0].media).toEqual({ path: local.path, name: local.name });
   });
 
@@ -594,7 +631,7 @@ describe("local attachment paths and video ingress", () => {
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
     fireEvent.compositionEnd(input);
     await screen.findByTestId("composer-chip");
-    expect(input).toHaveValue("你");
+    expect(input).toHaveValue("my clip.mp4你");
   });
 
   it("ignores an inspection reply after the workspace scope changes", async () => {
@@ -695,11 +732,11 @@ describe("local attachment paths and video ingress", () => {
     await screen.findByRole("button", { name: local.name });
     fireEvent.paste(input, { clipboardData: { items: [], getData: () => second.path } });
     await waitFor(() => expect(screen.getByRole("button", { name: /send message/i })).toBeEnabled());
-    expect(input).toHaveValue(second.path);
+    expect(input).toHaveValue(local.name + second.path);
     expect(screen.getAllByTestId("composer-chip")).toHaveLength(1);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSend.mock.calls[0][0]).toBe(second.path);
+    expect(onSend.mock.calls[0][0]).toBe("[Video #1: my clip.mp4]" + second.path);
     expect(onSend.mock.calls[0][1][0].media).toEqual({ path: local.path, name: local.name });
   });
 
@@ -714,7 +751,7 @@ describe("local attachment paths and video ingress", () => {
     fireEvent.change(picker, { target: { files: [pdfFile("upload.pdf", 8)] } });
     await waitFor(() => expect(screen.getByRole("button", { name: /send message/i })).toBeEnabled());
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("", [
+    expect(onSend).toHaveBeenCalledWith("[File #1: large.pdf]", [
       expect.objectContaining({ media: { path: document.path, name: document.name } }),
       expect.objectContaining({ media: expect.objectContaining({ name: "upload.pdf", data_url: expect.any(String) }) }),
     ], undefined);
