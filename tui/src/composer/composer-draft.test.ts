@@ -17,7 +17,7 @@ describe("ComposerDraft", () => {
     const repeated = draft.project(text + again)
     expect(again).toBe(after)
     expect(repeated.content).toBe(text + after)
-    expect(draft.hasImageLabelConflict(text + again)).toBeFalse()
+    expect(repeated.labelConflict).toBeFalse()
     expect(repeated.media).toHaveLength(2)
   })
 
@@ -65,7 +65,7 @@ describe("ComposerDraft", () => {
     const path = "/project/" + name
     const file = draft.localFile({ name, path, size: 6, kind: "image", mime: "image/png", url: "" }, clip)!.text
     const text = file + " vs " + clip
-    expect(draft.hasImageLabelConflict(text)).toBeFalse()
+    expect(draft.project(text).labelConflict).toBeFalse()
     expect(draft.project(text).content).toBe(file + " vs ")
     const edit = draft.reconcileImageEdit(text, file + " vs ", file.length + 4)
     expect(edit.value).toBe("[Image #1: design [Image #1].png] vs ")
@@ -163,7 +163,7 @@ describe("ComposerDraft", () => {
     const previous = `${content} ${insertion!.text}`
     const local = draft.localFile({ path: "/chart.png", name: "chart.png", size: 6, kind: "image", mime: "image/png", url: "" }, previous)!
     const edit = draft.reconcileImageEdit(previous, previous + local.text, previous.length + local.text.length)
-    expect(draft.hasImageLabelConflict(edit.value)).toBeFalse()
+    expect(draft.project(edit.value).labelConflict).toBeFalse()
     expect(draft.project(edit.value).content).toBe("Explain [Image #1]  [Image #2: chart.png]")
   })
 
@@ -172,7 +172,7 @@ describe("ComposerDraft", () => {
     const image = draft.image({ mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" })
     const visible = `${image?.text}Explain [Image #1]`
 
-    expect(draft.hasImageLabelConflict(visible)).toBeTrue()
+    expect(draft.project(visible).labelConflict).toBeTrue()
     expect(draft.project(visible).content).toBe(visible)
   })
 
@@ -183,7 +183,7 @@ describe("ComposerDraft", () => {
     const paste = draft.paste(content)
     const visible = `${image?.text}${paste.text}`
 
-    expect(draft.hasImageLabelConflict(visible)).toBeTrue()
+    expect(draft.project(visible).labelConflict).toBeTrue()
     expect(draft.project(visible).content).toContain("Explain [Image #1]")
   })
 

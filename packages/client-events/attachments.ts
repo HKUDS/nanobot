@@ -1,4 +1,4 @@
-import { changedTextRange, replaceTextRange } from "./text-edit";
+import { snapshotEditRange, type TextRange } from "./text-edit";
 
 export interface LocalAttachment {
   path: string;
@@ -63,28 +63,21 @@ export function pastedFilePath(text: string): string | null {
 
 /** One in-flight paste owns only its original text range, not the whole composer. */
 export class PastedPathRange {
-  private valid = true;
+  private bounds: TextRange | null;
+  constructor(private value: string, bounds: TextRange) { this.bounds = bounds; }
 
-  constructor(private value: string, private start: number, private end: number) {}
-
-  get bounds() { return { start: this.start, end: this.end }; }
-
-  update(next: string): boolean {
-    if (!this.valid || next === this.value) return this.valid;
-    const { start, end, nextEnd } = changedTextRange(this.value, next);
-    if (end <= this.start) {
+  update(next: string, caret: number): TextRange | null {
+    const range = this.bounds;
+    if (!range || next === this.value) return range;
+    const { start, end, nextEnd } = snapshotEditRange(this.value, next, caret);
+    if (end <= range.start) {
       const shift = nextEnd - end;
-      this.start += shift;
-      this.end += shift;
-    } else if (start < this.end) {
-      this.valid = false;
+      this.bounds = { start: range.start + shift, end: range.end + shift };
+    } else if (start < range.end) {
+      this.bounds = null;
     }
     this.value = next;
-    return this.valid;
-  }
-
-  replace(text: string, cursor: number): { value: string; cursor: number } | null {
-    return this.valid ? replaceTextRange(this.value, this.bounds, text, cursor) : null;
+    return this.bounds;
   }
 }
 

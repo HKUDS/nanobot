@@ -1,6 +1,6 @@
 import type { OutboundMedia } from "../client"
 import { attachmentLabelRanges, attachmentReferences, type LocalAttachment } from "../../../packages/client-events/attachments"
-import { changedTextRange, replaceTextRange } from "../../../packages/client-events/text-edit"
+import { replaceTextRange, snapshotEditRange } from "../../../packages/client-events/text-edit"
 
 const LARGE_PASTE_CHARS = 1_000
 const LARGE_PASTE_LINES = 10
@@ -140,11 +140,7 @@ export class ComposerDraft {
 
   reconcileImageEdit(previous: string, value: string, cursor: number): DraftEditReconciliation {
     if (!this.images.size) return { value, cursor, removedImages: this.prune(value) }
-    // Anchor the unchanged tail at the caret. A background edit can happen elsewhere.
-    const tail = value.slice(cursor)
-    const change = tail && previous !== value && previous.endsWith(tail)
-      ? changedTextRange(previous.slice(0, -tail.length), value.slice(0, cursor))
-      : changedTextRange(previous, value)
+    const change = snapshotEditRange(previous, value, cursor)
     const ranges = this.imagePlaceholderRanges(previous).filter(r => change.start < r.end && change.end > r.start)
     let edit = { value, cursor }
     if (ranges.length) {
@@ -177,14 +173,10 @@ export class ComposerDraft {
     return { ...edit, removedImages }
   }
 
-  hasImageLabelConflict(visible: string): boolean {
-    const slots = this.labelSlots(this.expandPastes(visible))
-    return [...this.images.values()].some(item => slots.get(item)?.count !== item.uses)
-  }
-
   project(visible: string) {
     const displayContent = this.expandPastes(visible)
     const slots = this.labelSlots(displayContent)
+    const labelConflict = [...this.images.values()].some(item => slots.get(item)?.count !== item.uses)
     const mentioned = [...slots.keys()]
     // Local-file numbers follow attachment order; clipboard-only messages follow text order.
     const ordered = mentioned.some(item => item.path) ? [...this.images.values()].filter(item => slots.has(item)) : mentioned
@@ -193,7 +185,7 @@ export class ComposerDraft {
     for (const [item, { start, end, count }] of [...slots].reverse()) {
       if (count === 1 && !item.path) content = content.slice(0, start) + content.slice(end)
     }
-    return { content, displayContent, media }
+    return { content, displayContent, media, labelConflict }
   }
 
   prune(visible: string): string[] {

@@ -568,6 +568,20 @@ describe("local attachment paths and video ingress", () => {
     expect(inspect).not.toHaveBeenCalled();
   });
 
+  it("undoing a pending paste leaves an identical typed path as plain text", async () => {
+    let finish!: (file: typeof local) => void;
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} onInspectAttachment={() => new Promise(resolve => { finish = resolve; })} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: local.path + " stays literal" } });
+    input.setSelectionRange(0, 0);
+    fireEvent.paste(input, { clipboardData: { items: [], getData: () => local.path } });
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    await act(async () => finish(local));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith(local.path + " stays literal", undefined, undefined);
+  });
+
   it("keeps a pending path literal when its draft becomes a bang command", async () => {
     let complete!: (attachment: typeof local) => void;
     const onSend = vi.fn();
