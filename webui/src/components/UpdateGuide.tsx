@@ -29,10 +29,10 @@ function Command({ command, label, collapsed = false }: { command: string; label
   </Disclosure> : content;
 }
 
-/** Display and copy only. The package manager/deployment remains the owner. */
-export function UpdateGuide({ guide, token, targetVersion }: { guide: Guide; token: string; targetVersion: string }) {
+type UpdateGuideProps = { guide: Guide; token: string; targetVersion: string };
+
+function PackageUpdateSteps({ guide, token, targetVersion }: UpdateGuideProps) {
   const { t } = useTranslation();
-  const applicationOwned = guide.method === "application";
   const active = useRef(true);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState("");
@@ -51,29 +51,43 @@ export function UpdateGuide({ guide, token, targetVersion }: { guide: Guide; tok
       if (active.current) setResult(t("updates.guide.checkFailed"));
     } finally { if (active.current) setChecking(false); }
   };
+  return <>
+    <li className="space-y-2 ps-1"><p className="font-medium">{t("updates.guide.installTitle", { shell: guide.shell === "powershell" ? "PowerShell" : "sh / bash / zsh" })}</p>
+      <p className="text-muted-foreground">{t(`updates.guide.reasons.${guide.reason}`)}</p>
+      {guide.inspect_command && <Command command={guide.inspect_command} label={t("updates.guide.inspectCommand")} collapsed />}
+      {guide.update_command && <Command command={guide.update_command} label={t("updates.guide.updateCommand")} />}
+    </li>
+    <li className="space-y-2 ps-1"><p className="font-medium">{t("updates.guide.verifyTitle")}</p>
+      <p className="text-muted-foreground">{t("updates.guide.verify", { version: targetVersion })}</p>
+      {guide.verify_command && <Command command={guide.verify_command} label={t("updates.guide.versionCommand")} collapsed />}
+      <Button size="sm" variant="outline" aria-disabled={checking} aria-busy={checking}
+        className={checking ? "opacity-50" : undefined} onClick={() => void check()}>
+        {t(checking ? "settings.about.checking" : "updates.guide.check")}
+      </Button>
+      <p role="status" className="text-xs text-muted-foreground">{result}</p>
+    </li>
+  </>;
+}
+
+/** Display instructions without changing the gateway's installation. */
+export function UpdateGuide(props: UpdateGuideProps) {
+  const { t } = useTranslation();
+  const { guide } = props;
+  const applicationOwned = guide.method === "application";
+  const hostHint = applicationOwned ? "applicationHost" : guide.method === "container" ? "containerHost" : "where";
   return <div className="mt-4 space-y-4 text-sm leading-6">
     <div className="rounded-control bg-muted/50 p-3">
       <p className="break-words font-medium">{t("updates.guide.host", { host: guide.host })}</p>
-      <p className="mt-1 text-xs leading-5 text-muted-foreground">{t(applicationOwned ? "updates.guide.applicationHost" : guide.method === "container" ? "updates.guide.containerHost" : "updates.guide.where")}</p>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">{t(`updates.guide.${hostHint}`)}</p>
       <p className="mt-2 break-all font-mono text-xs text-muted-foreground">{guide.environment}</p>
     </div>
     <ol className="list-decimal space-y-4 ps-5 marker:text-muted-foreground">
       <li className="ps-1"><p className="font-medium">{t("updates.guide.beforeTitle")}</p>
         <p className="text-muted-foreground">{t(applicationOwned ? "updates.guide.applicationBefore" : "updates.guide.before")}</p></li>
-      <li className="space-y-2 ps-1"><p className="font-medium">{applicationOwned ? t("updates.guide.entry", { method: t("updates.guide.methods.application") }) : t("updates.guide.installTitle", { shell: guide.shell === "powershell" ? "PowerShell" : "sh / bash / zsh" })}</p>
-        <p className="text-muted-foreground">{t(`updates.guide.reasons.${guide.reason}`)}</p>
-        {guide.inspect_command && <Command command={guide.inspect_command} label={t("updates.guide.inspectCommand")} collapsed />}
-        {guide.update_command && <Command command={guide.update_command} label={t("updates.guide.updateCommand")} />}
-      </li>
-      {!applicationOwned && <li className="space-y-2 ps-1"><p className="font-medium">{t("updates.guide.verifyTitle")}</p>
-        <p className="text-muted-foreground">{t("updates.guide.verify", { version: targetVersion })}</p>
-        {guide.verify_command && <Command command={guide.verify_command} label={t("updates.guide.versionCommand")} collapsed />}
-        <Button size="sm" variant="outline" aria-disabled={checking} aria-busy={checking}
-          className={checking ? "opacity-50" : undefined} onClick={() => void check()}>
-          {t(checking ? "settings.about.checking" : "updates.guide.check")}
-        </Button>
-        <p role="status" className="text-xs text-muted-foreground">{result}</p>
-      </li>}
+      {applicationOwned ? (
+        <li className="space-y-2 ps-1"><p className="font-medium">{t("updates.guide.entry", { method: t("updates.guide.methods.application") })}</p>
+          <p className="text-muted-foreground">{t("updates.guide.reasons.application")}</p></li>
+      ) : <PackageUpdateSteps {...props} />}
     </ol>
   </div>;
 }

@@ -48,6 +48,9 @@ def _managed_background(profile: ProfileReceipt, environment: str) -> bool:
     return (profile.environment == environment and profile.launch_mode == "background"
             and profile.launch is not None and profile.launch.lifetime == "explicit")
 
+
+_PREFIX_RECORDS = ("pyvenv.cfg", "uv-receipt.toml", "pipx_metadata.json", RECEIPT_NAME, APPLICATION_RECEIPT_NAME)
+
 # Read fresh metadata using this installation's Python, not an executable from PATH
 # or this long-lived gateway's cached importlib.metadata state. No config is loaded.
 _PROBE = """
@@ -57,7 +60,7 @@ from importlib.metadata import distribution
 d = distribution('nanobot-ai')
 prefix = Path(sys.prefix).resolve()
 records = {}
-for name in ('pyvenv.cfg', 'uv-receipt.toml', 'pipx_metadata.json', 'nanobot-install.json', 'nanobot-application'):
+for name in sys.argv[1:]:
     path = prefix / name
     if path.is_file():
         records[name] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -107,7 +110,8 @@ class InstallationSnapshot(_Probe):
 
 
 def inspect_installation() -> InstallationSnapshot:
-    probe = inspect_python_environment(sys.executable, str(Path(sys.prefix).resolve()), _PROBE, timeout=10)
+    probe = inspect_python_environment(sys.executable, str(Path(sys.prefix).resolve()), _PROBE,
+                                       arguments=_PREFIX_RECORDS, timeout=10)
     probe.check_returncode()
     fresh = _Probe.model_validate_json(probe.stdout)
     if Path(fresh.environment) != Path(sys.prefix).resolve():
