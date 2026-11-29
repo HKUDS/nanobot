@@ -51,9 +51,9 @@ export function VersionCheckRowView({
   return (
     <SettingsGroup>
       <SettingsRow title={<>
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 leading-5">
           <span className="shrink-0">{t("settings.about.version")}</span>
-          <span className="inline-flex flex-wrap items-baseline gap-x-1.5 text-[13px] font-normal leading-5 tabular-nums text-muted-foreground">
+          <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[13px] font-normal leading-5 tabular-nums text-muted-foreground">
             <span className="min-w-0 break-all">
               {currentVersion ? `v${currentVersion}` : "nanobot"}
               {currentCommit && <>

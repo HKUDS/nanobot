@@ -127,7 +127,7 @@ export function SettingsSectionSkeleton({ section, showRestart = false, sandboxS
     case "about":
       content = <AboutSettingsLayout starLink={null} versionCheck={
         <SettingsGroup><SettingsRow title={
-          <div className="flex h-[1lh] items-center gap-2.5">
+          <div className="flex h-5 items-center gap-2.5">
             <div className={cn(block, "h-3.5 w-20")} />
             <div className={cn(block, "h-3 w-20 opacity-70")} />
           </div>
