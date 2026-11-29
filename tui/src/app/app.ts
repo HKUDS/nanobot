@@ -1879,7 +1879,6 @@ export class NanobotTui {
     }
     this.composerValue = value
     this.composerCursor = cursor
-    this.draft.prune(value)
     this.syncComposerImageHighlights(value)
     const clearedUnsent = this.unsentSubmit && !value.trim()
     if (clearedUnsent) this.unsentSubmit = false

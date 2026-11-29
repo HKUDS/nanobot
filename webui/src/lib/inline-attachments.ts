@@ -10,15 +10,11 @@ export function readAnchors(value: unknown): AttachmentAnchor[] {
     && typeof r.path === "string") : [];
 }
 
-/** Native textarea edits move untouched spans. Typing the same filename never creates one. */
-export function editAnchors(refs: AttachmentAnchor[], before: string, after: string, caret: number): AttachmentAnchor[] {
-  if (!refs.length || before === after) return refs;
-  let left = 0, oldEnd = before.length, newEnd = after.length;
-  const delta = after.length - before.length;
-  const prefixLimit = Math.min(oldEnd, newEnd, Math.max(0, caret - Math.max(delta, 0)));
-  while (left < prefixLimit && before[left] === after[left]) left++;
-  while (oldEnd > left && newEnd > left && before[oldEnd - 1] === after[newEnd - 1]) { oldEnd--; newEnd--; }
-  return refs.flatMap(r => r.end <= left ? [r] : r.start >= oldEnd
+/** Move untouched references across one known text replacement. A caret is not an edit range. */
+export function spliceAnchors(refs: AttachmentAnchor[], start: number, end: number, inserted: number): AttachmentAnchor[] {
+  if (!refs.length || (start === end && !inserted)) return refs;
+  const delta = inserted - (end - start);
+  return refs.flatMap(r => r.end <= start ? [r] : r.start >= end
     ? [{ ...r, start: r.start + delta, end: r.end + delta }] : []);
 }
 

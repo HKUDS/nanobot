@@ -1,4 +1,5 @@
 import type { CliAppInfo, McpPresetInfo, SessionMention } from "@/lib/types";
+import { spliceAnchors, type AttachmentAnchor } from "./inline-attachments";
 
 const MENTION_START_BOUNDARY = /[\s([{,，、;；:：!?！？。]/u;
 
@@ -114,10 +115,11 @@ export function editComposerMentionText(
   nextDisplay: string,
   caret: number,
   selection?: { start: number; end: number },
-): { value: string; cursor: number } {
+  anchors: AttachmentAnchor[] = [],
+) {
   // Canceling IME composition is not an edit, even when its caret is inside a token.
   if (nextDisplay === text.display) {
-    return { value: text.raw, cursor: mentionTextOffset(text, caret, "toRaw") };
+    return { value: text.raw, cursor: mentionTextOffset(text, caret, "toRaw"), anchors };
   }
   let start = 0;
   // The caret disambiguates repeated text (e.g. inserting a space before an existing space).
@@ -135,5 +137,6 @@ export function editComposerMentionText(
   const rawEnd = mentionTextOffset(text, end, "toRaw", "end");
   const inserted = nextDisplay.slice(start, nextEnd);
   const value = text.raw.slice(0, rawStart) + inserted + text.raw.slice(rawEnd);
-  return { value, cursor: Math.min(value.length, rawStart + Math.max(0, caret - start)) };
+  return { value, cursor: Math.min(value.length, rawStart + Math.max(0, caret - start)),
+    anchors: spliceAnchors(anchors, rawStart, rawEnd, inserted.length) };
 }

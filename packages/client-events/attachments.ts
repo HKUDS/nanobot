@@ -52,7 +52,7 @@ export class PastedPathRange {
 
   constructor(private value: string, private start: number, private end: number) {}
 
-  get offset(): number { return this.start; }
+  get bounds() { return { start: this.start, end: this.end }; }
 
   update(next: string): boolean {
     if (!this.valid || next === this.value) return this.valid;

@@ -536,6 +536,26 @@ describe("local attachment paths and video ingress", () => {
     expect(onSend.mock.calls[0][1][0].media.path).toBe("./new/report.csv");
   });
 
+  it("keeps earlier references when the caret moves before a later path inspection finishes", async () => {
+    const onSend = vi.fn();
+    let finish!: () => void;
+    render(<ThreadComposer onSend={onSend} onInspectAttachment={async path => {
+      if (path.includes("edit/")) await new Promise<void>(resolve => { finish = resolve; });
+      return { path, name: "chart.png", kind: "image", mime: "image/png", url: "", size: 12 };
+    }} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Keep ; edit ." } });
+    for (const [offset, path] of [[5, "./keep/chart.png"], [21, "./edit/chart.png"]] as const) {
+      input.setSelectionRange(offset, offset);
+      await act(async () => { fireEvent.paste(input, { clipboardData: { items: [], getData: () => path } }); });
+    }
+    input.setSelectionRange(0, 0);
+    await act(async () => finish());
+    expect(input.selectionStart).toBe(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend.mock.calls[0][0]).toBe("Keep [Image #1: chart.png]; edit [Image #2: chart.png].");
+  });
+
   it("leaves a path pasted into a bang command as Shell text", () => {
     const inspect = vi.fn().mockResolvedValue(local);
     render(<ThreadComposer onSend={vi.fn()} onInspectAttachment={inspect} />);
@@ -559,6 +579,23 @@ describe("local attachment paths and video ingress", () => {
     expect(input).toHaveValue(`!${local.path}`);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSend).toHaveBeenCalledWith(`!${local.path}`, undefined, { sideChannel: true, userShell: true });
+  });
+
+  it("undoing chip removal restores plain text, not a reference that can revive on reattachment", async () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} onInspectAttachment={async () => local} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    const paste = async () => act(async () => { fireEvent.paste(input, { clipboardData: { items: [], getData: () => local.path } }); });
+    fireEvent.change(input, { target: { value: "First: , second: ." } });
+    input.setSelectionRange(7, 7);
+    await paste();
+    fireEvent.click(within(screen.getByTestId("composer-chip")).getByRole("button", { name: "Remove attachment" }));
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    expect(input).toHaveValue("First: my clip.mp4, second: .");
+    input.setSelectionRange(input.value.length - 1, input.value.length - 1);
+    await paste();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend.mock.calls[0][0]).toBe("First: my clip.mp4, second: [Video #1: my clip.mp4].");
   });
 
   it("confirms a large pasted video path and sends only the borrowed reference", async () => {
