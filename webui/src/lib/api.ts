@@ -979,10 +979,7 @@ export interface UpdateGuide {
   method: UpdateMethod;
   host: string;
   environment: string;
-  shell: "sh" | "powershell";
-  inspect_command: string | null;
   update_command: string | null;
-  verify_command: string | null;
   reason: "registry" | "preview" | "policy" | "extras" | "manager" | "source" | "container" | "system" | "review" | "restart";
 }
 export interface UpdateReview {

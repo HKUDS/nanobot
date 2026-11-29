@@ -39,14 +39,14 @@ export function VersionCheckRowView({
   const externalOnly = !hasInteractiveUpdateDialog(installationMethod);
   const canOpenDialog = Boolean(onRequestUpdate) && !externalOnly;
   const softPillButton = "h-8 whitespace-nowrap rounded-full bg-foreground/[0.06] px-3 text-[13px] font-medium text-foreground shadow-none transition-colors hover:bg-foreground/[0.11] dark:bg-foreground/[0.09] dark:hover:bg-foreground/[0.15]";
-  const checkLabel = result?.type === "error"
-    ? t("common.retry")
-    : result
-      ? t("updates.checkAgain")
-      : t("settings.about.checkForUpdates");
-  const previewHint = !canChangeChannel
-    ? `${t("updates.channel.hint")} ${t("updates.blocked.permission")}`
-    : t("updates.channel.hint");
+  const checkLabel = result?.type === "error" ? t("common.retry") : result ? t("updates.checkAgain") : t("settings.about.checkForUpdates");
+  const previewHint = canChangeChannel ? t("updates.channel.hint") : `${t("updates.channel.hint")} ${t("updates.blocked.permission")}`;
+  const refreshIconButton = <HoverHint content={checkLabel}>
+    <Button size="icon" variant="ghost" aria-label={checkLabel} onClick={onCheck} disabled={changingChannel}
+      className="h-8 w-8 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
+      <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+    </Button>
+  </HoverHint>;
 
   return (
     <SettingsGroup>
@@ -58,8 +58,7 @@ export function VersionCheckRowView({
               {currentVersion ? `v${currentVersion}` : "nanobot"}
               {currentCommit && <>
                 <span aria-hidden> (</span>
-                <a href={`https://github.com/HKUDS/nanobot/commit/${currentCommit}`}
-                  target="_blank" rel="noopener noreferrer" title={currentCommit}
+                <a href={`https://github.com/HKUDS/nanobot/commit/${currentCommit}`} target="_blank" rel="noopener noreferrer" title={currentCommit}
                   className="font-mono hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {currentCommit.slice(0, 7)}
                 </a>
@@ -88,59 +87,37 @@ export function VersionCheckRowView({
               : result?.type === "error" ? result.message : null}
           </span>}
           {hasPendingUpdate && onRequestUpdate ? (
-            <Button size="sm" variant="ghost" className={softPillButton} onClick={onRequestUpdate}>
-              {t("settings.about.viewUpdateDetails")}
-            </Button>
+            <Button size="sm" variant="ghost" className={softPillButton} onClick={onRequestUpdate}>{t("settings.about.viewUpdateDetails")}</Button>
           ) : checking ? null : available ? <>
-            {available.releaseUrl || available.pypiUrl ? (
+            {(available.releaseUrl || available.pypiUrl) && (
               <a href={available.releaseUrl || available.pypiUrl} target="_blank" rel="noopener noreferrer"
                 className="inline-flex h-8 items-center gap-1 rounded-full px-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {available.releaseUrl ? t("updates.channel.releaseNotes") : "PyPI"}
                 <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
               </a>
-            ) : null}
+            )}
             {canOpenDialog ? (
               <Button size="sm" variant="ghost" className={softPillButton} onClick={onRequestUpdate} disabled={changingChannel}>
                 {installationMethod && installationMethod !== "managed"
                   ? t("updates.guide.entry", { method: t(`updates.guide.methods.${installationMethod}`) })
                   : t("settings.about.updateNow")}
               </Button>
-            ) : externalOnly ? (
-              <HoverHint content={checkLabel}>
-                <Button size="icon" variant="ghost" aria-label={checkLabel}
-                  className="h-8 w-8 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-                  onClick={onCheck} disabled={changingChannel}>
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-                </Button>
-              </HoverHint>
-            ) : (
+            ) : externalOnly ? refreshIconButton : (
               <Button size="sm" variant="ghost" className={softPillButton} asChild>
                 <a href="https://github.com/HKUDS/nanobot#-install" target="_blank" rel="noopener noreferrer">
                   {t("settings.about.installationGuide")}<ExternalLink className="ms-1.5 h-3 w-3 shrink-0" aria-hidden />
                 </a>
               </Button>
             )}
-          </> : result?.type === "up-to-date" ? (
-            <HoverHint content={checkLabel}>
-              <Button size="icon" variant="ghost" aria-label={checkLabel}
-                className="h-8 w-8 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-                onClick={onCheck} disabled={changingChannel}>
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-              </Button>
-            </HoverHint>
-          ) : (
-            <Button size="sm" variant="ghost" className={softPillButton} onClick={onCheck} disabled={changingChannel}>
-              {checkLabel}
-            </Button>
+          </> : result?.type === "up-to-date" ? refreshIconButton : (
+            <Button size="sm" variant="ghost" className={softPillButton} onClick={onCheck} disabled={changingChannel}>{checkLabel}</Button>
           )}
         </div>
       </SettingsRow>
       {releaseStatus && onChangeChannel && <div>
         <SettingsRow title={<>
           <HoverHint content={previewHint}>
-            <label htmlFor={previewToggle} className="cursor-pointer">
-              {t("updates.channel.receivePreview")}
-            </label>
+            <label htmlFor={previewToggle} className="cursor-pointer">{t("updates.channel.receivePreview")}</label>
           </HoverHint>
           <span id={previewHelp} className="sr-only">{previewHint}</span>
         </>}>

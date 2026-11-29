@@ -26,10 +26,8 @@ const review: api.UpdateReviewResponse = {
 const externalReview: api.UpdateReviewResponse = {
   ...review, execution_available: false,
   plan: { ...review.plan, execution_blocked_reason: "installation_owner", guide: {
-    method: "pipx", host: "remote-server", environment: "/server/pipx/venvs/nanobot-ai-work", shell: "sh", reason: "registry",
-    inspect_command: "env PIPX_HOME=/server/pipx pipx list",
+    method: "pipx", host: "remote-server", environment: "/server/pipx/venvs/nanobot-ai-work", reason: "registry",
     update_command: "env PIPX_HOME=/server/pipx pipx upgrade nanobot-ai-work",
-    verify_command: "/server/pipx/venvs/nanobot-ai-work/bin/python -I -m nanobot --version",
   } },
 };
 const job = (phase: api.UpdateJobPhase, confirmation: string | null = null): api.UpdateJob => ({
@@ -127,7 +125,7 @@ describe("Real update consent and recovery", () => {
   it("guides an already installed target through restart without offering another installation", async () => {
     vi.mocked(api.createUpdateReview).mockResolvedValue({ ...externalReview,
       plan: { ...externalReview.plan, action: "restart", execution_blocked_reason: "not_upgrade",
-        guide: { ...externalReview.plan.guide!, reason: "restart", update_command: null, inspect_command: null } } });
+        guide: { ...externalReview.plan.guide!, reason: "restart", update_command: null } } });
     render(view());
     fireEvent.click(screen.getByText("Update entry"));
     await screen.findByRole("heading", { name: "Restart to finish updating" });
