@@ -36,15 +36,20 @@ def _read_pyproject_version() -> str | None:
     if not pyproject.exists():
         return None
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    return data.get("project", {}).get("version")
+    project = data.get("project", {})
+    if project.get("name") != "nanobot-ai":
+        return None
+    return project.get("version")
 
 
 def _resolve_version() -> str:
+    # Prefer a sibling source checkout's pyproject.toml over stale editable dist-info.
+    if version := _read_pyproject_version():
+        return version
     try:
         return _pkg_version("nanobot-ai")
     except PackageNotFoundError:
-        # Source checkouts often import nanobot without installed dist-info.
-        return _read_pyproject_version() or "0.4.2"
+        return "0.4.2"
 
 
 __version__ = _resolve_version()

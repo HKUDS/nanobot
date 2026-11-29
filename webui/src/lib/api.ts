@@ -971,6 +971,10 @@ export async function fetchWorkspaces(
 }
 
 export type UpdateMethod = "managed" | "uv" | "pipx" | "pip" | "source" | "container" | "system";
+/** Only methods that either self-update or provide a runnable upgrade command warrant a modal. */
+export function hasInteractiveUpdateDialog(method?: UpdateMethod | null): boolean {
+  return method !== "source" && method !== "container" && method !== "system";
+}
 export interface UpdateGuide {
   method: UpdateMethod;
   host: string;
