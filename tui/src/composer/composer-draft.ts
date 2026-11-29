@@ -104,12 +104,19 @@ export class ComposerDraft {
     return expanded
   }
 
-  private labelOccurrences(content: string, label: string): number {
-    return content.split(label).length - 1
-  }
-
   imagePlaceholderRanges(visible: string) {
     return [...attachmentLabelRanges(visible, [...this.images.keys()])]
+  }
+
+  private labelSlots(text: string) {
+    const slots = new Map<DraftMedia, { start: number; end: number; count: number }>()
+    for (const { label, start, end } of this.imagePlaceholderRanges(text)) {
+      const item = this.images.get(label)!
+      const slot = slots.get(item)
+      if (slot) slot.count++
+      else slots.set(item, { start, end, count: 1 })
+    }
+    return slots
   }
 
   snapImageCursor(visible: string, cursor: number, previousCursor: number): number {
@@ -132,7 +139,12 @@ export class ComposerDraft {
   }
 
   reconcileImageEdit(previous: string, value: string, cursor: number): DraftEditReconciliation {
-    const change = changedTextRange(previous, value)
+    if (!this.images.size) return { value, cursor, removedImages: this.prune(value) }
+    // Anchor the unchanged tail at the caret. A background edit can happen elsewhere.
+    const tail = value.slice(cursor)
+    const change = tail && previous !== value && previous.endsWith(tail)
+      ? changedTextRange(previous.slice(0, -tail.length), value.slice(0, cursor))
+      : changedTextRange(previous, value)
     const ranges = this.imagePlaceholderRanges(previous).filter(r => change.start < r.end && change.end > r.start)
     let edit = { value, cursor }
     if (ranges.length) {
@@ -166,27 +178,22 @@ export class ComposerDraft {
   }
 
   hasImageLabelConflict(visible: string): boolean {
-    const expanded = this.expandPastes(visible)
-    return [...this.images].some(([label, item]) => this.labelOccurrences(expanded, label) !== item.uses)
+    const slots = this.labelSlots(this.expandPastes(visible))
+    return [...this.images.values()].some(item => slots.get(item)?.count !== item.uses)
   }
 
   project(visible: string) {
     const displayContent = this.expandPastes(visible)
-    const entries = [...this.images].filter(([label]) => displayContent.includes(label))
-    // Clipboard-only messages keep their existing positional transport.
-    if (!entries.some(([, item]) => item.path)) entries.sort(([a], [b]) => displayContent.indexOf(a) - displayContent.indexOf(b))
+    const slots = this.labelSlots(displayContent)
+    const mentioned = [...slots.keys()]
+    // Local-file numbers follow attachment order; clipboard-only messages follow text order.
+    const ordered = mentioned.some(item => item.path) ? [...this.images.values()].filter(item => slots.has(item)) : mentioned
+    const media = ordered.map(({ kind: _kind, uses: _uses, ...item }) => item)
     let content = displayContent
-    const media = entries.map(([label, { kind: _kind, uses: _uses, ...item }]) => {
-      if (!item.path && this.labelOccurrences(displayContent, label) === 1) content = content.replace(label, "")
-      return item
-    })
+    for (const [item, { start, end, count }] of [...slots].reverse()) {
+      if (count === 1 && !item.path) content = content.slice(0, start) + content.slice(end)
+    }
     return { content, displayContent, media }
-  }
-
-  expand(visible: string): string { return this.project(visible).content }
-
-  media(visible: string): OutboundMedia[] {
-    return this.project(visible).media
   }
 
   prune(visible: string): string[] {
@@ -194,8 +201,9 @@ export class ComposerDraft {
       if (!visible.includes(label)) this.pastes.delete(label)
     }
     const removed: string[] = []
+    const slots = this.labelSlots(visible)
     for (const [label, item] of this.images) {
-      const count = item.uses > 1 ? this.labelOccurrences(visible, label) : Number(visible.includes(label))
+      const count = slots.get(item)?.count
       if (count) item.uses = Math.min(item.uses, count)
       else {
         this.images.delete(label)
