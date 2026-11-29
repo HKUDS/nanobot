@@ -8,6 +8,7 @@ export function isCapabilityMentionStart(value: string, position: number): boole
 
 export type CapabilityMentionSegment =
   | { kind: "text"; text: string }
+  | { kind: "attachment"; text: string }
   | { kind: "cli"; text: string; app: CliAppInfo }
   | { kind: "mcp"; text: string; preset: McpPresetInfo }
   | { kind: "session"; text: string; mention: SessionMention };

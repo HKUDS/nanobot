@@ -1,5 +1,5 @@
 import type { OutboundMedia } from "../client"
-import type { LocalAttachment } from "../../../packages/client-events/attachments"
+import { attachmentReferences, type LocalAttachment } from "../../../packages/client-events/attachments"
 
 const LARGE_PASTE_CHARS = 1_000
 const LARGE_PASTE_LINES = 10
@@ -35,7 +35,7 @@ export class ComposerDraft {
   private readonly images = new Map<string, OutboundMedia & { kind: LocalAttachment["kind"] }>()
 
   get imageCount(): number {
-    return this.images.size
+    return new Set(this.images.values()).size
   }
 
   paste(value: string): PasteInsertion {
@@ -68,7 +68,7 @@ export class ComposerDraft {
   }
 
   image(image: DraftImage, visible = ""): PasteInsertion | null {
-    if ([...this.images.values()].filter((item) => item.kind !== "video").length >= MAX_DRAFT_IMAGES) return null
+    if ([...new Set(this.images.values())].filter((item) => item.kind !== "video").length >= MAX_DRAFT_IMAGES) return null
     const index = this.nextImageIndex(visible)
     const label = `[Image #${index}]`
     this.images.set(label, {
@@ -80,16 +80,17 @@ export class ComposerDraft {
   }
 
   localFile(file: LocalAttachment, visible = ""): PasteInsertion | null {
-    const current = [...this.images.values()]
-    if (file.kind === "video"
+    const current = [...new Set(this.images.values())]
+    const existing = current.find(item => item.path === file.path)
+    if (!existing && (file.kind === "video"
       ? current.some((item) => item.kind === "video")
-      : current.filter((item) => item.kind !== "video").length >= MAX_DRAFT_IMAGES) return null
+      : current.filter((item) => item.kind !== "video").length >= MAX_DRAFT_IMAGES)) return null
     const prefix = file.kind === "video" ? "Video" : file.kind === "image" ? "Image" : "File"
-    let index = 1
+    let index = current.filter(item => item.kind === file.kind).length + 1
     let label = `[${prefix} #${index}: ${file.name}]`
     while (this.imageLabelInUse(label, visible)) label = `[${prefix} #${++index}: ${file.name}]`
-    this.images.set(label, { kind: file.kind, path: file.path, name: file.name })
-    return { text: `${label} `, compacted: true, description: label.slice(1, -1) }
+    this.images.set(label, existing ?? { kind: file.kind, path: file.path, name: file.name })
+    return { text: label, compacted: true, description: label.slice(1, -1) }
   }
 
   private expandPastes(visible: string): string {
@@ -179,23 +180,32 @@ export class ComposerDraft {
       .some((label) => this.labelOccurrences(expanded, label) !== 1)
   }
 
-  expand(visible: string): string {
-    let expanded = this.expandPastes(visible)
-    for (const label of this.images.keys()) {
-      if (this.labelOccurrences(expanded, label) === 1) expanded = expanded.replace(label, "")
-    }
-    return expanded
+  private orderedMedia(visible: string) {
+    return [...this.images].map(([label, item]) => ({ label, item, start: visible.indexOf(label) }))
+      .filter(({ start }) => start >= 0).sort((a, b) => a.start - b.start)
   }
 
-  display(visible: string): string {
-    return this.expandPastes(visible)
+  project(visible: string) {
+    const original = this.expandPastes(visible)
+    let content = original, displayContent = original
+    const entries = this.orderedMedia(original)
+    const items = [...new Set(entries.map(({ item }) => item))]
+    const references = attachmentReferences(items)
+    // Replace right to left against the original offsets, including when two labels swap.
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const { label, item, start } = entries[i]!
+      if (this.labelOccurrences(original, label) !== 1) continue
+      const replacement = item.path ? references[items.indexOf(item)]!.label : ""
+      content = content.slice(0, start) + replacement + content.slice(start + label.length)
+      if (item.path) displayContent = displayContent.slice(0, start) + replacement + displayContent.slice(start + label.length)
+    }
+    return { content, displayContent, media: items.map(({ kind: _kind, ...media }) => media) }
   }
+
+  expand(visible: string): string { return this.project(visible).content }
 
   media(visible: string): OutboundMedia[] {
-    return [...this.images]
-      .filter(([label]) => visible.includes(label))
-      .sort(([left], [right]) => visible.indexOf(left) - visible.indexOf(right))
-      .map(([, { kind: _kind, ...media }]) => media)
+    return this.project(visible).media
   }
 
   prune(visible: string): void {

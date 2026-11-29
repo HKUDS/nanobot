@@ -12,6 +12,7 @@ import { PendingEdgeOverlay, type PendingEdgeState } from "@/components/PendingE
 
 interface AttachmentTileProps {
   attachment: UIMediaAttachment;
+  referenceId?: string;
   className?: string;
   inline?: boolean;
   variant?: "default" | "compact";
@@ -20,7 +21,7 @@ interface AttachmentTileProps {
   onSealEnd?: () => void;
 }
 
-export function AttachmentTile({ attachment, className, inline = false, variant = "default", pending = false, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
+export function AttachmentTile({ attachment, referenceId, className, inline = false, variant = "default", pending = false, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
   const { t } = useTranslation();
   const videoUrl = attachment.url;
   const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
@@ -53,6 +54,7 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
         onSealEnd={onSealEnd}
       >
         <video
+          id={referenceId}
           src={videoUrl}
           controls
           preload="metadata"
@@ -78,7 +80,7 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
   </a> : undefined;
 
   return <span data-file-attachment className={cn("not-prose inline-flex w-24 max-w-full shrink-0 flex-col gap-1 align-top", className)}>
-    <AttachmentCard name={name} description={status} action={download} edgeState={edgeState} onSealEnd={onSealEnd}>
+    <AttachmentCard buttonId={referenceId} name={name} description={status} action={download} edgeState={edgeState} onSealEnd={onSealEnd}>
       <AttachmentTypeFace name={filePath} kind={attachment.kind} />
     </AttachmentCard>
     {status ? <span className="break-words text-center text-[11px] leading-4 text-muted-foreground">{status}</span> : null}

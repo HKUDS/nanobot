@@ -1228,12 +1228,11 @@ export class NanobotTui {
 
   private composerPrompt(): QueuedPrompt {
     const visible = this.composer.plainText.trim()
-    const content = this.draft.expand(visible).trim()
-    const media = this.draft.media(visible)
-    const displayContent = this.draft.display(visible).trim()
+    const { content: caption, media, displayContent } = this.draft.project(visible)
+    const content = caption.trim()
     return {
       content,
-      ...(media.length ? { displayContent } : {}),
+      ...(media.length ? { displayContent: displayContent.trim() } : {}),
       options: {
         ...mentionOptions(content, this.availableMentions()),
         ...(media.length ? { media } : {}),

@@ -363,16 +363,22 @@ class ContextBuilder:
     ) -> str | list[dict[str, Any]]:
         """Build user message content from prefiltered image paths."""
         media_blocks: list[dict[str, Any]] = []
+        slots: list[tuple[str, bool]] = []
+        has_references = "[Image #" in text
         for path in image_paths or ():
             p = Path(path)
             try:
-                if not p.is_file():
-                    continue
-                raw = p.read_bytes()
+                raw = p.read_bytes() if p.is_file() else b""
             except OSError:
+                raw = b""
+            if not raw and not has_references:
                 continue
             mime = detect_image_mime(raw) or mimetypes.guess_type(path)[0]
             if not mime or not mime.startswith("image/"):
+                continue
+            if has_references:
+                slots.append((f"[Image #{len(slots) + 1}: {p.name}]", bool(raw)))
+            if not raw:
                 continue
             b64 = base64.b64encode(raw).decode()
             media_blocks.append({
@@ -380,6 +386,13 @@ class ContextBuilder:
                 "image_url": {"url": f"data:{mime};base64,{b64}"},
             })
 
+        # A borrowed file can disappear after inspection. Never let a later image silently take its number.
+        if any(not present for _, present in slots) and any(label in text for label, _ in slots):
+            missing = ", ".join(label for label, present in slots if not present)
+            remaining = ", ".join(label for label, present in slots if present)
+            text += f"\n\nUnavailable: {missing}."
+            if remaining:
+                text += f" Supplied images, in order: {remaining}."
         if not media_blocks:
             return text
         if text:

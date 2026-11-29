@@ -113,6 +113,9 @@ export function CapabilityMentionToken({
   variant: "composer" | "message";
   isHero?: boolean;
 }) {
+  if (segment.kind === "attachment") {
+    return <InlineTokenHighlight color={INLINE_TOKEN_HIGHLIGHT_COLOR} className="font-normal">{segment.text}</InlineTokenHighlight>;
+  }
   if (segment.kind === "cli") {
     return (
       <CliAppMentionToken

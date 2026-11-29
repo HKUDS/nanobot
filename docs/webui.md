@@ -91,7 +91,7 @@ The composer supports text, images, documents, videos, voice input, slash comman
 - **Sending:** On desktop, `Enter` sends and `Shift+Enter` adds a newline. On touch devices, `Enter` adds a newline and the send button submits.
 - **Queuing while busy:** While nanobot is replying on desktop, pressing `Enter` adds to a waiting message that sends automatically when the reply finishes. Use **Send now** (or press `Enter` on an empty box) to send it immediately as guidance—a dashed border shows when a follow-up is waiting for the model, returning to normal once the model picks it up.
 - **Attachments:** Drop or select images, PDFs, Office documents, or videos (MP4/WebM/MOV, one per message up to 20 MiB; videos play in the WebUI, though the agent cannot analyze video contents yet).
-- **Attach host files by path:** Paste a file path on the nanobot host on its own line to reference it without uploading or copying (respects the topic's workspace permissions).
+- **Attach host files by path:** Paste a single path to a file in the topic’s permitted workspace. Its filename stays where you pasted it, even in the middle of a sentence. Select the filename to locate its attachment. Pasting a whole sentence leaves it as text; no file is copied.
 - **Direct shell commands:** Start a message with `!` (such as `!git status`) to run a command directly in the topic's workspace without calling the model.
 - **Mention other topics:** Type `@` (or drag a topic from the sidebar) to reference up to eight topics in one message—for example, *"Summarize @luma"* or *"Send this update to @luma."*
 - **Voice input:** When voice transcription is enabled in Settings, the empty composer shows a microphone button.
