@@ -48,7 +48,7 @@ describe("composer mention display text", () => {
     expect(mentionTextOffset(text, 8, "toRaw")).toBe(7);
     expect(mentionTextOffset(text, 7, "toDisplay")).toBe(8);
     expect(editComposerMentionText(text, "@\u00a0Linear! next", 9, { start: 8, end: 8 }))
-      .toEqual({ value: "@linear! next", cursor: 8 });
+      .toEqual({ value: "@linear! next", cursor: 8, anchors: [] });
   });
 
   it("preserves brand spelling without changing the raw identifiers", () => {
@@ -81,6 +81,6 @@ describe("composer mention display text", () => {
 
   it("replaces a selected mention without losing a shared @ prefix", () => {
     expect(editComposerMentionText(project("@drive"), "@linear", 7, { start: 0, end: 13 }))
-      .toEqual({ value: "@linear", cursor: 7 });
+      .toEqual({ value: "@linear", cursor: 7, anchors: [] });
   });
 });

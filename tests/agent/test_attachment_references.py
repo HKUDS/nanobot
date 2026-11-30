@@ -211,6 +211,20 @@ def test_attachment_references_canonicalize_existing_relative_paths(
     assert f"[Attachment: {doc_path.resolve()}]" in content
 
 
+def test_same_named_documents_match_their_verified_paths_not_caption_order(tmp_path: Path) -> None:
+    paths = [tmp_path / location / "report.csv" for location in ("old", "new")]
+    for path in paths:
+        path.parent.mkdir()
+        path.write_text("id,value", encoding="utf-8")
+    caption = "Edit [File #2: report.csv]; leave [File #1: report.csv] alone."
+    text, images = reference_non_image_attachments(caption, list(map(str, paths)))
+    assert images == []
+    assert text.splitlines() == [caption, ""] + [
+        f"[Attachment: {path}] = [File #{i}: report.csv]" for i, path in enumerate(paths, 1)
+    ]
+    assert reference_non_image_attachments(caption, []) == (caption, [])
+
+
 @pytest.mark.asyncio
 async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -> None:
     from nanobot.webui.transcript import build_session_thread_response
@@ -238,7 +252,7 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prompt", ["Compare these images", ""])
+@pytest.mark.parametrize("prompt", ["Compare these images", "", "Keep [Image #2: second.gif]; edit [Image #1: first.png]."])
 async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, prompt: str) -> None:
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
     gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"

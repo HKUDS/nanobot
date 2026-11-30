@@ -1,4 +1,6 @@
 import type { CliAppInfo, McpPresetInfo, SessionMention } from "@/lib/types";
+import { changedTextRange } from "../../../packages/client-events/text-edit";
+import { replaceRange, type AttachmentAnchor } from "./inline-attachments";
 
 const MENTION_START_BOUNDARY = /[\s([{,，、;；:：!?！？。]/u;
 
@@ -8,6 +10,7 @@ export function isCapabilityMentionStart(value: string, position: number): boole
 
 export type CapabilityMentionSegment =
   | { kind: "text"; text: string }
+  | { kind: "attachment"; text: string }
   | { kind: "cli"; text: string; app: CliAppInfo }
   | { kind: "mcp"; text: string; preset: McpPresetInfo }
   | { kind: "session"; text: string; mention: SessionMention };
@@ -57,16 +60,7 @@ export function composerCompositionSegments(
 ): CapabilityMentionSegment[] {
   const previous = segments.map(composerMentionLabel).join("");
   if (previous === display) return segments;
-  let start = 0;
-  while (start < Math.min(previous.length, display.length, selection?.start ?? Infinity)
-    && previous[start] === display[start]) start++;
-  let end = previous.length;
-  let nextEnd = display.length;
-  while (end > Math.max(start, selection?.end ?? 0) && nextEnd > start
-    && previous[end - 1] === display[nextEnd - 1]) {
-    end--;
-    nextEnd--;
-  }
+  const { start, end, nextEnd } = changedTextRange(previous, display, selection);
 
   const result: CapabilityMentionSegment[] = [];
   let offset = 0;
@@ -113,26 +107,17 @@ export function editComposerMentionText(
   nextDisplay: string,
   caret: number,
   selection?: { start: number; end: number },
-): { value: string; cursor: number } {
+  anchors: AttachmentAnchor[] = [],
+) {
   // Canceling IME composition is not an edit, even when its caret is inside a token.
   if (nextDisplay === text.display) {
-    return { value: text.raw, cursor: mentionTextOffset(text, caret, "toRaw") };
+    return { value: text.raw, cursor: mentionTextOffset(text, caret, "toRaw"), anchors };
   }
-  let start = 0;
-  // The caret disambiguates repeated text (e.g. inserting a space before an existing space).
-  while (start < Math.min(text.display.length, nextDisplay.length, caret, selection?.start ?? Infinity)
-    && text.display[start] === nextDisplay[start]) start++;
-  let end = text.display.length;
-  let nextEnd = nextDisplay.length;
-  while (end > Math.max(start, selection?.end ?? 0) && nextEnd > Math.max(start, caret)
-    && text.display[end - 1] === nextDisplay[nextEnd - 1]) {
-    end--;
-    nextEnd--;
-  }
+  const { start, end, nextEnd } = changedTextRange(text.display, nextDisplay, selection, caret);
   // A partial deletion/replacement removes the mention as a unit, never a broken identifier.
   const rawStart = mentionTextOffset(text, start, "toRaw", "start");
   const rawEnd = mentionTextOffset(text, end, "toRaw", "end");
   const inserted = nextDisplay.slice(start, nextEnd);
-  const value = text.raw.slice(0, rawStart) + inserted + text.raw.slice(rawEnd);
-  return { value, cursor: Math.min(value.length, rawStart + Math.max(0, caret - start)) };
+  const edit = replaceRange({ value: text.raw, anchors }, { start: rawStart, end: rawEnd }, inserted);
+  return { ...edit, cursor: Math.min(edit.value.length, rawStart + Math.max(0, caret - start)) };
 }

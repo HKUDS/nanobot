@@ -44,6 +44,26 @@ afterEach(() => {
 });
 
 describe("merged waiting messages", () => {
+  it("numbers same-named references after queue merge and reload; two mentions of one file share a slot", async () => {
+    const onSend = vi.fn();
+    const props = { onSend, isStreaming: true, pendingQueueKey: "chat-a", onInspectAttachment: async (path: string) => ({
+      path, name: "report.csv", kind: "file" as const, size: 12, mime: "text/csv", url: "",
+    }) };
+    const view = render(<ThreadComposer {...props} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    for (const [prefix, path] of [["Keep ", "./a/report.csv"], ["Change ", "./b/report.csv"], ["Keep again ", "./a/report.csv"]]) {
+      fireEvent.change(input, { target: { value: prefix } });
+      input.setSelectionRange(prefix.length, prefix.length);
+      await act(async () => { fireEvent.paste(input, { clipboardData: { items: [], getData: () => path } }); });
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    view.unmount();
+    render(<ThreadComposer {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend.mock.calls[0][0]).toBe("Keep [File #1: report.csv]\nChange [File #2: report.csv]\nKeep again [File #1: report.csv]");
+    expect(onSend.mock.calls[0][1].map((a: { media: { path: string } }) => a.media.path)).toEqual(["./a/report.csv", "./b/report.csv"]);
+  });
+
   it("restores legacy entries as one message with all attachments, quotes and stable session targets", () => {
     const alpha = mention("alpha");
     const beta = mention("beta");

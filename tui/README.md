@@ -33,6 +33,8 @@ The model preset and workspace access labels above the composer are live control
 
 When you scroll away from the latest output, the scrollbar and `Ctrl+End` hint appear only until you return to the bottom. Large pastes are represented by a short editable placeholder in the composer; nanobot sends the original text unchanged. Press `Ctrl+V` or `Alt+V` while the composer is focused to attach an image from the system clipboard. Image bytes stay behind removable `[Image #n]` placeholders until the message is sent; each placeholder behaves as one unit, and deleting it removes its image.
 
+Paste a workspace file path by itself to reference that file at the cursor. For example, `Keep [Image #1: before.png]; change [Image #2: after.png].` keeps both references in the message when you send it. Moving a reference within the sentence does not change its number. If you remove an attachment, the editor shows the remaining numbers before you send. Pasting a whole sentence leaves it as text.
+
 While nanobot is working, the composer prompt becomes `Enter send now  Tab send next`; narrow terminals shorten it to `Enter now  Tab next`. The footer shows progress and elapsed time without repeating the latest tool activity already visible in the transcript.
 
 Type `/` to discover slash commands published by the connected gateway. Use the arrow keys to move, `Tab` to complete, and `Esc` to close the menu.

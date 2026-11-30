@@ -335,6 +335,22 @@ describe("MessageBubble", () => {
     expect(pill).toHaveTextContent("hello");
   });
 
+  it("locates the actual thumbnail for each inline name, even after the first file becomes unavailable", () => {
+    render(<MessageBubble slashCommands={SLASH_COMMANDS} message={{ role: "user", id: "borrowed", createdAt: 0,
+      content: "/goal 改[Image #2: chart.png]，保留[Image #1: chart.png]，复查[Image #2: chart.png]。普通 chart.png。",
+      media: [{ kind: "image", name: "chart.png", url: "" }, { kind: "image", name: "chart.png", url: "/api/media/signed/second" }],
+    }} />);
+    const second = screen.getAllByRole("button", { name: "[Image #2: chart.png]" });
+    expect(second).toHaveLength(2);
+    expect(second[0].parentElement).toHaveTextContent("/goal 改chart.png · 2，保留chart.png · 1，复查chart.png · 2。普通 chart.png。");
+    for (const ref of second) {
+      fireEvent.click(ref);
+      expect(document.activeElement?.querySelector("img")).toHaveAttribute("src", "/api/media/signed/second");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "[Image #1: chart.png]" }));
+    expect(document.activeElement).toHaveTextContent("Attachment unavailable");
+  });
+
   it("renders cross-session input with its public handle above a left-aligned bubble", () => {
     const message: UIMessage = {
       id: "session-message:message-1",

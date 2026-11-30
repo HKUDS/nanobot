@@ -1,4 +1,5 @@
 import { pastedFilePath, PastedPathRange } from "../../../packages/client-events/attachments"
+import { replaceTextRange } from "../../../packages/client-events/text-edit"
 import {
   BoxRenderable,
   CliRenderEvents,
@@ -567,7 +568,7 @@ export class NanobotTui {
       return
     }
     const command = this.commandMenu.resolve(visibleContent)
-    if ((command || visibleContent.startsWith("!")) && this.draft.media(visibleContent).length) {
+    if ((command || visibleContent.startsWith("!")) && this.draft.project(visibleContent).media.length) {
       this.status.content = "Remove attachments before running a command."
       return
     }
@@ -597,12 +598,7 @@ export class NanobotTui {
       return
     }
     const prompt = this.composerPrompt()
-    if (!this.canSendPrompt(prompt)) return
-    if (this.activeTurn) {
-      this.sendPrompt(prompt, true)
-      return
-    }
-    this.sendPrompt(prompt)
+    if (prompt) this.sendPrompt(prompt, Boolean(this.activeTurn))
   }
 
   private sendPrompt(prompt: QueuedPrompt, steering = false, acceptedTurnId?: string): boolean {
@@ -1226,14 +1222,17 @@ export class NanobotTui {
     return queue
   }
 
-  private composerPrompt(): QueuedPrompt {
-    const visible = this.composer.plainText.trim()
-    const content = this.draft.expand(visible).trim()
-    const media = this.draft.media(visible)
-    const displayContent = this.draft.display(visible).trim()
+  private composerPrompt(): QueuedPrompt | null {
+    const { content: caption, media, displayContent, labelConflict } = this.draft.project(this.composer.plainText.trim())
+    if (labelConflict) {
+      this.status.content = "Duplicate image placeholder. Rename or remove it before sending."
+      return null
+    }
+    const content = caption.trim()
+    if (!content && !media.length) return null
     return {
       content,
-      ...(media.length ? { displayContent } : {}),
+      ...(media.length ? { displayContent: displayContent.trim() } : {}),
       options: {
         ...mentionOptions(content, this.availableMentions()),
         ...(media.length ? { media } : {}),
@@ -1241,30 +1240,19 @@ export class NanobotTui {
     }
   }
 
-  private hasPrompt(prompt: QueuedPrompt): boolean {
-    return Boolean(prompt.content || prompt.options.media?.length)
-  }
-
-  private canSendPrompt(prompt: QueuedPrompt): boolean {
-    if (this.draft.hasImageLabelConflict(this.composer.plainText)) {
-      this.status.content = "Duplicate image placeholder. Rename or remove it before sending."
-      return false
-    }
-    return this.hasPrompt(prompt)
-  }
-
   private restoreQueuedPrompts(): void {
     const queued = this.promptQueue.restore()
     if (!queued.length) return
     this.syncQueuePreview()
-    const current = this.draft.expand(this.composer.plainText).trim()
+    const current = this.draft.project(this.composer.plainText).content.trim()
     this.setComposer([current, ...queued.map((prompt) => prompt.content)].filter(Boolean).join("\n\n"))
   }
 
   private queueFollowUp(): void {
     if (!this.activeTurn || !this.ready) return
     const visibleContent = this.composer.plainText.trim()
-    if (this.draft.media(visibleContent).length) {
+    const { content: caption, media } = this.draft.project(visibleContent)
+    if (media.length) {
       this.status.content = "Attachments cannot be queued. Press Enter to send now."
       return
     }
@@ -1272,7 +1260,7 @@ export class NanobotTui {
       this.status.content = "Local commands cannot be queued. Press Enter to run."
       return
     }
-    const content = this.draft.expand(visibleContent).trim()
+    const content = caption.trim()
     if (!content) return
     this.promptQueue.enqueue({
       content,
@@ -1291,7 +1279,7 @@ export class NanobotTui {
   private editLastFollowUp(): boolean {
     const prompt = this.promptQueue.takeLast()
     if (!prompt) return false
-    const current = this.draft.expand(this.composer.plainText).trim()
+    const current = this.draft.project(this.composer.plainText).content.trim()
     this.setComposer([prompt.content, current].filter(Boolean).join("\n\n"))
     this.syncQueuePreview()
     this.renderActiveStatus()
@@ -1873,14 +1861,13 @@ export class NanobotTui {
       value = edit.value
       cursor = edit.cursor
     }
-    if (this.pathInspection && !this.pathInspection.update(value)) {
+    if (this.pathInspection && !this.pathInspection.update(value, cursor)) {
       this.pathInspection = null
       if (this.activeTurn) this.renderActiveStatus()
       else this.status.content = this.ready ? this.readyStatus() : this.connectionMessage
     }
     this.composerValue = value
     this.composerCursor = cursor
-    this.draft.prune(value)
     this.syncComposerImageHighlights(value)
     const clearedUnsent = this.unsentSubmit && !value.trim()
     if (clearedUnsent) this.unsentSubmit = false
@@ -1989,16 +1976,18 @@ export class NanobotTui {
       const cursor = this.composerStringCursor()
       const generation = this.clipboardPasteGeneration
       const chatId = this.client.activeChatId
-      const range = new PastedPathRange(pasted, cursor - value.length, cursor)
+      const range = new PastedPathRange(pasted, { start: cursor - value.length, end: cursor })
       this.pathInspection = range
       this.status.content = "Checking local attachment…"
       void this.client.inspectAttachment(path).then((file) => {
         if (this.quitting || this.composer.isDestroyed || generation !== this.clipboardPasteGeneration
           || chatId !== this.client.activeChatId || this.pathInspection !== range) return
-        if (!range.update(this.composer.plainText)) return
+        const caret = this.composerStringCursor()
+        const bounds = range.update(this.composer.plainText, caret)
+        if (!bounds) return
         const insertion = this.draft.localFile(file, this.composer.plainText)
         if (!insertion) throw new Error("Too many attachments; remove one and paste the path again")
-        const edited = range.replace(insertion.text, this.composerStringCursor())!
+        const edited = replaceTextRange(this.composer.plainText, bounds, insertion.text, caret)
         this.pathInspection = null
         this.composer.setText(edited.value)
         this.setComposerStringCursor(edited.value, edited.cursor)

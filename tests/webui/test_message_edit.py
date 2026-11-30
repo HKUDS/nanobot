@@ -371,7 +371,7 @@ async def test_edit_retains_original_files_images_and_local_origin(media_turn):
     loop, host, paths = media_turn
     document, borrowed, image = paths
     source = "user:attached"
-    for turn_id, caption in (("captioned", "[Attachment: typed by the user]"), ("uncaptioned", "")):
+    for turn_id, caption in (("captioned", "[Attachment: typed by the user]"), ("inline", "Keep [File #2: local.txt]."), ("uncaptioned", "")):
         await edit_webui_message(host, {
             **payload(source, caption), "turn_id": turn_id,
             "media": [{"path": "/untrusted", "url": "/api/media/preview"}], "local_media_paths": ["/untrusted"],
@@ -380,7 +380,8 @@ async def test_edit_retains_original_files_images_and_local_origin(media_turn):
         row = public_history_message((await loop.sessions.state.read(KEY)).messages[0])
         assert row["media"] == [image] and row[INBOUND_META_LOCAL_MEDIA] == [borrowed]
         assert row["content"][0]["type"] == "image_attachment"
-        assert row["content"][1]["text"] == (caption + "\n\n" if caption else "") + f"[Attachment: {document}]\n[Attachment: {borrowed}]"
+        association = " = [File #2: local.txt]" if turn_id == "inline" else ""
+        assert row["content"][1]["text"] == (caption + "\n\n" if caption else "") + f"[Attachment: {document}]\n[Attachment: {borrowed}]{association}"
         event = loop.sessions.project_history(KEY, lambda h: transcript.build_webui_thread_response(
             KEY, history=h, augment_user_media=lambda media, local: host.gateway.media.augment_transcript_user_media(
                 media, local, session_key=KEY,

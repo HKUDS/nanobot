@@ -1,3 +1,5 @@
+import { snapshotEditRange, type TextRange } from "./text-edit";
+
 export interface LocalAttachment {
   path: string;
   name: string;
@@ -6,6 +8,28 @@ export interface LocalAttachment {
   kind: "image" | "video" | "file";
   url: string;
 }
+
+/** Number by kind in the final attachment list, not by mention order in the sentence. */
+export function attachmentReferences(items: readonly { kind?: LocalAttachment["kind"]; name?: string }[]) {
+  const counts = { image: 0, file: 0, video: 0 };
+  return items.map(({ kind = "file", name }) => {
+    const number = ++counts[kind];
+    return { number, label: `[${kind.charAt(0).toUpperCase()}${kind.slice(1)} #${number}${name ? ": " + name : ""}]` };
+  });
+}
+
+/** Match whole known labels in reading order; brackets inside a filename belong to that label. */
+export function* attachmentLabelRanges(text: string, labels: readonly string[]) {
+  for (let start = labels.length ? text.indexOf("[") : -1; start >= 0; start = text.indexOf("[", start + 1)) {
+    const index = labels.findIndex(label => text.startsWith(label, start));
+    if (index < 0) continue;
+    const label = labels[index]!;
+    const end = start + label.length;
+    yield { start, end, label, index };
+    start = end - 1;
+  }
+}
+
 export function isLocalAttachment(value: unknown): value is LocalAttachment {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
@@ -36,40 +60,24 @@ export function pastedFilePath(text: string): string | null {
   return (quoted || !/\s/.test(value)) && /(?:[\\/]|\.[\w-]+$)/u.test(value)
     ? value : null;
 }
+
 /** One in-flight paste owns only its original text range, not the whole composer. */
 export class PastedPathRange {
-  private valid = true;
+  private bounds: TextRange | null;
+  constructor(private value: string, bounds: TextRange) { this.bounds = bounds; }
 
-  constructor(private value: string, private start: number, private end: number) {}
-
-  update(next: string): boolean {
-    if (!this.valid || next === this.value) return this.valid;
-    let start = 0;
-    while (start < this.value.length && start < next.length && this.value[start] === next[start]) start += 1;
-    let oldEnd = this.value.length;
-    let newEnd = next.length;
-    while (oldEnd > start && newEnd > start && this.value[oldEnd - 1] === next[newEnd - 1]) {
-      oldEnd -= 1;
-      newEnd -= 1;
-    }
-    if (oldEnd <= this.start) {
-      const shift = newEnd - oldEnd;
-      this.start += shift;
-      this.end += shift;
-    } else if (start < this.end) {
-      this.valid = false;
+  update(next: string, caret: number): TextRange | null {
+    const range = this.bounds;
+    if (!range || next === this.value) return range;
+    const { start, end, nextEnd } = snapshotEditRange(this.value, next, caret);
+    if (end <= range.start) {
+      const shift = nextEnd - end;
+      this.bounds = { start: range.start + shift, end: range.end + shift };
+    } else if (start < range.end) {
+      this.bounds = null;
     }
     this.value = next;
-    return this.valid;
-  }
-
-  replace(text: string, cursor: number): { value: string; cursor: number } | null {
-    if (!this.valid) return null;
-    const shift = text.length - (this.end - this.start);
-    return {
-      value: this.value.slice(0, this.start) + text + this.value.slice(this.end),
-      cursor: cursor <= this.start ? cursor : cursor >= this.end ? cursor + shift : this.start + text.length,
-    };
+    return this.bounds;
   }
 }
 

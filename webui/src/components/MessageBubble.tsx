@@ -29,6 +29,7 @@ import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
+import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
 import { HoverHint } from "@/components/ui/tooltip";
 import { EditIcon } from "@/components/icons/product-icons";
 import { useToast } from "@/components/ui/toast";
@@ -44,7 +45,6 @@ import type {
   SlashCommand,
   UICliAppAttachment,
   UIMcpPresetAttachment,
-  UIImage,
   UIMediaAttachment,
   UIMessage,
   MessageDeliveryErrorKind,
@@ -386,6 +386,7 @@ export function MessageBubble({
   editor,
 }: MessageBubbleProps) {
   const { t } = useTranslation();
+  const mediaId = useId();
   const mentionCliApps = useMemo(
     () => mergeCliMentionApps(cliApps, message.cliApps),
     [cliApps, message.cliApps],
@@ -419,12 +420,12 @@ export function MessageBubble({
   }
 
   if (message.role === "user") {
-    const images = message.images ?? [];
-    const media = message.media ?? [];
-    const hasImages = images.length > 0;
-    const hasMedia = media.length > 0;
     const parsedMessage = parseQuotedUserMessage(message.content);
     const userContent = parsedMessage.content;
+    const slashCommand = matchingSlashCommand(userContent, slashCommands);
+    const body = slashCommand ? userContent.slice(slashCommand.command.length) : userContent;
+    const { media, ranges } = linkMessageAttachments(body,
+      message.media?.length ? message.media : (message.images ?? []).map(image => ({ ...image, kind: "image" })), mediaId);
     const showTextBubble = !!editor || userContent.trim().length > 0;
     const isSending = message.deliveryStatus === "sending";
     const isFailed = message.deliveryStatus === "failed";
@@ -432,11 +433,9 @@ export function MessageBubble({
     const showProcessingStatus = !temporary && processingStatus === "pending";
     const mediaEdgeState: PendingEdgeState = showTextBubble ? "solid" : edgeState;
     const mediaSealEnd = showTextBubble ? undefined : completeSeal;
-    const userMedia = hasImages
-      ? <ImageGallery images={images} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
-      : hasMedia
-        ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
-        : null;
+    const userMedia = message.images?.length
+      ? <ImageGallery images={media} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
+      : media.length ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
     const sendingIndicator = isSending ? (
       <span
         aria-hidden="true"
@@ -447,7 +446,6 @@ export function MessageBubble({
       </span>
     ) : null;
     const quotedContext = parsedMessage.quotedContext;
-    const slashCommand = matchingSlashCommand(userContent, slashCommands);
     const bangPrefix = /^(\s*)!/.exec(userContent);
     const messageText = bangPrefix ? (
       <>
@@ -457,23 +455,17 @@ export function MessageBubble({
         </InlineTokenHighlight>
         {userContent.slice(bangPrefix[0].length)}
       </>
-    ) : slashCommand ? (
+    ) : (
       <>
-        <SlashCommandText command={slashCommand.command} />
+        {slashCommand && <SlashCommandText command={slashCommand.command} />}
         <UserMessageText
-          text={userContent.slice(slashCommand.command.length)}
+          text={body}
+          attachments={ranges}
           cliApps={mentionCliApps}
           mcpPresets={mentionMcpPresets}
           sessionMentions={message.sessionMentions}
         />
       </>
-    ) : (
-      <UserMessageText
-        text={userContent}
-        cliApps={mentionCliApps}
-        mcpPresets={mentionMcpPresets}
-        sessionMentions={message.sessionMentions}
-      />
     );
     return (
       <div className="group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5">
@@ -890,34 +882,30 @@ function MessageMedia({
   edgeState = "solid",
   onSealEnd,
 }: {
-  media: UIMediaAttachment[];
+  media: LinkedAttachment[];
   align: "left" | "right";
   pending?: boolean;
   edgeState?: PendingEdgeState;
   onSealEnd?: () => void;
 }) {
   const inlineImages = useInlineImages();
-  if (media.length === 0) return null;
-  const images: UIImage[] = [];
   const seen = new Set<string>();
-  const videos: UIMediaAttachment[] = [];
-  const files: UIMediaAttachment[] = [];
+  const groups: Record<UIMediaAttachment["kind"], LinkedAttachment[]> = { image: [], video: [], file: [] };
   for (const item of media) {
-    const normalized = toMediaAttachment(item);
-    if (normalized.kind === "image") {
-      if (normalized.url && (inlineImages.has(normalized.url) || seen.has(normalized.url))) continue;
-      if (normalized.url) seen.add(normalized.url);
-      images.push({ url: normalized.url, name: normalized.name });
-    } else if (normalized.kind === "video") {
-      videos.push(normalized);
-    } else {
-      files.push(normalized);
+    const normalized = { ...toMediaAttachment(item), referenceId: item.referenceId };
+    if (normalized.kind === "image" && normalized.url) {
+      if (!item.referenceId && (inlineImages.has(normalized.url) || seen.has(normalized.url))) continue;
+      seen.add(normalized.url);
     }
+    groups[normalized.kind].push(normalized);
   }
-  if (images.length === 0 && videos.length === 0 && files.length === 0) return null;
-  const attachSealToImages = images.length > 0;
-  const attachSealToVideos = !attachSealToImages && videos.length > 0;
-  const attachSealToFiles = !attachSealToImages && !attachSealToVideos;
+  const { image: images, video: videos, file: files } = groups;
+  const first = images[0] ?? videos[0] ?? files[0];
+  if (!first) return null;
+  const tile = (item: LinkedAttachment, i: number) => (
+    <AttachmentTile key={`${item.kind}-${i}`} attachment={item} pending={pending} edgeState={edgeState}
+      onSealEnd={item === first ? onSealEnd : undefined} className={item.kind === "video" ? "my-0" : undefined} />
+  );
 
   return (
     <div
@@ -932,30 +920,13 @@ function MessageMedia({
           align={align}
           size={align === "left" ? "large" : "compact"}
           edgeState={edgeState}
-          onSealEnd={attachSealToImages ? onSealEnd : undefined}
+          onSealEnd={onSealEnd}
         />
       ) : null}
-      {videos.map((item, i) => (
-        <AttachmentTile
-          key={`video-${i}`}
-          attachment={item}
-          pending={pending}
-          edgeState={edgeState}
-          onSealEnd={attachSealToVideos && i === 0 ? onSealEnd : undefined}
-          className="my-0"
-        />
-      ))}
+      {videos.map(tile)}
       {files.length > 0 ? (
         <div className={cn("flex w-full min-w-0 flex-wrap items-start gap-2", align === "right" && "justify-end")}>
-          {files.map((item, i) => (
-            <AttachmentTile
-              key={`file-${i}`}
-              attachment={item}
-              pending={pending}
-              edgeState={edgeState}
-              onSealEnd={attachSealToFiles && i === 0 ? onSealEnd : undefined}
-            />
-          ))}
+          {files.map(tile)}
         </div>
       ) : null}
     </div>

@@ -42,6 +42,53 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/**", route => route.fulfill({ json: {} }));
 });
 
+test("locates two same-named pasted images before sending and in the sent sentence", async ({ page }, testInfo) => {
+  await page.route("**/api/media/*/chart.png", async route => {
+    const color = route.request().url().includes("/keep/") ? "#47745d" : "#b06b46";
+    await route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="${color}"/></svg>` });
+  });
+  await page.goto("/browser/fixture.html?case=composer-action&composerVariant=thread&paths");
+  const input = page.getByRole("textbox");
+  await input.fill("Edit ; keep .");
+  for (const [offset, path, value] of [
+    [12, "./keep/chart.png", "Edit ; keep chart.png."],
+    [5, "./edit/chart.png", "Edit chart.png; keep chart.png."],
+  ] as const) {
+    await input.evaluate((node: HTMLTextAreaElement, { offset, path }) => {
+      node.setSelectionRange(offset, offset);
+      const data = new DataTransfer();
+      data.setData("text/plain", path);
+      node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, { offset, path });
+    await expect(input).toHaveValue(value);
+  }
+  await page.reload();
+  await expect(input).toHaveValue("Edit chart.png; keep chart.png.");
+  await input.evaluate((node: HTMLTextAreaElement) => {
+    node.focus();
+    node.setSelectionRange(5, 14);
+  });
+  await page.keyboard.insertText("other.png");
+  await input.press("Control+z");
+  await expect(input).toHaveValue("Edit chart.png; keep chart.png.");
+  await input.press("Control+Shift+z");
+  await expect(input).toHaveValue("Edit other.png; keep chart.png.");
+  await input.press("Control+z");
+  const filenames = page.locator('form [aria-hidden="true"]').getByText("chart.png", { exact: true });
+  await expect(filenames).toHaveCount(2);
+  await input.press("ArrowLeft");
+  const box = (await filenames.first().boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const target = page.getByTestId("composer-chip").nth(1).getByRole("button", { name: "chart.png", exact: true });
+  await expect(target).toBeFocused();
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await page.getByRole("button", { name: "[Image #2: chart.png]", exact: true }).click();
+  await expect(page.locator(":focus img")).toHaveAttribute("src", "/api/media/edit/chart.png");
+  await page.getByRole("button", { name: "[Image #1: chart.png]", exact: true }).click();
+  await expect(page.locator(":focus img")).toHaveAttribute("src", "/api/media/keep/chart.png");
+  await page.locator("main").screenshot({ path: testInfo.outputPath("inline-attachments.png") });
+});
+
 for (const { width, dark, variant } of [
   { width: 1440, dark: false, variant: "hero" },
   { width: 1440, dark: true, variant: "thread" },
