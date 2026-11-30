@@ -15,7 +15,7 @@
       "host": "閘道：{{host}}",
       "updateCommand": "更新指令",
       "reasons": {
-        "application": "請在執行 nanobot 的電腦上，透過桌面應用程式的更新選單或安裝程式更新。",
+        "application": "這裡檢查的是 nanobot 核心版本。若要查看桌面版更新，請在執行 nanobot 的電腦上開啟桌面應用程式的更新選單。",
         "restart": "新版本已安裝，重啟 nanobot 即可生效。",
         "registry": "在終端機執行下方指令，完成後重啟 nanobot。",
         "preview": "請從 GitHub Releases 安裝對應預覽套件並重啟。",

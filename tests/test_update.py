@@ -262,7 +262,7 @@ def test_application_owned_runtime_refuses_package_updates_before_discovery(tmp_
     installer = Mock()
     monkeypatch.setattr(update, "latest_release", discovery)
     monkeypatch.setattr(update, "_install", installer)
-    with pytest.raises(update.UpdateError, match="belongs to an application"):
+    with pytest.raises(update.UpdateError, match="belongs to the desktop app"):
         update.update_installation(dev=dev)
     discovery.assert_not_called()
     installer.assert_not_called()

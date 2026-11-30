@@ -34,6 +34,8 @@ When in-app updating is unavailable, update on the **gateway computer** using th
 | Source checkout | Pull the latest branch in Git, preserve local changes, and follow [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Docker / Compose | Pull or rebuild the image and recreate the service with your existing data volumes |
 
+On desktop, **Settings → About** checks the nanobot core, not the desktop app. Check the app menu on the gateway computer for desktop releases. Channels with bundled dependencies work normally. If a channel needs additional Python packages, use a desktop build that includes them or a standalone nanobot installation.
+
 For manual updates: stop nanobot, back up your config and workspace, run the update, restart, and verify the running version in **Settings → About** or `nanobot --version`.
 
 ## Recover an Interrupted Update

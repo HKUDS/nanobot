@@ -15,7 +15,7 @@
       "host": "Passerelle : {{host}}",
       "updateCommand": "Commande de mise à jour",
       "reasons": {
-        "application": "Sur l’ordinateur qui exécute nanobot, mettez à jour l’application de bureau via son menu de mise à jour ou son programme d’installation.",
+        "application": "Cette page vérifie la version du cœur de nanobot. Pour les mises à jour de l’application de bureau, consultez son menu sur l’ordinateur qui exécute nanobot.",
         "restart": "La nouvelle version est déjà installée. Redémarrez nanobot pour l’appliquer.",
         "registry": "Exécutez la commande ci-dessous dans un terminal, puis redémarrez nanobot.",
         "preview": "Installez la préversion correspondante depuis GitHub Releases, puis redémarrez nanobot.",

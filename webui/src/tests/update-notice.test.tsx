@@ -26,19 +26,27 @@ it.each([
   expect(request).toHaveBeenCalledOnce();
 });
 
-it.each(["source", "container", "system", "application"] as const)(
+it.each(["source", "container", "system"] as const)(
   "keeps non-actionable %s installations on About without an empty update dialog entry",
   async (method) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...available(), installation_method: method })));
     const request = vi.fn();
     render(<ClientProvider token="test" client={client}><AboutSettings settings={settingsPayload()} onRequestUpdate={request} /></ClientProvider>);
     expect(await screen.findByText("v0.3.6")).toBeVisible();
-    if (method === "application") expect(screen.getByText(/update the desktop app/i)).toBeVisible();
     expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Update/ })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
   },
 );
+
+it.each([available(), { updateAvailable: null }])("distinguishes the core check from desktop app updates", async (response) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...response, installation_method: "application" })));
+  render(<ClientProvider token="desktop" client={client}><AboutSettings settings={settingsPayload()} onRequestUpdate={vi.fn()} /></ClientProvider>);
+  expect(await screen.findByText(/checks the nanobot core version.*desktop app updates/i)).toBeVisible();
+  expect(screen.getByText(response.updateAvailable ? "v0.3.6" : "You're up to date")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Update/ })).not.toBeInTheDocument();
+});
 
 function Surface() {
   const update = useVersionCheck();

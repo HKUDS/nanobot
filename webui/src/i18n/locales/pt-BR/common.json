@@ -15,7 +15,7 @@
       "host": "Gateway: {{host}}",
       "updateCommand": "Comando de atualização",
       "reasons": {
-        "application": "No computador que executa o nanobot, atualize o aplicativo para desktop pelo menu de atualização ou pelo instalador.",
+        "application": "Esta página verifica a versão do núcleo do nanobot. Para ver as atualizações do aplicativo de desktop, consulte o menu do aplicativo no computador que executa o nanobot.",
         "restart": "A nova versão já está instalada. Reinicie o nanobot para aplicar.",
         "registry": "Execute o comando abaixo no terminal e reinicie o nanobot.",
         "preview": "Instale o pacote preview correspondente do GitHub Releases e reinicie o nanobot.",

@@ -22,6 +22,7 @@ from loguru import logger
 from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
 from nanobot.apps.protocol import app_manifest, compact_dict
 from nanobot.config.paths import get_runtime_subdir
+from nanobot.installation_receipt import application_package_blocked_reason
 from nanobot.security.workspace_policy import is_path_within
 
 CLI_ANYTHING_REGISTRY_URL = "https://hkuds.github.io/CLI-Anything/registry.json"
@@ -977,6 +978,8 @@ class CliAppManager:
     ) -> list[str] | None:
         strategy = self._strategy(app)
         if strategy == "pip":
+            if reason := application_package_blocked_reason():
+                raise CliAppError(reason, status=409)
             if action == "install":
                 return self._pip_install_argv(app)
             if action == "update":
@@ -989,7 +992,12 @@ class CliAppManager:
             return self._split_safe_command(app, key, "brew")
         if strategy == "uv":
             key = {"install": "install_cmd", "update": "update_cmd", "uninstall": "uninstall_cmd"}[action]
-            return self._split_safe_command(app, key, "uv")
+            argv = self._split_safe_command(app, key, "uv")
+            # uv tool owns a separate environment. Other uv recipes can target this Python.
+            isolated_tool = argv[1:3] in (["tool", "install"], ["tool", "upgrade"], ["tool", "uninstall"])
+            if not isolated_tool and (reason := application_package_blocked_reason()):
+                raise CliAppError(reason, status=409)
+            return argv
         if strategy == "bundled":
             return None
         raise CliAppError("this CLI app uses an unsupported install strategy")

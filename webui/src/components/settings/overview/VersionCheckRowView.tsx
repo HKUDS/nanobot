@@ -73,7 +73,7 @@ export function VersionCheckRowView({
         </div>
         {!checking && available && releaseStatus?.state === "withdrawn" &&
           <p role="alert" className="mt-1 text-[12px] font-normal leading-5 text-destructive">{t("updates.channel.withdrawn")}</p>}
-        {available && !checking && installationMethod === "application" &&
+        {installationMethod === "application" &&
           <p className="mt-1 text-[12px] font-normal leading-5 text-muted-foreground">{t("updates.guide.reasons.application")}</p>}
         {available && !checking && !onRequestUpdate && !externalOnly &&
           <p className="mt-1 text-[12px] font-normal leading-5 text-muted-foreground">{t("settings.about.updateInstructions")}</p>}
