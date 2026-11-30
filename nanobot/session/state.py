@@ -183,10 +183,14 @@ class SessionState:
             )
 
         self._admitted += 1
-        if key is None:
-            predecessors = tuple(self._pending) if barrier else ()
+        if key is None and not barrier:
+            predecessors = ()
         else:
-            ordered = [self._key_tails[item] for item in keys if item in self._key_tails]
+            # Committed-snapshot readers belong to the shutdown drain, not the ordering chain.
+            if key is None:
+                ordered = list(self._key_tails.values())
+            else:
+                ordered = [self._key_tails[item] for item in keys if item in self._key_tails]
             if self._global_tail is not None:
                 ordered.append(self._global_tail)
             predecessors = tuple(dict.fromkeys(ordered))
@@ -909,6 +913,13 @@ class SessionState:
         return await self._execute(
             None, lambda: self._store.recovery_candidates(key_prefix),
             operation_name="recovery_candidates", write=False,
+        )
+
+    async def list_session_activity(self) -> list[tuple[str, str]]:
+        """Discover idle candidates from committed activity; compaction rechecks the session."""
+        return await self._execute(
+            None, self._store.list_session_activity, operation_name="list_session_activity",
+            write=False, barrier=False,
         )
 
     async def list_sessions(self) -> list[dict[str, Any]]:

@@ -304,12 +304,12 @@ async def test_disabled_idle_scan_does_not_block_maintenance_on_storage(agent, m
     agent.auto_compact._ttl = 0
     reading, release = asyncio.Event(), asyncio.Event()
 
-    async def list_sessions():
+    async def list_session_activity():
         reading.set()
         await release.wait()
         return []
 
-    monkeypatch.setattr(agent.sessions.state, "list_sessions", list_sessions)
+    monkeypatch.setattr(agent.sessions.state, "list_session_activity", list_session_activity)
     scan = asyncio.create_task(agent._check_expired_sessions_if_due())
     try:
         await asyncio.sleep(0)
@@ -362,19 +362,19 @@ async def test_idle_tick_without_due_work_keeps_maintenance_available(agent, mon
 async def test_idle_storage_scan_does_not_delay_stop(agent, monkeypatch):
     agent.auto_compact._ttl = 15
     model_started, scan_started, release_scan = (asyncio.Event() for _ in range(3))
-    original_list = agent.sessions.state.list_sessions
+    original_list = agent.sessions.state.list_session_activity
 
     async def chat(**kwargs):
         model_started.set()
         await asyncio.Future()
 
-    async def list_sessions():
+    async def list_session_activity():
         scan_started.set()
         await release_scan.wait()
         return await original_list()
 
     agent.provider.chat_stream_with_retry = chat
-    monkeypatch.setattr(agent.sessions.state, "list_sessions", list_sessions)
+    monkeypatch.setattr(agent.sessions.state, "list_session_activity", list_session_activity)
     consumer = asyncio.create_task(agent.run())
     try:
         await agent.bus.publish_inbound(message())

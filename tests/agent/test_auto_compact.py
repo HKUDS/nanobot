@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -370,6 +371,43 @@ class TestIdleScanThrottling:
         await loop._check_expired_sessions_if_due()
 
         assert loop.auto_compact.check_expired.call_count == 2
+
+
+async def test_idle_scan_leaves_foreground_session_operations_runnable(tmp_path, monkeypatch):
+    loop = _make_loop(tmp_path)
+    state = loop.sessions.state
+    store = loop.sessions._store
+    session = await state.get("websocket:active")
+    entered, release = threading.Event(), threading.Event()
+    list_activity = store.list_session_activity
+
+    def paused_scan():
+        with store.transaction(write=False):
+            rows = list_activity()
+            entered.set()
+            assert release.wait(10)
+            return rows
+
+    monkeypatch.setattr(store, "list_session_activity", paused_scan)
+
+    async def foreground():
+        version = await state.project_history(session.key, lambda history: history.session_version)
+        assert version == (session.generation, session.revision)
+        await state.get("cli:other")
+        assert {row["key"] for row in await state.list_sessions()} == {session.key, "cli:other"}
+
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(loop.auto_compact.check_expired(loop.schedule_background, loop.runtime_for_session))
+            try:
+                assert await asyncio.to_thread(entered.wait, 3)
+                work = tasks.create_task(foreground())
+                done, _ = await asyncio.wait([work], timeout=3)
+                assert work in done, "foreground operations waited for the background scan"
+            finally:
+                release.set()
+    finally:
+        await loop.aclose()
 
 
 class TestAutoCompact:
@@ -859,12 +897,14 @@ class TestProactiveAutoCompact:
         healthy.add_message("user", "keep me")
         loop.sessions.save(healthy)
 
-        original_list = loop.sessions.list_sessions
-        def delete_after_listing():
-            rows = original_list()
-            loop.sessions.delete_session(removed.key)
+        original_list = loop.sessions.state.list_session_activity
+
+        async def delete_after_listing():
+            rows = await original_list()
+            await loop.sessions.state.delete(removed.key)
             return rows
-        monkeypatch.setattr(loop.sessions.state, "list_sessions", AsyncMock(side_effect=delete_after_listing))
+
+        monkeypatch.setattr(loop.sessions.state, "list_session_activity", delete_after_listing)
 
         async def idle_once():
             loop._running = False
@@ -873,6 +913,7 @@ class TestProactiveAutoCompact:
         monkeypatch.setattr(loop.bus, "consume_inbound", idle_once)
 
         await loop.run()
+        await _drain_background_tasks(loop)
 
         assert [row["key"] for row in loop.sessions.list_sessions()] == ["cli:healthy"]
 
