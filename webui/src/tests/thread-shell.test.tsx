@@ -2625,6 +2625,8 @@ describe("ThreadShell", () => {
         onCreateChat={(scope, _message, preset) => createChat(scope, preset)} />;
     }
     render(wrap(client, <Chat />), { wrapper: ToastProvider });
+    // Initial composer autofocus would otherwise dismiss the newly opened preset menu.
+    await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveFocus());
 
     fireEvent.click(await screen.findByRole("button", { name: "Default" }));
     fireEvent.click(await screen.findByRole("option", { name: /^fast\b/i }));
