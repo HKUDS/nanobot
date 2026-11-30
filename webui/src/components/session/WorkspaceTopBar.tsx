@@ -135,10 +135,26 @@ export function WorkspaceTopBar({
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
-  const runningCount = intelligence.running.length;
-  const recoveryCount = intelligence.recovery.length;
-  const updatedCount = intelligence.updated.length;
-  const attentionCount = intelligence.attention.length;
+  const inChat = view === "chat";
+  const isSplitChat = inChat && Boolean(activeWorkbenchGroup && activeWorkbenchGroup.panes.length > 1);
+  const activeKey = activeSession?.session.key ?? null;
+
+  const backgroundAttention = useMemo(() => {
+    if (!inChat) return intelligence.attention;
+    const visibleKeys = new Set<string>();
+    if (activeKey) visibleKeys.add(activeKey);
+    if (activeWorkbenchGroup) {
+      for (const pane of activeWorkbenchGroup.panes) {
+        visibleKeys.add(pane.session.key);
+      }
+    }
+    return intelligence.attention.filter((item) => !visibleKeys.has(item.session.key));
+  }, [activeKey, activeWorkbenchGroup, inChat, intelligence.attention]);
+
+  const runningCount = backgroundAttention.filter((item) => item.attention === "running").length;
+  const recoveryCount = backgroundAttention.filter((item) => item.attention === "recovery").length;
+  const updatedCount = backgroundAttention.filter((item) => item.attention === "updated").length;
+  const attentionCount = backgroundAttention.length;
   const nowMs = useLiveClock(runningCount > 0 && pulseOpen, 1000);
 
   const canMarkActiveDone = Boolean(
@@ -152,9 +168,6 @@ export function WorkspaceTopBar({
   const themeToggleLabel = theme === "dark"
     ? (isZh ? "切换浅色模式" : "Switch to light mode")
     : (isZh ? "切换深色模式" : "Switch to dark mode");
-  const inChat = view === "chat";
-  const isSplitChat = inChat && Boolean(activeWorkbenchGroup && activeWorkbenchGroup.panes.length > 1);
-  const activeKey = activeSession?.session.key ?? null;
 
   const currentProjectSessions = useMemo(() => {
     if (!activeSession) return intelligence.open;
@@ -553,7 +566,7 @@ export function WorkspaceTopBar({
         ) : null}
       </div>
 
-      {/* Right: Quiet Live Pulse (only shown when something actually needs attention outside Overview) + Optically Aligned Action Groups */}
+      {/* Right: Quiet background activity button (only for OTHER running/waiting sessions, static & non-distracting) */}
       <div className="flex h-7 shrink-0 items-center gap-0.5">
         {view !== "overview" && attentionCount > 0 ? (
         <DropdownMenu modal={false} open={pulseOpen} onOpenChange={setPulseOpen}>
@@ -562,9 +575,19 @@ export function WorkspaceTopBar({
               type="button"
               data-testid="live-pulse-trigger"
               aria-label={pulseSummary}
-              className="host-no-drag mr-1 inline-flex h-7 items-center gap-1.5 rounded-full bg-foreground/[0.035] px-2 text-[12px] font-medium leading-none text-foreground/85 transition-all duration-150 hover:bg-foreground/[0.065] data-[state=open]:bg-foreground/[0.07] dark:bg-white/[0.05] dark:hover:bg-white/[0.09] sm:mr-1.5 sm:gap-2 sm:px-2.5"
+              className="host-no-drag mr-0.5 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-normal leading-none text-muted-foreground/80 transition-colors duration-150 hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground sm:mr-1"
             >
-              <SessionStatusDot state={primaryPulseState} size="sm" />
+              <span
+                aria-hidden
+                className={cn(
+                  "h-1.5 w-1.5 shrink-0 rounded-full",
+                  primaryPulseState === "recovery"
+                    ? "bg-amber-500 dark:bg-amber-400"
+                    : primaryPulseState === "updated"
+                      ? "bg-[#d97742]/85 dark:bg-[#ea8c55]/85"
+                      : "bg-foreground/45 dark:bg-foreground/50",
+                )}
+              />
               <span className={cn("tabular-nums", isSplitChat ? "xl:hidden" : "sm:hidden")}>
                 {attentionCount}
               </span>
@@ -584,13 +607,12 @@ export function WorkspaceTopBar({
             sideOffset={8}
             className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]"
           >
-            {intelligence.attention.map((item) => {
-              const isCurrent = activeSession?.session.key === item.session.key;
+            {backgroundAttention.map((item) => {
               return (
                 <DropdownMenuItem
                   key={item.session.key}
                   onSelect={() => onSelectSession(item.session.key)}
-                  className={cn("justify-between gap-2", isCurrent && "font-medium text-foreground")}
+                  className="justify-between gap-2"
                 >
                   <span className="min-w-0 flex-1 truncate">{item.title}</span>
                   {item.attention === "running" ? (
