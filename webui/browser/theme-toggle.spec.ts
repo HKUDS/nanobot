@@ -134,7 +134,7 @@ for (const width of [1440, 390]) {
       const selectors = [
         ".thread-workspace", ".workbench-pane", ".thread-composer-surface",
         "[data-user-message-body]",
-        "blockquote", "[data-session-message] > div:last-child",
+        "blockquote", "[data-session-message] [data-theme-surface]",
       ];
       const readPaint = () => page.evaluate((targets) => targets.map(selector =>
         getComputedStyle(document.querySelector(selector)!).backgroundColor), selectors);

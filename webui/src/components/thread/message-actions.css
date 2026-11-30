@@ -43,8 +43,7 @@
   }
 }
 
-[data-user-text-bubble] > .message-side-actions,
-[data-session-message] [data-theme-surface] > .message-side-actions {
+[data-user-text-bubble] > .message-side-actions {
   --message-text-inset: 0.5rem;
 }
 

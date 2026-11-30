@@ -34,7 +34,7 @@ export function SessionMessagesFixture() {
     },
     {
       id: "session-message:long", role: "user", createdAt: 3,
-      content: "**Review notes**\n\n- Keep the layout left-aligned.\n- Preserve Markdown and links.\n\n```ts\nconst message = \"" + "long-path/".repeat(30) + "\";\n```\n\n[Release notes](https://example.com/release-notes)",
+      content: "**Review notes**\n\n- Keep the layout left-aligned.\n- Preserve Markdown and links.\n\n```ts\nconst message = \"" + "long-path/".repeat(30) + "\";\n```" + "\n\nA detailed review paragraph.".repeat(24) + "\n\n[Release notes](https://example.com/release-notes)",
       sessionMessage: { message_id: "long", session: { id: "handle_fedcba9876543210fedcba9876543210", name: "nori" } },
     },
     { id: "reply", turnId: "review", role: "assistant", content: "Thanks, I will keep those details.", createdAt: 4 },

@@ -340,41 +340,6 @@ function UserDeliveryStatus({
   );
 }
 
-function IncomingSessionMessage({
-  message,
-  contextMenu,
-  onOpenFilePreview,
-}: {
-  message: UIMessage;
-  contextMenu?: ReactNode;
-  onOpenFilePreview?: (path: string) => void;
-}) {
-  const handle = message.sessionMessage!.session;
-  const handleName = `@${handle.name}`;
-
-  return (
-    <div
-      data-session-message
-      className="group relative mr-auto w-fit min-w-0 max-w-[min(85%,36rem)] text-reading"
-    >
-      <div className="mb-1.5 flex items-center px-4 text-[12px] text-muted-foreground">
-        <SessionHandleLabel id={handle.id}>{handleName}</SessionHandleLabel>
-      </div>
-      <div data-theme-surface className="relative min-w-0 rounded-floating bg-secondary/70 px-4 py-2">
-        {contextMenu}
-        <div data-assistant-selectable="true" className="min-w-0">
-          <MarkdownText
-            preserveStreamingLayout
-            onOpenFilePreview={onOpenFilePreview}
-          >
-            {message.content}
-          </MarkdownText>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function MessageBubble({
   message,
   temporary = false,
@@ -410,12 +375,18 @@ export function MessageBubble({
   }
 
   if (message.role === "user" && message.sessionMessage) {
+    const { session } = message.sessionMessage;
     return (
-      <IncomingSessionMessage
-        message={message}
-        contextMenu={contextMenu}
-        onOpenFilePreview={onOpenFilePreview}
-      />
+      <div data-session-message className="group relative mr-auto w-fit min-w-0 max-w-[min(85%,36rem)] text-reading">
+        <div className="mb-1.5 flex items-center px-4 text-[12px] text-muted-foreground">
+          <SessionHandleLabel id={session.id}>{`@${session.name}`}</SessionHandleLabel>
+        </div>
+        <UserTextBubble messageId={message.id} contentKey={message.content} contextMenu={contextMenu} bodyClassName="bg-secondary/70">
+          <div data-assistant-selectable="true" className="min-w-0">
+            <MarkdownText preserveStreamingLayout onOpenFilePreview={onOpenFilePreview}>{message.content}</MarkdownText>
+          </div>
+        </UserTextBubble>
+      </div>
     );
   }
 
@@ -491,7 +462,13 @@ export function MessageBubble({
             contentKey={userContent}
             temporary={temporary}
             sendingIndicator={sendingIndicator}
-            showProcessingStatus={showProcessingStatus}
+            bodyClassName={cn(
+              "ml-auto w-fit text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
+              temporary ? "border border-dashed border-muted-foreground/40 bg-transparent" : "user-message-surface bg-secondary/70",
+              showProcessingStatus && "user-message-surface-dashed",
+              "transition-opacity duration-200 ease-out motion-reduce:transition-none",
+              isSending && "opacity-65",
+            )}
             edgeState={edgeState}
             onSealEnd={completeSeal}
             contextMenu={contextMenu}
@@ -584,11 +561,11 @@ interface UserTextBubbleProps {
   messageId: string;
   contentKey: string;
   textEditor?: ReactNode;
-  temporary: boolean;
-  sendingIndicator: ReactNode;
-  showProcessingStatus: boolean;
-  edgeState: PendingEdgeState;
-  onSealEnd: () => void;
+  bodyClassName: string;
+  temporary?: boolean;
+  sendingIndicator?: ReactNode;
+  edgeState?: PendingEdgeState;
+  onSealEnd?: () => void;
   contextMenu?: ReactNode;
   children: ReactNode;
 }
@@ -599,8 +576,8 @@ function UserTextBubble({
   textEditor,
   temporary,
   sendingIndicator,
-  showProcessingStatus,
-  edgeState,
+  bodyClassName,
+  edgeState = "solid",
   onSealEnd,
   contextMenu,
   children,
@@ -608,7 +585,7 @@ function UserTextBubble({
   const { t } = useTranslation();
   const viewport = useContext(DiffViewportContext);
   const bubbleRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLSpanElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const contentId = useId();
   const [layout, setLayout] = useState<UserTextCollapseLayout | null>(null);
   const [expandedForId, setExpandedForId] = useState<string | null>(null);
@@ -711,7 +688,7 @@ function UserTextBubble({
       data-user-text-bubble
       data-user-message-collapsible={isCollapsible ? "true" : undefined}
       data-user-message-collapsed={isCollapsed ? "true" : undefined}
-      className="relative ml-auto w-fit max-w-full min-w-0"
+      className="relative max-w-full min-w-0"
     >
       {contextMenu}
       {sendingIndicator}
@@ -724,20 +701,14 @@ function UserTextBubble({
         data-temporary-message={temporary ? "true" : undefined}
         data-pending-edge={edgeState !== "solid" ? edgeState : undefined}
         className={cn(
-          "relative ml-auto w-fit max-w-full min-w-0 rounded-floating px-4 py-2",
-          "text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
-          temporary
-            ? "border border-dashed border-muted-foreground/40 bg-transparent"
-            : "user-message-surface bg-secondary/70",
-          showProcessingStatus && "user-message-surface-dashed",
-          "transition-opacity duration-200 ease-out motion-reduce:transition-none",
-          sendingIndicator && "opacity-65",
+          "relative max-w-full min-w-0 rounded-floating px-4 py-2",
+          bodyClassName,
           isCollapsible && "user-message-collapsible",
         )}
       >
         <PendingEdgeOverlay state={edgeState} onSealEnd={onSealEnd} />
         {isCollapsible ? (
-          <span
+          <div
             data-user-message-clip
             data-state={isCollapsed ? "closed" : "open"}
             className={cn(
@@ -746,10 +717,8 @@ function UserTextBubble({
             )}
             style={clipHeight !== undefined ? { height: clipHeight } : undefined}
           >
-            <span ref={contentRef} className="block">
-              {children}
-            </span>
-          </span>
+            <div ref={contentRef}>{children}</div>
+          </div>
         ) : (
           textEditor ?? children
         )}

@@ -10,9 +10,19 @@ for (const theme of ["light", "dark"] as const) {
       await expect(incoming).toHaveCount(2);
       await expect(incoming.first().getByText("@mira", { exact: true })).toBeVisible();
       await expect(incoming.first().getByText("Looks good.", { exact: true })).toBeVisible();
+      const review = incoming.last();
+      const expand = review.getByRole("button", { name: "Show more" });
+      const releaseNotes = review.getByRole("link", { name: "Release notes" });
+      const endFits = () => releaseNotes.evaluate(link => {
+        const clip = link.closest("[data-user-message-clip]")!.getBoundingClientRect();
+        return link.getBoundingClientRect().bottom <= clip.bottom + 1;
+      });
+      await expect(incoming.first().getByRole("button", { name: "Show more" })).toHaveCount(0);
+      await expect(expand).toHaveAttribute("aria-expanded", "false");
+      await expect.poll(endFits).toBe(false);
       await expect(incoming.last().locator("strong")).toHaveText("Review notes");
       await expect(incoming.last().locator("li")).toHaveCount(2);
-      await expect(incoming.last().getByRole("link", { name: "Release notes" })).toHaveAttribute("href", "https://example.com/release-notes");
+      await expect(releaseNotes).toHaveAttribute("href", "https://example.com/release-notes");
       const code = incoming.last().locator("pre");
       await expect(code).toBeVisible();
 
@@ -44,16 +54,16 @@ for (const theme of ["light", "dark"] as const) {
           ownRight: ownRect.right,
           ownBackground: ownStyle.backgroundColor,
           ownRadius: ownStyle.borderRadius,
-          ownPadding: ownStyle.padding,
+          ownPaddingTop: ownStyle.paddingTop,
           pageOverflows: document.documentElement.scrollWidth > innerWidth,
           bubbles: rows.map((row) => {
-            const bubble = row.querySelector<HTMLElement>("[data-assistant-selectable]")!.parentElement!;
+            const bubble = row.querySelector<HTMLElement>("[data-theme-surface]")!;
             const style = getComputedStyle(bubble);
             const rect = bubble.getBoundingClientRect();
             const handle = row.firstElementChild!.firstElementChild!.getBoundingClientRect();
             const body = bubble.querySelector("[data-assistant-selectable]")!.getBoundingClientRect();
             return { left: rect.left, top: rect.top, width: rect.width, background: style.backgroundColor,
-              radius: style.borderRadius, padding: style.padding, handleBottom: handle.bottom,
+              radius: style.borderRadius, paddingTop: style.paddingTop, handleBottom: handle.bottom,
               handleLeft: handle.left, bodyLeft: body.left };
           }),
         };
@@ -66,7 +76,7 @@ for (const theme of ["light", "dark"] as const) {
         expect(bubble.width).toBeLessThanOrEqual(Math.min(layout.available * 0.85, 576) + 1);
         expect(bubble.background).toBe(layout.ownBackground);
         expect(bubble.radius).toBe(layout.ownRadius);
-        expect(bubble.padding).toBe(layout.ownPadding);
+        expect(bubble.paddingTop).toBe(layout.ownPaddingTop);
         expect(bubble.handleBottom).toBeLessThan(bubble.top);
         expect(Math.abs(bubble.handleLeft - bubble.bodyLeft)).toBeLessThan(1);
       }
@@ -108,6 +118,11 @@ for (const theme of ["light", "dark"] as const) {
         await pane.evaluate(node => { node.style.maxWidth = "550px"; });
         await expect(menu).toHaveAttribute("aria-expanded", "false");
       }
+      await expand.click();
+      await expect.poll(endFits).toBe(true);
+      await review.getByRole("button", { name: "Show less" }).click();
+      await expect(expand).toHaveAttribute("aria-expanded", "false");
+      await expect.poll(endFits).toBe(false);
     });
   }
 }
