@@ -32,14 +32,17 @@ export function useSessionAutomationCounts(getToken: () => string, enabled: bool
       setCounts(null);
       void refresh();
     };
+    const revalidate = () => {
+      void refresh();
+    };
     invalidate();
     if (!active) return;
     window.addEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
-    window.addEventListener("focus", invalidate);
+    window.addEventListener("focus", revalidate);
     return () => {
       request.current?.abort();
       window.removeEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
-      window.removeEventListener("focus", invalidate);
+      window.removeEventListener("focus", revalidate);
     };
   }, [active, refresh]);
 
