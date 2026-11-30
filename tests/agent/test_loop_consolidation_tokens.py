@@ -1,13 +1,16 @@
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.loop import AgentLoop
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import (
     GenerationSettings,
     LLMResponse,
     ProviderConversationState,
+    ToolCallRequest,
 )
 from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT
 
@@ -24,18 +27,14 @@ def _make_loop(
     provider.generation = GenerationSettings(max_tokens=max_tokens)
     provider.estimate_prompt_tokens.return_value = (estimated_tokens, "test-counter")
     _response = LLMResponse(content="ok", tool_calls=[])
-    provider.chat_with_retry = AsyncMock(return_value=_response)
     provider.chat_stream_with_retry = AsyncMock(return_value=_response)
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
         model="test-model",
         context_window_tokens=context_window_tokens,
-        # These tests isolate Memory consolidation; Runner request fitting is
-        # covered separately with realistic context windows.
-        context_block_limit=10_000,
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
     loop.consolidator._SAFETY_BUFFER = 0
@@ -44,9 +43,9 @@ def _make_loop(
 
 @pytest.mark.asyncio
 async def test_runner_pressure_commits_summary_and_current_delta(tmp_path) -> None:
-    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=2_000)
-    loop.context_block_limit = 500
-    loop.provider.generation = GenerationSettings(max_tokens=100)
+    loop = _make_loop(
+        tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100,
+    )
     loop.provider.can_resume_conversation_state.return_value = False
     loop.schedule_background = lambda coro: coro.close()  # type: ignore[method-assign]
 
@@ -67,7 +66,7 @@ async def test_runner_pressure_commits_summary_and_current_delta(tmp_path) -> No
         return 100, "test-counter"
 
     loop.provider.estimate_prompt_tokens.side_effect = estimate
-    loop.provider.chat_with_retry = AsyncMock(side_effect=[
+    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="Current checkpoint.", tool_calls=[]),
         LLMResponse(content="done", tool_calls=[]),
     ])
@@ -75,11 +74,12 @@ async def test_runner_pressure_commits_summary_and_current_delta(tmp_path) -> No
     result = await loop.process_direct("continue the task", session_key="cli:test")
 
     assert result.content == "done"
-    assert loop.provider.chat_with_retry.await_count == 2
-    model_request = loop.provider.chat_with_retry.await_args_list[1].kwargs["messages"]
+    assert loop.provider.chat_stream_with_retry.await_count == 2
+    model_request = loop.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
     assert "Current checkpoint." in model_request[0]["content"]
-    assert model_request[1]["content"] == SUMMARY_CONTINUATION_TEXT
-    assert model_request[2]["content"] == "continue the task"
+    assert [message["role"] for message in model_request] == ["system", "user"]
+    assert model_request[1]["content"].startswith("continue the task\n\n")
+    assert f"Current project (JSON path): {json.dumps(str(tmp_path.resolve()), ensure_ascii=False)}" in model_request[1]["content"]
 
     reloaded = loop.sessions.get_or_create("cli:test")
     assert reloaded.messages[0]["content"] == "old-user-0"
@@ -87,11 +87,119 @@ async def test_runner_pressure_commits_summary_and_current_delta(tmp_path) -> No
     assert reloaded.messages[reloaded.last_archived]["content"] == (
         SUMMARY_CONTINUATION_TEXT
     )
-    assert [message["content"] for message in reloaded.get_history()] == [
-        SUMMARY_CONTINUATION_TEXT,
+    assert [message["content"] for message in reloaded.get_history(include_runtime_context=False)] == [
         "continue the task",
         "done",
     ]
+
+
+@pytest.mark.asyncio
+async def test_ephemeral_runner_pressure_summarizes_without_persisting(tmp_path) -> None:
+    loop = _make_loop(
+        tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100,
+    )
+    loop.provider.can_resume_conversation_state.return_value = False
+    loop.schedule_background = lambda coro: coro.close()  # type: ignore[method-assign]
+
+    session = loop.sessions.get_or_create("cli:ephemeral")
+    session.messages = [
+        {"role": role, "content": f"old-{role}-{turn}"}
+        for turn in range(6)
+        for role in ("user", "assistant")
+    ]
+    original_messages = [dict(message) for message in session.messages]
+    loop.sessions.save(session)
+
+    def estimate(messages, _tools, _model):
+        contents = [str(message.get("content")) for message in messages]
+        if contents and "SNIP" in contents[-1]:
+            return 300, "test-counter"
+        if any(content.startswith("old-") for content in contents):
+            return 600, "test-counter"
+        return 100, "test-counter"
+
+    loop.provider.estimate_prompt_tokens.side_effect = estimate
+    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content="Transient checkpoint.", tool_calls=[]),
+        LLMResponse(content="done", tool_calls=[]),
+    ])
+
+    result = await loop.process_direct(
+        "continue the task",
+        session_key="cli:ephemeral",
+        ephemeral=True,
+    )
+
+    assert result.content == "done"
+    assert loop.provider.chat_stream_with_retry.await_count == 2
+    model_request = loop.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
+    assert "Transient checkpoint." in model_request[0]["content"]
+    assert model_request[1]["content"].startswith("continue the task\n\n")
+    assert f"Current project (JSON path): {json.dumps(str(tmp_path.resolve()), ensure_ascii=False)}" in model_request[1]["content"]
+
+    reloaded = loop.sessions.get_or_create("cli:ephemeral")
+    assert reloaded.messages[: len(original_messages)] == original_messages
+    assert all(
+        "Transient checkpoint." not in str(message.get("content"))
+        for message in reloaded.messages
+    )
+    assert "_last_summary" not in reloaded.metadata
+    assert loop.context.memory.read_unprocessed_history(since_cursor=0) == []
+
+
+@pytest.mark.asyncio
+async def test_ephemeral_tool_loop_pressure_summarizes_before_next_model_call(
+    tmp_path,
+) -> None:
+    loop = _make_loop(
+        tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100,
+    )
+    loop.provider.can_resume_conversation_state.return_value = False
+    loop.schedule_background = lambda coro: coro.close()  # type: ignore[method-assign]
+    loop.tools.execute = AsyncMock(return_value="large-result")
+
+    def estimate(messages, _tools, _model):
+        contents = [str(message.get("content")) for message in messages]
+        if contents and "SNIP" in contents[-1]:
+            return 300, "test-counter"
+        if sum(message.get("role") == "tool" for message in messages) >= 2:
+            return 600, "test-counter"
+        return 100, "test-counter"
+
+    normal_calls = 0
+
+    async def respond(*, messages, **_kwargs):
+        nonlocal normal_calls
+        contents = [str(message.get("content")) for message in messages]
+        if contents and "SNIP" in contents[-1]:
+            return LLMResponse(content="Tool-loop checkpoint.", tool_calls=[])
+        normal_calls += 1
+        if normal_calls <= 2:
+            return LLMResponse(
+                content="checking",
+                tool_calls=[ToolCallRequest(
+                    id=f"call-{normal_calls}",
+                    name="list_dir",
+                    arguments={"path": "."},
+                )],
+            )
+        return LLMResponse(content="done", tool_calls=[])
+
+    loop.provider.estimate_prompt_tokens.side_effect = estimate
+    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+
+    result = await loop.process_direct(
+        "inspect the workspace",
+        session_key="cli:ephemeral-tool-loop",
+        ephemeral=True,
+    )
+
+    assert result.content == "done"
+    assert loop.provider.chat_stream_with_retry.await_count == 4
+    model_request = loop.provider.chat_stream_with_retry.await_args_list[3].kwargs["messages"]
+    assert "Tool-loop checkpoint." in model_request[0]["content"]
+    assert sum(message.get("role") == "tool" for message in model_request) == 1
+    assert loop.context.memory.read_unprocessed_history(since_cursor=0) == []
 
 
 @pytest.mark.asyncio
@@ -113,7 +221,7 @@ async def test_native_provider_compaction_commits_portable_terminal_checkpoint(
         payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
     )
     loop.provider.can_resume_conversation_state.return_value = True
-    loop.provider.chat_with_retry = AsyncMock(return_value=LLMResponse(
+    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="done",
         provider_state=compacted_state,
         provider_compaction_applied=True,
@@ -134,7 +242,7 @@ async def test_native_provider_compaction_commits_portable_terminal_checkpoint(
     accepted_contents = [message.get("content") for message in accepted]
     assert "accepted history" in accepted_contents
     assert "accepted answer" in accepted_contents
-    assert "continue" in accepted_contents
+    assert any(content.startswith("continue\n\n") for content in accepted_contents)
     assert "done" not in accepted_contents
     reloaded = loop.sessions.get_or_create("cli:native")
     assert reloaded.provider_state is None
@@ -145,6 +253,5 @@ async def test_native_provider_compaction_commits_portable_terminal_checkpoint(
         SUMMARY_CONTINUATION_TEXT
     )
     assert [message["content"] for message in reloaded.get_history()] == [
-        SUMMARY_CONTINUATION_TEXT,
         "done",
     ]

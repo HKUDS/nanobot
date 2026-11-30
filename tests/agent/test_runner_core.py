@@ -1,11 +1,6 @@
-"""Tests for core AgentRunner behavior: message passing, iteration limits,
-timeouts, empty-response handling, usage accumulation, and config passthrough."""
-
 from __future__ import annotations
 
-import asyncio
-import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -13,6 +8,7 @@ from agent.runner_helpers import make_run_spec
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.context_governance import ContextWindowExceededError
 from nanobot.config.schema import AgentDefaults
+from nanobot.events import EventSink, ModelRequestEvent
 from nanobot.providers.base import (
     LLMProvider,
     LLMResponse,
@@ -64,7 +60,8 @@ def test_initial_transcript_is_built_from_structured_turn_input() -> None:
     messages, compaction = AgentRunner._initial_transcript_and_compaction(spec)
 
     assert messages == expected
-    assert compaction is None
+    assert compaction is not None
+    assert compaction.raw_messages == expected
     transcript_builder.assert_called_once_with(transcript_input)
 
 
@@ -226,7 +223,7 @@ async def test_runner_preserves_reasoning_fields_and_tool_results():
     captured_second_call: list[dict] = []
     call_count = {"n": 0}
 
-    async def chat_with_retry(*, messages, **kwargs):
+    async def chat_stream_with_retry(*, messages, **kwargs):
         call_count["n"] += 1
         if call_count["n"] == 1:
             return LLMResponse(
@@ -239,7 +236,7 @@ async def test_runner_preserves_reasoning_fields_and_tool_results():
         captured_second_call[:] = messages
         return LLMResponse(content="done", tool_calls=[], usage=None)
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
     tools.execute = AsyncMock(return_value="tool result")
@@ -304,7 +301,7 @@ async def test_runner_replays_provider_state_without_chat_projection_duplicates(
         payload={"items": [{"type": "message", "role": "assistant"}]},
     )
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -325,7 +322,7 @@ async def test_runner_replays_provider_state_without_chat_projection_duplicates(
         captured_second_kwargs.update(kwargs)
         return LLMResponse(content="done", provider_state=second_state)
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
     tools.execute = AsyncMock(return_value="tool result")
@@ -389,7 +386,7 @@ async def test_runner_preserves_tool_result_before_rejecting_unfit_followup():
         payload={"items": [{"type": "reasoning", "encrypted_content": "opaque"}]},
     )
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -406,7 +403,7 @@ async def test_runner_preserves_tool_result_before_rejecting_unfit_followup():
             )
         return LLMResponse(content="done")
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
     tools.execute = AsyncMock(return_value="x" * 5_000)
@@ -423,8 +420,7 @@ async def test_runner_preserves_tool_result_before_rejecting_unfit_followup():
             ],
             tools=tools,
             model="gpt-5.6",
-            context_window_tokens=3_000,
-            context_block_limit=200,
+            context_window_tokens=2_224,
             max_tokens=1_000,
             max_iterations=3,
             max_tool_result_chars=10_000,
@@ -467,7 +463,7 @@ async def test_injected_final_response_checkpoint_includes_provider_state():
         version=1,
         payload={"items": [{"type": "message", "content": "second answer"}]},
     )
-    provider.chat_with_retry = AsyncMock(side_effect=[
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="first answer", provider_state=first_state),
         LLMResponse(content="second answer", provider_state=second_state),
     ])
@@ -503,7 +499,7 @@ async def test_runner_preserves_last_completed_provider_state_on_model_error():
 
     provider = MagicMock(spec=LLMProvider)
     provider.can_resume_conversation_state.return_value = True
-    provider.chat_with_retry = AsyncMock(return_value=LLMResponse(
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="temporary upstream failure",
         finish_reason="error",
         error_kind="timeout",
@@ -546,7 +542,7 @@ async def test_runner_discards_provider_state_on_non_retryable_model_error():
 
     provider = MagicMock(spec=LLMProvider)
     provider.can_resume_conversation_state.return_value = True
-    provider.chat_with_retry = AsyncMock(return_value=LLMResponse(
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="context length exceeded",
         finish_reason="error",
         error_status_code=400,
@@ -581,7 +577,7 @@ async def test_runner_returns_max_iterations_fallback():
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = AsyncMock(return_value=LLMResponse(
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="still working",
         tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={"path": "."})],
     ))
@@ -605,8 +601,8 @@ async def test_runner_returns_max_iterations_fallback():
     )
     assert result.messages[-1]["role"] == "assistant"
     assert result.messages[-1]["content"] == result.final_content
-    assert provider.chat_with_retry.await_count == 3
-    assert provider.chat_with_retry.await_args_list[-1].kwargs["tools"] is None
+    assert provider.chat_stream_with_retry.await_count == 3
+    assert provider.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
     assert tools.execute.await_count == 2
 
 
@@ -614,10 +610,11 @@ async def test_runner_returns_max_iterations_fallback():
 async def test_runner_uses_no_tools_finalization_after_max_iterations():
     from nanobot.agent.runner import AgentRunner
 
+    publish = AsyncMock()
     provider = MagicMock(spec=LLMProvider)
     calls: list[dict] = []
 
-    async def chat_with_retry(*, messages, tools=None, **kwargs):
+    async def chat_stream_with_retry(*, messages, tools=None, **kwargs):
         calls.append({"messages": messages, "tools": tools})
         if len(calls) <= 2:
             return LLMResponse(
@@ -629,6 +626,7 @@ async def test_runner_uses_no_tools_finalization_after_max_iterations():
                         arguments={"path": "."},
                     )
                 ],
+                usage=LLMUsage.reported(input_tokens=1, output_tokens=1),
             )
         return LLMResponse(
             content="Read the directory twice. More investigation remains.",
@@ -636,7 +634,7 @@ async def test_runner_uses_no_tools_finalization_after_max_iterations():
             usage=LLMUsage.reported(input_tokens=10, output_tokens=7),
         )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
     tools.execute = AsyncMock(return_value="tool result")
@@ -648,6 +646,7 @@ async def test_runner_uses_no_tools_finalization_after_max_iterations():
         model="test-model",
         max_iterations=2,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        events=EventSink(publish),
     ))
 
     assert result.stop_reason == "max_iterations"
@@ -655,181 +654,89 @@ async def test_runner_uses_no_tools_finalization_after_max_iterations():
     assert result.messages[-1] == {
         "role": "assistant",
         "content": "Read the directory twice. More investigation remains.",
+        "_meta": {"response_input_ids": []},
     }
     assert len(calls) == 3
     assert calls[-1]["tools"] is None
     assert "tool-call budget" in calls[-1]["messages"][-1]["content"]
     assert tools.execute.await_count == 2
+    assert result.usage is not None
+    assert result.usage.input_tokens == 12
+    assert result.usage.output_tokens == 9
+    assert [(item.input_tokens, item.output_tokens) for item in result.round_usages] == [
+        (1, 1),
+        (1, 1),
+        (10, 7),
+    ]
+    completed = [call.args[0] for call in publish.await_args_list
+                 if isinstance(call.args[0], ModelRequestEvent) and call.args[0].phase == "completed"]
+    assert completed[-1].round_usages == tuple(result.round_usages)
+    assert completed[-1].usage == result.usage
 
 
 @pytest.mark.asyncio
-async def test_runner_times_out_hung_llm_request():
+async def test_runner_accounts_for_malformed_retry_and_no_tools_recovery():
+    from nanobot.agent.hook import AgentHook
     from nanobot.agent.runner import AgentRunner
 
+    publish = AsyncMock()
     provider = MagicMock(spec=LLMProvider)
+    calls: list[dict] = []
 
-    async def chat_with_retry(**kwargs):
-        await asyncio.sleep(3600)
+    async def chat_stream_with_retry(*, messages, tools=None, **kwargs):
+        calls.append({"messages": messages, "tools": tools, **kwargs})
+        attempt = len(calls)
+        return LLMResponse(
+            content=f"attempt {attempt}" if attempt < 3 else "recovered answer",
+            tool_calls=(
+                [ToolCallRequest(id=f"bad_{attempt}", name="", arguments={})]
+                if attempt < 3 else []
+            ),
+            finish_reason="tool_calls" if attempt < 3 else "stop",
+            usage=LLMUsage.reported(input_tokens=10 * attempt, output_tokens=attempt),
+        )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
-    tools.get_definitions.return_value = []
+    definitions = [{"type": "function", "function": {"name": "lookup", "parameters": {}}}]
+    tools.get_definitions.return_value = definitions
+    tools.execute = AsyncMock()
+    hook = AgentHook()
+    hook.wants_streaming = MagicMock(return_value=True)
 
-    runner = AgentRunner()
-    started = time.monotonic()
-    result = await runner.run(make_run_spec(provider,
-        initial_messages=[{"role": "user", "content": "hello"}],
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "do task"}],
         tools=tools,
         model="test-model",
         max_iterations=1,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        llm_timeout_s=0.05,
+        hook=hook,
+        events=EventSink(publish),
     ))
 
-    assert (time.monotonic() - started) < 1.0
-    assert result.stop_reason == "error"
-    assert "timed out" in (result.final_content or "").lower()
-
-
-@pytest.mark.asyncio
-async def test_runner_times_out_hung_max_iteration_finalization():
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock()
-    calls = 0
-
-    async def chat_with_retry(**kwargs):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return LLMResponse(
-                content="",
-                tool_calls=[
-                    ToolCallRequest(
-                        id="call_1",
-                        name="probe",
-                        arguments={},
-                    )
-                ],
-                finish_reason="tool_calls",
-            )
-        await asyncio.Event().wait()
-
-    provider.chat_with_retry = chat_with_retry
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    tools.execute = AsyncMock(return_value="ok")
-
-    result = await asyncio.wait_for(
-        AgentRunner().run(make_run_spec(
-            provider,
-            initial_messages=[{"role": "user", "content": "run the probe"}],
-            tools=tools,
-            model="test-model",
-            max_iterations=1,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            max_iterations_message="fallback after {max_iterations} iteration",
-            llm_timeout_s=0.01,
-        )),
-        timeout=1.0,
-    )
-
-    assert calls == 2
-    assert result.stop_reason == "max_iterations"
-    assert result.error is None
-    assert result.final_content == "fallback after 1 iteration"
-
-
-@pytest.mark.asyncio
-async def test_runner_applies_outer_wall_timeout_to_streaming_requests():
-    from nanobot.agent.hook import AgentHook, AgentHookContext
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock(spec=LLMProvider)
-    streamed: list[str] = []
-
-    async def chat_stream_with_retry(*, on_content_delta, **kwargs):
-        await asyncio.sleep(0)
-        await on_content_delta("still ")
-        await asyncio.sleep(0)
-        await on_content_delta("alive")
-        return LLMResponse(content="still alive", tool_calls=[])
-
-    provider.chat_stream_with_retry = chat_stream_with_retry
-    provider.chat_with_retry = AsyncMock()
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-
-    class StreamingHook(AgentHook):
-        def wants_streaming(self) -> bool:
-            return True
-
-        async def on_stream(self, context: AgentHookContext, delta: str) -> None:
-            streamed.append(delta)
-
-    runner = AgentRunner()
-    wait_for_calls: list[float] = []
-
-    async def fake_wait_for(coro, *, timeout):
-        wait_for_calls.append(timeout)
-        return await coro
-
-    with patch("nanobot.agent.runner.asyncio.wait_for", fake_wait_for):
-        result = await runner.run(make_run_spec(provider,
-            initial_messages=[{"role": "user", "content": "think for a while"}],
-            tools=tools,
-            model="test-model",
-            max_iterations=1,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            hook=StreamingHook(),
-            llm_timeout_s=0.01,
-        ))
-
+    assert result.final_content == "recovered answer"
     assert result.stop_reason == "completed"
-    assert result.final_content == "still alive"
-    assert streamed == ["still ", "alive"]
-    provider.chat_with_retry.assert_not_awaited()
-    assert wait_for_calls == [300.0]
-
-
-@pytest.mark.asyncio
-async def test_runner_times_out_never_ending_streaming_request():
-    from nanobot.agent.hook import AgentHook
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock(spec=LLMProvider)
-
-    async def chat_stream_with_retry(*, on_content_delta, **kwargs):
-        await asyncio.sleep(3600)
-
-    provider.chat_stream_with_retry = chat_stream_with_retry
-    provider.chat_with_retry = AsyncMock()
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-
-    class StreamingHook(AgentHook):
-        def wants_streaming(self) -> bool:
-            return True
-
-    async def fake_wait_for(coro, *, timeout):
-        coro.close()
-        raise asyncio.TimeoutError
-
-    runner = AgentRunner()
-    with patch("nanobot.agent.runner.asyncio.wait_for", fake_wait_for):
-        result = await runner.run(make_run_spec(provider,
-            initial_messages=[{"role": "user", "content": "think forever"}],
-            tools=tools,
-            model="test-model",
-            max_iterations=1,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            hook=StreamingHook(),
-            llm_timeout_s=200,
-        ))
-
-    assert result.stop_reason == "error"
-    assert result.final_content == "Error calling LLM: timed out after 400s"
-    provider.chat_with_retry.assert_not_awaited()
+    assert result.messages == [
+        {"role": "user", "content": "do task"},
+        {"role": "assistant", "content": "recovered answer", "_meta": {"response_input_ids": []}},
+    ]
+    assert [item["tools"] for item in calls] == [definitions, definitions, None]
+    assert ["on_content_delta" in item for item in calls] == [True, True, False]
+    assert [item["provider_context"].response_preset for item in calls] == ["", "", ""]
+    assert calls[1]["messages"][-1]["content"].startswith(calls[0]["messages"][-1]["content"])
+    assert "attempt 1" in calls[1]["messages"][-1]["content"]
+    assert calls[2]["messages"][-1]["content"].startswith(calls[1]["messages"][-1]["content"])
+    assert "attempt 2" in calls[2]["messages"][-1]["content"]
+    tools.execute.assert_not_awaited()
+    assert result.usage is not None
+    assert (result.usage.input_tokens, result.usage.output_tokens) == (60, 6)
+    assert [(item.input_tokens, item.output_tokens) for item in result.round_usages] == [(60, 6)]
+    completed = [call.args[0] for call in publish.await_args_list
+                 if isinstance(call.args[0], ModelRequestEvent) and call.args[0].phase == "completed"]
+    assert [len(event.round_usages) for event in completed] == [1, 1, 1]
+    assert completed[-1].round_usages == tuple(result.round_usages)
+    assert completed[-1].usage == result.usage
 
 
 @pytest.mark.asyncio
@@ -840,7 +747,7 @@ async def test_runner_replaces_empty_tool_result_with_marker():
     captured_second_call: list[dict] = []
     call_count = {"n": 0}
 
-    async def chat_with_retry(*, messages, **kwargs):
+    async def chat_stream_with_retry(*, messages, **kwargs):
         call_count["n"] += 1
         if call_count["n"] == 1:
             return LLMResponse(
@@ -851,7 +758,7 @@ async def test_runner_replaces_empty_tool_result_with_marker():
         captured_second_call[:] = messages
         return LLMResponse(content="done", tool_calls=[], usage=None)
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
     tools.execute = AsyncMock(return_value="")
@@ -872,13 +779,13 @@ async def test_runner_replaces_empty_tool_result_with_marker():
 
 @pytest.mark.asyncio
 async def test_runner_retries_empty_final_response_with_summary_prompt():
-    """Empty responses get 2 silent retries before finalization kicks in."""
     from nanobot.agent.runner import AgentRunner
 
+    publish = AsyncMock()
     provider = MagicMock(spec=LLMProvider)
     calls: list[dict] = []
 
-    async def chat_with_retry(*, messages, tools=None, **kwargs):
+    async def chat_stream_with_retry(*, messages, tools=None, **kwargs):
         calls.append({"messages": messages, "tools": tools})
         if len(calls) <= 2:
             return LLMResponse(
@@ -892,7 +799,7 @@ async def test_runner_retries_empty_final_response_with_summary_prompt():
             usage=LLMUsage.reported(input_tokens=3, output_tokens=7),
         )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -903,10 +810,10 @@ async def test_runner_retries_empty_final_response_with_summary_prompt():
         model="test-model",
         max_iterations=3,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        events=EventSink(publish),
     ))
 
     assert result.final_content == "final answer"
-    # 2 silent retries (iterations 0,1) + finalization on iteration 1
     assert len(calls) == 3
     assert calls[0]["tools"] is not None
     assert calls[1]["tools"] is not None
@@ -914,6 +821,15 @@ async def test_runner_retries_empty_final_response_with_summary_prompt():
     assert result.usage is not None
     assert result.usage.input_tokens == 13
     assert result.usage.output_tokens == 9
+    assert [(item.input_tokens, item.output_tokens) for item in result.round_usages] == [
+        (5, 1),
+        (5, 1),
+        (3, 7),
+    ]
+    completed = [call.args[0] for call in publish.await_args_list
+                 if isinstance(call.args[0], ModelRequestEvent) and call.args[0].phase == "completed"]
+    assert completed[-1].round_usages == tuple(result.round_usages)
+    assert completed[-1].usage == result.usage
 
 
 @pytest.mark.asyncio
@@ -922,10 +838,9 @@ async def test_runner_does_not_retry_blank_policy_terminal(
     finish_reason: str,
 ) -> None:
     from nanobot.agent.runner import AgentRunner
-    from nanobot.utils.runtime import EMPTY_FINAL_RESPONSE_MESSAGE
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = AsyncMock(return_value=LLMResponse(
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content=None,
         finish_reason=finish_reason,
     ))
@@ -941,8 +856,10 @@ async def test_runner_does_not_retry_blank_policy_terminal(
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
 
-    assert provider.chat_with_retry.await_count == 1
-    assert result.final_content == EMPTY_FINAL_RESPONSE_MESSAGE
+    assert provider.chat_stream_with_retry.await_count == 1
+    assert result.final_content is None
+    assert result.failure_error_kind == "empty_final_response"
+    assert result.messages == [{"role": "user", "content": "do task"}]
     assert result.stop_reason == "empty_final_response"
 
 
@@ -954,7 +871,7 @@ async def test_runner_does_not_auto_continue_goal_after_policy_terminal(
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = AsyncMock(return_value=LLMResponse(
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="Request blocked by provider policy.",
         finish_reason=finish_reason,
     ))
@@ -969,28 +886,26 @@ async def test_runner_does_not_auto_continue_goal_after_policy_terminal(
         model="test-model",
         max_iterations=3,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        continuation_callback=lambda: "Continue working.",
+        continuation_callback=AsyncMock(return_value="Continue the goal."),
         terminal_injection_callback=terminal_injection_callback,
     ))
 
-    assert provider.chat_with_retry.await_count == 1
+    assert provider.chat_stream_with_retry.await_count == 1
     terminal_injection_callback.assert_not_awaited()
     assert result.final_content == "Request blocked by provider policy."
     assert result.stop_reason == "completed"
 
 
 @pytest.mark.asyncio
-async def test_runner_uses_specific_message_after_empty_finalization_retry():
-    """After silent retries + finalization all return empty, stop_reason is empty_final_response."""
+async def test_runner_reports_failure_without_fabricating_an_answer_after_empty_finalization():
     from nanobot.agent.runner import AgentRunner
-    from nanobot.utils.runtime import EMPTY_FINAL_RESPONSE_MESSAGE
 
     provider = MagicMock(spec=LLMProvider)
 
-    async def chat_with_retry(*, messages, **kwargs):
+    async def chat_stream_with_retry(*, messages, **kwargs):
         return LLMResponse(content=None, tool_calls=[], usage=None)
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -1003,7 +918,9 @@ async def test_runner_uses_specific_message_after_empty_finalization_retry():
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
 
-    assert result.final_content == EMPTY_FINAL_RESPONSE_MESSAGE
+    assert result.final_content is None
+    assert result.failure_error_kind == "empty_final_response"
+    assert result.messages == [{"role": "user", "content": "do task"}]
     assert result.stop_reason == "empty_final_response"
 
 
@@ -1027,7 +944,7 @@ async def test_empty_finalization_retry_discards_candidate_provider_state():
     )
     provider = MagicMock(spec=LLMProvider)
     provider.can_resume_conversation_state.return_value = True
-    provider.chat_with_retry = AsyncMock(side_effect=[
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, tool_calls=[], usage=None),
         LLMResponse(content=None, tool_calls=[], usage=None),
         LLMResponse(
@@ -1059,11 +976,10 @@ async def test_empty_finalization_retry_discards_candidate_provider_state():
 
 @pytest.mark.asyncio
 async def test_runner_length_recovery_returns_all_segments():
-    """Recovered output segments are returned together instead of only the tail."""
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = AsyncMock(side_effect=[
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="first ", finish_reason="length"),
         LLMResponse(content="second ", finish_reason="length"),
         LLMResponse(content="third", finish_reason="stop"),
@@ -1073,7 +989,7 @@ async def test_runner_length_recovery_returns_all_segments():
 
     runner = AgentRunner()
     result = await runner.run(make_run_spec(provider,
-        initial_messages=[{"role": "user", "content": "give a long answer"}],
+        initial_messages=[{"role": "user", "content": "give a long answer", "_meta": {"input_id": "long"}}],
         tools=tools,
         model="test-model",
         max_iterations=5,
@@ -1086,16 +1002,16 @@ async def test_runner_length_recovery_returns_all_segments():
         for message in result.messages
         if message.get("role") == "assistant"
     ] == ["first", "second", "third"]
-    assert provider.chat_with_retry.await_count == 3
+    assert provider.chat_stream_with_retry.await_count == 3
+    assert [m["_meta"]["response_input_ids"] for m in result.messages if m.get("role") == "assistant"] == [["long"]] * 3
 
 
 @pytest.mark.asyncio
 async def test_runner_length_recovery_preserves_prefix_at_max_iterations():
-    """Budget exhaustion must not replace output already produced by recovery."""
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = AsyncMock(
+    provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="partial answer", finish_reason="length")
     )
     tools = MagicMock()
@@ -1113,6 +1029,7 @@ async def test_runner_length_recovery_preserves_prefix_at_max_iterations():
         max_iterations_message="limit reached",
     ))
 
+    assert provider.chat_stream_with_retry.await_count == 1
     assert result.stop_reason == "max_iterations"
     assert result.final_content == "partial answer\n\nlimit reached"
     assert result.pending_stream_content == "\n\nlimit reached"
@@ -1125,11 +1042,10 @@ async def test_runner_length_recovery_preserves_prefix_at_max_iterations():
 
 @pytest.mark.asyncio
 async def test_runner_length_recovery_does_not_leak_across_tool_calls():
-    """A recovered prefix belongs only to its contiguous response chain."""
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = AsyncMock(side_effect=[
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="working", finish_reason="length"),
         LLMResponse(
             content=None,
@@ -1167,7 +1083,7 @@ async def test_runner_empty_response_does_not_break_tool_chain():
     provider = MagicMock(spec=LLMProvider)
     call_count = 0
 
-    async def chat_with_retry(*, messages, tools=None, **kwargs):
+    async def chat_stream_with_retry(*, messages, tools=None, **kwargs):
         nonlocal call_count
         call_count += 1
         if call_count == 1:
@@ -1190,8 +1106,7 @@ async def test_runner_empty_response_does_not_break_tool_chain():
             usage=LLMUsage.reported(input_tokens=10, output_tokens=10),
         )
 
-    provider.chat_with_retry = chat_with_retry
-    provider.chat_stream_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
 
     async def fake_tool(name, args, **kw):
         return "file content"
@@ -1217,13 +1132,12 @@ async def test_runner_empty_response_does_not_break_tool_chain():
 
 @pytest.mark.asyncio
 async def test_runner_accumulates_usage_and_preserves_cache_reads():
-    """Runner accumulates usage across iterations, including cache reads."""
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
     call_count = {"n": 0}
 
-    async def chat_with_retry(*, messages, **kwargs):
+    async def chat_stream_with_retry(*, messages, **kwargs):
         call_count["n"] += 1
         if call_count["n"] == 1:
             return LLMResponse(
@@ -1237,7 +1151,7 @@ async def test_runner_accumulates_usage_and_preserves_cache_reads():
             usage=LLMUsage.reported(input_tokens=200, output_tokens=20, cache_read_tokens=150),
         )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
     tools.execute = AsyncMock(return_value="file content")
@@ -1251,28 +1165,34 @@ async def test_runner_accumulates_usage_and_preserves_cache_reads():
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
 
-    # Usage should be accumulated across iterations
     assert result.usage is not None
-    assert result.usage.input_tokens == 300  # 100 + 200
-    assert result.usage.output_tokens == 30  # 10 + 20
-    assert result.usage.cache_read_tokens == 230  # 80 + 150
+    assert result.usage.input_tokens == 300
+    assert result.usage.output_tokens == 30
+    assert result.usage.cache_read_tokens == 230
     assert result.usage.context_tokens == 200
     assert result.usage.request_count == 2
+    assert [
+        (item.input_tokens, item.cache_read_tokens)
+        for item in result.round_usages
+    ] == [
+        (100, 80),
+        (200, 150),
+    ]
 
 
 @pytest.mark.asyncio
-async def test_runner_binds_on_retry_wait_callback():
-    """Provider retry heartbeats use the explicitly supplied callback."""
+async def test_runner_carries_retry_notifications_in_provider_context():
     from nanobot.agent.runner import AgentRunner
+    from nanobot.events import EventSink, RetryWaitEvent
 
     captured: dict = {}
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         captured.update(kwargs)
         return LLMResponse(content="done", tool_calls=[], usage=None)
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -1288,30 +1208,27 @@ async def test_runner_binds_on_retry_wait_callback():
         model="test-model",
         max_iterations=1,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        retry_wait_callback=retry_wait_cb,
+        events=EventSink(retry_wait_cb),
     ))
 
-    assert captured["on_retry_wait"] is retry_wait_cb
-
-
-# ---------------------------------------------------------------------------
-# Config passthrough tests
-# ---------------------------------------------------------------------------
+    assert "on_retry_wait" not in captured
+    event = RetryWaitEvent("waiting")
+    await captured["provider_context"].events.emit(event)
+    retry_wait_cb.assert_any_await(event)
 
 
 @pytest.mark.asyncio
-async def test_runner_passes_temperature_to_provider():
-    """temperature from AgentRunSpec should reach provider.chat_with_retry."""
+async def test_runner_passes_generation_settings_to_provider():
     from nanobot.agent.runner import AgentRunner
 
     captured: dict = {}
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         captured.update(kwargs)
         return LLMResponse(content="done", tool_calls=[], usage=None)
 
     provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -1322,65 +1239,87 @@ async def test_runner_passes_temperature_to_provider():
         model="test-model",
         max_iterations=1,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        temperature=0.7,
-    ))
-
-    assert captured["temperature"] == 0.7
-
-
-@pytest.mark.asyncio
-async def test_runner_passes_max_tokens_to_provider():
-    """max_tokens from AgentRunSpec should reach provider.chat_with_retry."""
-    from nanobot.agent.runner import AgentRunner
-
-    captured: dict = {}
-
-    async def chat_with_retry(**kwargs):
-        captured.update(kwargs)
-        return LLMResponse(content="done", tool_calls=[], usage=None)
-
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = chat_with_retry
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-
-    runner = AgentRunner()
-    await runner.run(make_run_spec(provider,
-        initial_messages=[{"role": "user", "content": "hi"}],
-        tools=tools,
-        model="test-model",
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        temperature=0.3,
         max_tokens=8192,
-    ))
-
-    assert captured["max_tokens"] == 8192
-
-
-@pytest.mark.asyncio
-async def test_runner_passes_reasoning_effort_to_provider():
-    """reasoning_effort from AgentRunSpec should reach provider.chat_with_retry."""
-    from nanobot.agent.runner import AgentRunner
-
-    captured: dict = {}
-
-    async def chat_with_retry(**kwargs):
-        captured.update(kwargs)
-        return LLMResponse(content="done", tool_calls=[], usage=None)
-
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_with_retry = chat_with_retry
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-
-    runner = AgentRunner()
-    await runner.run(make_run_spec(provider,
-        initial_messages=[{"role": "user", "content": "hi"}],
-        tools=tools,
-        model="test-model",
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
         reasoning_effort="high",
     ))
 
+    assert captured["temperature"] == 0.3
+    assert captured["max_tokens"] == 8192
     assert captured["reasoning_effort"] == "high"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("automated", [False, True])
+async def test_runner_continuation_preserves_request_ownership(automated):
+    from nanobot.agent.runner import AgentRunner
+
+    provider = MagicMock(spec=LLMProvider)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content="first"), LLMResponse(content="continued"),
+    ])
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    inputs = [
+        {"role": "user", "content": "old", "_meta": {"input_id": "old"}},
+        {"role": "assistant", "content": "old answer"},
+        ({"role": "user", "content": "scheduled", "_automation_turn": True}
+         if automated else {"role": "user", "content": "new", "_meta": {"input_id": "new"}}),
+    ]
+    result = await AgentRunner().run(make_run_spec(
+        provider, initial_messages=inputs, tools=tools, model="test-model",
+        max_iterations=2, max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        continuation_callback=AsyncMock(side_effect=["Continue", None]),
+    ))
+    answers = [m for m in result.messages if m.get("role") == "assistant"][-2:]
+    assert [m["_meta"]["response_input_ids"] for m in answers] == (
+        [[], []] if automated else [["new"], ["new"]]
+    )
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("automated", [False, True])
+async def test_interrupted_output_ownership_survives_persistence_and_later_checkpoint(tmp_path, automated):
+    from nanobot.agent.hook import AgentHook
+    from nanobot.agent.runner import AgentRunner
+    from nanobot.session.manager import Session, SessionManager
+    from nanobot.session.message_metadata import persisted_message
+
+    provider = MagicMock(spec=LLMProvider)
+    calls = 0
+
+    async def chat_stream_with_retry(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await kwargs["on_content_delta"]("partial")
+            return LLMResponse(content="failed", finish_reason="error")
+        return LLMResponse(content="done")
+
+    provider.chat_stream_with_retry = chat_stream_with_retry
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    hook = AgentHook()
+    hook.wants_streaming = MagicMock(return_value=True)
+    checkpoints = []
+    async def checkpoint(payload):
+        checkpoints.append(payload)
+
+    initial = [{"role": "user", "content": "task", **(
+        {"_automation_turn": True} if automated else {"_meta": {"input_id": "input-1"}}
+    )}]
+    # An injection after the failed request makes the next request and its checkpoint reachable.
+    injection = {"role": "user", "content": "follow up", "_meta": {"input_id": "next"}}
+    drain = AsyncMock(side_effect=[[], [], [injection], [], [], []])
+    result = await AgentRunner().run(make_run_spec(
+        provider, initial_messages=initial, tools=tools, model="test-model",
+        max_iterations=3, max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        hook=hook, checkpoint_callback=checkpoint, injection_callback=drain,
+    ))
+    interrupted = next(m for m in result.messages if m.get("_interrupted"))
+    assert interrupted["_meta"]["response_input_ids"] == ([] if automated else ["input-1"])
+    manager = SessionManager(tmp_path)
+    manager.save(Session(key="cli:ownership", messages=[persisted_message(m) for m in result.messages]))
+    loaded = manager.read_session_snapshot("cli:ownership")
+    persisted_interrupted = next(m for m in loaded.messages if m.get("_interrupted"))
+    assert persisted_interrupted == persisted_message(interrupted)
+    assert persisted_interrupted["response_input_ids"] == ([] if automated else ["input-1"])
+    assert any(interrupted in cp["preceding_messages"] for cp in checkpoints)

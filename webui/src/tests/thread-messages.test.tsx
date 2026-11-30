@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Window as HappyWindow } from "happy-dom";
 
 import {
   assistantForkFlags,
@@ -8,60 +9,208 @@ import {
   unitKeysForDisplay,
 } from "@/components/thread/ThreadMessages";
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { UIMessage } from "@/lib/types";
+
+// These DOM tests exercise disclosure/source contracts; the real shadow renderer runs in browser tests.
+vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/thread/activity/DiffSyntaxHighlight")>();
+  return { ...actual, DiffSyntaxHighlight: actual.PlainDiffLines };
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
+function sideActions(row: HTMLElement) {
+  const actions = row.querySelector<HTMLElement>("[data-message-side-actions]");
+  expect(actions).not.toBeNull();
+  return actions!;
+}
+
+function assistantActionCounts(root: ParentNode = document) {
+  const counts = { copy: 0, fork: 0 };
+  for (const body of root.querySelectorAll("[data-assistant-message]")) {
+    const row = body.closest<HTMLElement>("[data-thread-display-unit]")!;
+    counts.copy += within(row).queryAllByRole("button", { name: "Copy" }).length;
+    counts.fork += within(row).queryAllByRole("button", { name: "New chat from here" }).length;
+  }
+  return counts;
+}
+
 describe("ThreadMessages", () => {
-  it("shows optimistic turn progress in the thread before the first agent output", () => {
+  it("preserves native context menus and navigation on rendered reply links", async () => {
+    await preloadMarkdownText();
+    render(<ThreadMessages messages={[
+      { id: "reply", role: "assistant", content: "[**Website**](https://example.com/?q=one#two)", createdAt: 1 },
+    ]} />);
+    const link = await screen.findByRole("link", { name: "Website" });
+    expect(fireEvent.contextMenu(within(link).getByText("Website"))).toBe(true);
+    act(() => link.focus());
+    expect(fireEvent.keyDown(link, { key: "F10", shiftKey: true })).toBe(true);
+    expect(link).toHaveFocus();
+    expect(link).toHaveAttribute("href", "https://example.com/?q=one#two");
+    expect(link).toHaveAttribute("target", "_blank");
+    // Happy DOM follows native links; verify the event without accessing the network.
+    const navigation = (window as unknown as HappyWindow).happyDOM.settings.navigation;
+    const previous = navigation.disableMainFrameNavigation;
+    navigation.disableMainFrameNavigation = true;
+    try {
+      expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    } finally {
+      navigation.disableMainFrameNavigation = previous;
+    }
+  });
+
+  it.each(["diff", "collapsed_diff"] as const)(
+    "keeps completed %s edits visible when answer activity is toggled",
+    (fileEditDisplayMode) => {
+      localStorage.setItem(
+        "nanobot-webui.settings-preferences",
+        JSON.stringify({ fileEditDisplayMode }),
+      );
+      const messages: UIMessage[] = [
+        { id: "user", role: "user", content: "edit the file", createdAt: 1 },
+        { id: "before", role: "assistant", content: "", reasoning: "Before edit", createdAt: 2 },
+        {
+          id: "edit", role: "tool", kind: "trace", content: "edit_file()", createdAt: 3,
+          traces: ["edit_file()"],
+          fileEdits: [{
+            call_id: "edit-call", tool: "edit_file", path: "src/app.tsx", phase: "end",
+            added: 1, deleted: 1, status: "done",
+            diff: {
+              format: "unified", context: 3, truncated: false,
+              text: "--- a/src/app.tsx\n+++ b/src/app.tsx\n@@ -1 +1 @@\n-old\n+new\n",
+            },
+          }],
+        },
+        { id: "after", role: "assistant", content: "", reasoning: "After edit", createdAt: 4 },
+        { id: "answer", role: "assistant", content: "File updated", latencyMs: 5_000, createdAt: 5 },
+      ];
+      try {
+        const { container, rerender } = render(<ThreadMessages messages={messages} isStreaming />);
+        rerender(<ThreadMessages messages={messages} isStreaming={false} />);
+        if (fileEditDisplayMode === "collapsed_diff") {
+          fireEvent.click(screen.getByTestId("file-edit-diff-toggle"));
+        }
+        const assertIndependentDiff = () => {
+          const diff = screen.getByTestId("file-edit-diff");
+          expect(diff).toBeVisible();
+          expect(screen.getByRole("img", { name: "Edited" })).toBeInTheDocument();
+          expect(diff.closest('[aria-hidden="true"], [inert], [data-testid="agent-activity-content"]'))
+            .toBeNull();
+          expect(screen.getByText("File updated")).toBeVisible();
+          return diff;
+        };
+        assertIndependentDiff();
+        const disclosure = screen.getByRole("button", { name: "Worked for 5s" });
+        expect(disclosure).toHaveAttribute("aria-expanded", "false");
+        const detailsId = disclosure.getAttribute("aria-controls")!;
+        expect(container.querySelectorAll(`[id="${detailsId}"]`)).toHaveLength(1);
+        fireEvent.click(disclosure);
+        const diff = assertIndependentDiff();
+        expect(screen.getByText("Before edit").compareDocumentPosition(diff)
+          & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(diff.compareDocumentPosition(screen.getByText("After edit"))
+          & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        fireEvent.click(screen.getAllByRole("button", { name: /Worked for 5s.*Collapse activity/ })[0]);
+        assertIndependentDiff();
+        expect(screen.getByText("Before edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
+        expect(screen.getByText("After edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
+
+        rerender(<ThreadMessages messages={[messages[0], messages[2], messages[4]]} isStreaming={false} />);
+        assertIndependentDiff();
+      } finally {
+        localStorage.removeItem("nanobot-webui.settings-preferences");
+      }
+    },
+  );
+
+  it.each([0, -13_000, -14_000, -15_000, 15_000])(
+    "keeps the optimistic timer through acknowledgement and output with %i ms server clock skew",
+    (clockSkewMs) => {
+      vi.useFakeTimers();
+      const now = new Date("2026-08-13T10:00:05.000Z").getTime();
+      vi.setSystemTime(now);
+      const prompt: UIMessage = {
+        id: "u-optimistic",
+        role: "user",
+        content: "check this",
+        turnId: "turn-optimistic",
+        turnPhase: "user",
+        deliveryStatus: "sending",
+        createdAt: now,
+      };
+      const { rerender } = render(
+        <ThreadMessages
+          messages={[prompt]}
+          isStreaming
+          activeTurnId="turn-optimistic"
+        />,
+      );
+
+      expect(screen.getByRole("status", { name: "Working for 0s" })).toBeInTheDocument();
+
+      rerender(
+        <ThreadMessages
+          messages={[{ ...prompt, deliveryStatus: "accepted" }]}
+          isStreaming
+          activeTurnId="turn-optimistic"
+          runStartedAt={(now + clockSkewMs) / 1000}
+        />,
+      );
+      expect(screen.getByRole("status", { name: "Working for 0s" })).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1000); });
+
+      rerender(
+        <ThreadMessages
+          messages={[
+            { ...prompt, deliveryStatus: "accepted" },
+            {
+              id: "t-optimistic",
+              role: "tool",
+              kind: "trace",
+              content: "web_search()",
+              traces: ["web_search()"],
+              turnId: "turn-optimistic",
+              turnPhase: "activity",
+              createdAt: now,
+            },
+          ]}
+          isStreaming
+          activeTurnId="turn-optimistic"
+          runStartedAt={(now + clockSkewMs) / 1000}
+        />,
+      );
+
+      expect(screen.getByRole("button", { name: /^Working for 1s/ })).toBeInTheDocument();
+    },
+  );
+
+  it("restores pending progress from the original prompt when guidance arrives", () => {
     vi.useFakeTimers();
-    const now = new Date("2026-08-13T10:00:05.000Z").getTime();
+    const now = 1_800_000_000_000;
     vi.setSystemTime(now);
-    const prompt: UIMessage = {
-      id: "u-optimistic",
-      role: "user",
-      content: "check this",
-      turnId: "turn-optimistic",
-      turnPhase: "user",
-      deliveryStatus: "sending",
-      createdAt: now - 5_000,
-    };
-    const { rerender } = render(
-      <ThreadMessages
-        messages={[prompt]}
-        isStreaming
-        activeTurnId="turn-optimistic"
-        runStartedAt={(now - 5_000) / 1000}
-      />,
-    );
-
-    expect(screen.getByRole("status", { name: "Working for 5s" })).toBeInTheDocument();
-
-    rerender(
+    render(
       <ThreadMessages
         messages={[
-          { ...prompt, deliveryStatus: "accepted" },
           {
-            id: "t-optimistic",
-            role: "tool",
-            kind: "trace",
-            content: "web_search()",
-            traces: ["web_search()"],
-            turnId: "turn-optimistic",
-            turnPhase: "activity",
-            createdAt: now,
+            id: "original", role: "user", content: "research this",
+            turnId: "original-turn", createdAt: now - 30_000,
+          },
+          {
+            id: "guidance", role: "user", content: "also check this",
+            turnId: "guidance-turn", createdAt: now,
           },
         ]}
         isStreaming
-        activeTurnId="turn-optimistic"
-        runStartedAt={(now - 5_000) / 1000}
+        activeTurnId="original-turn"
+        runStartedAt={(now - 43_000) / 1000}
       />,
     );
-
-    expect(screen.getByRole("button", { name: "Working for 5s" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Working for 30s" })).toBeInTheDocument();
   });
 
   it("does not move a mounted tail answer into offscreen rendering on the next turn", () => {
@@ -88,19 +237,33 @@ describe("ThreadMessages", () => {
     expect(screen.getByText("latest answer").closest(".thread-render-unit")).toBeNull();
   });
 
-  it("still defers historical non-tail answers on their initial render", () => {
-    render(
-      <ThreadMessages
-        messages={[
-          { id: "u1", role: "user", content: "old question", createdAt: 1 },
-          { id: "a1", role: "assistant", content: "historical answer", createdAt: 2 },
-          { id: "u2", role: "user", content: "latest question", createdAt: 3 },
-        ]}
-        isStreaming={false}
-      />,
-    );
-
-    expect(screen.getByText("historical answer").closest(".thread-render-unit")).not.toBeNull();
+  it("recycles historical content using the latest intersection in each batch", () => {
+    let notify: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: typeof notify) { notify = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const view = render(<ThreadMessages messages={[
+      { id: "u1", role: "user", content: "old question", createdAt: 1 },
+      { id: "a1", role: "assistant", content: "historical answer", createdAt: 2 },
+      { id: "u2", role: "user", content: "latest question", createdAt: 3 },
+    ]} isStreaming={false} />);
+    const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240 } as DOMRect);
+    act(() => notify([{ isIntersecting: false }]));
+    expect(unit.style.height).toBe("240px");
+    expect(unit.childElementCount).toBe(0);
+    act(() => notify([{ isIntersecting: false }, { isIntersecting: true }]));
+    expect(screen.getByText("historical answer")).toBeVisible();
+    expect(unit.style.height).toBe("");
+    act(() => notify([{ isIntersecting: true }, { isIntersecting: false }]));
+    expect(unit.style.height).toBe("240px");
+    expect(unit.childElementCount).toBe(0);
+    act(() => notify([{ isIntersecting: true }]));
+    expect(screen.getByText("historical answer")).toBeVisible();
+    expect(unit.style.height).toBe("");
+    expect(view.container).toHaveTextContent("old question");
   });
 
   it("preserves an answer's markdown tree across completion and the next prompt", async () => {
@@ -115,7 +278,7 @@ describe("ThreadMessages", () => {
         content: "question",
         createdAt: 1,
         turnId,
-        turnPhase: "prompt",
+        turnPhase: "user",
       },
       {
         id: "live-answer",
@@ -168,7 +331,7 @@ describe("ThreadMessages", () => {
             content: "next question",
             createdAt: 3,
             turnId: "turn-2",
-            turnPhase: "prompt",
+            turnPhase: "user",
           },
         ]}
         isStreaming
@@ -189,7 +352,7 @@ describe("ThreadMessages", () => {
       content: "research this",
       createdAt: 1,
       turnId,
-      turnPhase: "prompt",
+      turnPhase: "user",
       turnSeq: 0,
     };
     const commentary: UIMessage = {
@@ -235,7 +398,7 @@ describe("ThreadMessages", () => {
     );
 
     expect(screen.getByText("I will check that.")).toBe(paragraph);
-    expect(screen.getByText(/working/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Working for / })).toBeInTheDocument();
   });
 
   it("projects a turn in causal order independently of streaming state", () => {
@@ -317,14 +480,16 @@ describe("ThreadMessages", () => {
       .toBeTruthy();
 
     rerender(<ThreadMessages messages={messages} isStreaming={false} activeTurnId={null} />);
-    const completedActivity = screen.getByRole("button", { name: /worked/i });
-    expect(firstAnswer.compareDocumentPosition(completedActivity) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
-    expect(completedActivity.compareDocumentPosition(finalAnswer) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
+    const firstRow = firstAnswer.closest<HTMLElement>("[data-thread-display-unit]")!;
+    const finalRow = finalAnswer.closest<HTMLElement>("[data-thread-display-unit]")!;
+    expect(within(sideActions(firstRow)).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    const finalActions = sideActions(finalRow);
+    expect(finalActions).toHaveAttribute("data-side", "left");
+    expect(within(finalActions).getByRole("button", { name: /worked/i })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Message actions" })).not.toBeInTheDocument();
   });
 
-  it("ignores a completed empty answer frame without splitting contiguous activity", () => {
+  it.each([false, true])("ignores an empty answer frame without splitting contiguous activity (streaming=%s)", (isStreaming) => {
     const turnId = "turn-empty-answer-frame";
     const segmentId = "activity-1";
     const messages: UIMessage[] = [
@@ -375,7 +540,7 @@ describe("ThreadMessages", () => {
         id: "empty-answer-frame",
         role: "assistant",
         content: "",
-        isStreaming: false,
+        isStreaming,
         turnId,
         turnPhase: "answer",
         turnSeq: 10,
@@ -422,24 +587,25 @@ describe("ThreadMessages", () => {
 
     render(<ThreadMessages messages={messages} isStreaming={false} />);
 
-    const activityShells = screen.getAllByRole("button", { name: /worked/i });
     const ok = screen.getByText("ok");
     const final = screen.getByText("finished");
-    expect(activityShells).toHaveLength(2);
-    expect(activityShells[0].compareDocumentPosition(ok) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(ok.compareDocumentPosition(final) & Node.DOCUMENT_POSITION_FOLLOWING)
       .toBeTruthy();
-    expect(ok.compareDocumentPosition(activityShells[1]) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
-    expect(activityShells[1].compareDocumentPosition(final) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
+    const okRow = ok.closest<HTMLElement>("[data-thread-display-unit]")!;
+    const finalRow = final.closest<HTMLElement>("[data-thread-display-unit]")!;
+    expect(within(sideActions(okRow)).getByRole("button", { name: /^worked/i })).toBeInTheDocument();
+    const finalActivity = within(sideActions(finalRow)).getByRole("button", { name: /^worked/i });
+    fireEvent.click(finalActivity);
+    expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed First");
+    expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed Second");
   });
 
-  it("keeps empty frame source counts on the nearest visible unit", () => {
+  it.each([false, true])("keeps empty frame source counts on the nearest visible unit (streaming=%s)", (isStreaming) => {
     const emptyFrame: UIMessage = {
       id: "empty",
       role: "assistant",
       content: "",
-      isStreaming: false,
+      isStreaming,
       turnPhase: "answer",
       createdAt: 2,
     };
@@ -464,16 +630,72 @@ describe("ThreadMessages", () => {
       sourceMessageCount: 2,
     }]);
 
-    const streamingUnits = buildDisplayUnits([{
-      ...emptyFrame,
-      id: "streaming-placeholder",
-      isStreaming: true,
-    }]);
-    expect(streamingUnits).toMatchObject([{
-      type: "activity",
-      messages: [{ id: "streaming-placeholder" }],
-      sourceMessageCount: 1,
-    }]);
+    const leadingFrameUnits = buildDisplayUnits([
+      { ...emptyFrame, turnId: "original" },
+      { id: "guidance", role: "user", content: "also check", turnId: "guidance", createdAt: 3 },
+      { id: "answer", role: "assistant", content: "done", turnId: "guidance", createdAt: 4 },
+    ]);
+    expect(leadingFrameUnits).toMatchObject([
+      { type: "message", message: { id: "guidance" }, sourceMessageCount: 2 },
+      { type: "message", message: { id: "answer" }, sourceMessageCount: 1 },
+    ]);
+
+    const afterNoticeUnits = buildDisplayUnits([
+      { id: "user", role: "user", content: "check", createdAt: 1 },
+      { id: "compact", role: "assistant", kind: "compaction", content: "", compaction: { id: "compact", phase: "started" }, createdAt: 2 },
+      emptyFrame,
+    ]);
+    expect(afterNoticeUnits).toMatchObject([
+      { type: "message", message: { id: "user" }, sourceMessageCount: 1 },
+      { type: "message", message: { id: "compact" }, sourceMessageCount: 2 },
+    ]);
+  });
+
+  it("keeps generic turn progress while an empty answer frame has no reasoning", () => {
+    const messages: UIMessage[] = [
+      { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
+      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", turnPhase: "answer", createdAt: 2 },
+    ];
+    render(<ThreadMessages messages={messages} isStreaming activeTurnId="turn" />);
+    expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
+    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+  });
+
+  it("keeps generic progress for an active turn without a user prompt", () => {
+    vi.useFakeTimers();
+    const now = 1_800_000_000_000;
+    vi.setSystemTime(now);
+    const messages: UIMessage[] = [
+      { id: "old-tool", role: "tool", kind: "trace", content: "old_search()", turnId: "old-turn", createdAt: now - 11_000 },
+      { id: "previous", role: "assistant", content: "Previous answer", turnId: "old-turn", createdAt: now - 10_000 },
+      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "automation", turnPhase: "answer", createdAt: now },
+    ];
+    const { rerender } = render(
+      <ThreadMessages messages={messages} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />,
+    );
+    expect(screen.getByRole("status", { name: "Working for 3s" })).toBeInTheDocument();
+    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+
+    rerender(<ThreadMessages messages={[
+      ...messages,
+      { id: "tool", role: "tool", kind: "trace", content: "web_search(query)", turnId: "automation", createdAt: now },
+    ]} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />);
+    expect(screen.getByRole("button", { name: "Working for 3s" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("latest-activity-wheel")).toBeInTheDocument();
+    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+  });
+
+  it("keeps generic progress when the only activity is a hidden subagent create", () => {
+    const messages: UIMessage[] = [
+      { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
+      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", createdAt: 2 },
+      { id: "create", role: "tool", kind: "trace", content: 'subagent({"action":"create"})',
+        traces: ['subagent({"action":"create"})'], turnId: "turn", createdAt: 3,
+        toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }] },
+    ];
+    render(<ThreadMessages messages={messages} isStreaming activeTurnId="turn" />);
+    expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
+    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
   });
 
   it("offers a follow-up action for text selected within one completed answer", async () => {
@@ -516,14 +738,14 @@ describe("ThreadMessages", () => {
     } as unknown as Selection);
 
     document.dispatchEvent(new Event("selectionchange"));
-    const action = await screen.findByRole("button", { name: "Ask about this" });
+    const action = await screen.findByRole("button", { name: "Ask about selection" });
     fireEvent.click(action);
 
     await waitFor(() => expect(onQuoteSelection).toHaveBeenCalledWith("selected answer"));
     expect(removeAllRanges).toHaveBeenCalled();
   });
 
-  it("groups consecutive reasoning and tool rows into one timeline before the answer", () => {
+  it("keeps one completed activity row above the final answer", async () => {
     const messages: UIMessage[] = [
       {
         id: "r1",
@@ -532,7 +754,7 @@ describe("ThreadMessages", () => {
         reasoning: "thinking",
         reasoningStreaming: false,
         isStreaming: true,
-        createdAt: Date.now(),
+        createdAt: 1_000,
       },
       {
         id: "t1",
@@ -540,7 +762,7 @@ describe("ThreadMessages", () => {
         kind: "trace",
         content: "search()",
         traces: ["search()"],
-        createdAt: Date.now(),
+        createdAt: 2_000,
       },
       {
         id: "r2",
@@ -549,13 +771,14 @@ describe("ThreadMessages", () => {
         reasoning: "more thinking",
         reasoningStreaming: false,
         isStreaming: true,
-        createdAt: Date.now(),
+        createdAt: 3_000,
       },
       {
         id: "a1",
         role: "assistant",
         content: "final answer",
-        createdAt: Date.now(),
+        latencyMs: 16_000,
+        createdAt: 4_000,
       },
     ];
 
@@ -565,8 +788,267 @@ describe("ThreadMessages", () => {
     const rows = Array.from(container.firstElementChild?.children ?? []);
 
     expect(rows).toHaveLength(2);
-    expect(rows[0]).not.toHaveClass("mt-2", "mt-4", "mt-5");
-    expect(rows[1]).toHaveClass("mt-4");
+    for (const className of ["mt-2", "mt-4", "mt-5"]) {
+      expect(rows[0]).not.toHaveClass(className);
+    }
+    expect(rows[1]).not.toHaveClass("mt-4");
+    const answerRow = screen.getByText("final answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    const disclosure = within(sideActions(answerRow)).getByRole("button", { name: "Worked for 16s" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(disclosure).toHaveAttribute("aria-controls");
+    expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeTruthy();
+
+    fireEvent.click(disclosure);
+
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
+      .toHaveClass("mb-2");
+    expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
+    const collapse = screen.getByRole("button", { name: /Collapse activity details/ });
+    expect(collapse).toHaveAttribute("data-contextual-activity-collapse", "true");
+    expect(collapse.querySelectorAll("svg")).toHaveLength(1);
+    const guide = answerRow.querySelector("[data-contextual-activity-guide]");
+    expect(guide).toBeInTheDocument();
+    expect(screen.getByTestId("agent-activity-content")).toHaveClass("ps-6");
+    await waitFor(() => expect(collapse).toHaveFocus());
+    fireEvent.click(collapse);
+
+    expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
+      .not.toHaveClass("mb-2");
+    expect(screen.queryByTestId("agent-activity-content")).not.toBeInTheDocument();
+    expect(answerRow.querySelector("[data-contextual-activity-guide]"))
+      .not.toBeInTheDocument();
+    await waitFor(() => expect(disclosure).toHaveFocus());
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("activates only the hovered visual message block within one logical turn", () => {
+    const messages: UIMessage[] = [
+      {
+        id: "user",
+        role: "user",
+        content: "prompt",
+        createdAt: 500,
+      },
+      {
+        id: "tool-a",
+        role: "tool",
+        kind: "trace",
+        content: "first command",
+        traces: ["first command"],
+        createdAt: 1_000,
+      },
+      {
+        id: "answer-a",
+        role: "assistant",
+        content: "first answer",
+        createdAt: 2_000,
+      },
+      {
+        id: "tool-b",
+        role: "tool",
+        kind: "trace",
+        content: "second command",
+        traces: ["second command"],
+        createdAt: 3_000,
+      },
+      {
+        id: "answer-b",
+        role: "assistant",
+        content: "second answer",
+        createdAt: 4_000,
+      },
+    ];
+
+    const { container } = render(
+      <ThreadMessages messages={messages} isStreaming={false} />,
+    );
+    const activityA = container.querySelector<HTMLElement>(
+      '[data-thread-display-unit="activity-tool-a"]',
+    )!;
+    const answerA = screen.getByText("first answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    const activityB = container.querySelector<HTMLElement>(
+      '[data-thread-display-unit="activity-tool-b"]',
+    )!;
+    const answerB = screen.getByText("second answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+
+    expect(activityA).not.toHaveAttribute("data-message-context-block");
+    expect(activityB).not.toHaveAttribute("data-message-context-block");
+    expect(answerA.dataset.messageContextBlock).toBeTruthy();
+    expect(answerB.dataset.messageContextBlock).toBeTruthy();
+    expect(answerA.dataset.messageContextBlock)
+      .not.toBe(answerB.dataset.messageContextBlock);
+    expect(answerA.querySelector("[data-contextual-activity]")).toBeInTheDocument();
+    expect(answerB.querySelector("[data-contextual-activity]")).toBeInTheDocument();
+    expect(answerA).toHaveClass("message-context-hit-area", "relative");
+    expect(answerB).toHaveClass("message-context-hit-area", "relative");
+
+    fireEvent.pointerEnter(answerA, { pointerType: "mouse" });
+    expect(answerA).toHaveAttribute("data-context-block-active", "true");
+    expect(answerB).not.toHaveAttribute("data-context-block-active");
+
+    fireEvent.pointerEnter(answerB, { pointerType: "mouse" });
+    expect(answerA).not.toHaveAttribute("data-context-block-active");
+    expect(answerB).toHaveAttribute("data-context-block-active", "true");
+
+    const answerBCopy = within(sideActions(answerB)).getByRole("button", { name: "Copy" });
+    fireEvent.pointerLeave(answerB, {
+      pointerType: "mouse",
+      relatedTarget: answerBCopy,
+    });
+    expect(answerB).toHaveAttribute("data-context-block-active", "true");
+    fireEvent.pointerLeave(answerB, { pointerType: "mouse" });
+    expect(answerB).not.toHaveAttribute("data-context-block-active");
+
+    fireEvent.focus(within(sideActions(answerA)).getByRole("button", { name: "Copy" }));
+    expect(answerA).toHaveAttribute("data-context-block-active", "true");
+    fireEvent.focus(answerBCopy);
+    expect(answerA).not.toHaveAttribute("data-context-block-active");
+    expect(answerB).toHaveAttribute("data-context-block-active", "true");
+  });
+
+  it("uses one active visual block across user and assistant messages", () => {
+    const messages: UIMessage[] = [
+      { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
+      { id: "answer-a", role: "assistant", content: "first answer", createdAt: 1_000 },
+      { id: "user-b", role: "user", content: "second prompt", createdAt: 1_500 },
+    ];
+
+    render(<ThreadMessages messages={messages} isStreaming={false} />);
+    const userA = screen.getByText("first prompt")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    const answerA = screen.getByText("first answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    const userB = screen.getByText("second prompt")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+
+    expect(userA.dataset.messageContextBlock).toBeTruthy();
+    expect(userB.dataset.messageContextBlock).toBeTruthy();
+    expect(userA.dataset.messageContextBlock).not.toBe(answerA.dataset.messageContextBlock);
+    expect(userB.dataset.messageContextBlock).not.toBe(answerA.dataset.messageContextBlock);
+    expect(sideActions(userA)).toHaveAttribute("data-side", "right");
+    expect(sideActions(userB)).toHaveAttribute("data-side", "right");
+
+    fireEvent.pointerEnter(userA, { pointerType: "mouse" });
+    expect(userA).toHaveAttribute("data-context-block-active", "true");
+    expect(answerA).not.toHaveAttribute("data-context-block-active");
+
+    fireEvent.pointerEnter(answerA, { pointerType: "mouse" });
+    expect(userA).not.toHaveAttribute("data-context-block-active");
+    expect(answerA).toHaveAttribute("data-context-block-active", "true");
+
+    fireEvent.pointerEnter(userB, { pointerType: "mouse" });
+    expect(answerA).not.toHaveAttribute("data-context-block-active");
+    expect(userB).toHaveAttribute("data-context-block-active", "true");
+
+    const actions = within(sideActions(userA));
+    expect(actions.queryByRole("button", { name: "New chat from here" })).not.toBeInTheDocument();
+    fireEvent.focus(actions.getByRole("button", { name: "Copy" }));
+    expect(userA).toHaveAttribute("data-context-block-active", "true");
+    expect(userB).not.toHaveAttribute("data-context-block-active");
+  });
+
+  it("clears completed block controls when the pointer enters an ungrouped message", () => {
+    const messages: UIMessage[] = [
+      { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
+      {
+        id: "tool-a",
+        role: "tool",
+        kind: "trace",
+        content: "first command",
+        traces: ["first command"],
+        createdAt: 1_000,
+      },
+      { id: "answer-a", role: "assistant", content: "first answer", createdAt: 2_000 },
+      { id: "user-b", role: "user", content: "current prompt", createdAt: 3_000 },
+      {
+        id: "answer-b",
+        role: "assistant",
+        content: "current answer",
+        isStreaming: true,
+        createdAt: 4_000,
+      },
+    ];
+
+    render(<ThreadMessages messages={messages} isStreaming activeTurnId={null} />);
+    const completedAnswer = screen.getByText("first answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    const currentAnswer = screen.getByText("current answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+
+    fireEvent.pointerEnter(completedAnswer, { pointerType: "mouse" });
+    expect(completedAnswer).toHaveAttribute("data-context-block-active", "true");
+
+    fireEvent.pointerEnter(currentAnswer, { pointerType: "mouse" });
+    expect(completedAnswer).not.toHaveAttribute("data-context-block-active");
+  });
+
+  it("keeps only the last tapped message block controls active on touch", () => {
+    const messages: UIMessage[] = [
+      { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
+      { id: "answer-a", role: "assistant", content: "first answer", createdAt: 1_000 },
+      { id: "user-b", role: "user", content: "second prompt", createdAt: 1_500 },
+      { id: "answer-b", role: "assistant", content: "second answer", createdAt: 2_000 },
+    ];
+
+    render(<ThreadMessages messages={messages} isStreaming={false} />);
+    const answerA = screen.getByText("first answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    const answerB = screen.getByText("second answer")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+
+    fireEvent.pointerDown(answerA, { pointerType: "touch" });
+    fireEvent.pointerLeave(answerA, { pointerType: "touch" });
+    expect(answerA).toHaveAttribute("data-context-block-active", "true");
+
+    fireEvent.pointerDown(answerB, { pointerType: "touch" });
+    expect(answerA).not.toHaveAttribute("data-context-block-active");
+    expect(answerB).toHaveAttribute("data-context-block-active", "true");
+  });
+
+  it.each(["mouse", "touch"])("preserves the %s block when previous controls lose focus", (pointerType) => {
+    render(<ThreadMessages messages={[
+      { id: "user", role: "user", content: "prompt", createdAt: 1 },
+      { id: "answer", role: "assistant", content: "answer", createdAt: 2 },
+    ]} />);
+    const user = screen.getByText("prompt").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const answer = screen.getByText("answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const copy = within(sideActions(user)).getByRole("button", { name: "Copy" });
+    fireEvent.focus(copy);
+    if (pointerType === "mouse") fireEvent.pointerEnter(answer, { pointerType });
+    fireEvent.pointerDown(answer, { pointerType });
+    fireEvent.blur(copy, { relatedTarget: document.body });
+
+    expect(answer).toHaveAttribute("data-context-block-active", "true");
+    expect(user).not.toHaveAttribute("data-context-block-active");
+  });
+
+  it("clears keyboard context when focus leaves and no pointer owns a block", () => {
+    render(<ThreadMessages messages={[
+      { id: "answer", role: "assistant", content: "answer", createdAt: 2 },
+    ]} />);
+    const answer = screen.getByText("answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const copy = within(sideActions(answer)).getByRole("button", { name: "Copy" });
+    fireEvent.focus(copy);
+    expect(answer).toHaveAttribute("data-context-block-active", "true");
+    fireEvent.blur(copy, { relatedTarget: document.body });
+    expect(answer).not.toHaveAttribute("data-context-block-active");
+  });
+
+  it.each(["cron", "local_trigger", "trigger"])("shows %s provenance alongside the timestamp", (kind) => {
+    render(<ThreadMessages messages={[
+      { id: "answer", role: "assistant", content: "automated answer", createdAt: 2,
+        source: { kind, label: "Review schedule" } },
+    ]} />);
+    const answer = screen.getByText("automated answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+    const side = within(sideActions(answer));
+    const time = side.getByRole("time");
+    expect(time).toHaveAttribute("datetime", new Date(2).toISOString());
+    expect(time.nextElementSibling).toHaveTextContent(/^Triggered automatically$/);
   });
 
   it("renders a fork boundary divider after the copied history", () => {
@@ -597,6 +1079,50 @@ describe("ThreadMessages", () => {
     const branchPromptIndex = rows.findIndex((row) => row.textContent?.includes("branch prompt"));
     expect(dividerIndex).toBeGreaterThan(0);
     expect(dividerIndex).toBe(branchPromptIndex - 1);
+  });
+
+  it("keeps a fork boundary before a prompt when the visible window starts with an empty frame", () => {
+    const messages: UIMessage[] = [
+      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "original", createdAt: 1 },
+      { id: "branch", role: "user", content: "branch prompt", turnId: "branch", createdAt: 2 },
+      { id: "answer", role: "assistant", content: "branch answer", turnId: "branch", createdAt: 3 },
+    ];
+    render(<ThreadMessages messages={messages} forkBoundaryMessageCount={1} />);
+    const divider = screen.getByText("Forked from history");
+    expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("hides redundant task creation while retaining failed creates and other tool activity", async () => {
+    const messages = projectThreadEvents([
+      { event: "user_message", chat_id: "a", starts_turn: true, turn_id: "turn", text: "Inspect" },
+      { event: "message", chat_id: "a", turn_id: "turn", kind: "progress", text: "Tools", tool_events: [
+        { call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } },
+        { call_id: "failed", name: "subagent", phase: "error", arguments: { action: "create" }, error: "Creation failed" },
+        { call_id: "check", name: "subagent", phase: "end", arguments: { action: "check" } },
+        { call_id: "exec", name: "exec", phase: "end", arguments: { command: "pwd" } },
+      ] },
+      { event: "message", chat_id: "a", turn_id: "turn", text: "Done" },
+    ]);
+    render(<ThreadMessages messages={messages} />);
+    fireEvent.click(await screen.findByRole("button", { name: /worked/i }));
+    expect(screen.getByText(/could not create subtask/i)).toBeVisible();
+    expect(screen.getByText(/checked subtask/i)).toBeVisible();
+    expect(screen.getByText(/ran command/i)).toBeVisible();
+    expect(screen.queryByText(/^created subtask/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the fork boundary after a hidden subagent create activity", () => {
+    const messages: UIMessage[] = [
+      { id: "original", role: "user", content: "original", createdAt: 1 },
+      { id: "created", role: "tool", kind: "trace", content: 'subagent({"action":"create"})',
+        traces: ['subagent({"action":"create"})'], createdAt: 2,
+        toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }] },
+      { id: "branch", role: "user", content: "branch prompt", createdAt: 3 },
+    ];
+    render(<ThreadMessages messages={messages} forkBoundaryMessageCount={2} />);
+    const divider = screen.getByText("Forked from history");
+    expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(/subtask created/i)).not.toBeInTheDocument();
   });
 
   it("keeps turn unit keys stable across replayed ids and mutable turn sequence", () => {
@@ -820,6 +1346,7 @@ describe("ThreadMessages", () => {
 
     render(<ThreadMessages messages={messages} isStreaming />);
 
+    fireEvent.click(screen.getByRole("button", { name: /^Working for / }));
     expect(screen.getByLabelText(/editing foo\.txt/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/edited foo\.txt/i)).not.toBeInTheDocument();
   });
@@ -973,9 +1500,14 @@ describe("ThreadMessages", () => {
       expect(units[1].message).not.toHaveProperty("reasoning");
     }
 
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
+    render(
+      <ThreadMessages messages={messages} isStreaming={false} />,
+    );
     expect(screen.queryByRole("button", { name: /^thinking$/i })).not.toBeInTheDocument();
-    expect(screen.getByText("Worked for 9s")).toBeInTheDocument();
+    const disclosure = screen.getByRole("button", { name: "Worked for 9s" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosure);
+    expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
     expect(screen.getByText("final answer")).toBeInTheDocument();
   });
 
@@ -1011,9 +1543,13 @@ describe("ThreadMessages", () => {
 
     expect(units[0].type === "activity" ? units[0].turnLatencyMs : undefined).toBe(20_000);
 
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
-    expect(screen.getByText("Worked for 20s")).toBeInTheDocument();
-    expect(screen.queryByText("Worked for 3s")).not.toBeInTheDocument();
+    render(
+      <ThreadMessages messages={messages} isStreaming={false} />,
+    );
+    expect(screen.getByRole("button", { name: "Worked for 20s" }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Worked for 3s" }))
+      .not.toBeInTheDocument();
   });
 
   it("keeps a streamed answer outside late activity when the prompt snapshot is absent", () => {
@@ -1067,7 +1603,7 @@ describe("ThreadMessages", () => {
     expect(answer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("keeps late activity after a completed assistant answer", () => {
+  it("summarizes late activity above the completed assistant answer", () => {
     const messages: UIMessage[] = [
       {
         id: "r1",
@@ -1111,12 +1647,12 @@ describe("ThreadMessages", () => {
     render(<ThreadMessages messages={messages} isStreaming={false} />);
 
     const answer = screen.getByText("Hong Kong is hot today.");
-    const laterActivity = screen.getAllByRole("button", { name: /worked/i }).at(-1);
-    expect(laterActivity).toBeTruthy();
-    expect(answer.compareDocumentPosition(laterActivity!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const row = answer.closest<HTMLElement>("[data-thread-display-unit]")!;
+    const laterActivity = within(sideActions(row)).getByRole("button", { name: /worked/i });
+    expect(laterActivity).toHaveAttribute("data-message-block-activity-action", "true");
   });
 
-  it("keeps completed web-search activity on both sides of an answer", () => {
+  it("folds completed web-search activity into one row above the answer", () => {
     const messages: UIMessage[] = [
       {
         id: "user",
@@ -1152,11 +1688,10 @@ describe("ThreadMessages", () => {
 
     render(<ThreadMessages messages={messages} isStreaming={false} />);
 
-    const activities = screen.getAllByRole("button", { name: /worked/i });
     const answer = screen.getByText("知道，IEM Cologne Major 2026 今天开打了。");
-    expect(activities).toHaveLength(2);
-    expect(activities[0].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(answer.compareDocumentPosition(activities[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const activities = screen.getAllByRole("button", { name: /worked/i });
+    expect(activities).toHaveLength(1);
+    expect(sideActions(answer.closest<HTMLElement>("[data-thread-display-unit]")!)).toContainElement(activities[0]);
   });
 
   it("preserves a completed prior turn's order while the next turn is streaming", () => {
@@ -1331,10 +1866,14 @@ describe("ThreadMessages", () => {
       },
     ];
 
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
+    render(
+      <ThreadMessages messages={messages} isStreaming={false} />,
+    );
 
-    expect(screen.getByText("Worked for 15s")).toBeInTheDocument();
-    expect(screen.queryByText("Worked for 0s")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Worked for 15s" }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Worked for 0s" }))
+      .not.toBeInTheDocument();
   });
 
   it("keeps answer slices on either side of activity in generation order", () => {
@@ -1386,8 +1925,7 @@ describe("ThreadMessages", () => {
       />,
     );
 
-    expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "Fork" })).toHaveLength(1);
+    expect(assistantActionCounts(document)).toEqual({ copy: 2, fork: 1 });
     expect(screen.getByText("starting…").closest("[data-testid='activity-model-message']")).toBeNull();
     expect(screen.getByText("final reply").closest("[data-testid='activity-model-message']")).toBeNull();
   });
@@ -1443,7 +1981,15 @@ describe("ThreadMessages", () => {
     });
 
     render(<ThreadMessages messages={messages} isStreaming={false} />);
-    expect(screen.getByText("result.csv")).toBeInTheDocument();
+    const information = screen.getByRole("button", { name: "result.csv" });
+    const download = screen.getByRole("link", { name: "Download result.csv" });
+    expect(information).toBeVisible();
+    expect(download).toHaveAttribute("href", "/api/media/result.csv");
+    expect(download).toHaveAttribute("download", "result.csv");
+    expect(download.closest("[data-testid='activity-model-message'], [data-testid='agent-activity-content']")).toBeNull();
+    const ownerRow = information.closest<HTMLElement>("[data-thread-display-unit]")!;
+    expect(ownerRow).toContainElement(download);
+    expect(within(sideActions(ownerRow)).getByRole("button", { name: "Worked" })).toBeInTheDocument();
   });
 
   it("hides current turn actions until turn_end", () => {
@@ -1481,13 +2027,21 @@ describe("ThreadMessages", () => {
       <ThreadMessages {...props} isStreaming activeTurnId={activeTurnId} />,
     );
 
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Copy"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Fork"]')).toHaveLength(1);
+    const firstAnswer = screen.getByText("first answer slice")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    const finalAnswer = screen.getByText("second answer slice")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    expect(firstAnswer.querySelector("[data-message-side-actions]"))
+      .not.toBeInTheDocument();
+    expect(finalAnswer.querySelector("[data-message-side-actions]"))
+      .not.toBeInTheDocument();
+    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
 
     rerender(<ThreadMessages {...props} isStreaming={false} activeTurnId={null} />);
 
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Copy"]')).toHaveLength(3);
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Fork"]')).toHaveLength(2);
+    expect(firstAnswer.querySelector("[data-message-side-actions]"))
+      .toBeInTheDocument();
+    expect(assistantActionCounts(container)).toEqual({ copy: 3, fork: 2 });
   });
 
   it("keeps active turn actions hidden across guidance and failed user rows", () => {
@@ -1516,8 +2070,7 @@ describe("ThreadMessages", () => {
       />,
     );
 
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Copy"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Fork"]')).toHaveLength(1);
+    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
   });
 
   it("only hides the active assistant-only automation turn", () => {
@@ -1539,8 +2092,7 @@ describe("ThreadMessages", () => {
       />,
     );
 
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Copy"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Fork"]')).toHaveLength(0);
+    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 0 });
   });
 
   it("falls back to the latest user boundary for untagged active slices", () => {
@@ -1556,10 +2108,7 @@ describe("ThreadMessages", () => {
       />,
     );
 
-    expect(container.querySelector('[data-assistant-footer] [aria-label="Copy"]'))
-      .not.toBeInTheDocument();
-    expect(container.querySelector('[data-assistant-footer] [aria-label="Fork"]'))
-      .not.toBeInTheDocument();
+    expect(assistantActionCounts(container)).toEqual({ copy: 0, fork: 0 });
   });
 
   it("falls back to the latest user boundary while the active turn id is pending", () => {
@@ -1577,10 +2126,7 @@ describe("ThreadMessages", () => {
       />,
     );
 
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Copy"]'))
-      .toHaveLength(1);
-    expect(container.querySelectorAll('[data-assistant-footer] [aria-label="Fork"]'))
-      .toHaveLength(1);
+    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
   });
 
   it("projects adjacent assistant text slices into one answer", () => {
@@ -1588,8 +2134,10 @@ describe("ThreadMessages", () => {
       { id: "a1", role: "assistant", content: "part one", createdAt: 1 },
       { id: "a2", role: "assistant", content: "part two", createdAt: 2 },
     ];
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
-    expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(1);
+    const { container } = render(
+      <ThreadMessages messages={messages} isStreaming={false} />,
+    );
+    expect(assistantActionCounts(container).copy).toBe(1);
     expect(screen.getByText("part one")).toBeInTheDocument();
     expect(screen.getByText("part two")).toBeInTheDocument();
   });
@@ -1618,7 +2166,9 @@ describe("ThreadMessages", () => {
       />,
     );
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Fork" }).at(-1)!);
+    const answerRow = screen.getByText("answer two")
+      .closest<HTMLElement>("[data-thread-display-unit]")!;
+    fireEvent.click(within(sideActions(answerRow)).getByRole("button", { name: "New chat from here" }));
     expect(onForkFromMessage).toHaveBeenCalledWith(2);
   });
 
@@ -1676,6 +2226,34 @@ describe("ThreadMessages", () => {
       ["a1", false],
       ["a2", true],
       ["a3", true],
+    ]);
+  });
+
+  it("keeps compaction notices out of assistant fork selection", () => {
+    const units = buildDisplayUnits([
+      { id: "u1", role: "user", content: "one", createdAt: 1 },
+      { id: "a1", role: "assistant", content: "answer", createdAt: 2 },
+      {
+        id: "compaction-1",
+        role: "assistant",
+        content: "",
+        kind: "compaction",
+        createdAt: 3,
+        compaction: {
+          id: "compact-1",
+          phase: "succeeded",
+        },
+      },
+    ]);
+
+    const flags = assistantForkFlags(units);
+    expect(units.map((unit, index) => [
+      unit.type === "message" ? unit.message.id : "activity",
+      flags[index],
+    ])).toEqual([
+      ["u1", true],
+      ["a1", true],
+      ["compaction-1", false],
     ]);
   });
 });

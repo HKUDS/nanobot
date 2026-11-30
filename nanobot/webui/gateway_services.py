@@ -1,15 +1,19 @@
-"""Composition helpers for the embedded WebUI gateway."""
-
 from __future__ import annotations
 
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from loguru import logger as default_logger
 
+from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
+from nanobot.bus.events import InboundMessage
+from nanobot.channels.websocket.attachment_http import AttachmentHTTP
+from nanobot.channels.websocket.attachment_store import AttachmentStore
 from nanobot.config.loader import get_config_path
+from nanobot.config.paths import get_media_dir
+from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.gateway_endpoint import WebUIGatewayEndpoint
 from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.ingress_policy import DEFAULT_WEBUI_INGRESS_POLICY, WebUIIngressPolicy
@@ -22,11 +26,15 @@ from nanobot.webui.workspaces import WebUIWorkspaceController
 from nanobot.webui.ws_http import GatewayHTTPHandler
 
 if TYPE_CHECKING:
+    from nanobot.agent.subagent import SubagentManager
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
+
+
+EnqueueIfIdle = Callable[[InboundMessage, Callable[[], Awaitable[bool]]], Awaitable[bool]]
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,7 @@ class GatewayServices:
     settings: WebUISettingsServices
     tokens: GatewayTokenStore
     media: WebUIMediaGateway
+    uploads: AttachmentHTTP
     ingress: WebUIIngressPolicy
     transcripts: WebUITranscriptRecorder
     workspaces: WebUIWorkspaceController
@@ -48,6 +57,7 @@ class GatewayServices:
     local_trigger_store: LocalTriggerStore | None
     cron_pending_job_ids: Callable[[str], set[str]] | None
     local_trigger_pending_ids: Callable[[str], set[str]] | None
+    enqueue_if_idle: EnqueueIfIdle | None = None
 
 
 def build_gateway_services(
@@ -70,10 +80,14 @@ def build_gateway_services(
     local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
     channel_feature_action: Callable[..., Any] | None = None,
     channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
-    mcp_runtime_status: Callable[[], Mapping[str, str]] | None = None,
+    mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+    image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
     skill_state_action: Callable[[set[str]], None] | None = None,
     recovery_action: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
+    subagent_manager: SubagentManager | None = None,
+    discard_session: Callable[[str], Awaitable[None]] | None = None,
+    enqueue_if_idle: EnqueueIfIdle | None = None,
     logger: Any = default_logger,
 ) -> GatewayServices:
     settings = WebUISettingsServices.create(
@@ -98,9 +112,11 @@ def build_gateway_services(
     media = WebUIMediaGateway(
         workspace_path=workspace_path,
         logger=logger,
-        attachment_limits=ingress.attachments,
     )
-    transcripts = WebUITranscriptRecorder(log=logger)
+    uploads = AttachmentHTTP(AttachmentStore(
+        get_media_dir("websocket"), limits=ingress.attachments,
+    ))
+    transcripts = WebUITranscriptRecorder(session_manager, log=logger)
     workspaces = WebUIWorkspaceController(
         session_manager=session_manager,
         default_workspace=workspace_path,
@@ -112,7 +128,7 @@ def build_gateway_services(
         workspaces=workspaces,
         logger=logger,
     )
-    session_projection = WebUISessionProjection(session_manager, log=logger)
+    session_projection = WebUISessionProjection(session_manager, subagent_manager=subagent_manager, log=logger)
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -128,16 +144,25 @@ def build_gateway_services(
         settings=settings,
         skills_workspace_path=workspace_path,
         disabled_skills=disabled_skills,
-        cron_service=cron_service,
-        local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        automation_routes=WebUIAutomationRoutes(
+            session_manager=session_manager,
+            workspaces=workspaces,
+            cron_service=cron_service,
+            local_trigger_store=local_trigger_store,
+            cron_pending_job_ids=cron_pending_job_ids,
+            local_trigger_pending_ids=local_trigger_pending_ids,
+            channel_runtime_status=channel_runtime_status,
+            log=logger,
+        ),
         channel_feature_action=channel_feature_action,
         channel_runtime_status=channel_runtime_status,
-        mcp_runtime_status=mcp_runtime_status,
+        mcp_runtime_snapshot=mcp_runtime_snapshot,
         mcp_reload=mcp_reload,
+        image_generation_reload=image_generation_reload,
         skill_state_action=skill_state_action,
         recovery_action=recovery_action,
+        subagent_manager=subagent_manager,
+        discard_session=discard_session,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)
@@ -147,6 +172,7 @@ def build_gateway_services(
         settings=settings,
         tokens=tokens,
         media=media,
+        uploads=uploads,
         ingress=ingress,
         transcripts=transcripts,
         workspaces=workspaces,
@@ -157,4 +183,5 @@ def build_gateway_services(
         local_trigger_store=local_trigger_store,
         cron_pending_job_ids=cron_pending_job_ids,
         local_trigger_pending_ids=local_trigger_pending_ids,
+        enqueue_if_idle=enqueue_if_idle,
     )

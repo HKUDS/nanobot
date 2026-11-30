@@ -1,9 +1,6 @@
 # pyright: reportMissingTypeStubs=false
-"""WeCom (Enterprise WeChat) channel implementation using wecom_aibot_sdk."""
 
 import asyncio
-import base64
-import hashlib
 import importlib.util
 import os
 import re
@@ -14,24 +11,31 @@ from typing import Any, cast
 
 from pydantic import Field
 
+from nanobot.bus.delivery import ChannelNotReadyError
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.config.paths import get_media_dir
-from nanobot.config.schema import Base
+from nanobot.config_base import Base
+from nanobot.events import ContextCompactionEvent
 
 WECOM_AVAILABLE = importlib.util.find_spec("wecom_aibot_sdk") is not None
+WECOM_WEBSOCKET_HOST = "openws.work.weixin.qq.com"
 
-# Upload safety limits (matching QQ channel defaults)
-WECOM_UPLOAD_MAX_BYTES = 1024 * 1024 * 200  # 200MB
+WECOM_DOWNLOAD_MAX_BYTES = 1024 * 1024 * 200
 
-# Replace unsafe characters with "_", keep Chinese and common safe punctuation.
 _SAFE_NAME_RE = re.compile(r"[^\w.\-()\[\]（）【】\u4e00-\u9fff]+", re.UNICODE)
 
 
+def _bypass_system_proxy(host: str) -> None:
+    for key in ("NO_PROXY", "no_proxy"):
+        entries = [entry.strip() for entry in os.environ.get(key, "").split(",") if entry.strip()]
+        if host not in entries:
+            os.environ[key] = ",".join([*entries, host])
+
+
 def _sanitize_filename(name: str, fallback: str = "unnamed") -> str:
-    """Sanitize filename to avoid traversal and problematic chars."""
     def _clean(value: str) -> str:
         value = (value or "").strip()
         value = Path(value).name
@@ -39,22 +43,6 @@ def _sanitize_filename(name: str, fallback: str = "unnamed") -> str:
 
     return _clean(name) or _clean(fallback) or "unnamed"
 
-
-_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
-_VIDEO_EXTS = {".mp4", ".avi", ".mov"}
-_AUDIO_EXTS = {".amr", ".mp3", ".wav", ".ogg"}
-
-
-def _guess_wecom_media_type(filename: str) -> str:
-    """Classify file extension as WeCom media_type string."""
-    ext = Path(filename).suffix.lower()
-    if ext in _IMAGE_EXTS:
-        return "image"
-    if ext in _VIDEO_EXTS:
-        return "video"
-    if ext in _AUDIO_EXTS:
-        return "voice"
-    return "file"
 
 class WecomConfig(Base):
     """WeCom (Enterprise WeChat) AI Bot channel configuration."""
@@ -66,7 +54,6 @@ class WecomConfig(Base):
     welcome_message: str = ""
 
 
-# Message type display mapping
 MSG_TYPE_MAP = {
     "image": "[image]",
     "voice": "[voice]",
@@ -99,9 +86,7 @@ class WecomChannel(BaseChannel):
         self.config: WecomConfig = config
         self._client: Any = None
         self._processed_message_ids: OrderedDict[str, None] = OrderedDict()
-        self._loop: asyncio.AbstractEventLoop | None = None
         self._generate_req_id: Callable[[str], str] | None = None
-        # Store frame headers for each chat to enable replies
         self._chat_frames: dict[str, Any] = {}
 
     async def start(self) -> None:
@@ -114,23 +99,24 @@ class WecomChannel(BaseChannel):
             self.logger.error("bot_id and secret not configured")
             return
 
+        # websockets 15+ automatically uses the system proxy. The current WeCom SDK
+        # doesn't expose its proxy argument and expects this endpoint to connect directly.
+        _bypass_system_proxy(WECOM_WEBSOCKET_HOST)
+
         from wecom_aibot_sdk import WSClient, generate_req_id
 
         self._running = True
-        self._loop = asyncio.get_running_loop()
         self._generate_req_id = generate_req_id
 
-        # Create WebSocket client
         ws_client = cast(Any, WSClient)
         self._client = ws_client({
             "bot_id": self.config.bot_id,
             "secret": self.config.secret,
             "reconnect_interval": 1000,
-            "max_reconnect_attempts": -1,  # Infinite reconnect
+            "max_reconnect_attempts": -1,
             "heartbeat_interval": 30000,
         })
 
-        # Register event handlers
         self._client.on("connected", self._on_connected)
         self._client.on("authenticated", self._on_authenticated)
         self._client.on("disconnected", self._on_disconnected)
@@ -145,10 +131,8 @@ class WecomChannel(BaseChannel):
         self.logger.info("bot starting with WebSocket long connection")
         self.logger.info("No public IP required - using WebSocket to receive events")
 
-        # Connect
         await self._client.connect_async()
 
-        # Keep running until stopped
         while self._running:
             await asyncio.sleep(1)
 
@@ -160,46 +144,35 @@ class WecomChannel(BaseChannel):
         self.logger.info("bot stopped")
 
     async def _on_connected(self, frame: Any) -> None:
-        """Handle WebSocket connected event."""
         self.logger.info("WebSocket connected")
 
     async def _on_authenticated(self, frame: Any) -> None:
-        """Handle authentication success event."""
         self.logger.info("authenticated successfully")
 
     async def _on_disconnected(self, frame: Any) -> None:
-        """Handle WebSocket disconnected event."""
         reason = frame.body if hasattr(frame, 'body') else str(frame)
         self.logger.warning("WebSocket disconnected: {}", reason)
 
     async def _on_error(self, frame: Any) -> None:
-        """Handle error event."""
         self.logger.error("error: {}", frame)
 
     async def _on_text_message(self, frame: Any) -> None:
-        """Handle text message."""
         await self._process_message(frame, "text")
 
     async def _on_image_message(self, frame: Any) -> None:
-        """Handle image message."""
         await self._process_message(frame, "image")
 
     async def _on_voice_message(self, frame: Any) -> None:
-        """Handle voice message."""
         await self._process_message(frame, "voice")
 
     async def _on_file_message(self, frame: Any) -> None:
-        """Handle file message."""
         await self._process_message(frame, "file")
 
     async def _on_mixed_message(self, frame: Any) -> None:
-        """Handle mixed content message."""
         await self._process_message(frame, "mixed")
 
     async def _on_enter_chat(self, frame: Any) -> None:
-        """Handle enter_chat event (user opens chat with bot)."""
         try:
-            # Extract body from WsFrame dataclass or dict
             if hasattr(frame, "body"):
                 body: Any = frame.body or {}
             elif isinstance(frame, dict):
@@ -223,9 +196,7 @@ class WecomChannel(BaseChannel):
             self.logger.exception("Error handling enter_chat")
 
     async def _process_message(self, frame: Any, msg_type: str) -> None:
-        """Process incoming message and forward to bus."""
         try:
-            # Extract body from WsFrame dataclass or dict
             if hasattr(frame, "body"):
                 body: Any = frame.body or {}
             elif isinstance(frame, dict):
@@ -234,18 +205,15 @@ class WecomChannel(BaseChannel):
             else:
                 body = {}
 
-            # Ensure body is a dict
             if not isinstance(body, dict):
                 self.logger.warning("Invalid body type: {}", type(cast(object, body)))
                 return
             body = cast(dict[str, Any], body)
 
-            # Extract message info
             msg_id = cast(str, body.get("msgid", ""))
             if not msg_id:
                 msg_id = f"{body.get('chatid', '')}_{body.get('sendertime', '')}"
 
-            # Extract sender info from "from" field (SDK format)
             from_info = body.get("from", {})
             sender_id = (
                 cast(str, cast(dict[str, Any], from_info).get("userid", "unknown"))
@@ -255,12 +223,10 @@ class WecomChannel(BaseChannel):
             if not self.is_allowed(sender_id):
                 return
 
-            # Deduplication check
             if msg_id in self._processed_message_ids:
                 return
             self._processed_message_ids[msg_id] = None
 
-            # Trim cache
             while len(self._processed_message_ids) > 1000:
                 self._processed_message_ids.popitem(last=False)
 
@@ -321,7 +287,6 @@ class WecomChannel(BaseChannel):
                     content_parts.append(f"[file: {file_name or 'unknown'}: download failed]")
 
             elif msg_type == "mixed":
-                # Mixed content contains multiple message items
                 mixed_info = cast(dict[str, Any], body.get("mixed", {}))
                 msg_items = cast(list[Any], mixed_info.get("msg_item", []))
                 for raw_item in msg_items:
@@ -353,10 +318,8 @@ class WecomChannel(BaseChannel):
             if not content:
                 return
 
-            # Store frame for this chat to enable replies
             self._chat_frames[chat_id] = frame
 
-            # Forward to message bus
             await self._handle_message(
                 sender_id=sender_id,
                 chat_id=chat_id,
@@ -379,12 +342,6 @@ class WecomChannel(BaseChannel):
         media_type: str,
         filename: str | None = None,
     ) -> str | None:
-        """
-        Download and decrypt media from WeCom.
-
-        Returns:
-            file_path or None if download failed
-        """
         try:
             data, fname = await self._client.download_file(file_url, aes_key)
 
@@ -392,11 +349,11 @@ class WecomChannel(BaseChannel):
                 self.logger.warning("Failed to download media")
                 return None
 
-            if len(data) > WECOM_UPLOAD_MAX_BYTES:
+            if len(data) > WECOM_DOWNLOAD_MAX_BYTES:
                 self.logger.warning(
                     "inbound media too large: {} bytes (max {})",
                     len(data),
-                    WECOM_UPLOAD_MAX_BYTES,
+                    WECOM_DOWNLOAD_MAX_BYTES,
                 )
                 return None
 
@@ -413,142 +370,48 @@ class WecomChannel(BaseChannel):
             self.logger.exception("Error downloading media")
             return None
 
-    async def _upload_media_ws(
-        self,
-        client: Any,
-        file_path: str,
-    ) -> tuple[str, str] | tuple[None, None]:
-        """Upload a local file to WeCom via WebSocket 3-step protocol (base64).
-
-        Uses the WeCom WebSocket upload commands directly via
-        ``client._ws_manager.send_reply()``:
-
-          ``aibot_upload_media_init``   → upload_id
-          ``aibot_upload_media_chunk`` × N  (≤512 KB raw per chunk, base64)
-          ``aibot_upload_media_finish`` → media_id
-
-        Returns (media_id, media_type) on success, (None, None) on failure.
-        """
-        from wecom_aibot_sdk.utils import generate_req_id as _gen_req_id
-
-        try:
-            fname = os.path.basename(file_path)
-            media_type = _guess_wecom_media_type(fname)
-
-            # Read file size and data in a thread to avoid blocking the event loop
-            def _read_file() -> tuple[int, bytes]:
-                file_size = os.path.getsize(file_path)
-                if file_size > WECOM_UPLOAD_MAX_BYTES:
-                    raise ValueError(
-                        f"File too large: {file_size} bytes (max {WECOM_UPLOAD_MAX_BYTES})"
-                    )
-                with open(file_path, "rb") as f:
-                    return file_size, f.read()
-
-            file_size, data = await asyncio.to_thread(_read_file)
-            # MD5 is used for file integrity only, not cryptographic security
-            md5_hash = hashlib.md5(data).hexdigest()
-
-            chunk_size = 512 * 1024  # 512 KB raw (before base64)
-            mv = memoryview(data)
-            chunk_list = [bytes(mv[i : i + chunk_size]) for i in range(0, file_size, chunk_size)]
-            n_chunks = len(chunk_list)
-            del mv, data
-
-            # Step 1: init
-            req_id = _gen_req_id("upload_init")
-            resp = await client._ws_manager.send_reply(req_id, {
-                "type": media_type,
-                "filename": fname,
-                "total_size": file_size,
-                "total_chunks": n_chunks,
-                "md5": md5_hash,
-            }, "aibot_upload_media_init")
-            if resp.errcode != 0:
-                self.logger.warning("upload init failed ({}): {}", resp.errcode, resp.errmsg)
-                return None, None
-            upload_id = resp.body.get("upload_id") if resp.body else None
-            if not upload_id:
-                self.logger.warning("upload init: no upload_id in response")
-                return None, None
-
-            # Step 2: send chunks
-            for i, chunk in enumerate(chunk_list):
-                req_id = _gen_req_id("upload_chunk")
-                resp = await client._ws_manager.send_reply(req_id, {
-                    "upload_id": upload_id,
-                    "chunk_index": i,
-                    "base64_data": base64.b64encode(chunk).decode(),
-                }, "aibot_upload_media_chunk")
-                if resp.errcode != 0:
-                    self.logger.warning("upload chunk {} failed ({}): {}", i, resp.errcode, resp.errmsg)
-                    return None, None
-
-            # Step 3: finish
-            req_id = _gen_req_id("upload_finish")
-            resp = await client._ws_manager.send_reply(req_id, {
-                "upload_id": upload_id,
-            }, "aibot_upload_media_finish")
-            if resp.errcode != 0:
-                self.logger.warning("upload finish failed ({}): {}", resp.errcode, resp.errmsg)
-                return None, None
-
-            media_id = resp.body.get("media_id") if resp.body else None
-            if not media_id:
-                self.logger.warning("upload finish: no media_id in response body={}", resp.body)
-                return None, None
-
-            suffix = "..." if len(media_id) > 16 else ""
-            self.logger.debug("uploaded {} ({}) → media_id={}", fname, media_type, media_id[:16] + suffix)
-            return media_id, media_type
-
-        except ValueError as e:
-            self.logger.warning("upload skipped for {}: {}", file_path, e)
-            return None, None
-        except Exception:
-            self.logger.exception("_upload_media_ws error for {}", file_path)
-            return None, None
-
     async def send(self, msg: OutboundMessage) -> None:
         """Send a message through WeCom."""
+        if isinstance(msg.event, ContextCompactionEvent) and not (
+            msg.event.notify or self.show_compaction_notices
+        ):
+            return
         if not self._client:
-            raise RuntimeError("WeCom client not initialized")
+            raise ChannelNotReadyError("WeCom client not initialized")
 
         try:
             content = (msg.content or "").strip()
             is_progress = isinstance(msg.event, ProgressEvent)
 
-            # Get the stored frame for this chat
             frame = self._chat_frames.get(msg.chat_id)
 
-            # Send media files via WebSocket upload
             for file_path in msg.media or []:
                 if not os.path.isfile(file_path):
                     self.logger.warning("media file not found: {}", file_path)
                     continue
-                media_id, media_type = await self._upload_media_ws(self._client, file_path)
-                if media_id:
-                    if frame:
-                        await self._client.reply(frame, {
-                            "msgtype": media_type,
-                            media_type: {"media_id": media_id},
-                        })
-                    else:
-                        await self._client.send_message(msg.chat_id, {
-                            "msgtype": media_type,
-                            media_type: {"media_id": media_id},
-                        })
-                    self.logger.debug("sent {} → {}", media_type, msg.chat_id)
-                else:
+                try:
+                    upload = await self._client.upload_media(file_path)
+                except Exception:
+                    self.logger.exception("media upload failed for {}", file_path)
                     content += f"\n[file upload failed: {os.path.basename(file_path)}]"
+                    continue
+
+                media_type = upload.media_type
+                media_body = {
+                    "msgtype": media_type,
+                    media_type: {"media_id": upload.media_id},
+                }
+                if frame:
+                    await self._client.reply(frame, media_body)
+                else:
+                    await self._client.send_message(msg.chat_id, media_body)
+                self.logger.debug("sent {} → {}", media_type, msg.chat_id)
 
             if not content:
                 return
 
             if frame:
-                # Both progress and final messages must use reply_stream (cmd="aibot_respond_msg").
-                # The plain reply() uses cmd="reply" which does not support "text" msgtype
-                # and causes errcode=40008 from WeCom API.
+                # Keep progress and final updates on the SDK's serialized streaming reply path.
                 generate_req_id = self._generate_req_id
                 if generate_req_id is None:
                     raise RuntimeError("WeCom request-id generator is not initialized")

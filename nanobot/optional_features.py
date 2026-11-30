@@ -1,4 +1,3 @@
-"""Optional nanobot feature discovery and enablement."""
 from __future__ import annotations
 
 import json
@@ -6,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
@@ -50,7 +50,7 @@ class InstallResult:
 
 _INSTALL_TIMEOUT_SECONDS = 300
 _LOG_OUTPUT_LIMIT = 4000
-_HIDDEN_OPTIONAL_FEATURES = {"documents", "pdf"}
+_HIDDEN_OPTIONAL_FEATURES = {"api", "documents", "pdf"}
 _BUNDLED_FEATURE_ALIASES = {"documents", "pdf"}
 
 
@@ -223,10 +223,24 @@ def install_extra(
     *,
     runner: Any = run_install_command,
 ) -> InstallResult:
+    install_args, label = install_args_for_extra(extra, deps)
+    return install_packages(install_args, label, runner=runner, log_name=extra)
+
+
+def install_packages(
+    install_args: list[str],
+    label: str,
+    *,
+    upgrade: bool = False,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = run_install_command,
+    log_name: str | None = None,
+) -> InstallResult:
+    """Install into the running interpreter, bootstrapping pip only when needed."""
     import importlib
 
-    install_args, label = install_args_for_extra(extra, deps)
-    pip_cmd = [sys.executable, "-m", "pip", "install", *install_args]
+    pip_options = ["--upgrade", "--upgrade-strategy", "only-if-needed"] if upgrade else []
+    extra = log_name or label
+    pip_cmd = [sys.executable, "-m", "pip", "install", *pip_options, *install_args]
     if not install_args:
         logger.info("Optional feature '{}' has no installable dependencies for this platform", extra)
         return InstallResult(True, label, pip_cmd)
@@ -242,7 +256,9 @@ def install_extra(
     failed_proc = proc
     if missing_pip(proc):
         if shutil.which("uv"):
-            uv_cmd = ["uv", "pip", "install", "--python", sys.executable, *install_args]
+            uv_options = ["--upgrade-package", "nanobot-ai"] if upgrade else []
+            uv_args = ["--reinstall" if arg == "--force-reinstall" else arg for arg in install_args]
+            uv_cmd = ["uv", "pip", "install", "--python", sys.executable, *uv_options, *uv_args]
             uv_env = os.environ.copy()
             if index_url := os.environ.get("PIP_INDEX_URL", "").strip():
                 uv_env["UV_INDEX_URL"] = index_url
@@ -451,6 +467,7 @@ def optional_features_payload(
             ),
             "type": "channel" if is_channel else "feature",
             "installed": installed,
+            "requires_dependencies": has_dependencies,
             "install_supported": has_dependencies or is_channel,
             "requires_restart": _feature_requires_restart(name, is_channel=is_channel),
         }
@@ -639,6 +656,99 @@ def _combined_channel_runtime_state(
     return "stopped"
 
 
+def _install_feature_dependencies(
+    name: str,
+    dependencies: list[str] | None,
+    *,
+    allow_install: bool,
+    runner: Any,
+) -> bool:
+    if not dependencies or extra_installed(name, dependencies):
+        return False
+    if not allow_install:
+        raise OptionalFeatureError(
+            "Installing optional features from a remote WebUI is disabled. "
+            "Run this action from localhost or set tools.webuiAllowRemotePackageInstall to true.",
+            status=403,
+        )
+    result = install_extra(
+        name,
+        dependencies,
+        runner=runner,
+    )
+    if not result.ok:
+        failed = command_text(result.failed_cmd or result.pip_cmd)
+        detail = f": {result.output}" if result.output else ""
+        raise OptionalFeatureError(f"Failed: {failed}{detail}", status=500)
+    return True
+
+
+def install_optional_feature_support(
+    name: str,
+    *,
+    config_path: Path | None = None,
+    allow_install: bool = True,
+    runner: Any = run_install_command,
+) -> dict[str, Any]:
+    """Install channel dependencies without enabling or changing configuration."""
+    from nanobot.channels.registry import discover_plugins
+    from nanobot.config.loader import get_config_path, load_config
+
+    config_path = config_path or get_config_path()
+    extras = optional_dependency_groups()
+    channel_plugins = discover_plugins()
+    known = set(channel_plugins) | set(extras)
+    if name not in known:
+        available = ", ".join(sorted(known))
+        raise OptionalFeatureError(f"Unknown feature: {name}. Available: {available}", status=404)
+
+    channel_plugin = channel_plugins.get(name)
+    if channel_plugin is None:
+        raise OptionalFeatureError(
+            "Install-only actions are supported for channel features only.",
+            status=400,
+        )
+    dependencies = _feature_dependencies(name, channel_plugin, extras)
+    installed_now = _install_feature_dependencies(
+        name,
+        dependencies,
+        allow_install=allow_install,
+        runner=runner,
+    )
+    if dependencies and not extra_installed(name, dependencies):
+        raise OptionalFeatureError(
+            f"Installed support for channel '{name}', but its dependencies are still unavailable.",
+            status=500,
+        )
+
+    payload = optional_features_payload(config=load_config(config_path))
+    feature = next(
+        (item for item in payload["features"] if item.get("name") == name),
+        None,
+    )
+    if feature is None or not feature.get("installed"):
+        raise OptionalFeatureError(
+            f"Channel '{name}' dependencies are still unavailable after installation.",
+            status=500,
+        )
+    message = (
+        f"Installed support for channel '{name}'"
+        if installed_now
+        else f"Support for channel '{name}' is already installed"
+    )
+    payload["last_action"] = {
+        "ok": True,
+        "message": message,
+        "enabled": bool(feature.get("enabled")),
+        "installed": True,
+    }
+    # A dependency can replace a module that is already imported by the
+    # gateway (for example neonize during WhatsApp setup).  Keep the gateway
+    # running, but require a restart before the channel can use the new code.
+    payload["requires_restart"] = installed_now
+    return payload
+
+
 def enable_optional_feature(
     name: str,
     *,
@@ -671,22 +781,12 @@ def enable_optional_feature(
 
     channel_plugin = channel_plugins.get(name)
     dependencies = _feature_dependencies(name, channel_plugin, extras)
-    if dependencies and not extra_installed(name, dependencies):
-        if not allow_install:
-            raise OptionalFeatureError(
-                "Installing optional features from a remote WebUI is disabled. "
-                "Run this action from localhost or set tools.webuiAllowRemotePackageInstall to true.",
-                status=403,
-            )
-        result = install_extra(
-            name,
-            dependencies,
-            runner=runner,
-        )
-        if not result.ok:
-            failed = command_text(result.failed_cmd or result.pip_cmd)
-            detail = f": {result.output}" if result.output else ""
-            raise OptionalFeatureError(f"Failed: {failed}{detail}", status=500)
+    _install_feature_dependencies(
+        name,
+        dependencies,
+        allow_install=allow_install,
+        runner=runner,
+    )
 
     channel_cls: Any | None = None
     target_instance_id: str | None = None
@@ -763,7 +863,6 @@ def ensure_enabled_channel_dependencies(
 
 
 def _feature_requires_restart(name: str, *, is_channel: bool) -> bool:
-    """Return whether an installed feature needs the running engine rebuilt."""
     if is_channel:
         return True
     # These libraries are imported lazily or used by a newly spawned service.

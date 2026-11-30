@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
-import tomllib
+from contextlib import nullcontext
 from pathlib import Path
+
+import pytest
 
 from nanobot.webui.build import (
     ensure_webui_bundle,
@@ -76,11 +78,17 @@ def test_inspect_webui_bundle_detects_channel_owned_ui_source(tmp_path: Path) ->
     assert status.newest_source == channel_ui
 
 
-def test_channel_owned_ui_sources_are_included_in_distributions() -> None:
-    project_root = Path(__file__).resolve().parents[2]
-    pyproject = tomllib.loads((project_root / "pyproject.toml").read_text(encoding="utf-8"))
-
-    assert "nanobot/channels/*/webui/**/*" in pyproject["tool"]["hatch"]["build"]["include"]
+@pytest.mark.parametrize("asset", ["packages/client-events/notifications.ts", "nanobot/command/locales/core.json"])
+def test_shared_client_assets_make_existing_bundle_stale(tmp_path: Path, asset: str) -> None:
+    source = tmp_path / "webui"
+    dist = tmp_path / "nanobot/web/dist"
+    shared = tmp_path / asset
+    _touch(source / "package.json", mtime_ns=10)
+    _touch(dist / "index.html", mtime_ns=20)
+    _touch(shared, mtime_ns=30)
+    status = inspect_webui_bundle(source_dir=source, dist_dir=dist)
+    assert status.needs_build
+    assert status.newest_source == shared
 
 
 def test_inspect_webui_bundle_accepts_fresh_dist(tmp_path: Path) -> None:
@@ -96,7 +104,8 @@ def test_inspect_webui_bundle_accepts_fresh_dist(tmp_path: Path) -> None:
     assert status.reason == "fresh"
 
 
-def test_ensure_webui_bundle_auto_builds_stale_dist(tmp_path: Path) -> None:
+def test_ensure_webui_bundle_auto_builds_stale_dist(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("nanobot.webui.build.bun_environment", lambda _: nullcontext({"PATH": "bun"}))
     source = tmp_path / "webui"
     dist = tmp_path / "nanobot" / "web" / "dist"
     _touch(source / "package.json", mtime_ns=10)
@@ -104,11 +113,13 @@ def test_ensure_webui_bundle_auto_builds_stale_dist(tmp_path: Path) -> None:
     _touch(dist / "index.html", mtime_ns=20)
     commands: list[tuple[str, ...]] = []
 
-    def fake_run(command, *, cwd: Path, check: bool) -> None:
+    def fake_run(command, *, cwd: Path, check: bool, env: dict[str, str], timeout: int) -> None:
         commands.append(tuple(command))
         assert cwd == source
         assert check is True
-        if command == ["bun", "run", "build"]:
+        assert "PATH" in env
+        assert timeout == 900
+        if command == ["bun", "--bun", "run", "build"]:
             _touch(dist / "index.html", mtime_ns=40)
 
     status = ensure_webui_bundle(
@@ -120,7 +131,8 @@ def test_ensure_webui_bundle_auto_builds_stale_dist(tmp_path: Path) -> None:
     )
 
     assert status.stale is False
-    assert commands == [("bun", "install"), ("bun", "run", "build")]
+    assert commands == [("bun", "install", "--frozen-lockfile", "--force"),
+                        ("bun", "--bun", "run", "build")]
 
 
 def test_pick_webui_build_runner_returns_resolved_executable(monkeypatch) -> None:

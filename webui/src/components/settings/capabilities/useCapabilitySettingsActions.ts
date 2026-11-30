@@ -1,9 +1,9 @@
-import { useCallback, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TFunction } from "i18next";
 
 import {
   webSearchProviderAcceptsApiKey,
-  webSearchProviderRequiresApiKey,
+  webSearchDraftState,
 } from "@/components/settings/capabilities/WebSettings";
 import type { CapabilitySettingsState } from "@/components/settings/capabilities/useCapabilitySettingsState";
 import type {
@@ -18,7 +18,10 @@ import {
   updateWebSearchSettings,
 } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
-import type { SettingsPayload, WebSearchSettingsUpdate } from "@/lib/types";
+import type { ImageGenerationSettingsUpdate, SettingsPayload, WebSearchSettingsUpdate } from "@/lib/types";
+import { imageGenerationFormFromPayload } from "@/components/settings/capabilities/ImageGenerationSettings";
+import { transcriptionFormFromPayload } from "@/components/settings/capabilities/TranscriptionSettings";
+import { networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
 
 interface CapabilitySettingsActionsOptions {
   state: CapabilitySettingsState;
@@ -28,11 +31,7 @@ interface CapabilitySettingsActionsOptions {
   applyPayload: ApplySettingsPayload;
   maybeRestartHostEngine: MaybeRestartHostEngine;
   setPendingRestartSections: Dispatch<SetStateAction<PendingRestartSections>>;
-  setError: Dispatch<SetStateAction<string | null>>;
   installCapabilities: (names: string[]) => Promise<boolean>;
-  imageGenerationDirty: boolean;
-  transcriptionDirty: boolean;
-  networkSafetyDirty: boolean;
 }
 
 export function useCapabilitySettingsActions({
@@ -43,17 +42,11 @@ export function useCapabilitySettingsActions({
   applyPayload,
   maybeRestartHostEngine,
   setPendingRestartSections,
-  setError,
   installCapabilities,
-  imageGenerationDirty,
-  transcriptionDirty,
-  networkSafetyDirty,
 }: CapabilitySettingsActionsOptions) {
   const {
     imageGenerationForm,
-    imageGenerationSaving,
     networkSafetyForm,
-    networkSafetySaving,
     setImageGenerationSaving,
     setNetworkSafetySaving,
     setTranscriptionSaving,
@@ -62,89 +55,107 @@ export function useCapabilitySettingsActions({
     setWebSearchKeyVisible,
     setWebSearchSaving,
     transcriptionForm,
-    transcriptionSaving,
     webSearchForm,
     webSearchKeyEditing,
-    webSearchSaving,
   } = state;
+  const latestWebSearchForm = useRef(webSearchForm);
+  latestWebSearchForm.current = webSearchForm;
+  const setError = (section: "image" | "voice" | "web" | "safety", message?: string) =>
+    state.setCapabilityErrors((prev) => ({ ...prev, [section]: message }));
 
-  const saveImageGenerationSettings = async () => {
-    if (!settings || !imageGenerationDirty || imageGenerationSaving) return;
+  const persistImageSettings = async (values: ImageGenerationSettingsUpdate) => {
+    setError("image");
     setImageGenerationSaving(true);
     try {
-      const payload = await updateImageGenerationSettings(client, imageGenerationForm);
-      applyPayload(payload);
-      if (payload.requires_restart) {
+      const payload = await updateImageGenerationSettings(client, values);
+      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      state.setImageGenerationForm((current) => current === imageGenerationForm ? imageGenerationFormFromPayload(payload) : current);
+      if (!payload.restart_required_sections && payload.requires_restart) {
         setPendingRestartSections((prev) => ({ ...prev, image: true }));
       }
       await maybeRestartHostEngine(payload);
-      setError(null);
-    } catch (err) {
-      setError((err as Error).message);
+      setError("image");
     } finally {
       setImageGenerationSaving(false);
     }
   };
 
+  const saveImageRequestSettings = (values: Pick<ImageGenerationSettingsUpdate, "extraHeaders" | "extraBody">) =>
+    persistImageSettings({ ...imageGenerationForm, ...values });
+
+  const saveImageGenerationSettings = async () => {
+    if (!settings || !Number.isFinite(imageGenerationForm.maxImagesPerTurn)) return false;
+    if (imageGenerationForm.enabled && !settings.image_generation.providers.find(
+      (provider) => provider.name === imageGenerationForm.provider,
+    )?.configured) return false;
+    try {
+      await persistImageSettings(imageGenerationForm);
+      return true;
+    } catch (err) {
+      const message = (err as Error).message;
+      setError("image", message === "image generation provider is not configured"
+        ? t("settings.image.missingCredential") : message);
+      return false;
+    }
+  };
+
   const saveTranscriptionSettings = async () => {
-    if (!settings || !transcriptionDirty || transcriptionSaving) return;
+    if (!settings || !Number.isFinite(transcriptionForm.maxDurationSec) || !Number.isFinite(transcriptionForm.maxUploadMb)) return false;
+    setError("voice");
     setTranscriptionSaving(true);
     try {
       const payload = await updateTranscriptionSettings(client, transcriptionForm);
-      applyPayload(payload);
-      if (payload.requires_restart) {
+      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      state.setTranscriptionForm((current) => current === transcriptionForm ? transcriptionFormFromPayload(payload) : current);
+      if (!payload.restart_required_sections && payload.requires_restart) {
         setPendingRestartSections((prev) => ({ ...prev, browser: true }));
       }
       await maybeRestartHostEngine(payload);
-      setError(null);
+      setError("voice");
+      return true;
     } catch (err) {
-      setError((err as Error).message);
+      setError("voice", (err as Error).message);
+      return false;
     } finally {
       setTranscriptionSaving(false);
     }
   };
 
   const saveNetworkSafetySettings = async () => {
-    if (!settings || !networkSafetyDirty || networkSafetySaving) return;
+    if (!settings) return false;
+    setError("safety");
     setNetworkSafetySaving(true);
     try {
       const payload = await updateNetworkSafetySettings(client, networkSafetyForm);
-      applyPayload(payload);
-      if (payload.requires_restart) {
+      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      state.setNetworkSafetyForm((current) => current === networkSafetyForm ? networkSafetyFormFromPayload(payload) : current);
+      if (!payload.restart_required_sections && payload.requires_restart) {
         setPendingRestartSections((prev) => ({ ...prev, runtime: true }));
       }
       await maybeRestartHostEngine(payload);
-      setError(null);
+      setError("safety");
+      return true;
     } catch (err) {
-      setError((err as Error).message);
+      setError("safety", (err as Error).message);
+      return false;
     } finally {
       setNetworkSafetySaving(false);
     }
   };
 
   const saveWebSearch = async () => {
-    if (!settings || webSearchSaving) return;
+    if (!settings || !Number.isFinite(webSearchForm.maxResults ?? settings.web_search.max_results) ||
+      !Number.isFinite(webSearchForm.timeout ?? settings.web_search.timeout)) return false;
     const provider = settings.web_search.providers.find((item) => item.name === webSearchForm.provider);
-    if (!provider) return;
+    if (!provider) return false;
     const apiKey = webSearchForm.apiKey?.trim() ?? "";
     const baseUrl = webSearchForm.baseUrl?.trim() ?? "";
-    const hasExistingSecret =
-      webSearchProviderAcceptsApiKey(provider) &&
-      webSearchForm.provider === settings.web_search.provider &&
-      !!settings.web_search.api_key_hint;
+    if (webSearchDraftState(settings, webSearchForm).missingCredential) return false;
 
-    if (webSearchProviderRequiresApiKey(provider) && !apiKey && !hasExistingSecret) {
-      setError(t("settings.byok.webSearch.apiKeyRequired"));
-      return;
-    }
-    if (provider.credential === "base_url" && !baseUrl) {
-      setError(t("settings.byok.webSearch.baseUrlRequired"));
-      return;
-    }
-
+    setError("web");
     setWebSearchSaving(true);
     try {
-      if (provider.name === "olostep" && !(await installCapabilities(["olostep"]))) return;
+      if (provider.name === "olostep" && !(await installCapabilities(["olostep"]))) return false;
       const webFetchRestartRequired =
         (webSearchForm.useJinaReader ?? settings.web.fetch.use_jina_reader) !==
         settings.web.fetch.use_jina_reader;
@@ -162,12 +173,12 @@ export function useCapabilitySettingsActions({
       }
       if (provider.credential === "base_url") update.baseUrl = baseUrl;
       const payload = await updateWebSearchSettings(client, update);
-      applyPayload(payload);
-      if (payload.requires_restart || webFetchRestartRequired) {
+      applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
+      if (!payload.restart_required_sections && (payload.requires_restart || webFetchRestartRequired)) {
         setPendingRestartSections((prev) => ({ ...prev, browser: true }));
       }
       await maybeRestartHostEngine(payload);
-      setWebSearchForm((prev) => ({
+      setWebSearchForm((prev) => prev !== webSearchForm ? prev : ({
         provider: payload.web_search.provider,
         apiKey: "",
         baseUrl: payload.web_search.base_url ?? prev.baseUrl ?? "",
@@ -175,11 +186,15 @@ export function useCapabilitySettingsActions({
         timeout: payload.web_search.timeout,
         useJinaReader: payload.web.fetch.use_jina_reader,
       }));
-      setWebSearchKeyVisible(false);
-      setWebSearchKeyEditing(false);
-      setError(null);
+      if (latestWebSearchForm.current === webSearchForm) {
+        setWebSearchKeyVisible(false);
+        setWebSearchKeyEditing(false);
+      }
+      setError("web");
+      return true;
     } catch (err) {
-      setError((err as Error).message);
+      setError("web", (err as Error).message);
+      return false;
     } finally {
       setWebSearchSaving(false);
     }
@@ -217,6 +232,7 @@ export function useCapabilitySettingsActions({
     handleWebSearchProviderChange,
     resetWebSearchDraft,
     saveImageGenerationSettings,
+    saveImageRequestSettings,
     saveNetworkSafetySettings,
     saveTranscriptionSettings,
     saveWebSearch,

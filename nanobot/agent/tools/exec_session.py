@@ -1,23 +1,32 @@
-"""Session support for long-running exec workflows."""
-
 from __future__ import annotations
 
 import asyncio
+import codecs
+import shlex
 import time
 import uuid
 from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+
+from loguru import logger
 
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
-from nanobot.agent.tools.context import ToolContext, current_request_session_key
+from nanobot.agent.tools.context import (
+    ToolContext,
+    current_request_session_key,
+    tool_log_content_allowed,
+)
 from nanobot.agent.tools.schema import (
     BooleanSchema,
     IntegerSchema,
     StringSchema,
     tool_parameters_schema,
 )
+from nanobot.agent.tools.shell_config import ExecToolConfig
+from nanobot.agent.tools.shell_output import ShellOutputFilter
+from nanobot.execution import processes
 
 DEFAULT_YIELD_MS = 1000
 MAX_YIELD_MS = 30_000
@@ -26,7 +35,12 @@ DEFAULT_UNTIL_EXIT_MS = 600_000
 MAX_WAIT_FOR_MS = 600_000
 DEFAULT_MAX_OUTPUT_CHARS = 10_000
 MAX_OUTPUT_CHARS = 50_000
-OUTPUT_DRAIN_GRACE_S = 0.1
+
+
+FinishReason = Literal[
+    "exit", "max_runtime", "idle_timeout", "cancelled", "owner_closed", "shutdown", "execution_error",
+    "preempted_capacity",
+]
 
 
 @dataclass(slots=True)
@@ -35,10 +49,27 @@ class _SessionPoll:
     done: bool
     exit_code: int | None
     elapsed_s: float = 0.0
-    timed_out: bool = False
-    terminated: bool = False
+    finish_reason: FinishReason | None = None
+    stopping: bool = False
+    output_idle_s: float = 0.0
+    idle_timeout: int = 0
+    remaining_s: float | None = None
     stdin_closed: bool = False
     truncated_chars: int = 0
+    output_incomplete: bool = False
+    execution_error: str | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.timed_out or self.finish_reason == "execution_error"
+
+    @property
+    def timed_out(self) -> bool:
+        return self.finish_reason in ("max_runtime", "idle_timeout")
+
+    @property
+    def terminated(self) -> bool:
+        return self.finish_reason in ("cancelled", "owner_closed", "shutdown", "preempted_capacity")
 
 
 @dataclass(slots=True)
@@ -48,9 +79,13 @@ class ExecSessionInfo:
     cwd: str
     elapsed_s: float
     idle_s: float
-    remaining_s: float
+    remaining_s: float | None
     returncode: int | None
     owner_session_key: str | None = None
+    idle_timeout: int = 0
+    stopping: bool = False
+    finish_reason: FinishReason | None = None
+    cleanup_error: str | None = None
 
 
 class _BoundedOutputBuffer:
@@ -118,29 +153,144 @@ class _ExecSession:
         self,
         *,
         session_id: str,
-        process: asyncio.subprocess.Process,
+        process_tree: processes.ProcessTree,
         command: str,
         cwd: str,
         timeout: int | None,
         owner_session_key: str | None = None,
-        process_tree: bool = False,
+        idle_timeout: int = 300,
+        idle_action: Literal["report", "terminate"] = "report",
+        started_at: float | None = None,
     ) -> None:
         self.session_id = session_id
-        self.process = process
+        self._process_tree = process_tree
+        process = process_tree.process
         self.command = command
         self.cwd = cwd
         self.owner_session_key = owner_session_key
-        self._process_tree = process_tree
-        self.started_at = time.monotonic()
-        # timeout None/0 means no limit; an infinite deadline is never reached.
-        self.deadline = time.monotonic() + timeout if timeout else float("inf")
-        self.last_access = time.monotonic()
+        self.started_at = time.monotonic() if started_at is None else started_at
+        self.deadline = self.started_at + timeout if timeout else float("inf")
+        self.last_output_at: float | None = None
+        self.finished_at: float | None = None
+        self._execution_exited = False
+        self.idle_timeout = idle_timeout
+        self.idle_action = idle_action
+        self.finish_reason: FinishReason | None = None
+        self._stop_reason: FinishReason | None = None
+        self.cleanup_error: str | None = None
+        self._stop_complete = asyncio.Event()
+        self._state_changed = asyncio.Event()
+        self._output_incomplete = False
+        self._execution_error: str | None = None
         self._stdout = _BoundedOutputBuffer(MAX_OUTPUT_CHARS)
         self._stderr = _BoundedOutputBuffer(MAX_OUTPUT_CHARS)
-        self._lock = asyncio.Lock()
-        self._timed_out = False
+        self._kill_task: asyncio.Task[None] | None = None
         self._stdout_task = asyncio.create_task(self._read_stream(process.stdout, self._stdout))
         self._stderr_task = asyncio.create_task(self._read_stream(process.stderr, self._stderr))
+        self._completion_task = asyncio.create_task(self._complete())
+        self._completion_task.add_done_callback(self._on_supervisor_done)
+        self._timeout_task = (
+            asyncio.create_task(self._watch_timeout())
+            if timeout or (idle_timeout and idle_action == "terminate") else None
+        )
+        if self._timeout_task is not None:
+            self._timeout_task.add_done_callback(self._on_supervisor_done)
+
+    @property
+    def process(self) -> asyncio.subprocess.Process:
+        return self._process_tree.process
+
+    @property
+    def running(self) -> bool:
+        return not self._execution_exited and self._stop_reason is None and self.cleanup_error is None
+
+    @property
+    def stopping(self) -> bool:
+        return self._stop_reason is not None and self.finished_at is None
+
+    def output_idle_s(self, now: float) -> float:
+        anchor = self.started_at if self.last_output_at is None else self.last_output_at
+        return max(0.0, now - anchor)
+
+    def remaining_s(self, now: float) -> float | None:
+        return max(0.0, self.deadline - now) if self.deadline != float("inf") else None
+
+    def _on_supervisor_done(self, task: asyncio.Task[None]) -> None:
+        if not task.cancelled() and (error := task.exception()) is not None:
+            if task is self._completion_task:
+                self.cleanup_error = str(error)
+                self._state_changed.set()
+            logger.opt(exception=error if tool_log_content_allowed() else False).error(
+                "Exec session supervision failed for {}", self.session_id,
+            )
+
+    async def _complete(self) -> None:
+        await self.process.wait()
+        # Root exit is not completion while a worker still holds captured pipes.
+        readers = asyncio.gather(self._stdout_task, self._stderr_task)
+        stopped = asyncio.create_task(self._stop_complete.wait())
+        try:
+            await asyncio.wait({readers, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            if stopped.done():
+                try:
+                    await asyncio.wait_for(readers, timeout=2.0)
+                except asyncio.TimeoutError:
+                    self._output_incomplete = True
+            else:
+                await readers
+            self._execution_exited = True
+            if self._stop_reason is not None:
+                await stopped
+        finally:
+            stopped.cancel()
+            await asyncio.gather(stopped, return_exceptions=True)
+        self._process_tree.finish()
+        self.finish_reason = self._stop_reason or "exit"
+        self.finished_at = time.monotonic()
+        self._state_changed.set()
+
+    async def wait_exit(self) -> None:
+        while self.finished_at is None:
+            if self.cleanup_error is not None:
+                raise RuntimeError(f"session {self.session_id} cleanup failed: {self.cleanup_error}")
+            self._state_changed.clear()
+            await self._state_changed.wait()
+
+    @property
+    def has_pending_work(self) -> bool:
+        """Include pipe draining and failed/in-flight process-tree cleanup."""
+        cleanup = self._kill_task
+        return (
+            self.finished_at is None
+            or not self._stdout_task.done() or not self._stderr_task.done()
+            or (cleanup is not None and (
+                not cleanup.done() or cleanup.cancelled() or cleanup.exception() is not None
+            ))
+        )
+
+    async def _watch_timeout(self) -> None:
+        while not self._completion_task.done():
+            now = time.monotonic()
+            deadline = self.deadline
+            if self.idle_timeout and self.idle_action == "terminate":
+                anchor = self.started_at if self.last_output_at is None else self.last_output_at
+                deadline = min(deadline, anchor + self.idle_timeout)
+            done, _ = await asyncio.wait(
+                {self._completion_task}, timeout=max(0.0, deadline - now),
+            )
+            if done:
+                return
+            if self._execution_exited:
+                await asyncio.shield(self._completion_task)
+                return
+            now = time.monotonic()
+            if now >= self.deadline:
+                await self.kill("max_runtime")
+                return
+            if self.idle_timeout and self.idle_action == "terminate":
+                if self.output_idle_s(now) >= self.idle_timeout:
+                    await self.kill("idle_timeout")
+                    return
 
     async def _read_stream(
         self,
@@ -149,13 +299,21 @@ class _ExecSession:
     ) -> None:
         if stream is None:
             return
-        while True:
-            chunk = await stream.read(4096)
-            if not chunk:
-                break
-            text = chunk.decode("utf-8", errors="replace")
-            async with self._lock:
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        output_filter = ShellOutputFilter()
+        try:
+            while True:
+                chunk = await stream.read(4096)
+                if chunk:
+                    self.last_output_at = time.monotonic()
+                text = output_filter.feed(decoder.decode(chunk, final=not chunk))
                 buffer.append(text)
+                if not chunk:
+                    break
+        except Exception as exc:
+            self._output_incomplete = True
+            self._execution_error = str(exc)
+            await self._begin_stop("execution_error")
 
     async def write(self, chars: str) -> str | None:
         if self.process.returncode is not None:
@@ -179,106 +337,121 @@ class _ExecSession:
             await self.process.stdin.wait_closed()
         return None
 
+    async def wait_yield(self, yield_time_ms: int) -> None:
+        if yield_time_ms > 0 and not self._completion_task.done():
+            await asyncio.wait(
+                {self._completion_task}, timeout=min(yield_time_ms, MAX_YIELD_MS) / 1000,
+            )
+
     async def poll(
         self,
         yield_time_ms: int,
         max_output_chars: int,
         *,
-        terminated: bool = False,
         stdin_closed: bool = False,
     ) -> _SessionPoll:
-        self.last_access = time.monotonic()
-        if yield_time_ms > 0 and self.process.returncode is None:
-            wait_s = min(yield_time_ms, MAX_YIELD_MS) / 1000
-            remaining_s = self.deadline - time.monotonic()
-            if remaining_s <= 0:
-                wait_s = 0
-            else:
-                wait_s = min(wait_s, remaining_s)
-            if wait_s > 0:
-                with suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self.process.wait(), timeout=wait_s)
+        await self.wait_yield(yield_time_ms)
+        if self._completion_task.done():
+            await asyncio.shield(self._completion_task)
+        if self.cleanup_error is not None:
+            raise RuntimeError(f"session {self.session_id} cleanup failed: {self.cleanup_error}")
 
-        if self.process.returncode is None and time.monotonic() >= self.deadline:
-            self._timed_out = True
-            await self.kill()
+        return self.read_poll(max_output_chars, stdin_closed=stdin_closed)
 
-        if self.process.returncode is not None:
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(
-                    asyncio.gather(self._stdout_task, self._stderr_task),
-                    timeout=2.0,
-                )
-            # Safety-net reap after normal exit.
-            from nanobot.agent.tools.shell import (  # pyright: ignore[reportPrivateUsage]
-                ExecTool,
-                _reap_pid,  # pyright: ignore[reportPrivateUsage]
-            )
-            ExecTool._release_process_tree(self.process)  # pyright: ignore[reportPrivateUsage]
-            _reap_pid(self.process.pid)  # pyright: ignore[reportPrivateUsage]
-        elif yield_time_ms > 0:
-            await self._wait_for_buffered_output()
-
-        async with self._lock:
-            stdout, stdout_truncated = self._stdout.drain()
-            stderr, stderr_truncated = self._stderr.drain()
+    def read_poll(self, max_output_chars: int, *, stdin_closed: bool = False) -> _SessionPoll:
+        stdout, stdout_truncated = self._stdout.drain()
+        stderr, stderr_truncated = self._stderr.drain()
 
         output_parts = [stdout] if stdout else []
         if stderr:
             output_parts.append(f"STDERR:\n{stderr}")
         output = "\n".join(output_parts)
         output, response_truncated = _truncate_output(output, max_output_chars)
+        now = time.monotonic()
         return _SessionPoll(
             output=output,
-            done=self.process.returncode is not None,
+            done=self.finished_at is not None,
             exit_code=self.process.returncode,
-            elapsed_s=max(0.0, time.monotonic() - self.started_at),
-            timed_out=self._timed_out,
-            terminated=terminated,
+            elapsed_s=max(0.0, (self.finished_at or now) - self.started_at),
+            finish_reason=self.finish_reason,
+            stopping=self.stopping,
+            output_idle_s=self.output_idle_s(now),
+            idle_timeout=self.idle_timeout,
+            remaining_s=self.remaining_s(now),
             stdin_closed=stdin_closed,
             truncated_chars=stdout_truncated + stderr_truncated + response_truncated,
+            output_incomplete=self._output_incomplete,
+            execution_error=self._execution_error,
         )
 
-    async def kill(self) -> None:
-        from nanobot.agent.tools.shell import ExecTool
+    async def kill(self, reason: FinishReason = "cancelled") -> None:
+        await self._begin_stop(reason)
+        await asyncio.shield(self._completion_task)
 
-        try:
-            if self._process_tree:
-                await ExecTool._kill_process_tree(self.process)  # pyright: ignore[reportPrivateUsage]
-            else:
-                await ExecTool._kill_process(self.process)  # pyright: ignore[reportPrivateUsage]
-        finally:
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(
-                    asyncio.gather(
-                        self._stdout_task,
-                        self._stderr_task,
-                        return_exceptions=True,
-                    ),
-                    timeout=2.0,
-                )
+    async def _begin_stop(self, reason: FinishReason) -> None:
+        if not self.has_pending_work:
+            return
+        if self._execution_exited and self._stop_reason is None:
+            return
+        if self._stop_reason is None:
+            self._stop_reason = reason
+        if self._kill_task is None or (
+            self._kill_task.done()
+            and (self._kill_task.cancelled() or self._kill_task.exception() is not None)
+        ):
+            self.cleanup_error = None
+            self._kill_task = asyncio.create_task(self._kill())
+            self._kill_task.add_done_callback(self._on_kill_done)
+        await asyncio.shield(self._kill_task)
 
-    async def _wait_for_buffered_output(self) -> None:
-        deadline = time.monotonic() + OUTPUT_DRAIN_GRACE_S
-        while time.monotonic() < deadline:
-            async with self._lock:
-                if self._stdout.has_output or self._stderr.has_output:
-                    return
-            await asyncio.sleep(0.01)
+    def _on_kill_done(self, task: asyncio.Task[None]) -> None:
+        error = None if task.cancelled() else task.exception()
+        if error is not None:
+            self.cleanup_error = str(error)
+            self._state_changed.set()
+            logger.opt(exception=error if tool_log_content_allowed() else False).error(
+                "Failed to terminate exec session {}", self.session_id,
+            )
+        # Retain failed cleanup as unsettled work, even if the parent exited.
+        # kill() replaces it on an explicit retry.
+
+    async def _kill(self) -> None:
+        await self._process_tree.terminate()
+        self._stop_complete.set()
 
 
 class ExecSessionManager:
-    def __init__(self, *, max_sessions: int = 8, idle_timeout: int = 1800) -> None:
+    """One event loop owns admission, promotion and process-tree cleanup for all owners."""
+
+    def __init__(
+        self, *, max_foreground: int = 8, max_sessions: int = 32, result_retention: int = 1800,
+    ) -> None:
+        if min(max_foreground, max_sessions) < 1:
+            raise ValueError("exec session limits must be positive")
+        self.max_foreground = max_foreground
         self.max_sessions = max_sessions
-        self.idle_timeout = idle_timeout
+        self.result_retention = result_retention
+        self._slots = asyncio.Semaphore(max_foreground)
+        self._starting: dict[asyncio.Task[_ExecSession], str | None] = {}
+        self._cancelling: dict[asyncio.Task[_ExecSession], tuple[str | None, FinishReason]] = {}
+        self._foreground: dict[str, _ExecSession] = {}
         self._sessions: dict[str, _ExecSession] = {}
-        self._lock = asyncio.Lock()
+        self._retiring: dict[str, asyncio.Task[None]] = {}
+        self._promotion = asyncio.Lock()
         self._closed = False
+
+    @property
+    def has_pending_work(self) -> bool:
+        """Include queued work and cleanup that has not released its slot."""
+        return bool(
+            self._starting or self._cancelling or self._foreground or self._retiring
+            or any(s.has_pending_work for s in self._sessions.values())
+        )
 
     async def start(
         self,
         *,
-        command: str,
+        command: str | list[str],
         cwd: str,
         env: dict[str, str],
         timeout: int | None,
@@ -287,31 +460,118 @@ class ExecSessionManager:
         yield_time_ms: int,
         max_output_chars: int,
         owner_session_key: str | None = None,
+        idle_timeout: int = 300,
+        idle_action: Literal["report", "terminate"] = "report",
+        stdin: int = asyncio.subprocess.PIPE,
+        until_exit: bool = False,
     ) -> tuple[str, _SessionPoll]:
-        async with self._lock:
-            if self._closed:
-                raise RuntimeError("exec session manager is closed")
-            await self._cleanup_locked()
-            if len(self._sessions) >= self.max_sessions:
-                raise RuntimeError(f"maximum exec sessions reached ({self.max_sessions})")
-            process = await self._spawn(command, cwd, env, shell_program, login)
-            session_id = uuid.uuid4().hex[:12]
-            session = _ExecSession(
-                session_id=session_id,
-                process=process,
-                command=command,
-                cwd=cwd,
-                timeout=timeout,
-                owner_session_key=owner_session_key,
-                process_tree=True,
-            )
-            self._sessions[session_id] = session
+        if self._closed:
+            raise RuntimeError("exec session manager is closed")
+        self._prune_results()
+        session_id = uuid.uuid4().hex[:12]
+        launch = asyncio.create_task(self._launch(
+            session_id=session_id, command=command, cwd=cwd, env=env,
+            timeout=timeout, shell_program=shell_program, login=login,
+            owner_session_key=owner_session_key, idle_timeout=idle_timeout,
+            idle_action=idle_action, stdin=stdin,
+        ))
+        self._starting[launch] = owner_session_key
+        launch.add_done_callback(self._launch_done)
+        try:
+            session = await asyncio.shield(launch)
+            if not until_exit:
+                await session.wait_yield(yield_time_ms)
+                if await self._promote(session):
+                    return session_id, session.read_poll(max_output_chars)
+            await session.wait_exit()
+            self._release_foreground(session_id)
+            return session_id, session.read_poll(max_output_chars)
+        except BaseException:
+            if not launch.done():
+                self._cancel_launch(launch, "cancelled")
+                await self._cancel_launches([launch])
+            if session_id in self._foreground:
+                await asyncio.shield(self._retire(self._foreground[session_id], "cancelled"))
+            raise
 
-        poll = await session.poll(yield_time_ms, max_output_chars)
-        if poll.done:
-            async with self._lock:
-                self._sessions.pop(session_id, None)
-        return session_id, poll
+    async def _promote(self, session: _ExecSession) -> bool:
+        def ready() -> bool:
+            return (
+                session.running and time.monotonic() < session.deadline
+                and session.session_id not in self._retiring
+            )
+
+        if not ready():
+            return False
+        async with self._promotion:
+            while ready():
+                active = [s for s in self._sessions.values() if s.has_pending_work]
+                if len(active) < self.max_sessions:
+                    self._sessions[session.session_id] = session
+                    self._release_foreground(session.session_id)
+                    self._prune_results()
+                    return True
+
+                retirement = next(
+                    (self._retiring[s.session_id] for s in active if s.session_id in self._retiring),
+                    None,
+                )
+                if retirement is not None:
+                    await asyncio.shield(retirement)
+                else:
+                    # Join a timeout/explicit stop (or retry failed cleanup) before
+                    # preempting a live tree. kill() preserves the first stop reason.
+                    victim = min(active, key=lambda s: (s.running, s.started_at))
+                    await victim.kill("preempted_capacity")
+            return False
+
+    def _launch_done(self, task: asyncio.Task[_ExecSession]) -> None:
+        self._starting.pop(task, None)
+        self._cancelling.pop(task, None)
+        if not task.cancelled():
+            task.exception()
+
+    def _cancel_launch(self, task: asyncio.Task[_ExecSession], reason: FinishReason) -> None:
+        if task in self._starting:
+            self._cancelling[task] = (self._starting.pop(task), reason)
+            task.cancel()
+
+    async def _launch(
+        self, *, session_id: str, command: str | list[str], cwd: str,
+        env: dict[str, str], timeout: int | None, shell_program: str | None,
+        login: bool, owner_session_key: str | None, idle_timeout: int,
+        idle_action: Literal["report", "terminate"], stdin: int,
+    ) -> _ExecSession:
+        await self._slots.acquire()
+        try:
+            started_at = time.monotonic()
+            process_tree = await processes.spawn_process_tree(
+                command, cwd, env, shell_program, login, stdin=stdin,
+            )
+            session = _ExecSession(
+                session_id=session_id, process_tree=process_tree,
+                command=shlex.join(command) if isinstance(command, list) else command,
+                cwd=cwd, timeout=timeout, owner_session_key=owner_session_key,
+                idle_timeout=idle_timeout, idle_action=idle_action,
+                started_at=started_at,
+            )
+        except BaseException:
+            self._slots.release()
+            raise
+        self._foreground[session_id] = session
+        task = asyncio.current_task()
+        assert task is not None
+        self._starting.pop(task, None)
+        if task in self._cancelling:
+            # Spawn may return a process even if cancellation raced its handoff.
+            _, reason = self._cancelling.pop(task)
+            await asyncio.shield(self._retire(session, reason))
+            raise asyncio.CancelledError
+        return session
+
+    def _release_foreground(self, session_id: str) -> None:
+        if self._foreground.pop(session_id, None) is not None:
+            self._slots.release()
 
     async def write(
         self,
@@ -324,12 +584,11 @@ class ExecSessionManager:
         max_output_chars: int,
         owner_session_key: str | None = None,
     ) -> _SessionPoll:
-        async with self._lock:
-            await self._cleanup_locked()
-            session = self._sessions.get(session_id)
+        self._prune_results()
+        session = self._sessions.get(session_id)
         if session is None:
             raise KeyError(session_id)
-        if session.owner_session_key and session.owner_session_key != owner_session_key:
+        if session.owner_session_key != owner_session_key:
             raise KeyError(session_id)
 
         if chars:
@@ -347,115 +606,97 @@ class ExecSessionManager:
         poll = await session.poll(
             yield_time_ms,
             max_output_chars,
-            terminated=terminate,
             stdin_closed=stdin_closed,
         )
         if poll.done:
-            async with self._lock:
-                self._sessions.pop(session_id, None)
+            self._sessions.pop(session_id, None)
         return poll
 
     async def list(self, *, owner_session_key: str | None = None) -> list[ExecSessionInfo]:
-        async with self._lock:
-            await self._cleanup_locked()
-            now = time.monotonic()
-            return [
-                ExecSessionInfo(
-                    session_id=session_id,
-                    command=session.command,
-                    cwd=session.cwd,
-                    elapsed_s=max(0.0, now - session.started_at),
-                    idle_s=max(0.0, now - session.last_access),
-                    remaining_s=max(0.0, session.deadline - now),
-                    returncode=session.process.returncode,
-                    owner_session_key=session.owner_session_key,
-                )
-                for session_id, session in sorted(self._sessions.items())
-                if session.owner_session_key == owner_session_key
-            ]
+        self._prune_results()
+        now = time.monotonic()
+        return [
+            ExecSessionInfo(
+                session_id=session_id,
+                command=session.command,
+                cwd=session.cwd,
+                elapsed_s=max(0.0, now - session.started_at),
+                idle_s=session.output_idle_s(now),
+                remaining_s=session.remaining_s(now),
+                returncode=session.process.returncode,
+                owner_session_key=session.owner_session_key,
+                idle_timeout=session.idle_timeout,
+                stopping=session.stopping,
+                finish_reason=session.finish_reason,
+                cleanup_error=session.cleanup_error,
+            )
+            for session_id, session in sorted(self._sessions.items())
+            if session.owner_session_key == owner_session_key
+        ]
 
     async def close_all(self) -> int:
         """Terminate and remove all active sessions during shutdown."""
-        async with self._lock:
-            self._closed = True
-            sessions: list[_ExecSession] = list(self._sessions.values())
-            self._sessions.clear()
-        results: list[None | BaseException] = list(await asyncio.gather(
-            *(session.kill() for session in sessions),
-            return_exceptions=True,
-        ))
-        failures: list[tuple[_ExecSession, BaseException]] = [
-            (session, result)
-            for session, result in zip(sessions, results, strict=True)
-            if isinstance(result, BaseException)
-        ]
-        if failures:
-            async with self._lock:
-                for session, _ in failures:
-                    self._sessions[session.session_id] = session
-            if len(failures) == 1:
-                raise failures[0][1]
-            raise BaseExceptionGroup(
-                "failed to close exec sessions",
-                [result for _, result in failures],
-            )
-        return len(sessions)
+        self._closed = True
+        return await self._stop_owned(None, "shutdown")
 
     async def terminate_by_owner(self, owner_session_key: str) -> int:
-        """Terminate all sessions owned by owner_session_key. Returns count."""
-        async with self._lock:
-            victims: list[_ExecSession] = []
-            for sid, s in list(self._sessions.items()):
-                if s.owner_session_key == owner_session_key:
-                    victims.append(self._sessions.pop(sid))
-        results: list[None | BaseException] = list(await asyncio.gather(
-            *(s.kill() for s in victims),
-            return_exceptions=True,
+        """Terminate matching work, including requests awaiting foreground admission."""
+        return await self._stop_owned(owner_session_key, "owner_closed")
+
+    def _retire(self, session: _ExecSession, reason: FinishReason) -> asyncio.Task[None]:
+        sid = session.session_id
+        if sid not in self._retiring:
+            async def stop() -> None:
+                try:
+                    await session.kill(reason)
+                    self._release_foreground(sid)
+                    self._sessions.pop(sid, None)
+                finally:
+                    self._retiring.pop(sid)
+
+            self._retiring[sid] = asyncio.create_task(stop())
+        return self._retiring[sid]
+
+    async def _stop_owned(self, owner: str | None, reason: FinishReason) -> int:
+        shutdown = reason == "shutdown"
+        launches = [task for task, (key, _) in self._cancelling.items() if shutdown or key == owner]
+        for task, key in list(self._starting.items()):
+            if shutdown or key == owner:
+                self._cancel_launch(task, reason)
+                launches.append(task)
+        stops = [
+            self._retire(session, reason)
+            for session in (*self._foreground.values(), *self._sessions.values())
+            if shutdown or session.owner_session_key == owner
+        ]
+        results = await asyncio.shield(asyncio.gather(
+            *stops, self._cancel_launches(launches), return_exceptions=True,
         ))
-        failures: list[tuple[_ExecSession, BaseException]] = [
-            (session, result)
-            for session, result in zip(victims, results, strict=True)
-            if isinstance(result, BaseException)
-        ]
-        if failures:
-            async with self._lock:
-                for session, _ in failures:
-                    self._sessions[session.session_id] = session
-            if len(failures) == 1:
-                raise failures[0][1]
-            raise BaseExceptionGroup(
-                "failed to terminate exec sessions by owner",
-                [result for _, result in failures],
-            )
-        return len(victims)
+        errors = [result for result in results if isinstance(result, BaseException)]
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("failed to stop owned exec sessions", errors)
+        return len(stops) + len(launches)
 
-    async def _cleanup_locked(self) -> None:
-        now = time.monotonic()
-        stale = [
-            session_id
-            for session_id, session in self._sessions.items()
-            if now - session.last_access > self.idle_timeout
-        ]
-        for session_id in stale:
-            session = self._sessions[session_id]
-            await session.kill()
-            self._sessions.pop(session_id, None)
+    @staticmethod
+    async def _cancel_launches(launches: list[asyncio.Task[_ExecSession]]) -> None:
+        results = await asyncio.shield(asyncio.gather(*launches, return_exceptions=True))
+        errors = [result for result in results if isinstance(result, Exception)]
+        if errors:
+            raise ExceptionGroup("failed to cancel exec startup", errors)
 
-    async def _spawn(
-        self,
-        command: str,
-        cwd: str,
-        env: dict[str, str],
-        shell_program: str | None,
-        login: bool,
-    ) -> asyncio.subprocess.Process:
-        from nanobot.agent.tools.shell import ExecTool
-
-        return await ExecTool._spawn(  # pyright: ignore[reportPrivateUsage]
-            command, cwd, env, shell_program, login,
-            stdin=asyncio.subprocess.PIPE,
-            process_tree=True,
+    def _prune_results(self) -> None:
+        # Completed results have their own count and age bounds. Never discard a
+        # process tree whose cleanup is unconfirmed, even when its root exited.
+        cutoff = time.monotonic() - self.result_retention
+        finished = sorted(
+            (s.finished_at, sid) for sid, s in self._sessions.items()
+            if s.finished_at is not None and not s.has_pending_work
         )
+        for index, (finished_at, sid) in enumerate(finished):
+            if finished_at < cutoff or index < len(finished) - self.max_sessions:
+                del self._sessions[sid]
 
 
 DEFAULT_EXEC_SESSION_MANAGER = ExecSessionManager()
@@ -464,7 +705,7 @@ DEFAULT_EXEC_SESSION_MANAGER = ExecSessionManager()
 def clamp_session_int(value: int | None, default: int, minimum: int, maximum: int) -> int:
     if value is None:
         return default
-    return min(max(value, minimum), maximum)
+    return int(min(max(value, minimum), maximum))
 
 
 def _truncate_output(output: str, max_output_chars: int) -> tuple[str, int]:
@@ -480,16 +721,30 @@ def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
     parts = [poll.output] if poll.output else []
     if poll.truncated_chars:
         parts.append(f"({poll.truncated_chars:,} chars truncated from output)")
-    if poll.timed_out:
-        parts.append("Error: Command timed out; session was terminated.")
-    if poll.terminated and not poll.timed_out:
-        parts.append("Session terminated.")
+    if poll.finish_reason == "max_runtime":
+        parts.append("Error: Command timed out; session was terminated. Reason: max_runtime.")
+    elif poll.finish_reason == "idle_timeout":
+        parts.append("Error: Output silence limit reached; session was terminated. Reason: idle_timeout.")
+    elif poll.terminated:
+        parts.append(f"Session terminated. Reason: {poll.finish_reason}.")
+    elif poll.finish_reason == "execution_error":
+        parts.append(f"Error: Command output failed: {poll.execution_error}. Reason: execution_error.")
+    if poll.output_incomplete:
+        parts.append("Output collection ended before EOF; output may be incomplete.")
     if poll.stdin_closed:
         parts.append("Stdin closed.")
     if poll.done:
         parts.append(f"Exit code: {poll.exit_code}")
     else:
-        parts.append(f"Process running. session_id: {session_id}")
+        state = "stopping" if poll.stopping else "running"
+        parts.append(f"Process {state}. session_id: {session_id}")
+        if poll.idle_timeout and poll.output_idle_s >= poll.idle_timeout:
+            parts.append(
+                f"Output silent for {poll.output_idle_s:.1f}s; "
+                "no stdout/stderr bytes observed. This does not establish a stall."
+            )
+        remaining = "unlimited" if poll.remaining_s is None else f"{poll.remaining_s:.1f}s"
+        parts.append(f"Runtime remaining: {remaining}")
     parts.append(f"Elapsed: {poll.elapsed_s:.1f}s")
     return "\n".join(parts) if parts else "(no output yet)"
 
@@ -515,7 +770,7 @@ def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
             nullable=True,
         ),
         until_exit=BooleanSchema(
-            description="Wait for the process to exit.",
+            description="Wait for exit within timeout_ms; return the active session if the wait expires.",
             default=False,
         ),
         timeout_ms=IntegerSchema(
@@ -535,8 +790,6 @@ class ExecSessionTool(Tool):
 
     @classmethod
     def config_cls(cls):
-        from nanobot.agent.tools.shell import ExecToolConfig
-
         return ExecToolConfig
 
     @classmethod
@@ -605,7 +858,7 @@ class ExecSessionTool(Tool):
                     owner_session_key=current_request_session_key(),
                 )
                 result = format_session_poll(session_id, poll)
-                return ToolResult.error(result) if poll.timed_out else result
+                return ToolResult.error(result) if poll.failed else result
 
             default_timeout_ms = (
                 DEFAULT_UNTIL_EXIT_MS
@@ -679,12 +932,12 @@ class ExecSessionTool(Tool):
                 result = format_session_poll(session_id, poll)
                 if wait_for is not None and not matched:
                     result += f"\nWait target not observed: {wait_for!r}"
-                elif until_exit and not poll.done:
+                if expired and not poll.done and not matched:
                     result += (
                         f"\nWait timed out after {timeout_ms / 1000:g}s; "
                         "session remains active."
                     )
-                return ToolResult.error(result) if poll.timed_out else result
+                return ToolResult.error(result) if poll.failed else result
 
 
 @tool_parameters(tool_parameters_schema())
@@ -696,8 +949,6 @@ class ListExecSessionsTool(Tool):
 
     @classmethod
     def config_cls(cls):
-        from nanobot.agent.tools.shell import ExecToolConfig
-
         return ExecToolConfig
 
     @classmethod
@@ -739,12 +990,19 @@ class ListExecSessionsTool(Tool):
                 command = " ".join(info.command.split())
                 if len(command) > 120:
                     command = command[:119] + "..."
-                status = "exited" if info.returncode is not None else "running"
+                status = "finished" if info.finish_reason is not None else (
+                    "stopping" if info.stopping else "running"
+                )
+                remaining = "unlimited" if info.remaining_s is None else f"{info.remaining_s:.1f}s"
+                silent = bool(info.idle_timeout and info.idle_s >= info.idle_timeout)
                 lines.append(
                     f"{info.session_id} | {status} | elapsed={info.elapsed_s:.1f}s "
-                    f"| idle={info.idle_s:.1f}s | remaining={info.remaining_s:.1f}s "
+                    f"| output_idle={info.idle_s:.1f}s | silent={str(silent).lower()} "
+                    f"| remaining={remaining} | reason={info.finish_reason or '-'} "
                     f"| cwd={info.cwd} | {command}"
                 )
+                if info.cleanup_error is not None:
+                    lines.append(f"Cleanup failed: {info.cleanup_error}")
             return "\n".join(lines)
         except Exception as exc:
             return ToolResult.error(f"Error listing exec sessions: {exc}")

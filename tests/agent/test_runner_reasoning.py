@@ -20,6 +20,7 @@ from nanobot.agent.hook import AgentHook, AgentHookContext
 from nanobot.agent.progress_hook import AgentProgressHook
 from nanobot.config.schema import AgentDefaults
 from nanobot.providers.base import LLMResponse, LLMUsage, ToolCallRequest
+from nanobot.utils.progress_events import output_events
 
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
 
@@ -96,62 +97,12 @@ class _BlockingReasoningEndHook(_LifecycleRecordingHook):
 
 
 @pytest.mark.asyncio
-async def test_runner_preserves_reasoning_fields_in_assistant_history():
-    """Reasoning fields ride along on the persisted assistant message so
-    follow-up provider calls retain the model's prior thinking context."""
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock()
-    captured_second_call: list[dict] = []
-    call_count = {"n": 0}
-
-    async def chat_with_retry(*, messages, **kwargs):
-        call_count["n"] += 1
-        if call_count["n"] == 1:
-            return LLMResponse(
-                content="thinking",
-                tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={"path": "."})],
-                reasoning_content="hidden reasoning",
-                thinking_blocks=[{"type": "thinking", "thinking": "step"}],
-                usage=LLMUsage.reported(input_tokens=5, output_tokens=3),
-            )
-        captured_second_call[:] = messages
-        return LLMResponse(content="done", tool_calls=[], usage=None)
-
-    provider.chat_with_retry = chat_with_retry
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    tools.execute = AsyncMock(return_value="tool result")
-
-    runner = AgentRunner()
-    result = await runner.run(make_run_spec(provider,
-        initial_messages=[
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "do task"},
-        ],
-        tools=tools,
-        model="test-model",
-        max_iterations=3,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    ))
-
-    assert result.final_content == "done"
-    assistant_messages = [
-        msg for msg in captured_second_call
-        if msg.get("role") == "assistant" and msg.get("tool_calls")
-    ]
-    assert len(assistant_messages) == 1
-    assert assistant_messages[0]["reasoning_content"] == "hidden reasoning"
-    assert assistant_messages[0]["thinking_blocks"] == [{"type": "thinking", "thinking": "step"}]
-
-
-@pytest.mark.asyncio
 async def test_runner_emits_anthropic_thinking_blocks():
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock()
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         return LLMResponse(
             content="The answer is 42.",
             thinking_blocks=[
@@ -162,7 +113,7 @@ async def test_runner_emits_anthropic_thinking_blocks():
             usage=LLMUsage.reported(input_tokens=5, output_tokens=3),
         )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -191,14 +142,14 @@ async def test_runner_emits_inline_think_content_as_reasoning():
 
     provider = MagicMock()
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         return LLMResponse(
             content="<think>Let me think about this...\nThe answer is 42.</think>The answer is 42.",
             tool_calls=[],
             usage=LLMUsage.reported(input_tokens=5, output_tokens=3),
         )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -226,7 +177,7 @@ async def test_runner_prefers_reasoning_content_over_inline_think():
 
     provider = MagicMock()
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         return LLMResponse(
             content="<think>inline thinking</think>The answer.",
             reasoning_content="dedicated reasoning field",
@@ -234,7 +185,7 @@ async def test_runner_prefers_reasoning_content_over_inline_think():
             usage=LLMUsage.reported(input_tokens=5, output_tokens=3),
         )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -324,7 +275,7 @@ async def test_runner_does_not_double_emit_when_inline_think_already_streamed():
     async def _stream(_content: str) -> None:
         pass
 
-    hook = AgentProgressHook(on_progress=_progress, on_stream=_stream)
+    hook = AgentProgressHook(output_events(on_progress=_progress, on_stream=_stream), streaming=True)
     runner = AgentRunner()
     result = await runner.run(make_run_spec(provider,
         initial_messages=[{"role": "user", "content": "question"}],
@@ -348,7 +299,7 @@ async def test_runner_closes_reasoning_stream_after_one_shot_response():
 
     provider = MagicMock()
 
-    async def chat_with_retry(**kwargs):
+    async def chat_stream_with_retry(**kwargs):
         return LLMResponse(
             content="answer",
             reasoning_content="hidden thought",
@@ -356,7 +307,7 @@ async def test_runner_closes_reasoning_stream_after_one_shot_response():
             usage=LLMUsage.reported(input_tokens=5, output_tokens=3),
         )
 
-    provider.chat_with_retry = chat_with_retry
+    provider.chat_stream_with_retry = chat_stream_with_retry
     tools = MagicMock()
     tools.get_definitions.return_value = []
 

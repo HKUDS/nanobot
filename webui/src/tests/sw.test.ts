@@ -8,8 +8,9 @@ const SW_SCRIPT = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf8");
 
 const ORIGIN = "https://nanobot.test";
 const CACHE_NAME = "nanobot-static-v2";
+const ICON_CACHE_NAME = "nanobot-icons-v1";
+const ICON_CACHE_LIMIT = 128;
 
-/** Minimal Cache-compatible in-memory store with SW-style URL normalization. */
 class FakeCacheStore {
   entries = new Map<string, Response>();
 
@@ -42,39 +43,71 @@ class FakeCacheStore {
 
 interface LoadedSw {
   store: FakeCacheStore;
+  iconStore: FakeCacheStore;
   deletedCacheNames: string[];
   fetchMock: ReturnType<typeof vi.fn>;
   skipWaitingMock: ReturnType<typeof vi.fn>;
   claimMock: ReturnType<typeof vi.fn>;
+  showNotification: ReturnType<typeof vi.fn>;
+  matchClients: ReturnType<typeof vi.fn>;
+  openWindow: ReturnType<typeof vi.fn>;
+  noticeStore: FakeCacheStore;
   fire: (type: string, event?: Record<string, unknown>) => Promise<void>;
 }
 
-function loadSw(): LoadedSw {
+function loadSw(noticeStore = new FakeCacheStore()): LoadedSw {
   const listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
   const skipWaitingMock = vi.fn();
   const claimMock = vi.fn();
+  const showNotification = vi.fn().mockResolvedValue(undefined);
+  const matchClients = vi.fn().mockResolvedValue([]);
+  const openWindow = vi.fn().mockResolvedValue(null);
   const self = {
     location: { origin: ORIGIN },
     skipWaiting: skipWaitingMock,
-    clients: { claim: claimMock },
+    clients: { claim: claimMock, matchAll: matchClients, openWindow },
+    registration: { showNotification },
     addEventListener: (type: string, cb: (event: Record<string, unknown>) => void) => {
       listeners.set(type, [...(listeners.get(type) ?? []), cb]);
     },
   };
   const store = new FakeCacheStore();
+  const iconStore = new FakeCacheStore();
+  const stores = new Map<string, FakeCacheStore>([
+    [CACHE_NAME, store],
+    [ICON_CACHE_NAME, iconStore],
+    ["nanobot-notification-receipts-v1", noticeStore],
+  ]);
   const deletedCacheNames: string[] = [];
   const caches = {
-    open: vi.fn(async () => store),
-    match: vi.fn((input: Request | string) => store.match(input)),
-    keys: vi.fn(async () => [CACHE_NAME, "nanobot-static-v1", "other-app-cache"]),
+    open: vi.fn(async (name: string) => {
+      const existing = stores.get(name);
+      if (existing) return existing;
+      const created = new FakeCacheStore();
+      stores.set(name, created);
+      return created;
+    }),
+    match: vi.fn(async (input: Request | string) => {
+      for (const cache of stores.values()) {
+        const response = await cache.match(input);
+        if (response) return response;
+      }
+      return undefined;
+    }),
+    keys: vi.fn(async () => [
+      CACHE_NAME,
+      ICON_CACHE_NAME,
+      "nanobot-static-v1",
+      "nanobot-icons-v0",
+      "other-app-cache",
+    ]),
     delete: vi.fn(async (name: string) => {
       deletedCacheNames.push(name);
+      stores.delete(name);
       return true;
     }),
   };
   const fetchMock = vi.fn();
-  // Execute the plain public/sw.js script inside a controlled scope so the
-  // service worker globals (self/caches/fetch) are fully mocked.
   new Function("self", "caches", "fetch", SW_SCRIPT)(self, caches, fetchMock);
 
   const fire = async (type: string, event: Record<string, unknown> = {}) => {
@@ -91,8 +124,115 @@ function loadSw(): LoadedSw {
     }
   };
 
-  return { store, deletedCacheNames, fetchMock, skipWaitingMock, claimMock, fire };
+  return {
+    store,
+    iconStore,
+    deletedCacheNames,
+    fetchMock,
+    skipWaitingMock,
+    claimMock,
+    showNotification,
+    matchClients,
+    openWindow,
+    noticeStore,
+    fire,
+  };
 }
+
+describe("browser notification worker", () => {
+  const source = { id: "tab-1", url: `${ORIGIN}/?token=private` };
+  const url = `${ORIGIN}/#/chat/websocket%3Aone`;
+  const data = { type: "nanobot:notify", key: "turn-1", body: "Task completed", url };
+  async function send(sw: LoadedSw, overrides = {}) {
+    const reply = vi.fn();
+    await sw.fire("message", { data: { ...data, ...overrides }, source, ports: [{ postMessage: reply }] });
+    return reply;
+  }
+
+  it("confirms notification support without displaying a test notification", async () => {
+    const sw = loadSw();
+    const reply = await send(sw, { type: "nanobot:notification-probe" });
+    expect(reply).toHaveBeenCalledWith("ready");
+    expect(sw.showNotification).not.toHaveBeenCalled();
+  });
+
+  it("returns test clicks to notification settings, including a still-open older page", async () => {
+    const sw = loadSw();
+    for (const section of ["notifications", "appearance"]) {
+      const target = `${ORIGIN}/#/settings?section=${section}`;
+      expect(await send(sw, { test: true, key: section, url: target })).toHaveBeenCalledWith("submitted");
+      await sw.fire("notificationclick", { notification: { close: vi.fn(), data: { url: target } } });
+      expect(sw.openWindow).toHaveBeenLastCalledWith(target);
+    }
+  });
+
+  it("deduplicates concurrent tabs, dismissed notifications, and worker restarts", async () => {
+    const sw = loadSw();
+    const replies = await Promise.all([send(sw), send(sw)]);
+    expect(sw.showNotification).toHaveBeenCalledOnce();
+    expect(replies[0]).toHaveBeenCalledWith("submitted");
+    expect(replies[1]).toHaveBeenCalledWith("skipped");
+    const restarted = loadSw(sw.noticeStore);
+    expect(await send(restarted)).toHaveBeenCalledWith("skipped");
+    expect(restarted.showNotification).not.toHaveBeenCalled();
+    expect(sw.showNotification).toHaveBeenCalledWith("nanobot", expect.objectContaining({
+      body: "Task completed", data: { url, clientId: "tab-1" },
+    }));
+  });
+
+  it("isolates display rejection, then allows a later test or task", async () => {
+    const sw = loadSw();
+    sw.showNotification.mockRejectedValueOnce(new TypeError("unsupported display"));
+    expect(await send(sw)).toHaveBeenCalledWith("displayFailed");
+    expect(await send(sw)).toHaveBeenCalledWith("submitted");
+  });
+
+  it("suppresses background tabs if another tab on the host is visible, but permits testing", async () => {
+    const sw = loadSw();
+    sw.matchClients.mockResolvedValue([{ visibilityState: "visible" }]);
+    expect(await send(sw)).toHaveBeenCalledWith("skipped");
+    expect(sw.showNotification).not.toHaveBeenCalled();
+    expect(await send(sw, { key: "test-1", test: true })).toHaveBeenCalledWith("submitted");
+  });
+
+  it.each(["https://evil.test/#/chat/one", `${ORIGIN}/?token=secret#/chat/one`, `${ORIGIN}/admin`, `https://user:pass@nanobot.test/#/chat/one`])("rejects an unsafe destination %s", async (unsafe) => {
+    const sw = loadSw();
+    expect(await send(sw, { url: unsafe })).toHaveBeenCalledWith("displayFailed");
+    await sw.fire("notificationclick", { notification: { close: vi.fn(), data: { url: unsafe } } });
+    expect(sw.showNotification).not.toHaveBeenCalled();
+    expect(sw.openWindow).not.toHaveBeenCalled();
+  });
+
+  it("focuses the original tab without reloading its connection or drafts", async () => {
+    const sw = loadSw();
+    const tab = { id: "tab-1", frameType: "top-level", postMessage: vi.fn(), focus: vi.fn().mockResolvedValue(null) };
+    sw.matchClients.mockResolvedValue([tab]);
+    const close = vi.fn();
+    await sw.fire("notificationclick", { notification: { close, data: { url, clientId: "tab-1" } } });
+    expect(close).toHaveBeenCalledOnce();
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: "nanobot:notification-click", url });
+    expect(tab.focus).toHaveBeenCalledOnce();
+    expect(sw.openWindow).not.toHaveBeenCalled();
+  });
+
+  it("opens the destination when the source closed, even if an older page is still open", async () => {
+    const sw = loadSw();
+    const oldTab = { id: "old-page", frameType: "top-level", postMessage: vi.fn(), focus: vi.fn() };
+    sw.matchClients.mockResolvedValue([oldTab]);
+    await sw.fire("notificationclick", { notification: { close: vi.fn(), data: { url, clientId: "closed" } } });
+    expect(sw.openWindow).toHaveBeenCalledWith(url);
+    expect(oldTab.postMessage).not.toHaveBeenCalled();
+    expect(oldTab.focus).not.toHaveBeenCalled();
+  });
+
+  it("opens the same host with ordinary auth, but cannot restore a closed temporary chat", async () => {
+    const sw = loadSw();
+    await sw.fire("notificationclick", { notification: { close: vi.fn(), data: { url, clientId: "closed" } } });
+    expect(sw.openWindow).toHaveBeenCalledWith(url);
+    await sw.fire("notificationclick", { notification: { close: vi.fn(), data: { url: `${ORIGIN}/#/temporary/one`, clientId: "closed" } } });
+    expect(sw.openWindow).toHaveBeenLastCalledWith("/#/new");
+  });
+});
 
 function indexHtml(assetPaths: string[]): Response {
   const refs = assetPaths
@@ -104,13 +244,25 @@ function indexHtml(assetPaths: string[]): Response {
   return new Response(`<!doctype html><html><head>${refs}</head></html>`);
 }
 
-function fetchEvent(url: string) {
+function fetchEvent(url: string, init?: RequestInit) {
   const respondWith = vi.fn();
   const event = {
-    request: new Request(url, { method: "GET" }),
+    request: new Request(url, init),
     respondWith,
   };
   return { event, respondWith };
+}
+
+function imageRequest(url: string, init?: RequestInit): Request {
+  const request = new Request(url, init);
+  Object.defineProperty(request, "destination", { value: "image" });
+  return request;
+}
+
+function opaqueImageResponse(body = "icon bytes"): Response {
+  const response = new Response(body);
+  Object.defineProperty(response, "type", { value: "opaque" });
+  return response;
 }
 
 describe("service worker", () => {
@@ -132,7 +284,6 @@ describe("service worker", () => {
   it("removes stale cache names and prunes unreferenced static entries on activate", async () => {
     const sw = loadSw();
     await sw.fire("install");
-    // Simulate the latest loaded build: index.html references only v2 assets.
     await sw.store.put(`${ORIGIN}/`, indexHtml(["/assets/index-v2.js", "/assets/index-v2.css"]));
     await sw.store.put(`${ORIGIN}/assets/index-v2.js`, new Response("v2"));
     await sw.store.put(`${ORIGIN}/assets/index-v2.css`, new Response("v2 css"));
@@ -149,7 +300,7 @@ describe("service worker", () => {
 
     await sw.fire("activate");
 
-    expect(sw.deletedCacheNames).toEqual(["nanobot-static-v1"]);
+    expect(sw.deletedCacheNames).toEqual(["nanobot-static-v1", "nanobot-icons-v0"]);
     expect(sw.claimMock).toHaveBeenCalledTimes(1);
     expect(sw.store.entries.has(`${ORIGIN}/`)).toBe(true);
     expect(sw.store.entries.has(`${ORIGIN}/manifest.json`)).toBe(true);
@@ -176,28 +327,88 @@ describe("service worker", () => {
     ];
 
     for (const path of paths) {
-      const { respondWith } = fetchEvent(`${ORIGIN}${path}`);
-      await sw.fire("fetch", { request: new Request(`${ORIGIN}${path}`) });
+      const { event, respondWith } = fetchEvent(`${ORIGIN}${path}`);
+      await sw.fire("fetch", event);
       expect(respondWith, path).not.toHaveBeenCalled();
     }
     expect(sw.fetchMock).not.toHaveBeenCalled();
   });
 
-  it("does not intercept non-GET or cross-origin requests", async () => {
+  it("does not intercept non-GET or unrelated cross-origin requests", async () => {
     const sw = loadSw();
 
-    const { respondWith: post } = fetchEvent(`${ORIGIN}/api/v1/models`);
-    await sw.fire("fetch", {
-      request: new Request(`${ORIGIN}/api/v1/models`, { method: "POST" }),
-    });
+    const { event: postEvent, respondWith: post } = fetchEvent(
+      `${ORIGIN}/assets/app.js`, { method: "POST" },
+    );
+    await sw.fire("fetch", postEvent);
     expect(post).not.toHaveBeenCalled();
 
-    const { respondWith: cross } = fetchEvent("https://other.test/assets/app.js");
-    await sw.fire("fetch", {
-      request: new Request("https://other.test/assets/app.js"),
-    });
+    const { event: crossEvent, respondWith: cross } = fetchEvent("https://other.test/assets/app.js");
+    await sw.fire("fetch", crossEvent);
     expect(cross).not.toHaveBeenCalled();
     expect(sw.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves referrerless remote icons to the HTTP cache even at /favicon.ico", async () => {
+    const sw = loadSw();
+    const event = { request: imageRequest("https://docs.example/favicon.ico", { referrerPolicy: "no-referrer" }), respondWith: vi.fn() };
+    await sw.fire("fetch", event);
+    expect(event.respondWith).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "https://favicon.im/openai.com?larger=true",
+    "https://www.google.com/s2/favicons?domain=openai.com&sz=64",
+    "https://icons.duckduckgo.com/ip3/openai.com.ico",
+    "https://telegram.org/favicon.ico",
+  ])("caches public icon requests across page loads: %s", async (iconUrl) => {
+    const sw = loadSw();
+    sw.fetchMock.mockResolvedValue(opaqueImageResponse());
+
+    const first = { request: imageRequest(iconUrl), respondWith: vi.fn() };
+    await sw.fire("fetch", first);
+    await first.respondWith.mock.calls[0][0];
+
+    const second = { request: imageRequest(iconUrl), respondWith: vi.fn() };
+    await sw.fire("fetch", second);
+    await second.respondWith.mock.calls[0][0];
+
+    expect(sw.fetchMock).toHaveBeenCalledTimes(1);
+    expect(sw.iconStore.entries.has(iconUrl)).toBe(true);
+  });
+
+  it("leaves arbitrary remote images outside the icon cache", async () => {
+    const sw = loadSw();
+    const request = imageRequest("https://media.example.test/private-photo.png");
+    const event = { request, respondWith: vi.fn() };
+
+    await sw.fire("fetch", event);
+
+    expect(event.respondWith).not.toHaveBeenCalled();
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+    expect(sw.iconStore.entries.size).toBe(0);
+  });
+
+  it("bounds the public icon cache and keeps the newest entry", async () => {
+    const sw = loadSw();
+    const oldestUrl = "https://www.google.com/s2/favicons?domain=oldest.test&sz=64";
+    await sw.iconStore.put(oldestUrl, opaqueImageResponse("oldest"));
+    for (let index = 1; index < ICON_CACHE_LIMIT; index += 1) {
+      await sw.iconStore.put(
+        `https://www.google.com/s2/favicons?domain=icon-${index}.test&sz=64`,
+        opaqueImageResponse(String(index)),
+      );
+    }
+    const newestUrl = "https://icons.duckduckgo.com/ip3/newest.test.ico";
+    sw.fetchMock.mockResolvedValue(opaqueImageResponse("newest"));
+    const event = { request: imageRequest(newestUrl), respondWith: vi.fn() };
+
+    await sw.fire("fetch", event);
+    await event.respondWith.mock.calls[0][0];
+
+    expect(sw.iconStore.entries.size).toBe(ICON_CACHE_LIMIT);
+    expect(sw.iconStore.entries.has(oldestUrl)).toBe(false);
+    expect(sw.iconStore.entries.has(newestUrl)).toBe(true);
   });
 
   it("serves cached static assets without touching the network", async () => {
@@ -300,11 +511,9 @@ describe("service worker", () => {
   it("serves navigation network-first, prunes on shell refresh, and falls back when offline", async () => {
     const sw = loadSw();
     await sw.store.put(`${ORIGIN}/`, indexHtml(["/assets/index-v2.js"]));
-    // Assets from an older build, still referenced by the cached v2 shell.
     await sw.store.put(`${ORIGIN}/assets/index-v2.js`, new Response("v2"));
     await sw.store.put(`${ORIGIN}/assets/index-v1.js`, new Response("v1"));
 
-    // Offline: network rejects, cached shell is returned.
     sw.fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const offlineEvent = {
       request: new Request(`${ORIGIN}/`),
@@ -314,8 +523,6 @@ describe("service worker", () => {
     const offlineResponse = (await offlineEvent.respondWith.mock.calls[0][0]) as Response;
     expect(await offlineResponse.text()).toContain("assets/index-v2.js");
 
-    // Online: network response wins, refreshes the cached shell, and prunes
-    // entries the new index.html no longer references.
     const freshShell = indexHtml(["/assets/index-v3.js"]);
     sw.fetchMock.mockImplementation((input: Request | string) => {
       const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
@@ -333,8 +540,6 @@ describe("service worker", () => {
     await sw.fire("fetch", onlineEvent);
     const onlineResponse = (await onlineEvent.respondWith.mock.calls[0][0]) as Response;
     expect(await onlineResponse.text()).toContain("assets/index-v3.js");
-    // The prune is fire-and-forget; give its microtasks a chance to settle.
-    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sw.store.entries.has(`${ORIGIN}/`)).toBe(true);
     expect(sw.store.entries.has(`${ORIGIN}/assets/index-v1.js`)).toBe(false);
     expect(sw.store.entries.has(`${ORIGIN}/assets/index-v2.js`)).toBe(false);

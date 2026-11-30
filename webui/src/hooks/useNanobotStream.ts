@@ -1,162 +1,58 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { acceptsCompactionPhase } from "../../../packages/client-events/notifications";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useStreamBatch } from "@/hooks/useStreamBatch";
 
 import { useClient } from "@/providers/ClientProvider";
-import { toMediaAttachment } from "@/lib/media";
-import {
-  mergeToolProgressEvents,
-  mergeToolProgressTraceLines,
-  normalizeToolProgressEvents,
-  toolTraceLinesFromEvents,
-} from "@/lib/tool-traces";
 import { hasPendingAgentActivity } from "@/lib/activity-timeline";
+import { ApiError, fetchWebuiThread, fetchWebuiThreadTraceDetail } from "@/lib/api";
+import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
+import { useTranslation } from "react-i18next";
+import { useToast } from "@/components/ui/toast";
+import { nonModelFailureLine } from "../../../packages/client-events/turn-failure";
+import { emptyFinalMessageKey, resolveModelRequestFailureCopy, isImageRequestFailure } from "@/lib/model-request-failure";
+import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
+import { historyContentSnapshot, sameHistoryContent } from "@/lib/thread-display-projection";
+import { webuiThreadCache } from "@/lib/webui-thread-cache";
+import { ThreadTranscript, type ThreadPaging, type ThreadRead, type ThreadTranscriptSnapshot } from "@/lib/thread-transcript";
+import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { StreamError } from "@/lib/nanobot-client";
 import {
-  closeReasoningStream,
-  filterCoveredFileEditToolEvents,
+  clearThreadProjectionActivity,
+  closeThreadProjectionAnswer,
   finalizeStreamedTurn,
-  findActiveAssistantPlaceholderIndex,
-  findFileEditTraceIndex,
-  findStreamingAssistantIndex,
-  isReasoningOnlyPlaceholder,
-  matchesTurn,
-  mergeFileEdits,
-  replaceMessageAt,
-  stampLastAssistantCompletion,
-  stripCoveredFileEditToolHintsFromMessages,
+  resetThreadProjectionCursor,
   turnFieldsFromEvent,
 } from "@/lib/thread-event-projection";
-import type { UIMessageTurnFields } from "@/lib/thread-event-projection";
+import type {
+  ThreadProjectionEvent,
+  UIMessageTurnFields,
+} from "@/lib/thread-event-projection";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
-import { readLocalPreferences } from "@/lib/local-preferences";
+import { playTurnCompleteSound } from "@/lib/notification-sound";
 import type {
   InboundEvent,
   OutboundCliAppMention,
   OutboundMcpPresetMention,
   OutboundMedia,
   SessionMention,
+  SessionModelOptions,
   GoalStateWsPayload,
   MessageDeliveryStatus,
   RecoveryState,
+  RetryStatus,
   UIMediaAttachment,
   UIMessage,
+  UIModelRequestSnapshot,
   WorkspaceScopePayload,
 } from "@/lib/types";
 
-interface StreamBuffer {
-  /** ID of the assistant message currently receiving deltas (cleared when its segment closes). */
-  messageId: string;
-}
-
-interface ActiveAssistantCursor {
-  id: string;
-  index: number;
-}
-
 type PendingStreamEvent =
-  | { kind: "delta"; text: string; turn: UIMessageTurnFields; source?: UIMessage["source"] }
-  | { kind: "reasoning"; text: string; turn: UIMessageTurnFields };
+  | { kind: "delta"; text: string; turn: UIMessageTurnFields; streamId?: string; source?: UIMessage["source"]; responseSources?: UIMessage["responseSources"]; responseInputIds?: string[] }
+  | { kind: "reasoning"; text: string; turn: UIMessageTurnFields; streamId?: string };
 
-const BACKGROUND_STREAM_FLUSH_INTERVAL_MS = 1_000;
+const EMPTY_INITIAL_MESSAGES: UIMessage[] = [];
+const EMPTY_COMPLETED_TURN_IDS: readonly string[] = [];
 
-/**
- * Append a reasoning chunk to the last open reasoning stream in ``prev``.
- *
- * Lookup rule: reasoning can only extend the current reasoning placeholder.
- * Once ordinary answer text has appeared, the next reasoning chunk starts a
- * fresh activity surface so streamed output stays in arrival order while the
- * final answer remains the only visible answer bubble.
- */
-function attachReasoningChunk(
-  prev: UIMessage[],
-  chunk: string,
-  segments?: {
-    ensure: () => string;
-  },
-  turn: UIMessageTurnFields = {},
-): UIMessage[] {
-  for (let i = prev.length - 1; i >= 0; i -= 1) {
-    const candidate = prev[i];
-    // A user turn is a hard boundary: reasoning after it belongs to the new
-    // assistant turn, never to an earlier assistant reply.
-    if (candidate.role === "user") break;
-    // A trace row (e.g. Used tools) is also a phase boundary. Reasoning after
-    // tools belongs to the next assistant iteration, not the assistant turn
-    // that produced those tool calls.
-    if (candidate.kind === "trace") break;
-    if (candidate.role !== "assistant") continue;
-    if (!matchesTurn(candidate, turn)) break;
-    const activitySegmentId = candidate.activitySegmentId ?? segments?.ensure();
-    const hasAnswer = candidate.content.length > 0;
-    if (hasAnswer) break;
-    // ``reasoning_end`` closes this row even though the assistant placeholder
-    // stays streaming for the rest of the turn. The next reasoning stream must
-    // get its own row when an intervening tool trace is delayed or unavailable.
-    if (
-      candidate.reasoningStreaming
-      || (candidate.isStreaming && candidate.reasoning === undefined)
-    ) {
-      const merged: UIMessage = {
-        ...candidate,
-        reasoning: (candidate.reasoning ?? "") + chunk,
-        reasoningStreaming: true,
-        ...(activitySegmentId ? { activitySegmentId } : {}),
-        ...turn,
-      };
-      return [...prev.slice(0, i), merged, ...prev.slice(i + 1)];
-    }
-    break;
-  }
-  const activitySegmentId = segments?.ensure();
-  return [
-    ...prev,
-    {
-      id: crypto.randomUUID(),
-      role: "assistant",
-      content: "",
-      isStreaming: true,
-      reasoning: chunk,
-      reasoningStreaming: true,
-      ...(activitySegmentId ? { activitySegmentId } : {}),
-      ...turn,
-      createdAt: Date.now(),
-    },
-  ];
-}
-
-function absorbCompleteAssistantMessage(
-  prev: UIMessage[],
-  message: Omit<UIMessage, "id" | "role" | "createdAt">,
-): UIMessage[] {
-  const last = prev[prev.length - 1];
-  if (!last || !isReasoningOnlyPlaceholder(last) || !matchesTurn(last, message)) {
-    return [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        createdAt: Date.now(),
-        ...message,
-      },
-    ];
-  }
-  return [
-    ...prev.slice(0, -1),
-    {
-      ...last,
-      ...message,
-      isStreaming: false,
-      reasoningStreaming: false,
-    },
-  ];
-}
-
-/**
- * Subscribe to a chat by ID. Returns the in-memory message list for the chat,
- * a streaming flag, and a ``send`` function. Initial history must be seeded
- * separately (e.g. via ``fetchWebuiThread``) since the server only replays
- * live events.
- */
 /** Payload passed to ``send`` when the user attaches one or more files.
  *
  * ``media`` is handed to the wire client verbatim; ``preview`` powers the
@@ -169,18 +65,22 @@ export interface SendAttachment {
 }
 
 export interface SendOptions {
+  modelOptions?: SessionModelOptions;
+  intent?: "create_automation";
   cliApps?: OutboundCliAppMention[];
   mcpPresets?: OutboundMcpPresetMention[];
   sessionMentions?: SessionMention[];
   quotedContext?: string;
   workspaceScope?: WorkspaceScopePayload | null;
   sideChannel?: boolean;
+  userShell?: boolean;
   finalizeActiveTurn?: boolean;
   /** Append guidance to the running turn without detaching its active answer segment. */
   continueActiveTurn?: boolean;
 }
 
 export interface SubmittedTurn {
+  delivery?: Promise<void>;
   turnId: string;
   userMessageId: string;
   sideChannel: boolean;
@@ -211,41 +111,36 @@ function transitionTurnDelivery(
   return changed ? next : messages;
 }
 
-function appendProjectedSessionInput(
-  messages: UIMessage[],
-  event: Extract<InboundEvent, { event: "user_message" }>,
-): UIMessage[] {
-  const sessionMessage = event.provenance?.session_message;
-  const messageId = sessionMessage?.message_id?.trim();
-  if (!sessionMessage || !messageId) return messages;
-  if (messages.some((message) => message.sessionMessage?.message_id === messageId)) return messages;
-
-  const row: UIMessage = {
-    id: `session-message:${messageId}`,
-    role: "user",
-    content: event.text,
-    createdAt: typeof event.created_at_ms === "number"
-      && Number.isFinite(event.created_at_ms)
-      ? event.created_at_ms
-      : Date.now(),
-    sessionMessage,
-    ...turnFieldsFromEvent(event, "user"),
-  };
-  return [...messages, row];
+function createTranscript(messages: UIMessage[], saved: ThreadTranscriptSnapshot | undefined, historyKey: string | null, temporary: boolean) {
+  const owner = new ThreadTranscript(messages, saved, { recordLiveContributions: !temporary });
+  // The first paint must not enter the welcome layout while history is pending.
+  owner.paging = { ...owner.paging, loading: !!historyKey && owner.paging.version === 0,
+    hasMoreBefore: historyKey ? owner.paging.hasMoreBefore : false };
+  return owner;
 }
 
 export function useNanobotStream(
   chatId: string | null,
-  initialMessages: UIMessage[] = [],
+  initialMessages: UIMessage[] = EMPTY_INITIAL_MESSAGES,
   hasPendingToolCalls = false,
   onTurnEnd?: () => void,
+  onStreamDetach?: (messages: UIMessage[]) => void,
+  completedTurnIds: readonly string[] = EMPTY_COMPLETED_TURN_IDS,
+  history?: { key: string | null; cache?: ThreadMessageCache; temporary?: boolean },
+  historyActiveTurnId: string | null = null,
 ): {
   messages: UIMessage[];
+  /** Stable across text-only updates; refreshed at exec/history boundaries. */
+  execSourceMessages: UIMessage[];
+  modelRequests: ReadonlyMap<string, UIModelRequestSnapshot>;
+  /** Conversation owning these messages, including while a selection is handing over. */
+  messagesKey: string | null;
   /** Whether ``messages`` belongs to the current ``chatId`` after a session switch. */
   messagesReady: boolean;
   isStreaming: boolean;
   /** Unix epoch seconds when the current user turn started (WebSocket ``goal_status``). */
   runStartedAt: number | null;
+  retryStatus: RetryStatus | null;
   /** Latest sustained goal for this ``chatId`` (``goal_state`` WS events). */
   goalState: GoalStateWsPayload | undefined;
   recoveryState: RecoveryState | null;
@@ -258,106 +153,160 @@ export function useNanobotStream(
   ) => SubmittedTurn | null;
   transcribeAudio: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
   stop: () => void;
-  /** Mark an accepted canonical snapshot as the definitive end of the active turn. */
-  reconcileTurnComplete: () => void;
-  setMessages: React.Dispatch<React.SetStateAction<UIMessage[]>>;
+  history: ThreadPaging;
+  refreshHistory: () => void;
+  loadOlder: () => Promise<void>;
+  loadTraceDetails: (refs: string[]) => Promise<Array<{ ref: string; events: ThreadProjectionEvent[] }>>;
   /** Latest transport-level fault raised since the last ``dismissStreamError``.
    * ``null`` when there is nothing to show. */
   streamError: StreamError | null;
-  /** Clear the current ``streamError`` (e.g. after the user dismisses the
-   * notification or starts a fresh action). */
   dismissStreamError: () => void;
 } {
-  const { client } = useClient();
-  const { t } = useTranslation();
-  const initialRunStartedAt = chatId ? client.getRunStartedAt(chatId) : null;
-  const [messages, setMessages] = useState<UIMessage[]>(initialMessages);
-  const [messageOwnerChatId, setMessageOwnerChatId] = useState(chatId);
-  /** If history ends in unfinished agent activity, keep the loading spinner alive. */
-  const initialStreaming = hasPendingAgentActivity(initialMessages);
-  const [isStreaming, setIsStreaming] = useState(
-    initialStreaming || hasPendingToolCalls || initialRunStartedAt !== null,
-  );
-  /** Unix epoch seconds when the current user turn started; cleared on ``idle``. */
-  const [runStartedAt, setRunStartedAt] = useState<number | null>(initialRunStartedAt);
+  const { client, getToken } = useClient();
+  const { i18n } = useTranslation();
+  const showToast = useToast();
+  const historyKey = history?.key ?? null;
+  const historyChatId = historyKey?.startsWith("websocket:") ? historyKey.slice("websocket:".length) : null;
+  const temporary = history?.temporary === true;
+  const messageCache = history?.cache;
+  const [initialTranscript] = useState(() => createTranscript(initialMessages,
+    chatId ? messageCache?.get(chatId) : undefined, historyKey, temporary));
+  const transcriptRef = useRef(initialTranscript);
+  const [historyState, setHistoryState] = useState(initialTranscript.paging);
+  const publishHistory = useCallback(() => setHistoryState(transcriptRef.current.paging), []);
+  const [refreshSeq, setRefreshSeq] = useState(0);
+  const refreshHistory = useCallback(() => setRefreshSeq((value) => value + 1), []);
+  const [runState, setRunState] = useState(() => chatId ? client.getRunState(chatId) : null);
+  const isStreaming = runState?.active ?? false;
+  const runStartedAt = runState?.startedAt ?? null;
+  const historyRunGenerationRef = useRef({ chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 });
+  if (historyRunGenerationRef.current.chatId !== chatId) {
+    historyRunGenerationRef.current = { chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 };
+  }
+  const [messages, setRenderedMessages] = useState<UIMessage[]>(initialTranscript.messages);
+  const [liveInputs, setLiveInputs] = useState<{
+    chatId: string;
+    client: typeof client;
+    waiting: ReadonlySet<string>;
+    consumed: ReadonlySet<string>;
+  } | null>(null);
+  const [execSourceMessages, setExecSourceMessages] = useState<UIMessage[]>(initialTranscript.messages);
+  const [modelRequests, setModelRequests] = useState(initialTranscript.modelRequests);
+  const messagesRef = useRef(messages);
+  // Keep received state ahead of React's batched render: navigation can unmount
+  // this hook after a stream flush but before the queued render commits.
+  const setMessages = useCallback<React.Dispatch<React.SetStateAction<UIMessage[]>>>((update) => {
+    const next = typeof update === "function" ? update(messagesRef.current) : update;
+    messagesRef.current = next;
+    transcriptRef.current.projection = { ...transcriptRef.current.projection, messages: next };
+    setRenderedMessages(next);
+    setModelRequests(transcriptRef.current.modelRequests);
+    setHistoryState(transcriptRef.current.paging);
+  }, []);
+  const [messageScope, setMessageScope] = useState({ chatId, historyKey, client });
+  const initialStreaming = useMemo(() => {
+    if (completedTurnIds.length === 0) return hasPendingAgentActivity(initialMessages);
+    const completedInitialTurns = new Set(completedTurnIds);
+    return hasPendingAgentActivity(initialMessages.filter((message) => (
+      !message.turnId || !completedInitialTurns.has(message.turnId)
+    )));
+  }, [completedTurnIds, initialMessages]);
+  const [retryStatus, setRetryStatus] = useState<RetryStatus | null>(null);
   const [goalState, setGoalState] = useState<GoalStateWsPayload | undefined>(undefined);
   const [recoveryState, setRecoveryState] = useState<RecoveryState | null>(null);
   const [streamError, setStreamError] = useState<StreamError | null>(null);
-  const buffer = useRef<StreamBuffer | null>(null);
-  const activeAssistantRef = useRef<ActiveAssistantCursor | null>(null);
-  const closedAssistantStreamIdsRef = useRef<Set<string>>(new Set());
-  const activitySegmentRef = useRef<string | null>(null);
-  const fileEditSegmentRef = useRef<string | null>(null);
-  const activitySegmentCounterRef = useRef(0);
-  const pendingStreamEventsRef = useRef<PendingStreamEvent[]>([]);
-  const streamFrameRef = useRef<number | null>(null);
-  const streamTimerRef = useRef<number | null>(null);
-  const suppressStreamUntilTurnEndRef = useRef(false);
-  const sideChannelTurnIdsRef = useRef<Set<string>>(new Set());
 
   const dismissStreamError = useCallback(() => setStreamError(null), []);
 
-  const notifyInBackground = useCallback((body: string) => {
-    if (
-      typeof Notification === "undefined"
-      || Notification.permission !== "granted"
-      || document.visibilityState === "visible"
-      || !readLocalPreferences().browserNotifications
-    ) return;
-    new Notification("nanobot", { body });
-  }, []);
-
-  const clearPendingStreamWork = useCallback(() => {
-    if (streamFrameRef.current !== null) {
-      window.cancelAnimationFrame(streamFrameRef.current);
-      streamFrameRef.current = null;
-    }
-    if (streamTimerRef.current !== null) {
-      window.clearTimeout(streamTimerRef.current);
-      streamTimerRef.current = null;
-    }
-    pendingStreamEventsRef.current = [];
-  }, []);
-
   const isSideChannelEvent = useCallback((ev: InboundEvent) => {
     const turnId = eventTurnId(ev);
-    return turnId !== undefined && sideChannelTurnIdsRef.current.has(turnId);
+    return turnId !== undefined && transcriptRef.current.sideChannelTurnIds.has(turnId);
   }, []);
-
-  const createActivitySegmentId = useCallback((activate = true) => {
-    activitySegmentCounterRef.current += 1;
-    const id = `activity-${activitySegmentCounterRef.current}`;
-    if (activate) activitySegmentRef.current = id;
-    return id;
-  }, []);
-
-  const freshActivitySegmentId = useCallback(
-    () => createActivitySegmentId(true),
-    [createActivitySegmentId],
-  );
-
-  const detachedActivitySegmentId = useCallback(
-    () => createActivitySegmentId(false),
-    [createActivitySegmentId],
-  );
-
-  const ensureActivitySegmentId = useCallback(() => {
-    if (activitySegmentRef.current) return activitySegmentRef.current;
-    return freshActivitySegmentId();
-  }, [freshActivitySegmentId]);
 
   const clearActivitySegment = useCallback(() => {
-    activitySegmentRef.current = null;
-    fileEditSegmentRef.current = null;
+    transcriptRef.current.projection = clearThreadProjectionActivity(transcriptRef.current.projection);
   }, []);
 
   const closeActiveAssistantStream = useCallback(() => {
-    const closedStreamId = buffer.current?.messageId ?? activeAssistantRef.current?.id;
-    if (closedStreamId) closedAssistantStreamIdsRef.current.add(closedStreamId);
-    buffer.current = null;
-    activeAssistantRef.current = null;
-    return !!closedStreamId;
+    const hadActiveAssistant = transcriptRef.current.projection.activeAssistantId !== null;
+    transcriptRef.current.projection = closeThreadProjectionAnswer(transcriptRef.current.projection);
+    return hadActiveAssistant;
   }, []);
+
+  const applyPendingStreamEvents = useCallback(
+    (prev: UIMessage[], events: PendingStreamEvent[]): UIMessage[] => {
+      transcriptRef.current.projection = { ...transcriptRef.current.projection, messages: prev };
+      for (let index = 0; index < events.length; index++) {
+        const event = events[index];
+        const chunks = [event.text];
+        const parts = [event];
+        const members = event.turn.turnSeq === undefined ? [] : [event.turn.turnSeq];
+        let turn = event.turn;
+        while (index + 1 < events.length) {
+          const nextEvent = events[index + 1];
+          if (nextEvent.kind !== event.kind
+            || nextEvent.turn.turnId !== event.turn.turnId
+            || nextEvent.turn.turnPhase !== event.turn.turnPhase
+            || nextEvent.streamId !== event.streamId
+            || (nextEvent.kind === "delta" && event.kind === "delta"
+              && (nextEvent.source !== event.source
+                || JSON.stringify(nextEvent.responseSources) !== JSON.stringify(event.responseSources)
+                || JSON.stringify(nextEvent.responseInputIds) !== JSON.stringify(event.responseInputIds)))) break;
+          chunks.push(nextEvent.text);
+          parts.push(nextEvent);
+          if (nextEvent.turn.turnSeq !== undefined) members.push(nextEvent.turn.turnSeq);
+          turn = { ...turn, ...nextEvent.turn };
+          index++;
+        }
+        const text = chunks.join("");
+        const projectedEvent: ThreadProjectionEvent = event.kind === "delta"
+          ? {
+              event: "delta",
+              chat_id: chatId ?? "",
+              text,
+              turn_id: turn.turnId,
+              turn_phase: turn.turnPhase,
+              turn_seq: turn.turnSeq,
+              source: event.source,
+              response_sources: event.responseSources,
+              response_input_ids: event.responseInputIds,
+              stream_id: event.streamId,
+            }
+          : {
+              event: "reasoning_delta",
+              chat_id: chatId ?? "",
+              text,
+              turn_id: turn.turnId,
+              turn_phase: turn.turnPhase,
+              turn_seq: turn.turnSeq,
+            };
+        projectedEvent.stream_id = event.streamId;
+        if (turn.turnId && members.length) {
+          const ranges: Array<[number, number]> = [];
+          for (const seq of members) {
+            const last = ranges[ranges.length - 1];
+            if (last && last[1] + 1 === seq) last[1] = seq;
+            else ranges.push([seq, seq]);
+          }
+          projectedEvent.projection_receipts = [{ turn_id: turn.turnId, ranges }];
+        }
+        const contributions = parts.map((part) => ({
+          ...projectedEvent, text: part.text, turn_id: part.turn.turnId, turn_phase: part.turn.turnPhase,
+          turn_seq: part.turn.turnSeq, stream_id: part.streamId, projection_receipts: undefined,
+        }));
+        transcriptRef.current.project(projectedEvent, {
+          createId: () => crypto.randomUUID(), now: Date.now(), startSeq: event.turn.turnSeq, contributions,
+        });
+      }
+      return transcriptRef.current.messages;
+    },
+    [chatId],
+  );
+
+  const publishStreamBatch = useCallback((events: PendingStreamEvent[]) => {
+    setMessages((prev) => applyPendingStreamEvents(prev, events));
+  }, [applyPendingStreamEvents, setMessages]);
+  const { enqueue: enqueueStreamEvent, drain: drainStreamEvents, discard: discardStreamEvents } = useStreamBatch(publishStreamBatch);
 
   const applyStreamError = useCallback((err: StreamError) => {
     // One multiplexed client serves every thread. A correlated send fault
@@ -365,13 +314,12 @@ export function useNanobotStream(
     // still be shown in the mounted thread, but cannot roll back any turn.
     if (!chatId || (err.chatId && err.chatId !== chatId)) return;
     setStreamError(err);
+    if (err.kind === "model_request_failed") return;
     if (!err.turnId) return;
 
     const rejectedTurnId = err.turnId;
-    pendingStreamEventsRef.current = pendingStreamEventsRef.current.filter(
-      (event) => event.turn.turnId !== rejectedTurnId,
-    );
-    sideChannelTurnIdsRef.current.delete(rejectedTurnId);
+    discardStreamEvents((event) => event.turn.turnId === rejectedTurnId);
+    transcriptRef.current.sideChannelTurnIds.delete(rejectedTurnId);
     setMessages((prev) => {
       const rejectedRows = prev.filter((message) => message.turnId === rejectedTurnId);
       if (rejectedRows.length === 0) return prev;
@@ -381,324 +329,354 @@ export function useNanobotStream(
           .map((message) => message.activitySegmentId)
           .filter((segmentId): segmentId is string => typeof segmentId === "string"),
       );
-      if (
-        activeAssistantRef.current
-        && rejectedIds.has(activeAssistantRef.current.id)
-      ) {
-        activeAssistantRef.current = null;
-      }
-      if (buffer.current && rejectedIds.has(buffer.current.messageId)) {
-        buffer.current = null;
-      }
-      for (const id of rejectedIds) closedAssistantStreamIdsRef.current.delete(id);
-      if (
-        activitySegmentRef.current
-        && rejectedSegments.has(activitySegmentRef.current)
-      ) {
-        activitySegmentRef.current = null;
-      }
-      if (
-        fileEditSegmentRef.current
-        && rejectedSegments.has(fileEditSegmentRef.current)
-      ) {
-        fileEditSegmentRef.current = null;
-      }
-      return prev.flatMap((message) => {
+      const projection = transcriptRef.current.projection;
+      const closedAssistantIds = new Set(projection.closedAssistantIds);
+      for (const id of rejectedIds) closedAssistantIds.delete(id);
+      const nextMessages = prev.flatMap<UIMessage>((message) => {
         if (message.turnId !== rejectedTurnId) return [message];
         if (message.role !== "user") return [];
         return [{
           ...message,
-          deliveryStatus: "failed",
+          deliveryStatus: "failed" as const,
           deliveryErrorKind: err.kind,
+          deliveryErrorDetail: err.kind === "turn_rejected" ? err.detail : undefined,
         }];
       });
+      transcriptRef.current.projection = {
+        ...projection,
+        messages: nextMessages,
+        activeAssistantId: projection.activeAssistantId
+          && rejectedIds.has(projection.activeAssistantId)
+          ? null
+          : projection.activeAssistantId,
+        closedAssistantIds,
+        activitySegmentId: projection.activitySegmentId
+          && rejectedSegments.has(projection.activitySegmentId)
+          ? null
+          : projection.activitySegmentId,
+        fileEditSegmentId: projection.fileEditSegmentId
+          && rejectedSegments.has(projection.fileEditSegmentId)
+          ? null
+          : projection.fileEditSegmentId,
+      };
+      transcriptRef.current.rejectTurn(rejectedTurnId);
+      setExecSourceMessages(nextMessages);
+      return nextMessages;
     });
-
-    const remainingStartedAt = client.getRunStartedAt(chatId);
-    const hasRemainingRun = (
-      remainingStartedAt !== null
-      || client.hasUnsettledRun(chatId)
-    );
-    setRunStartedAt(remainingStartedAt);
-    setIsStreaming(hasRemainingRun);
-    if (!hasRemainingRun) suppressStreamUntilTurnEndRef.current = false;
-  }, [chatId, client]);
+  }, [chatId, discardStreamEvents, setMessages]);
 
   useEffect(() => client.onError(applyStreamError), [applyStreamError, client]);
 
-  const resolveActiveAssistantIndex = useCallback((
-    prev: UIMessage[],
-    turn: UIMessageTurnFields = {},
-  ): number | null => {
-    const cursor = activeAssistantRef.current;
-    if (!cursor) return null;
-    const indexed = prev[cursor.index];
-    if (
-      indexed?.id === cursor.id
-      && indexed.role === "assistant"
-      && indexed.kind !== "trace"
-      && indexed.isStreaming
-      && matchesTurn(indexed, turn)
-    ) {
-      return cursor.index;
-    }
-    const idx = prev.findIndex((m) => m.id === cursor.id);
-    if (idx === -1) {
-      activeAssistantRef.current = null;
-      return null;
-    }
-    const found = prev[idx];
-    if (
-      found.role !== "assistant"
-      || found.kind === "trace"
-      || !found.isStreaming
-      || !matchesTurn(found, turn)
-    ) {
-      activeAssistantRef.current = null;
-      return null;
-    }
-    activeAssistantRef.current = { id: cursor.id, index: idx };
-    return idx;
-  }, []);
-
-  const appendAnswerChunk = useCallback(
-    (
-      prev: UIMessage[],
-      chunk: string,
-      turn: UIMessageTurnFields = {},
-      source?: UIMessage["source"],
-    ): UIMessage[] => {
-      let next = prev;
-      let targetIndex = resolveActiveAssistantIndex(next, turn);
-
-      if (targetIndex === null) {
-        targetIndex = findActiveAssistantPlaceholderIndex(next, turn);
-      }
-      if (targetIndex === null) {
-        targetIndex = findStreamingAssistantIndex(next, closedAssistantStreamIdsRef.current, turn);
-      }
-      if (targetIndex === null) {
-        const id = crypto.randomUUID();
-        next = [
-          ...next,
-          {
-            id,
-            role: "assistant",
-            content: "",
-            isStreaming: true,
-            createdAt: Date.now(),
-          },
-        ];
-        targetIndex = next.length - 1;
-      }
-
-      const target = next[targetIndex];
-      const merged: UIMessage = {
-        ...target,
-        content: target.content + chunk,
-        isStreaming: true,
-        ...turn,
-        ...(source ? { source } : {}),
-      };
-      closedAssistantStreamIdsRef.current.delete(merged.id);
-      activeAssistantRef.current = { id: merged.id, index: targetIndex };
-      buffer.current = { messageId: merged.id };
-      return replaceMessageAt(next, targetIndex, merged);
-    },
-    [resolveActiveAssistantIndex],
-  );
-
-  const applyPendingStreamEvents = useCallback(
-    (prev: UIMessage[], events: PendingStreamEvent[]): UIMessage[] => {
-      let next = prev;
-      for (const event of events) {
-        if (event.kind === "delta") {
-          next = appendAnswerChunk(next, event.text, event.turn, event.source);
-        } else {
-          if (closeActiveAssistantStream()) clearActivitySegment();
-          next = attachReasoningChunk(
-            next,
-            event.text,
-            { ensure: ensureActivitySegmentId },
-            event.turn,
-          );
-        }
-      }
-      return next;
-    },
-    [appendAnswerChunk, clearActivitySegment, closeActiveAssistantStream, ensureActivitySegmentId],
-  );
-
-  const flushPendingStreamEvents = useCallback((options?: {
-    closeAnswerSegment?: boolean;
-    finalAnswerText?: string;
-    turn?: UIMessageTurnFields;
-    source?: UIMessage["source"];
-  }) => {
-    if (streamFrameRef.current !== null) {
-      window.cancelAnimationFrame(streamFrameRef.current);
-      streamFrameRef.current = null;
-    }
-    if (streamTimerRef.current !== null) {
-      window.clearTimeout(streamTimerRef.current);
-      streamTimerRef.current = null;
-    }
-    const events = pendingStreamEventsRef.current;
-    const finalAnswerText = options?.finalAnswerText;
-    const turn = options?.turn ?? {};
-    const source = options?.source;
-    if (events.length === 0 && finalAnswerText === undefined && source === undefined) {
-      if (options?.closeAnswerSegment) closeActiveAssistantStream();
-      return;
-    }
-    pendingStreamEventsRef.current = [];
+  const flushPendingStreamEvents = useCallback((end?: Extract<ThreadProjectionEvent, { event: "stream_end" }>) => {
+    const events = drainStreamEvents();
+    if (events.length === 0 && !end) return;
     setMessages((prev) => {
-      let next = events.length > 0 ? applyPendingStreamEvents(prev, events) : prev;
-      if (finalAnswerText !== undefined) {
-        const targetIndex =
-          resolveActiveAssistantIndex(next, turn)
-          ?? findStreamingAssistantIndex(next, closedAssistantStreamIdsRef.current, turn);
-        if (targetIndex !== null) {
-          const target = next[targetIndex];
-          const merged = {
-            ...target,
-            content: finalAnswerText,
-            isStreaming: true,
-            ...turn,
-            ...(source ? { source } : {}),
-          };
-          next = replaceMessageAt(next, targetIndex, merged);
-          if (!options?.closeAnswerSegment) {
-            closedAssistantStreamIdsRef.current.delete(merged.id);
-            activeAssistantRef.current = { id: merged.id, index: targetIndex };
-            buffer.current = { messageId: merged.id };
-          }
-        } else {
-          const id = crypto.randomUUID();
-          next = [
-            ...next,
-            {
-              id,
-              role: "assistant",
-              content: finalAnswerText,
-              isStreaming: true,
-              ...turn,
-              ...(source ? { source } : {}),
-              createdAt: Date.now(),
-            },
-          ];
-          if (options?.closeAnswerSegment) {
-            closedAssistantStreamIdsRef.current.add(id);
-          } else {
-            activeAssistantRef.current = { id, index: next.length - 1 };
-            buffer.current = { messageId: id };
-          }
-        }
-      } else if (source) {
-        const targetIndex =
-          resolveActiveAssistantIndex(next, turn)
-          ?? findStreamingAssistantIndex(next, closedAssistantStreamIdsRef.current, turn);
-        if (targetIndex !== null) {
-          const target = next[targetIndex];
-          next = replaceMessageAt(next, targetIndex, {
-            ...target,
-            ...turn,
-            source,
-          });
-        }
-      }
-      if (options?.closeAnswerSegment) closeActiveAssistantStream();
-      return next;
+      const nextMessages = events.length > 0 ? applyPendingStreamEvents(prev, events) : prev;
+      transcriptRef.current.projection = { ...transcriptRef.current.projection, messages: nextMessages };
+      if (end) transcriptRef.current.project(end, {
+        createId: () => crypto.randomUUID(), now: Date.now(),
+      });
+      return transcriptRef.current.messages;
     });
-  }, [applyPendingStreamEvents, closeActiveAssistantStream, resolveActiveAssistantIndex]);
-
-  const schedulePendingStreamFlush = useCallback(() => {
-    if (streamFrameRef.current !== null || streamTimerRef.current !== null) return;
-    if (document.visibilityState === "hidden") {
-      streamTimerRef.current = window.setTimeout(() => {
-        streamTimerRef.current = null;
-        const events = pendingStreamEventsRef.current;
-        if (events.length === 0) return;
-        pendingStreamEventsRef.current = [];
-        setMessages((prev) => applyPendingStreamEvents(prev, events));
-      }, BACKGROUND_STREAM_FLUSH_INTERVAL_MS);
-      return;
-    }
-    streamFrameRef.current = window.requestAnimationFrame(() => {
-      streamFrameRef.current = null;
-      const events = pendingStreamEventsRef.current;
-      if (events.length === 0) return;
-      pendingStreamEventsRef.current = [];
-      setMessages((prev) => applyPendingStreamEvents(prev, events));
-    });
-  }, [applyPendingStreamEvents]);
-
-  useEffect(() => {
-    const flushOnReturn = () => {
-      if (document.visibilityState !== "visible") return;
-      if (pendingStreamEventsRef.current.length === 0) return;
-      flushPendingStreamEvents();
-    };
-    document.addEventListener("visibilitychange", flushOnReturn);
-    return () => document.removeEventListener("visibilitychange", flushOnReturn);
-  }, [flushPendingStreamEvents]);
+  }, [applyPendingStreamEvents, drainStreamEvents, setMessages]);
 
   useEffect(() => {
     if (!chatId) return;
-    return client.onRunStatus((runChatId, startedAt) => {
+    return client.onRunStatus((runChatId, state) => {
       if (runChatId !== chatId) return;
-      if (startedAt !== null) {
-        setRunStartedAt(startedAt);
-        setIsStreaming(true);
-        return;
-      }
+      setRunState(state);
+      if (state.active) return;
       flushPendingStreamEvents();
-      buffer.current = null;
-      activeAssistantRef.current = null;
-      closedAssistantStreamIdsRef.current.clear();
-      clearActivitySegment();
-      setMessages((prev) => prev.map((message) => (
-        message.isStreaming ? { ...message, isStreaming: false } : message
-      )));
-      setRunStartedAt(null);
-      setIsStreaming(false);
+      setMessages((prev) => {
+        const settled = prev.map((message) => (
+          message.isStreaming ? { ...message, isStreaming: false } : message
+        ));
+        transcriptRef.current.projection = resetThreadProjectionCursor(
+          transcriptRef.current.projection,
+          settled,
+        );
+        return settled;
+      });
     });
-  }, [chatId, client, clearActivitySegment, flushPendingStreamEvents]);
+  }, [chatId, client, clearActivitySegment, flushPendingStreamEvents, setMessages]);
 
   // Reset local state when switching chats. Do not reset on every
   // ``initialMessages`` update: a brand-new chat can receive an empty/404
   // history response after the optimistic first message has already rendered.
   useEffect(() => {
-    const restoredRunStartedAt = chatId ? client.getRunStartedAt(chatId) : null;
-    setMessages(initialMessages);
-    setMessageOwnerChatId(chatId);
-    setIsStreaming(
-      hasPendingAgentActivity(initialMessages)
-      || hasPendingToolCalls
-      || restoredRunStartedAt !== null,
-    );
+    transcriptRef.current = createTranscript(initialMessages, chatId ? messageCache?.get(chatId) : undefined, historyKey, temporary);
+    setMessages(transcriptRef.current.messages);
+    setExecSourceMessages(transcriptRef.current.messages);
+    setMessageScope({ chatId, historyKey, client });
+    setRunState(chatId ? client.getRunState(chatId) : null);
     setStreamError(null);
-    setRunStartedAt(restoredRunStartedAt);
+    setRetryStatus(null);
     setGoalState(chatId ? client.getGoalState(chatId) : undefined);
     setRecoveryState(null);
-    buffer.current = null;
-    activeAssistantRef.current = null;
-    closedAssistantStreamIdsRef.current.clear();
-    clearActivitySegment();
-    clearPendingStreamWork();
-    sideChannelTurnIdsRef.current.clear();
-    suppressStreamUntilTurnEndRef.current = false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatId, client, clearActivitySegment, clearPendingStreamWork]);
+    drainStreamEvents();
+  }, [chatId, client, historyKey, temporary, clearActivitySegment, drainStreamEvents, setMessages]);
 
   useEffect(() => {
-    if (hasPendingToolCalls) setIsStreaming(true);
-  }, [hasPendingToolCalls]);
+    if (!chatId || (!hasPendingToolCalls && !initialStreaming)) return;
+    client.restorePendingRun(chatId, historyRunGenerationRef.current.generation, historyActiveTurnId);
+  }, [chatId, client, hasPendingToolCalls, historyActiveTurnId, initialStreaming]);
+
+  const applyProjectionEvent = useCallback((
+    event: ThreadProjectionEvent,
+    options?: { sideChannel?: boolean },
+  ) => {
+    setMessages((prev) => {
+      transcriptRef.current.projection = { ...transcriptRef.current.projection, messages: prev };
+      const next = transcriptRef.current.project(event, { createId: () => crypto.randomUUID(), now: Date.now(),
+        sideChannel: options?.sideChannel });
+      if (event.event === "message" && event.tool_events?.some((tool) => (
+        (tool.name === "exec" || (tool as { function?: { name?: unknown } }).function?.name === "exec")
+        && tool.phase === "end" && typeof tool.result === "string"
+        && tool.result.endsWith("\nInitial wait ended; session remains active.")
+      ))) setExecSourceMessages(next);
+      return next;
+    });
+  }, [setMessages]);
+
+  const olderReadRef = useRef<{
+    owner: ThreadTranscript; read: ThreadRead; controller: AbortController;
+  } | null>(null);
+  const cancelOlderRead = useCallback(() => {
+    const pending = olderReadRef.current;
+    if (!pending) return;
+    olderReadRef.current = null;
+    pending.controller.abort();
+    pending.owner.finishRead(pending.read);
+    if (transcriptRef.current === pending.owner) publishHistory();
+  }, [publishHistory]);
+  const detailRequestsRef = useRef(new WeakMap<ThreadTranscript, Map<string, Promise<{ ref: string; events: ThreadProjectionEvent[] } | null>>>());
+  const reconcileCanonical = useCallback((generation: number, canonical: ReturnType<typeof persistedCanonicalRunState>, accepted: boolean) => {
+    if (!chatId) return;
+    const settle = !canonical.snapshot.hasPendingToolCalls
+      && client.canReconcileCanonicalCompletion(chatId, generation, canonical.completedTurnIds, canonical.snapshot);
+    if (accepted && settle && client.reconcileCanonicalCompletion(chatId, generation,
+      canonical.completedTurnIds, canonical.snapshot)) {
+      setRetryStatus(null);
+    } else client.fenceCanonicalCompletedTurns(chatId, canonical.completedTurnIds);
+  }, [chatId, client]);
+  const settleFragment = useCallback((owner: ThreadTranscript) => {
+    if (!chatId || !owner.fragmentCompletedTurnIds.length) return;
+    client.settleCompletedRunLifecycle(chatId, owner.fragmentCompletedTurnIds);
+    if (!client.getRunState(chatId)?.active) setRetryStatus(null);
+  }, [chatId, client]);
+
+  const reconnectBoundary = useRef<{ owner: ThreadTranscript; revision: number } | null>(null);
+  const invalidatedRead = useRef<{ owner: ThreadTranscript; read: ThreadRead } | null>(null);
+  const resetHistory = useCallback(() => {
+    drainStreamEvents();
+    cancelOlderRead();
+    const owner = new ThreadTranscript();
+    transcriptRef.current = owner;
+    // A live tail can arrive before React starts the replacement HTTP read.
+    // Its baseline is the empty transcript at the ordered WS boundary.
+    invalidatedRead.current = { owner, read: owner.begin("initial") };
+    setMessages(owner.messages);
+    setExecSourceMessages(owner.messages);
+    setLiveInputs(null);
+    setRetryStatus(null);
+    setRecoveryState(null);
+    setGoalState(undefined);
+    setStreamError(null);
+    return owner;
+  }, [cancelOlderRead, drainStreamEvents, setMessages]);
+  const invalidateHistory = useCallback(() => {
+    resetHistory();
+    refreshHistory();
+  }, [resetHistory, refreshHistory]);
+
+  useEffect(() => {
+    if (chatId || !historyChatId) return;
+    return client.onChat(historyChatId, (event) => {
+      if (event.event === "history_invalidated") invalidateHistory();
+    });
+  }, [chatId, client, historyChatId, invalidateHistory]);
+
+  useEffect(() => {
+    if (!historyKey) return;
+    const controller = new AbortController();
+    const generation = chatId ? client.getRunGeneration(chatId) : 0;
+    let disposed = false;
+    let superseded = false;
+    let publishing = false;
+    const startRevision = transcriptRef.current.liveRevision;
+    const install = (body: Awaited<ReturnType<typeof fetchWebuiThread>>, ownRead: boolean, seed = false) => {
+      if (disposed || (ownRead && (superseded || transcriptRef.current !== readOwner))) return;
+      flushPendingStreamEvents();
+      const previous = transcriptRef.current;
+      const pageGeneration = body?.page?.history_generation;
+      const changed = pageGeneration && previous.paging.historyGeneration && pageGeneration !== previous.paging.historyGeneration;
+      const owner = changed ? resetHistory() : previous;
+      const decision = invalidatedRead.current?.owner === owner ? invalidatedRead.current.read
+        : ownRead ? read : owner.begin(seed ? "initial" : "latest");
+      const canonical = body ? persistedCanonicalRunState(body) : null;
+      const accepted = owner.accept(body, decision);
+      if (changed && accepted) {
+        // The response identifies the replacement; it is not the WS ordering boundary.
+        // Replay only newer contributions, against the page's installed receipts.
+        const boundary = reconnectBoundary.current;
+        previous.replayLiveAfter(boundary?.owner === previous ? boundary.revision : startRevision, owner);
+      }
+      if (accepted) {
+        invalidatedRead.current = null;
+        reconnectBoundary.current = null;
+      }
+      // Commit the received owner before cache listeners/ledger callbacks can reenter.
+      setMessages(owner.messages);
+      setExecSourceMessages(owner.messages);
+      if (accepted && chatId) messageCache?.set(chatId, owner.save());
+      if (ownRead) {
+        publishing = true;
+        if (body) webuiThreadCache.set(historyKey, body);
+        else webuiThreadCache.delete(historyKey);
+        publishing = false;
+      }
+      if (chatId && canonical && (ownRead || !seed)) {
+        if (body?.page?.record_range) {
+          if (accepted) settleFragment(owner);
+        } else if (!owner.hasPendingFragmentGap) {
+          // A published reconnect page supersedes this owner's shared read.
+          // The owner must reconcile its completion facts after that handoff too.
+          reconcileCanonical(generation, canonical, accepted);
+        }
+      }
+    };
+    const cached = webuiThreadCache.get(historyKey);
+    if (cached && transcriptRef.current.paging.version === 0) install(cached, false, true);
+    // A restored projection or cached seed already has history. Revalidate it
+    // as latest so a safe disjoint window can replace its durable baseline.
+    const readOwner = transcriptRef.current;
+    const read = readOwner.begin(readOwner.paging.version > 0 ? "latest" : "initial");
+    publishHistory();
+    const unsubscribe = webuiThreadCache.subscribe(historyKey, (body) => {
+      if (publishing) return;
+      superseded = true;
+      controller.abort();
+      cancelOlderRead();
+      install(body, false);
+    });
+    void fetchLatestWebuiThread(client, getToken(), historyKey, controller.signal)
+      .then((body) => install(body, true))
+      .catch((error: unknown) => {
+        if (disposed || superseded || controller.signal.aborted || transcriptRef.current !== readOwner) return;
+        if (error instanceof ApiError && error.status === 404) install(null, true);
+        else { readOwner.finishRead(read, (error as Error).message); publishHistory(); }
+      });
+    return () => { disposed = true; controller.abort(); cancelOlderRead(); unsubscribe(); };
+  }, [cancelOlderRead, chatId, client, flushPendingStreamEvents, getToken, historyKey, messageCache, publishHistory, reconcileCanonical, refreshSeq, resetHistory, setMessages, settleFragment]);
+
+  const loadOlder = useCallback(async () => {
+    const owner = transcriptRef.current;
+    const before = owner.paging.beforeCursor;
+    if (!historyKey || !before || !owner.paging.hasMoreBefore || owner.paging.loadingOlder) return;
+    const read = owner.begin("older");
+    const controller = new AbortController();
+    const operation = { owner, read, controller };
+    olderReadRef.current = operation;
+    publishHistory();
+    try {
+      while (true) {
+        const body = await fetchWebuiThread(getToken(), historyKey, {
+          before: operation.read.before!, limit: 120, signal: controller.signal,
+        });
+        if (olderReadRef.current !== operation || transcriptRef.current !== owner) return;
+        if (body?.page?.history_generation && owner.paging.historyGeneration && body.page.history_generation !== owner.paging.historyGeneration) {
+          // A non-latest page cannot replace the current owner's baseline.
+          owner.finishRead(operation.read);
+          publishHistory();
+          refreshHistory();
+          return;
+        }
+        flushPendingStreamEvents();
+        const previousContent = historyContentSnapshot(owner.messages, owner.paging.forkBoundaryMessageCount);
+        const accepted = owner.accept(body, operation.read);
+        const needsContent = accepted && owner.paging.hasMoreBefore
+          && (owner.hasPendingFragmentGap
+            || sameHistoryContent(previousContent, historyContentSnapshot(owner.messages, owner.paging.forkBoundaryMessageCount)));
+        // Keep one pull pending across bookkeeping pages and staged fragments.
+        // Begin the continuation before publishing accept()'s intermediate state.
+        if (needsContent) operation.read = owner.begin("older");
+        setMessages(owner.messages);
+        setExecSourceMessages(owner.messages);
+        if (accepted) {
+          if (chatId) messageCache?.set(chatId, owner.save());
+          settleFragment(owner);
+        }
+        if (!needsContent) break;
+      }
+    } catch (error) {
+      if (olderReadRef.current === operation && transcriptRef.current === owner) {
+        owner.finishRead(operation.read, (error as Error).message);
+        publishHistory();
+      }
+    } finally {
+      if (olderReadRef.current === operation) olderReadRef.current = null;
+    }
+  }, [chatId, client, flushPendingStreamEvents, getToken, historyKey, messageCache, publishHistory, refreshHistory, setMessages, settleFragment]);
+
+  useEffect(() => {
+    const bridging = transcriptRef.current.hasPendingFragmentGap;
+    if (historyKey && historyState.version > 0 && historyState.hasMoreBefore
+      && !historyState.loading && !historyState.loadingOlder && !historyState.olderError
+      && (bridging || (messages.length === 0 && !historyState.error))) void loadOlder();
+  }, [historyKey, historyState, loadOlder, messages.length]);
+
+  const loadTraceDetails = useCallback(async (refs: string[]) => {
+    const owner = transcriptRef.current;
+    if (!historyKey) return [];
+    let requests = detailRequestsRef.current.get(owner);
+    if (!requests) {
+      requests = new Map();
+      detailRequestsRef.current.set(owner, requests);
+    }
+    const ownerRequests = requests;
+    const details = await Promise.all(refs.map((ref) => {
+      const id = `${historyKey}:${ref}`;
+      const existing = ownerRequests.get(id);
+      if (existing) return existing;
+      const request = fetchWebuiThreadTraceDetail(getToken(), historyKey, ref).then((detail) => {
+        if (transcriptRef.current !== owner) return null;
+        flushPendingStreamEvents();
+        owner.expandDetail(ref, detail.events);
+        setMessages(owner.messages);
+        setExecSourceMessages(owner.messages);
+        return { ref, events: detail.events };
+      }).catch((error: unknown) => {
+        if (transcriptRef.current !== owner) return null;
+        throw error;
+      }).finally(() => ownerRequests.delete(id));
+      ownerRequests.set(id, request);
+      return request;
+    }));
+    return details.filter((detail) => detail !== null);
+  }, [flushPendingStreamEvents, getToken, historyKey, setMessages]);
 
   useEffect(() => {
     if (!chatId) return;
 
+    // A request may start before its acceptance frame reaches this tab.
+    const startedInputs = new Set<string>();
+    const notifyFailure = (failure: { failure_kind?: string; failure_error_kind?: string }) => {
+      const emptyFinal = emptyFinalMessageKey(failure.failure_error_kind);
+      const message = failure.failure_kind === "model"
+        ? emptyFinal ? i18n.t(emptyFinal) : resolveModelRequestFailureCopy({ errorKind: failure.failure_error_kind }, i18n.t).title
+        : nonModelFailureLine(failure.failure_kind, i18n.resolvedLanguage ?? i18n.language);
+      showToast?.({ tone: "error", message });
+    };
     const handle = (ev: InboundEvent) => {
+      if (ev.event === "history_invalidated") {
+        startedInputs.clear();
+        invalidateHistory();
+        return;
+      }
+      if (ev.event === "turn_failure_notice") {
+        notifyFailure(ev);
+        return;
+      }
       if (ev.event === "error") {
         if (ev.detail === "message_too_big") {
           applyStreamError({
@@ -728,112 +706,106 @@ export function useNanobotStream(
       if (turnId) {
         setMessages((prev) => transitionTurnDelivery(prev, turnId, "accepted"));
       }
-      if (ev.event === "message_accepted") return;
-      if (ev.event === "user_message") {
-        if (ev.provenance?.session_message) {
-          flushPendingStreamEvents({ closeAnswerSegment: true });
-          clearActivitySegment();
-          setIsStreaming(true);
-          setMessages((prev) => appendProjectedSessionInput(prev, ev));
-          return;
+      if ((ev.event === "message_accepted" || ev.event === "user_message") && ev.waiting_for_model === true) {
+        const id = ev.event === "user_message" ? ev.input_id : `user:${ev.turn_id}`;
+        if (id && !startedInputs.has(id)) {
+          setLiveInputs((prev) => {
+            const current = prev?.chatId === chatId && prev.client === client ? prev : null;
+            return { chatId, client, waiting: new Set([...(current?.waiting ?? []), id]), consumed: new Set() };
+          });
         }
-        setMessages((prev) => {
-          if (ev.turn_id && prev.some((message) => (
+      }
+      if (ev.event === "message_accepted") {
+        if (ev.media_urls?.length) {
+          setMessages((prev) => prev.map((message) => (
             message.role === "user" && message.turnId === ev.turn_id
-          ))) return prev;
-          return [
-            ...prev,
-            {
-              id: crypto.randomUUID(),
-              role: "user",
-              content: ev.text,
-              ...(ev.turn_id ? { turnId: ev.turn_id } : {}),
-              turnPhase: "user",
-              turnSeq: 0,
-              deliveryStatus: "accepted",
-              createdAt: typeof ev.created_at_ms === "number"
-                && Number.isFinite(ev.created_at_ms)
-                ? ev.created_at_ms
-                : Date.now(),
-              ...(ev.media_urls?.length ? { media: ev.media_urls } : {}),
-              ...(ev.cli_apps?.length ? { cliApps: ev.cli_apps } : {}),
-              ...(ev.mcp_presets?.length ? { mcpPresets: ev.mcp_presets } : {}),
-              ...(ev.session_mentions?.length
-                ? { sessionMentions: ev.session_mentions }
-                : {}),
-            },
-          ];
-        });
-        if (ev.active_turn_id || ev.starts_turn) {
-          setIsStreaming(true);
-          if (typeof ev.started_at === "number") setRunStartedAt(ev.started_at);
+              ? { ...message, media: ev.media_urls }
+              : message
+          )));
         }
         return;
       }
+      if (ev.event === "user_message") {
+        flushPendingStreamEvents();
+        applyProjectionEvent(ev);
+        return;
+      }
+      if (ev.event === "model_request") {
+        if (ev.phase === "started" && Array.isArray(ev.response_input_ids)) {
+          const ids = ev.response_input_ids;
+          ids.forEach((id) => startedInputs.add(id));
+          setLiveInputs((prev) => {
+            if (prev?.chatId !== chatId || prev.client !== client) return prev;
+            const consumed = new Set(ids.filter((id) => prev.waiting.has(id)));
+            if (!consumed.size) return prev;
+            return { ...prev, waiting: new Set([...prev.waiting].filter((id) => !consumed.has(id))), consumed };
+          });
+        }
+        flushPendingStreamEvents();
+        applyProjectionEvent(ev);
+        return;
+      }
       const sideChannelEvent = isSideChannelEvent(ev);
+      if (ev.event === "context_compaction") {
+        flushPendingStreamEvents();
+        closeActiveAssistantStream();
+        clearActivitySegment();
+        const previous = transcriptRef.current.messages.find((row) => row.id === `compaction-${ev.compaction_id}`);
+        if (acceptsCompactionPhase(previous?.compaction?.phase, ev.phase)) applyProjectionEvent(ev);
+        return;
+      }
+      if (
+        ev.event === "delta"
+        || ev.event === "message"
+        || ev.event === "file_edit"
+        || ev.event === "reasoning_delta"
+        || ev.event === "stream_end"
+      ) setRetryStatus(null);
       if (ev.event === "delta") {
-        if (suppressStreamUntilTurnEndRef.current) return;
+        if (transcriptRef.current.represented(ev)) return;
         const chunk = typeof ev.text === "string" ? ev.text : "";
         if (!chunk) return;
-        clearActivitySegment();
-        setIsStreaming(true);
-        pendingStreamEventsRef.current.push({
+        enqueueStreamEvent({
           kind: "delta",
           text: chunk,
           turn: turnFieldsFromEvent(ev, "answer"),
+          streamId: ev.stream_id,
           source: ev.source,
+          responseSources: ev.response_sources,
+          responseInputIds: ev.response_input_ids,
         });
-        schedulePendingStreamFlush();
         return;
       }
 
       if (ev.event === "reasoning_delta") {
-        if (suppressStreamUntilTurnEndRef.current) return;
+        if (transcriptRef.current.represented(ev)) return;
         const chunk = ev.text;
         if (!chunk) return;
-        if (fileEditSegmentRef.current) clearActivitySegment();
-        setIsStreaming(true);
-        pendingStreamEventsRef.current.push({
+        enqueueStreamEvent({
           kind: "reasoning",
           text: chunk,
           turn: turnFieldsFromEvent(ev, "reasoning"),
+          streamId: ev.stream_id,
         });
-        schedulePendingStreamFlush();
         return;
       }
 
       if (ev.event === "stream_end") {
-        const turn = turnFieldsFromEvent(ev, "answer");
-        const mergeNext = ev.resuming === true && ev.merge_next === true;
-        flushPendingStreamEvents({
-          closeAnswerSegment: !mergeNext,
-          ...(typeof ev.text === "string" ? { finalAnswerText: ev.text } : {}),
-          turn,
-          source: ev.source,
-        });
-        if (suppressStreamUntilTurnEndRef.current) return;
+        if (transcriptRef.current.represented(ev)) return;
+        flushPendingStreamEvents(ev);
         if (ev.resuming) {
-          setIsStreaming(true);
           return;
         }
         // ``stream_end`` closes the current answer segment, not the turn.
         // Tools and follow-up model segments may still arrive before the
         // definitive ``turn_end`` event.
-        setIsStreaming(true);
         return;
       }
 
-      const shouldCloseAnswerBeforeEvent =
-        ev.event === "file_edit"
-        || (
-          ev.event === "message"
-          && (ev.kind === "tool_hint" || ev.kind === "progress")
-        );
-      flushPendingStreamEvents({ closeAnswerSegment: shouldCloseAnswerBeforeEvent });
+      flushPendingStreamEvents();
 
       if (ev.event === "reasoning_end") {
-        if (suppressStreamUntilTurnEndRef.current) return;
-        setMessages((prev) => closeReasoningStream(prev, Date.now()));
+        applyProjectionEvent(ev);
         return;
       }
 
@@ -843,51 +815,71 @@ export function useNanobotStream(
       }
 
       if (ev.event === "goal_status") {
-        if (ev.status === "running" && typeof ev.started_at === "number") {
-          setRunStartedAt(ev.started_at);
-          setIsStreaming(true);
+        if (ev.status === "running") setStreamError(null);
+        else setRetryStatus(null);
+        return;
+      }
+
+      if (ev.event === "retry_status") {
+        const activeTurnId = client.getRunTurnId(chatId);
+        if (ev.turn_id && activeTurnId && ev.turn_id !== activeTurnId) return;
+        if (ev.state === "recovered" || ev.state === "cleared") {
+          setRetryStatus(null);
         } else {
-          setRunStartedAt(null);
-          setIsStreaming(false);
+          const retryAfterSeconds =
+            typeof ev.retry_after_s === "number" &&
+            Number.isFinite(ev.retry_after_s) &&
+            ev.retry_after_s >= 0
+              ? ev.retry_after_s
+              : undefined;
+          setRetryStatus({
+            state: ev.state,
+            attempt: ev.attempt,
+            error_kind: ev.error_kind,
+            ...(typeof ev.max_attempts === "number"
+              ? { max_attempts: ev.max_attempts }
+              : {}),
+            ...(retryAfterSeconds !== undefined
+              ? { next_retry_at: Date.now() / 1000 + retryAfterSeconds }
+              : {}),
+            ...(ev.turn_id ? { turn_id: ev.turn_id } : {}),
+          });
         }
         return;
       }
 
       if (ev.event === "turn_end") {
+        if (!sideChannelEvent && (ev.outcome === "cancelled" || ev.outcome === "failed" || ev.outcome === "interrupted")) {
+          setLiveInputs(null);
+        }
+        if (typeof ev.turn_id === "string") transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
         if ("goal_state" in ev && ev.goal_state != null && typeof ev.goal_state === "object") {
           setGoalState(ev.goal_state);
         }
-        setRunStartedAt(null);
-        // Definitive signal that the turn is fully complete, so stop the
-        // loading indicator immediately.
-        setIsStreaming(false);
-        const completedAt = Date.now();
-        setMessages((prev) => {
-          let finalized = prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m));
-          const latencyMs =
-            typeof ev.latency_ms === "number" && ev.latency_ms >= 0
-              ? Math.round(ev.latency_ms)
-              : undefined;
-          finalized = stampLastAssistantCompletion(
-            finalized,
-            {
-              ...(latencyMs !== undefined ? { latencyMs } : {}),
-              ...(ev.usage ? { usage: ev.usage } : {}),
-              ...(typeof ev.context_window_tokens === "number"
-                ? { contextWindowTokens: ev.context_window_tokens }
+        setRetryStatus(null);
+        if (ev.outcome === "failed" && ev.failure_kind !== "model") notifyFailure(ev);
+        const modelRequestFailed = ev.outcome === "failed" && ev.failure_kind === "model";
+        const failureAttempts =
+          typeof ev.failure_attempts === "number"
+          && Number.isInteger(ev.failure_attempts)
+          && ev.failure_attempts > 0
+            ? ev.failure_attempts
+            : undefined;
+        const modelFailure = modelRequestFailed
+          ? {
+              kind: "model_request_failed" as const,
+              chatId,
+              ...(ev.turn_id ? { turnId: ev.turn_id } : {}),
+              ...(typeof ev.failure_error_kind === "string"
+                ? { errorKind: ev.failure_error_kind }
                 : {}),
-              completedAt,
-            },
-            ev.turn_id,
-          );
-          buffer.current = null;
-          activeAssistantRef.current = null;
-          clearActivitySegment();
-          closedAssistantStreamIdsRef.current.clear();
-          return finalized;
-        });
-        suppressStreamUntilTurnEndRef.current = false;
-        notifyInBackground(t("recovery.completed", { defaultValue: "Task completed" }));
+              ...(failureAttempts !== undefined ? { attempts: failureAttempts } : {}),
+            }
+          : null;
+        // Recovery decides whether an image failure needs an action card or just a toast.
+        if (modelFailure && !isImageRequestFailure(modelFailure.errorKind)) setStreamError(modelFailure);
+        applyProjectionEvent(ev);
+        playTurnCompleteSound();
         onTurnEnd?.();
         return;
       }
@@ -901,51 +893,46 @@ export function useNanobotStream(
           ...(typeof ev.can_continue === "boolean"
             ? { can_continue: ev.can_continue }
             : {}),
+          ...(typeof ev.failure_error_kind === "string"
+            ? { failure_error_kind: ev.failure_error_kind }
+            : {}),
+          ...(typeof ev.reply_preserved === "boolean"
+            ? { reply_preserved: ev.reply_preserved }
+            : {}),
         };
-        setRecoveryState(next);
-        if (ev.status === "resuming") {
-          setRunStartedAt((current) => current ?? Date.now() / 1000);
-          setIsStreaming(true);
+        const inputRejected = ev.status === "recovered" && ev.reason === "input_rejected";
+        setRecoveryState(inputRejected ? null : next);
+        if (inputRejected) {
+          setStreamError({ kind: "model_request_failed", chatId, errorKind: next.failure_error_kind });
+        } else if (ev.reason === "model_request_failed" || ev.status === "resuming") {
+          setStreamError(null);
         }
         if (
           ev.status === "awaiting_user"
           || ev.status === "recovered"
           || ev.status === "failed"
         ) {
-          // Recovery is an explicit boundary. The interrupted turn is no
-          // longer running, so do not let the stale start time keep the
-          // activity clock (or composer stop state) alive underneath the
-          // recovery notice.
-          setRunStartedAt(null);
-          setIsStreaming(false);
-          client.finishRunLocally(chatId);
-          clearPendingStreamWork();
+          setRetryStatus(null);
+          drainStreamEvents();
           closeActiveAssistantStream();
           clearActivitySegment();
-          if (ev.status !== "recovered") {
-            notifyInBackground(
-              ev.status === "failed"
-                ? t("recovery.failed", { defaultValue: "Task recovery failed" })
-                : t("recovery.interrupted", { defaultValue: "Task interrupted" }),
-            );
-          }
         }
         return;
       }
 
       if (ev.event === "attached") {
-        setRecoveryState(ev.recovery_state ?? null);
-        if (ev.recovery_state?.status === "resuming") {
-          setRunStartedAt((current) => current ?? Date.now() / 1000);
-          setIsStreaming(true);
-        } else if (
+        setRecoveryState(ev.recovery_state?.reason === "input_rejected" ? null : ev.recovery_state ?? null);
+        if (
+          ev.recovery_state?.reason === "model_request_failed"
+          || ev.recovery_state?.status === "resuming"
+        ) {
+          setStreamError(null);
+        }
+        if (
           ev.recovery_state?.status === "awaiting_user"
           || ev.recovery_state?.status === "failed"
         ) {
-          setRunStartedAt(null);
-          setIsStreaming(false);
-          client.finishRunLocally(chatId);
-          clearPendingStreamWork();
+          drainStreamEvents();
           closeActiveAssistantStream();
           clearActivitySegment();
         }
@@ -953,221 +940,60 @@ export function useNanobotStream(
       }
 
       if (ev.event === "message") {
-        if (
-          suppressStreamUntilTurnEndRef.current &&
-          (ev.kind === "tool_hint" || ev.kind === "progress" || ev.kind === "reasoning")
-        ) {
-          return;
-        }
-        // Back-compat: a legacy ``kind: "reasoning"`` message (no streaming
-        // partner) is treated as one complete delta + immediate end so the
-        // bubble renders identically to the streaming path.
-        if (ev.kind === "reasoning") {
-          const line = ev.text;
-          if (!line) return;
-          if (fileEditSegmentRef.current) clearActivitySegment();
-          setMessages((prev) => closeReasoningStream(
-            attachReasoningChunk(
-              prev,
-              line,
-              { ensure: ensureActivitySegmentId },
-              turnFieldsFromEvent(ev, "reasoning"),
-            ),
-            Date.now(),
-          ));
-          return;
-        }
-        // Intermediate agent breadcrumbs (tool-call hints, raw progress).
-        // Attach them to the last trace row if it was the last emitted item
-        // so a sequence of calls collapses into one compact trace group.
-        if (ev.kind === "tool_hint" || ev.kind === "progress") {
-          const structuredEvents = normalizeToolProgressEvents(ev.tool_events);
-          const turn = turnFieldsFromEvent(ev, "activity");
-          setMessages((prev) => {
-            const segmentId = ensureActivitySegmentId();
-            const base = prev;
-            const visibleStructuredEvents = filterCoveredFileEditToolEvents(base, structuredEvents);
-            const structuredLines = toolTraceLinesFromEvents(visibleStructuredEvents);
-            const lines = structuredLines.length > 0
-              ? structuredLines
-              : structuredEvents.length > 0
-                ? []
-                : ev.text
-                  ? [ev.text]
-                  : [];
-            if (lines.length === 0) return base;
-            const last = base[base.length - 1];
-            if (
-              last
-              && last.kind === "trace"
-              && !last.isStreaming
-              && (!last.activitySegmentId || last.activitySegmentId === segmentId)
-            ) {
-              const previousTraces = last.traces?.length
-                ? last.traces
-                : last.content
-                  ? [last.content]
-                  : [];
-              const mergedEvents = visibleStructuredEvents.length > 0
-                ? mergeToolProgressEvents(last.toolEvents, visibleStructuredEvents)
-                : last.toolEvents;
-              const mergedLines = visibleStructuredEvents.length > 0
-                ? mergeToolProgressTraceLines(
-                    previousTraces,
-                    last.toolEvents,
-                    structuredLines,
-                    visibleStructuredEvents,
-                  )
-                : null;
-              const merged: UIMessage = {
-                ...last,
-                traces: mergedLines ?? [...previousTraces, ...lines],
-                content: mergedLines
-                  ? mergedLines[mergedLines.length - 1]
-                  : lines[lines.length - 1],
-                toolEvents: mergedEvents,
-                activitySegmentId: last.activitySegmentId ?? segmentId,
-                ...turn,
-              };
-              return [...base.slice(0, -1), merged];
-            }
-            return [
-              ...base,
-              {
-                id: crypto.randomUUID(),
-                role: "tool",
-                kind: "trace",
-                content: lines[lines.length - 1],
-                traces: lines,
-                ...(visibleStructuredEvents.length ? { toolEvents: visibleStructuredEvents } : {}),
-                activitySegmentId: segmentId,
-                ...turn,
-                createdAt: Date.now(),
-              },
-            ];
-          });
-          return;
-        }
-
-        const media = ev.media_urls?.length
-          ? ev.media_urls.map((m) => toMediaAttachment(m))
-          : ev.media?.map((url) => toMediaAttachment({ url }));
-        const hasMedia = !!media && media.length > 0;
-        if (sideChannelEvent) {
-          setMessages((prev) => absorbCompleteAssistantMessage(prev, {
-            content: ev.text,
-            ...(hasMedia ? { media } : {}),
-            ...(ev.source ? { source: ev.source } : {}),
-            ...turnFieldsFromEvent(ev, "answer"),
-          }));
-          if (typeof ev.turn_id === "string") sideChannelTurnIdsRef.current.delete(ev.turn_id);
-          return;
-        }
-
-        // A complete (non-streamed) assistant message. If a stream was in
-        // flight, drop the placeholder so we don't render the text twice.
-        // ``turn_end`` is the turn boundary. ``stream_end`` only closes the
-        // current text segment so a following tool/reasoning segment remains
-        // part of the same live activity surface.
-        clearActivitySegment();
-        setMessages((prev) => {
-          const activeId = buffer.current?.messageId;
-          buffer.current = null;
-          activeAssistantRef.current = null;
-          const filtered = activeId ? prev.filter((m) => m.id !== activeId) : prev;
-          const content = ev.text;
-          const lat =
-            typeof ev.latency_ms === "number" && ev.latency_ms >= 0
-              ? Math.round(ev.latency_ms)
-              : undefined;
-          return absorbCompleteAssistantMessage(filtered, {
-            content,
-            ...(hasMedia ? { media } : {}),
-            ...(lat !== undefined ? { latencyMs: lat } : {}),
-            ...(ev.source ? { source: ev.source } : {}),
-            ...turnFieldsFromEvent(ev, "answer"),
-          });
-        });
-        if (hasMedia) {
-          suppressStreamUntilTurnEndRef.current = true;
+        applyProjectionEvent(ev, { sideChannel: sideChannelEvent });
+        if (sideChannelEvent && typeof ev.turn_id === "string") {
+          transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
         }
         return;
       }
       if (ev.event === "file_edit") {
-        const edits = Array.isArray(ev.edits) ? ev.edits : [];
-        if (edits.length === 0) return;
-        const normalized = mergeFileEdits(undefined, edits);
-        if (normalized.length === 0) return;
-        const turn = turnFieldsFromEvent(ev, "activity");
-        const opensFileEditPhase = normalized.some(
-          (edit) => edit.status === "editing" || edit.phase === "start",
-        );
-        let eventSegmentId = fileEditSegmentRef.current;
-        if (!eventSegmentId && opensFileEditPhase) {
-          eventSegmentId = detachedActivitySegmentId();
-          fileEditSegmentRef.current = eventSegmentId;
-        }
-        setMessages((prev) => {
-          let segmentId = eventSegmentId;
-          const base = stripCoveredFileEditToolHintsFromMessages(prev, normalized, turn);
-          const targetIndex = findFileEditTraceIndex(base, segmentId, normalized);
-          if (targetIndex !== null) {
-            const target = base[targetIndex];
-            segmentId = target.activitySegmentId ?? segmentId ?? detachedActivitySegmentId();
-            if (opensFileEditPhase) fileEditSegmentRef.current = segmentId;
-            const merged: UIMessage = {
-              ...target,
-              fileEdits: mergeFileEdits(target.fileEdits, normalized),
-              activitySegmentId: segmentId,
-              ...turn,
-            };
-            return replaceMessageAt(base, targetIndex, merged);
-          }
-          segmentId = segmentId ?? detachedActivitySegmentId();
-          if (opensFileEditPhase) fileEditSegmentRef.current = segmentId;
-          return [
-            ...base,
-            {
-              id: crypto.randomUUID(),
-              role: "tool",
-              kind: "trace",
-              content: "",
-              traces: [],
-              fileEdits: normalized,
-              activitySegmentId: segmentId,
-              ...turn,
-              createdAt: Date.now(),
-            },
-          ];
-        });
+        applyProjectionEvent(ev);
         return;
       }
     };
 
-    const unsub = client.onChat(chatId, handle);
+    const unsubStatus = client.onStatus((status) => {
+      if (status !== "open") {
+        setLiveInputs(null);
+        flushPendingStreamEvents();
+        const owner = transcriptRef.current;
+        reconnectBoundary.current = { owner, revision: owner.liveRevision };
+      }
+    });
+    const unsub = client.onTranscript(chatId, handle);
     return () => {
+      unsubStatus();
       unsub();
-      buffer.current = null;
-      activeAssistantRef.current = null;
-      closedAssistantStreamIdsRef.current.clear();
-      clearActivitySegment();
-      clearPendingStreamWork();
+      setLiveInputs(null);
+      // Navigation may happen before the throttled paint. Snapshot the pending
+      // deltas synchronously while they still belong to this subscription.
+      const pending = drainStreamEvents();
+      const snapshot = pending.length > 0
+        ? applyPendingStreamEvents(messagesRef.current, pending)
+        : messagesRef.current;
+      onStreamDetach?.(snapshot);
+      if (pending.length > 0) setMessages(snapshot);
+      messageCache?.set(chatId, transcriptRef.current.save());
     };
   }, [
+    applyProjectionEvent,
+    applyPendingStreamEvents,
     applyStreamError,
     chatId,
     closeActiveAssistantStream,
     client,
     clearActivitySegment,
-    clearPendingStreamWork,
-    detachedActivitySegmentId,
-    ensureActivitySegmentId,
+    drainStreamEvents,
     flushPendingStreamEvents,
     isSideChannelEvent,
-    notifyInBackground,
+    i18n,
+    showToast,
     onTurnEnd,
-    schedulePendingStreamFlush,
-    t,
+    onStreamDetach,
+    messageCache,
+    invalidateHistory,
+    enqueueStreamEvent,
+    setMessages,
   ]);
 
   const send = useCallback(
@@ -1178,6 +1004,7 @@ export function useNanobotStream(
       // them via ``media`` paths.
       if (!hasAttachments && !content.trim()) return null;
 
+      setStreamError(null);
       const sideChannel = options?.sideChannel === true;
       const finalizeActiveTurn = options?.finalizeActiveTurn === true;
       const continueActiveTurn = options?.continueActiveTurn === true;
@@ -1186,36 +1013,39 @@ export function useNanobotStream(
         : content;
       flushPendingStreamEvents();
       if (finalizeActiveTurn) {
-        setIsStreaming(false);
+        client.finishRunLocally(chatId);
+        setRetryStatus(null);
       }
       const turnId = crypto.randomUUID();
       const userMessageId = crypto.randomUUID();
-      if (sideChannel) sideChannelTurnIdsRef.current.add(turnId);
-      const previews = hasAttachments ? images!.map((i) => i.preview) : undefined;
+      if (sideChannel) transcriptRef.current.sideChannelTurnIds.add(turnId);
+      const previews = hasAttachments ? images!.map(({ preview }) => (
+        preview.kind === "video" && preview.url?.startsWith("data:")
+          ? { kind: preview.kind, name: preview.name }
+          : preview
+      )) : undefined;
       setMessages((prev) => {
+        let projection = { ...transcriptRef.current.projection, messages: prev };
         if ((!sideChannel && !continueActiveTurn) || finalizeActiveTurn) {
-          buffer.current = null;
-          activeAssistantRef.current = null;
-          closedAssistantStreamIdsRef.current.clear();
-          clearActivitySegment();
-          suppressStreamUntilTurnEndRef.current = false;
+          projection = resetThreadProjectionCursor(projection, prev);
         } else if (continueActiveTurn) {
           // Guidance belongs to the active backend turn. Preserve the answer
           // cursor so its resuming stream_end can finalize the text already
           // shown before the new user row, while starting fresh activity after it.
-          clearActivitySegment();
+          projection = clearThreadProjectionActivity(projection);
         }
         const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
-        return [
+        const next: UIMessage[] = [
           ...base,
           {
             id: userMessageId,
-            role: "user",
+            inputId: `user:${turnId}`,
+            role: "user" as const,
             content: outboundContent,
             turnId,
             turnPhase: "user",
             turnSeq: 0,
-            deliveryStatus: "sending",
+            deliveryStatus: "sending" as const,
             createdAt: Date.now(),
             ...(previews ? { media: previews } : {}),
             ...(options?.cliApps?.length ? { cliApps: options.cliApps } : {}),
@@ -1223,10 +1053,12 @@ export function useNanobotStream(
             ...(options?.sessionMentions?.length
               ? { sessionMentions: options.sessionMentions }
               : {}),
-          },
+            },
         ];
+        transcriptRef.current.projection = { ...projection, messages: next };
+        transcriptRef.current.registerInput(next[next.length - 1]);
+        return next;
       });
-      if (!sideChannel) setIsStreaming(true);
       const wireMedia = hasAttachments ? images!.map((i) => i.media) : undefined;
       const clientOptions = {
         ...options,
@@ -1237,39 +1069,36 @@ export function useNanobotStream(
       delete clientOptions.sideChannel;
       delete clientOptions.finalizeActiveTurn;
       delete clientOptions.continueActiveTurn;
-      client.sendMessage(chatId, outboundContent, wireMedia, clientOptions);
-      return { turnId, userMessageId, sideChannel };
+      const delivery = options?.userShell
+        ? client.sendUserShellCommand(chatId, outboundContent, clientOptions)
+        : wireMedia?.length
+          ? client.sendAttachments(chatId, outboundContent, wireMedia, clientOptions)
+          : undefined;
+      if (!delivery) client.sendMessage(chatId, outboundContent, undefined, clientOptions);
+      // Every caller may keep this promise to retain its draft until accepted.
+      // Also observe it here for queued/landing sends without an active composer.
+      void delivery?.catch(() => {});
+      return { turnId, userMessageId, sideChannel, delivery };
     },
-    [chatId, clearActivitySegment, client, flushPendingStreamEvents],
+    [chatId, clearActivitySegment, client, flushPendingStreamEvents, setMessages],
   );
 
   const stop = useCallback(() => {
     if (!chatId) return;
     flushPendingStreamEvents();
-    setIsStreaming(false);
+    setLiveInputs(null);
+    setRetryStatus(null);
     setMessages((prev) => {
-      buffer.current = null;
-      activeAssistantRef.current = null;
-      closedAssistantStreamIdsRef.current.clear();
-      clearActivitySegment();
-      return prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m));
+      const settled = prev.map((m) => ({ ...m, isStreaming: false }));
+      const projection = resetThreadProjectionCursor(transcriptRef.current.projection, settled);
+      const modelRequests = new Map(projection.modelRequests);
+      for (const [turn, snapshot] of modelRequests) modelRequests.set(turn, { ...snapshot, ended: true });
+      transcriptRef.current.projection = { ...projection, modelRequests };
+      return settled;
     });
-    suppressStreamUntilTurnEndRef.current = false;
-    setRunStartedAt(null);
     client.finishRunLocally(chatId);
     client.sendMessage(chatId, "/stop");
-  }, [chatId, clearActivitySegment, client, flushPendingStreamEvents]);
-
-  const reconcileTurnComplete = useCallback(() => {
-    clearPendingStreamWork();
-    buffer.current = null;
-    activeAssistantRef.current = null;
-    closedAssistantStreamIdsRef.current.clear();
-    clearActivitySegment();
-    suppressStreamUntilTurnEndRef.current = false;
-    setRunStartedAt(null);
-    setIsStreaming(false);
-  }, [clearActivitySegment, clearPendingStreamWork]);
+  }, [chatId, clearActivitySegment, client, flushPendingStreamEvents, setMessages]);
 
   const transcribeAudio = useCallback(
     (dataUrl: string, options?: { durationMs?: number }) =>
@@ -1294,11 +1123,26 @@ export function useNanobotStream(
     [recoveryAction],
   );
 
+  const visibleMessages = useMemo(() => {
+    if (!liveInputs || liveInputs.chatId !== messageScope.chatId || liveInputs.client !== messageScope.client
+      || (!liveInputs.waiting.size && !liveInputs.consumed.size)) return messages;
+    return messages.map((row): UIMessage => {
+      if (row.role !== "user" || !row.inputId) return row;
+      if (liveInputs.waiting.has(row.inputId)) return { ...row, processingStatus: "pending" };
+      if (liveInputs.consumed.has(row.inputId)) return { ...row, processingStatus: "consumed" };
+      return row;
+    });
+  }, [liveInputs, messageScope, messages]);
+
   return {
-    messages,
-    messagesReady: messageOwnerChatId === chatId,
+    messages: visibleMessages,
+    execSourceMessages,
+    modelRequests,
+    messagesKey: messageScope.historyKey ?? messageScope.chatId,
+    messagesReady: messageScope.chatId === chatId && messageScope.historyKey === historyKey && messageScope.client === client,
     isStreaming,
     runStartedAt,
+    retryStatus,
     goalState,
     recoveryState,
     continueRecovery,
@@ -1306,8 +1150,10 @@ export function useNanobotStream(
     send,
     transcribeAudio,
     stop,
-    reconcileTurnComplete,
-    setMessages,
+    history: historyState,
+    refreshHistory,
+    loadOlder,
+    loadTraceDetails,
     streamError,
     dismissStreamError,
   };

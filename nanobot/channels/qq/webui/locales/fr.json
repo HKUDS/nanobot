@@ -1,26 +1,19 @@
 {
-  "description": "Utilisez nanobot depuis les conversations QQ.",
-  "requirements": "Identifiants du bot QQ et passerelle",
   "setup": {
     "docsLabel": "Ouvrir le guide QQ",
     "officialLabel": "Ouvrir la console du bot QQ",
-    "tryIt": "Envoyez un message test privé ou de groupe depuis QQ.",
-    "summary": "QQ utilise les identifiants officiels du bot et une connexion WebSocket persistante.",
-    "steps": [
-      "Créez un bot sur QQ Open Platform et copiez son App ID et son Secret.",
-      "Choisissez le format des messages et la liste d’expéditeurs facultative.",
-      "Enregistrez et activez QQ, puis envoyez un message test privé ou de groupe."
-    ],
+    "sections": {
+      "credentials": "Identifiants (saisie manuelle)",
+      "advanced": "Avancé"
+    },
     "fields": {
       "appId": {
         "label": "App ID",
-        "placeholder": "App ID du bot QQ",
-        "help": "Copiez-le depuis QQ Open Platform."
+        "placeholder": "App ID du bot QQ"
       },
       "secret": {
         "label": "Secret",
-        "placeholder": "••••••",
-        "help": "Enregistrez-le avant de quitter la page des identifiants QQ."
+        "placeholder": "••••••"
       },
       "allowFrom": {
         "label": "Utilisateurs autorisés",
@@ -32,7 +25,45 @@
           "plain": "Texte brut",
           "markdown": "Markdown"
         }
+      },
+      "ackMessage": {
+        "label": "Message de réception"
+      },
+      "mediaDir": {
+        "label": "Répertoire des médias"
+      },
+      "downloadChunkSize": {
+        "label": "Taille des blocs (octets)"
+      },
+      "downloadMaxBytes": {
+        "label": "Limite de téléchargement (octets)"
+      },
+      "showCompactionNotices": {
+        "label": "Avis de compactage",
+        "choices": {
+          "true": "Activé",
+          "false": "Désactivé"
+        }
       }
     }
+  },
+  "custom": {
+    "scanTitle": "Scannez avec QQ sur mobile",
+    "waiting": "En attente du scan…",
+    "connected": "Association terminée",
+    "stopped": "Annulé",
+    "connecting": "Préparation du QR code…",
+    "qrAlt": "QR code d'association QQ",
+    "scanAgainWarning": "Une nouvelle association peut interrompre les autres applications utilisant ce bot QQ. Si son App Secret est réinitialisé, l’ancien secret devient invalide et ces applications doivent utiliser le nouveau.",
+    "configured": "Configuré",
+    "bind": "Associer le bot QQ",
+    "rebind": "Réassocier le bot",
+    "refresh": "Actualiser le QR code",
+    "retry": "Réessayer",
+    "expired": "QR code expiré",
+    "failed": "Échec de l'association",
+    "cancelFailed": "Annulation impossible",
+    "retrying": "Nouvelle tentative…",
+    "manualSetup": "Saisir les identifiants manuellement"
   }
 }

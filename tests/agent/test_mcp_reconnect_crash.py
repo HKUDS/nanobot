@@ -15,6 +15,7 @@ import asyncio
 import multiprocessing
 import socket
 import time
+from ipaddress import ip_network
 
 import httpx
 import pytest
@@ -44,8 +45,11 @@ def _run_mcp_server(port: int, ready_event: multiprocessing.Event) -> None:
     The server exposes a single ``greet`` tool and terminates idle sessions
     after ``_IDLE_TIMEOUT_SECONDS``.
     """
+    import uvicorn
     from mcp.server.fastmcp import FastMCP
     from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    from starlette.responses import Response
+    from starlette.types import Receive, Scope, Send
 
     mcp = FastMCP("IdleTimeoutDemo", json_response=True, port=port)
 
@@ -62,8 +66,19 @@ def _run_mcp_server(port: int, ready_event: multiprocessing.Event) -> None:
         session_idle_timeout=_IDLE_TIMEOUT_SECONDS,
     )
 
+    app = mcp.streamable_http_app()
+
+    async def without_notification_stream(scope: Scope, receive: Receive, send: Send) -> None:
+        # A standalone GET stream keeps a session active in MCP SDK 1.30+.
+        # This fixture needs a genuinely idle session: decline the optional
+        # notification stream, but keep real POST/DELETE and lifespan handling.
+        if scope["type"] == "http" and scope["method"] == "GET":
+            await Response(status_code=405, headers={"Allow": "POST, DELETE"})(scope, receive, send)
+        else:
+            await app(scope, receive, send)
+
     ready_event.set()
-    mcp.run(transport="streamable-http")
+    uvicorn.run(without_notification_stream, host="127.0.0.1", port=port)
 
 
 async def _wait_for_server(url: str, timeout: float = 10.0) -> bool:
@@ -123,21 +138,7 @@ def allow_loopback_mcp_urls(monkeypatch: pytest.MonkeyPatch):
         _resolver_lock = asyncio.Lock()
 
     monkeypatch.setattr(mcp_module, "PinnedDNSAsyncTransport", TestPinnedDNSAsyncTransport)
-    monkeypatch.setattr(
-        mcp_module,
-        "validate_url_target",
-        lambda url, *, allow_loopback=False: (True, ""),
-    )
-    monkeypatch.setattr(
-        mcp_module,
-        "resolve_url_target",
-        lambda url, *, allow_loopback=False: (True, "", ("127.0.0.1",)),
-    )
-    monkeypatch.setattr(
-        security_network,
-        "resolve_url_target",
-        lambda url, *, allow_loopback=False: (True, "", ("127.0.0.1",)),
-    )
+    monkeypatch.setattr(security_network, "_allowed_networks", [ip_network("127.0.0.1/32")])
     monkeypatch.setattr(
         mcp_module,
         "env_proxy_applies_to_url",
@@ -152,7 +153,6 @@ def allow_loopback_mcp_urls(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.mark.asyncio
 async def test_mcp_reconnect_after_session_timeout(tmp_path, mcp_server_url):
-    """Reconnect to a real MCP server after its idle timeout kills the session."""
     cfg = MCPServerConfig(
         type="streamableHttp",
         url=mcp_server_url,
@@ -170,11 +170,11 @@ async def test_mcp_reconnect_after_session_timeout(tmp_path, mcp_server_url):
     output = await asyncio.create_task(tool.execute(name="first"))
     assert "Hello, first" in output
 
-    # Wait for the server-side idle timeout to terminate the session.
     await asyncio.sleep(_IDLE_TIMEOUT_SECONDS + _IDLE_EXPIRY_GRACE_SECONDS)
 
     output = await asyncio.create_task(tool.execute(name="second"))
     assert "Hello, second" in output
+    assert registry.get("mcp_repro_greet") is not tool
 
     await asyncio.create_task(provider.aclose())
 
@@ -185,7 +185,6 @@ async def test_mcp_reconnect_during_shutdown_does_not_crash(
     mcp_server_url,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Simulate the production crash: shutdown while reconnect is in flight."""
     cfg = MCPServerConfig(
         type="streamableHttp",
         url=mcp_server_url,

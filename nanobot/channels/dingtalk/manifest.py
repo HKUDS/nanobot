@@ -1,5 +1,3 @@
-"""DingTalk management contract."""
-
 from nanobot.channels._manifest import field, required_fields
 from nanobot.channels.contracts import ChannelSetupSpec
 from nanobot.channels.plugin import ChannelPlugin
@@ -9,6 +7,10 @@ SETUP_SPEC = ChannelSetupSpec(
         "clientId": field(),
         "clientSecret": field("secret"),
         "allowFrom": field("list"),
+        "allowRemoteMediaRedirects": field("bool", default=False),
+        "remoteMediaRedirectAllowedHosts": field("list"),
+        "groupUserIsolation": field("bool", default=False),
+        "disablePrivateChat": field("bool", default=False),
     },
     required=required_fields("clientId", "clientSecret"),
     official_url="https://open.dingtalk.com/",

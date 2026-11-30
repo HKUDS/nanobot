@@ -1,26 +1,19 @@
 {
-  "description": "Use o nanobot em conversas do QQ.",
-  "requirements": "Credenciais do bot QQ e gateway",
   "setup": {
     "docsLabel": "Abrir guia do QQ",
     "officialLabel": "Abrir console do bot QQ",
-    "tryIt": "Envie uma mensagem de teste direta ou em grupo pelo QQ.",
-    "summary": "O QQ usa credenciais oficiais do bot e uma conexão WebSocket persistente.",
-    "steps": [
-      "Crie um bot no QQ Open Platform e copie o App ID e o Secret.",
-      "Escolha o formato das mensagens e a lista opcional de remetentes.",
-      "Salve e ative o QQ; depois, envie uma mensagem de teste direta ou em grupo."
-    ],
+    "sections": {
+      "credentials": "Credenciais manuais",
+      "advanced": "Avançado"
+    },
     "fields": {
       "appId": {
         "label": "App ID",
-        "placeholder": "App ID do bot QQ",
-        "help": "Copie do QQ Open Platform."
+        "placeholder": "App ID do bot QQ"
       },
       "secret": {
         "label": "Secret",
-        "placeholder": "••••••",
-        "help": "Salve antes de sair da página de credenciais do QQ."
+        "placeholder": "••••••"
       },
       "allowFrom": {
         "label": "Usuários permitidos",
@@ -32,7 +25,45 @@
           "plain": "Texto simples",
           "markdown": "Markdown"
         }
+      },
+      "ackMessage": {
+        "label": "Mensagem de recebimento"
+      },
+      "mediaDir": {
+        "label": "Diretório de mídia"
+      },
+      "downloadChunkSize": {
+        "label": "Tamanho do bloco (bytes)"
+      },
+      "downloadMaxBytes": {
+        "label": "Limite de download (bytes)"
+      },
+      "showCompactionNotices": {
+        "label": "Avisos de compactação",
+        "choices": {
+          "true": "Ativado",
+          "false": "Desativado"
+        }
       }
     }
+  },
+  "custom": {
+    "scanTitle": "Escaneie com o QQ no celular",
+    "waiting": "Aguardando leitura…",
+    "connected": "Vinculação concluída",
+    "stopped": "Cancelado",
+    "connecting": "Preparando QR code…",
+    "qrAlt": "QR code de vinculação do QQ",
+    "scanAgainWarning": "Vincular este bot do QQ novamente pode interromper outros aplicativos que o utilizam. Se o App Secret for redefinido, o segredo antigo será invalidado e esses aplicativos precisarão do novo.",
+    "configured": "Configurado",
+    "bind": "Vincular bot QQ",
+    "rebind": "Vincular bot novamente",
+    "refresh": "Atualizar QR code",
+    "retry": "Tentar novamente",
+    "expired": "QR code expirado",
+    "failed": "Falha na vinculação",
+    "cancelFailed": "Não foi possível cancelar",
+    "retrying": "Tentando novamente…",
+    "manualSetup": "Inserir credenciais manualmente"
   }
 }

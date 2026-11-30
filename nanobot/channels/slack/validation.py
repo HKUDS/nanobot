@@ -1,5 +1,3 @@
-"""Slack setup validation owned by the channel package."""
-
 from typing import Any
 
 from nanobot.channels.contracts import ChannelValidationContext
@@ -10,13 +8,19 @@ from nanobot.channels.validation import (
     official_action,
     payload,
     required_checks,
+    resolve_proxy,
     status_from_checks,
     string_value,
 )
 
 
-def validate(values: dict[str, Any], _context: ChannelValidationContext) -> dict[str, Any]:
+def validate(values: dict[str, Any], context: ChannelValidationContext) -> dict[str, Any]:
     checks, missing = required_checks("slack", values)
+    try:
+        proxy = resolve_proxy(values, context)
+    except ValueError as exc:
+        checks.append(check("network_proxy", "Network proxy", "fail", str(exc)))
+        return status_from_checks("slack", checks, missing)
     app_token = string_value(values.get("appToken"))
     bot_token = string_value(values.get("botToken"))
     if app_token:
@@ -36,7 +40,6 @@ def validate(values: dict[str, Any], _context: ChannelValidationContext) -> dict
                 "Bot token",
                 "pass" if bot_token.startswith("xoxb-") else "fail",
                 "Bot tokens start with xoxb- after installing the Slack app.",
-                action_url=official_action("slack"),
             )
         )
         if bot_token.startswith("xoxb-"):
@@ -44,6 +47,7 @@ def validate(values: dict[str, Any], _context: ChannelValidationContext) -> dict
                 data = http_post(
                     "https://slack.com/api/auth.test",
                     headers={"Authorization": f"Bearer {bot_token}"},
+                    proxy=proxy or None,
                 )
                 if data.get("ok"):
                     identity = {
@@ -75,13 +79,13 @@ def validate(values: dict[str, Any], _context: ChannelValidationContext) -> dict
                         message_from_response(data, "Slack rejected the bot token."),
                     )
                 )
-            except Exception as exc:
+            except Exception:
                 checks.append(
                     check(
                         "auth_test",
                         "Workspace identity",
                         "warn",
-                        f"Could not reach Slack now: {exc}",
+                        "Could not reach Slack now. Try again later.",
                     )
                 )
     return status_from_checks("slack", checks, missing)

@@ -1,14 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
   Check,
   CircleAlert,
   Copy,
   KeyRound,
-  Loader2,
   PowerOff,
   RefreshCw,
-  Search,
   Terminal,
   Trash2,
 } from "lucide-react";
@@ -25,26 +23,57 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Disclosure } from "@/components/ui/disclosure";
+import { ExpandableText } from "@/components/ui/expandable-text";
+import { CatalogControls, CatalogFilter, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { SkillsMarketplace } from "@/components/settings/SkillsMarketplace";
+import { MarketplaceProviderFilter, SkillsMarketplace } from "@/components/settings/SkillsMarketplace";
+import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
+import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
+import { ToggleButton } from "@/components/ui/toggle-button";
 import { deleteSkill, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
-import { notifySkillsChanged } from "@/lib/skill-events";
-import type { SkillDetail, SkillSummary } from "@/lib/types";
+import { notifySkillsChanged, requestSkillsRefresh } from "@/lib/skill-events";
+import type { MarketplaceProvider, SkillDetail, SkillSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useClient } from "@/providers/ClientProvider";
 
-export function SkillsCatalogSettings({ skills }: { skills: SkillSummary[] }) {
+export function useSkillsCatalogSearch() {
   const { t } = useTranslation();
-  const [selectedSkill, setSelectedSkill] = useState<SkillSummary | null>(null);
   const [view, setView] = useState<"installed" | "discover">("installed");
-  const [installingSkill, setInstallingSkill] = useState("");
   const [installedQuery, setInstalledQuery] = useState("");
+  const [marketplaceQuery, setMarketplaceQuery] = useState("");
+  return { view, setView, search: {
+    value: view === "installed" ? installedQuery : marketplaceQuery,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      (view === "installed" ? setInstalledQuery : setMarketplaceQuery)(event.target.value),
+    placeholder: t(view === "installed" ? "settings.skills.searchInstalled" : "settings.skills.marketplaceSearchPlaceholder"),
+  } };
+}
+
+type SkillsCatalogProps = {
+  skills: SkillSummary[];
+  loading?: boolean;
+  error?: boolean;
+};
+
+export function SkillsCatalogSettings(props: SkillsCatalogProps) {
+  const searchState = useSkillsCatalogSearch();
+  return <SkillsCatalogPage {...props} searchState={searchState} showSearch />;
+}
+
+export function SkillsCatalogPage({ skills, loading = false, error = false, searchState, showSearch }: SkillsCatalogProps & {
+  searchState: ReturnType<typeof useSkillsCatalogSearch>;
+  showSearch?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { view, setView, search } = searchState;
+  const [selectedSkill, setSelectedSkill] = useState<SkillSummary | null>(null);
+  const [installingSkill, setInstallingSkill] = useState("");
+  const [marketplaceProvider, setMarketplaceProvider] = useState<MarketplaceProvider>("all");
   const [installedFilter, setInstalledFilter] = useState<"all" | "enabled" | "disabled">(
     "all",
   );
-  const normalizedQuery = installedQuery.trim().toLowerCase();
+  const normalizedQuery = view === "installed" ? search.value.trim().toLowerCase() : "";
   const filteredSkills = skills.filter((skill) => {
     const enabled = skill.enabled !== false;
     if (installedFilter === "enabled" && !enabled) return false;
@@ -77,82 +106,47 @@ export function SkillsCatalogSettings({ skills }: { skills: SkillSummary[] }) {
   const disabledCount = skills.filter((skill) => skill.enabled === false).length;
 
   return (
-    <div className="space-y-7">
-      <SegmentedControl
-        value={view}
-        mode="tabs"
-        ariaLabel={t("settings.skills.views", { defaultValue: "Skills views" })}
-        className="w-fit text-[13px]"
-        itemClassName="px-3.5"
-        options={[
-          {
-            value: "installed",
-            label: t("settings.skills.installedTab", { defaultValue: "Installed" }),
-          },
-          {
-            value: "discover",
-            label: t("settings.skills.discoverTab", { defaultValue: "Discover" }),
-          },
-        ]}
-        onChange={setView}
-      />
-
-      {view === "installed" ? (
-        <section className="overflow-hidden rounded-panel bg-settings-surface">
-          <div className="flex flex-col gap-3 px-4 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-[320px]">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                value={installedQuery}
-                onChange={(event) => setInstalledQuery(event.target.value)}
-                placeholder={t("settings.skills.searchInstalled", {
-                  defaultValue: "Search installed skills",
-                })}
-                aria-label={t("settings.skills.searchInstalled", {
-                  defaultValue: "Search installed skills",
-                })}
-                className="h-9 bg-background pl-9 text-[13px]"
-              />
-            </div>
-            <SegmentedControl
-              value={installedFilter}
-              className="sm:w-auto"
-              itemClassName="px-2.5 text-[11px]"
+    <div className="catalog-section">
+      <CatalogToolbar search={showSearch ? search : undefined}>
+        <CatalogControls>
+          <CatalogFilter label={t("settings.skills.views")} value={view} onChange={setView}
+            options={[
+              { value: "installed", label: t("settings.skills.installedTab") },
+              { value: "discover", label: t("settings.skills.discoverTab") },
+            ]} />
+          {view === "installed" ? (
+            <CatalogFilter label={t("settings.apps.statusFilter")} value={installedFilter} onChange={setInstalledFilter}
               options={([
-                ["all", t("settings.skills.filterAll", { defaultValue: "All" }), skills.length],
-                [
-                  "enabled",
-                  t("settings.skills.filterEnabled", { defaultValue: "Enabled" }),
-                  skills.length - disabledCount,
-                ],
-                [
-                  "disabled",
-                  t("settings.skills.filterDisabled", { defaultValue: "Disabled" }),
-                  disabledCount,
-                ],
+                ["all", t("settings.skills.filterAll"), skills.length],
+                ["enabled", t("settings.skills.filterEnabled"), skills.length - disabledCount],
+                ["disabled", t("settings.skills.filterDisabled"), disabledCount],
               ] as const).map(([value, label, count]) => ({
                 value,
-                label: (
-                  <>
-                    {label} <span className="ml-0.5 tabular-nums opacity-65">{count}</span>
-                  </>
-                ),
-              }))}
-              onChange={setInstalledFilter}
-            />
-          </div>
-          {groupedSkills.length ? (
+                label: <><span>{label}</span><span className="tabular-nums opacity-65">{loading || error ? "—" : count}</span></>,
+              }))} />
+          ) : <MarketplaceProviderFilter value={marketplaceProvider} onChange={setMarketplaceProvider} />}
+        </CatalogControls>
+      </CatalogToolbar>
+      {view === "installed" ? (
+        <section className="overflow-hidden rounded-panel bg-settings-surface pt-3">
+          {loading ? (
+            <CatalogSkeleton label={t("settings.skills.loading")} layout="skills" />
+          ) : error ? (
+            <div className="space-y-3 px-4 py-8 text-center text-sm">
+              <p role="alert" className="text-destructive">{t("settings.skills.catalogLoadFailed")}</p>
+              <Button type="button" variant="outline" size="sm" onClick={requestSkillsRefresh}>
+                {t("settings.skills.retry")}
+              </Button>
+            </div>
+          ) : groupedSkills.length ? (
             <div className="space-y-5 px-3 pb-3 pt-2 sm:px-4">
               {groupedSkills.map((group) => (
                 <section key={group.key} className="space-y-1">
                   <div className="flex items-center gap-2 px-2 py-1.5">
-                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                    <h2 className="text-[13px] font-medium leading-5 text-muted-foreground">
                       {group.label}
                     </h2>
-                    <span className="text-[11px] tabular-nums text-muted-foreground/60">
+                    <span className="text-[12px] leading-5 tabular-nums text-muted-foreground/60">
                       {group.skills.length}
                     </span>
                   </div>
@@ -170,14 +164,14 @@ export function SkillsCatalogSettings({ skills }: { skills: SkillSummary[] }) {
             </div>
           ) : (
             <div className="px-3 py-12 text-center text-sm text-muted-foreground">
-              {t("settings.skills.noMatching", {
-                defaultValue: "No matching skills.",
-              })}
+              {t(skills.length ? "settings.skills.noMatching" : "settings.skills.empty")}
             </div>
           )}
         </section>
       ) : (
         <SkillsMarketplace
+          query={search.value}
+          provider={marketplaceProvider}
           installedSkills={skills}
           installing={installingSkill}
           onInstallingChange={setInstallingSkill}
@@ -185,6 +179,7 @@ export function SkillsCatalogSettings({ skills }: { skills: SkillSummary[] }) {
       )}
 
       <SkillDetailSheet
+        key={selectedSkill ? `${selectedSkill.source}:${selectedSkill.name}` : "closed"}
         skill={selectedSkill}
         open={selectedSkill !== null}
         onOpenChange={(open) => {
@@ -222,7 +217,7 @@ function SkillCatalogRow({
       className={cn(
         "group flex w-full min-w-0 items-center gap-3 rounded-control px-2 py-3 text-left",
         "transition-colors duration-150",
-        "hover:bg-muted/70",
+        "settings-hover",
         "focus-visible:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         !enabled && "opacity-60",
       )}
@@ -279,11 +274,11 @@ function SkillDetailSheet({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const descriptionId = useId();
 
   useEffect(() => {
     if (!open || !skill) return;
     let cancelled = false;
-    setDetail(null);
     setLoading(true);
     setLoadFailed(false);
     setActionError("");
@@ -368,12 +363,12 @@ function SkillDetailSheet({
           side="right"
           closeButtonClassName={cn(
             "right-2 top-2 inline-flex h-10 w-10 items-center justify-center rounded-full opacity-100",
-            "text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            "text-muted-foreground transition-colors settings-hover hover:text-foreground",
             "sm:right-3 sm:top-3",
           )}
           className={cn(
-            "w-full max-w-none gap-0 overflow-hidden border-l-0 p-0",
-            "sm:w-[min(34rem,calc(100vw-1rem))] sm:max-w-none sm:border-l",
+            "w-[calc(100vw-1rem)] max-w-none gap-0 p-0",
+            "sm:w-[min(34rem,calc(100vw-1rem))] sm:max-w-none",
           )}
         >
           <div
@@ -407,18 +402,21 @@ function SkillDetailSheet({
                     {statusLabel}
                   </Pill>
                 </div>
-                <p
-                  className={cn(
-                    "mt-3 text-[13px] leading-5 text-muted-foreground",
-                    descriptionExpandable && !descriptionExpanded && "line-clamp-5",
-                  )}
-                >
-                  {activeSkill.description}
-                </p>
+                <div className="mt-3">
+                  <ExpandableText
+                    id={descriptionId}
+                    expanded={descriptionExpanded || !descriptionExpandable}
+                    lines={5}
+                    className="text-[13px] leading-5 text-muted-foreground"
+                  >
+                    {activeSkill.description}
+                  </ExpandableText>
+                </div>
                 {descriptionExpandable ? (
                   <button
                     type="button"
                     aria-expanded={descriptionExpanded}
+                    aria-controls={descriptionId}
                     onClick={() => setDescriptionExpanded((value) => !value)}
                     className="mt-1.5 min-h-8 rounded-full text-[12px] font-medium text-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -430,26 +428,34 @@ function SkillDetailSheet({
               </div>
             </div>
 
-            {loading ? (
-              <div className="mt-8 flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                {t("settings.skills.loadingDetail", { defaultValue: "Loading skill details..." })}
+            {loading && !detail ? (
+              <div className="mt-6">
+                <SkeletonStatus label={t("settings.skills.loadingDetail", { defaultValue: "Loading skill details..." })} className="space-y-5">
+                  <div data-skill-toggle-skeleton className="flex min-h-16 items-center justify-between gap-3 border-y border-border/45 px-1 py-3.5">
+                    <div className="h-3 w-28 rounded bg-muted-foreground/20" /><div className="h-5 w-[38px] rounded-full bg-muted-foreground/20" />
+                  </div>
+                  {!skill.available && enabled ? <div className="rounded-floating border border-border/45 p-4">
+                    <div className="h-4 w-28 rounded bg-muted-foreground/20" /><div className="mt-3 h-3 w-4/5 rounded bg-muted-foreground/15" />
+                    <div className="mt-3 h-9 w-24 rounded-full bg-muted-foreground/15" />
+                  </div> : null}
+                  <div data-skill-instructions-skeleton className="flex min-h-[70px] items-center justify-between rounded-floating border border-border/45 bg-muted/20 px-3 py-3">
+                    <div className="h-3 w-32 rounded bg-muted-foreground/20" /><div className="h-2.5 w-12 rounded bg-muted-foreground/15" />
+                  </div>
+                </SkeletonStatus>
               </div>
-            ) : loadFailed ? (
+            ) : loadFailed && !detail ? (
               <div className="mt-8 rounded-floating bg-destructive/10 px-3 py-3 text-sm text-destructive">
                 {t("settings.skills.loadFailed", { defaultValue: "Could not load skill details." })}
               </div>
             ) : (
               <div className="mt-6 space-y-5">
-                <div className="flex min-h-16 items-start justify-between gap-3 border-y border-border/45 px-1 py-3.5">
+                <div className="flex min-h-16 items-center justify-between gap-3 border-y border-border/45 px-1 py-3.5">
                   <p className="text-[13px] font-medium text-foreground">
                     {t("settings.skills.enabledControl", { defaultValue: "Use this skill" })}
                   </p>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={enabled}
-                    aria-label={
+                  <ToggleButton
+                    checked={enabled}
+                    label={
                       enabled
                         ? t("settings.skills.disableSkill", {
                             name: activeSkill.name,
@@ -460,32 +466,14 @@ function SkillDetailSheet({
                             defaultValue: "Enable {{name}}",
                           })
                     }
-                    disabled={actionBusy}
-                    onClick={() => void toggleEnabled()}
-                    className={cn(
-                      "relative -mr-1 h-10 w-14 shrink-0 rounded-full",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                      "disabled:cursor-wait disabled:opacity-60",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "absolute left-1.5 top-2 h-6 w-11 rounded-full transition-colors",
-                        enabled ? "bg-foreground" : "bg-muted-foreground/30",
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        "absolute left-2 top-2.5 h-5 w-5 rounded-full bg-background shadow-sm transition-transform",
-                        enabled ? "translate-x-5" : "translate-x-0",
-                      )}
-                    />
-                  </button>
+                    disabled={actionBusy || loading}
+                    onChange={() => void toggleEnabled()}
+                  />
                 </div>
 
-                {actionError ? (
-                  <div className="rounded-control bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive">
-                    {actionError}
+                {actionError || loadFailed ? (
+                  <div role="alert" className="rounded-control bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive">
+                    {actionError || t("settings.skills.loadFailed", { defaultValue: "Could not load skill details." })}
                   </div>
                 ) : null}
 
@@ -514,7 +502,7 @@ function SkillDetailSheet({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={actionBusy}
+                      disabled={actionBusy || loading}
                       onClick={() => setDeleteOpen(true)}
                       className={cn(
                         "h-10 w-full shrink-0 rounded-full border-destructive/20 text-destructive",
@@ -570,19 +558,22 @@ function RawInstructionsBlock({ markdown }: { markdown: string }) {
   const content =
     markdown ||
     t("settings.skills.rawInstructionsEmpty", {
-      defaultValue: "No raw instructions.",
+      defaultValue: "No skill file content available.",
     });
 
   return (
-    <details className="group rounded-floating border border-border/45 bg-muted/20 px-3 py-3">
-      <summary className="flex min-h-11 cursor-pointer select-none items-center justify-between gap-3 text-[13px] font-medium text-foreground/90 transition-colors hover:text-foreground">
+    <Disclosure
+      className="rounded-floating border border-border/45 bg-muted/20 px-3 py-3"
+      summaryClassName="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-sm text-[13px] font-medium text-foreground/90 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      summary={<>
         <span>
           {t("settings.skills.instructionsTitle", { defaultValue: "Skill instructions" })}
         </span>
         <code className="font-mono text-[10px] font-normal text-muted-foreground">
           SKILL.md
         </code>
-      </summary>
+      </>}
+    >
       <div className="mt-3 overflow-hidden rounded-control border border-border/35 bg-background/70">
         <pre
           className={cn(
@@ -596,7 +587,7 @@ function RawInstructionsBlock({ markdown }: { markdown: string }) {
           {content}
         </pre>
       </div>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -661,7 +652,7 @@ function RequirementsSection({
               })}
               title={option.label}
               onClick={() => void copyCommand(option.command)}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-7 sm:w-7"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:text-foreground sm:h-7 sm:w-7"
             >
               {copiedCommand === option.command ? (
                 <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
@@ -675,14 +666,14 @@ function RequirementsSection({
         {!installOptions.length && missing_bins.length ? (
           <SetupRequirement
             icon={<Terminal className="h-3.5 w-3.5" aria-hidden />}
-            label={t("settings.skills.missingCommands", { defaultValue: "Missing CLI" })}
+            label={t("settings.skills.missingCommands", { defaultValue: "Missing command-line tools" })}
             items={missing_bins}
           />
         ) : null}
         {missing_env.length ? (
           <SetupRequirement
             icon={<KeyRound className="h-3.5 w-3.5" aria-hidden />}
-            label={t("settings.skills.missingEnvironment", { defaultValue: "Missing ENV" })}
+            label={t("settings.skills.missingEnvironment", { defaultValue: "Missing environment variables" })}
             items={missing_env}
           />
         ) : null}

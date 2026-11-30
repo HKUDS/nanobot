@@ -1,3 +1,5 @@
+import { useEditCompletion, type EditCompletion } from "@/components/settings/shared/useEditCompletion";
+import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -10,7 +12,7 @@ import {
   SettingsSectionTitle,
   StatusPill,
 } from "@/components/settings/shared/SettingsControls";
-import { ToggleButton } from "@/components/settings/ToggleButton";
+import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { SettingsPayload, TranscriptionSettingsUpdate } from "@/lib/types";
@@ -48,6 +50,9 @@ export function transcriptionFormFromPayload(payload: SettingsPayload): Transcri
 }
 
 export function TranscriptionSettings({
+  embedded = false,
+  editCompletion,
+  error,
   settings,
   form,
   dirty,
@@ -60,6 +65,9 @@ export function TranscriptionSettings({
   isRestarting,
   requiresRestartPending,
 }: {
+  embedded?: boolean;
+  editCompletion?: EditCompletion;
+  error?: string;
   settings: SettingsPayload;
   form: TranscriptionSettingsUpdate;
   dirty: boolean;
@@ -73,6 +81,8 @@ export function TranscriptionSettings({
   requiresRestartPending: boolean;
 }) {
   const { t } = useTranslation();
+  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion);
+  const edits = editCompletion ?? localEdits;
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const transcription = settings.transcription ?? DEFAULT_TRANSCRIPTION_SETTINGS;
   const selectedProvider =
@@ -81,27 +91,30 @@ export function TranscriptionSettings({
   const providerConfigured = !!selectedProvider?.configured;
 
   return (
-    <section>
-      <SettingsSectionTitle>{tx("settings.sections.voiceInput", "Voice input")}</SettingsSectionTitle>
+    <section onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}>
+      {!embedded ? <SettingsSectionTitle>{tx("settings.sections.voiceInput", "Voice input")}</SettingsSectionTitle> : null}
       <SettingsGroup>
+        {!embedded ? (
         <SettingsRow
           title={tx("settings.rows.transcription", "Transcription")}
           description={tx("settings.help.transcription", "Transcribe microphone input before sending it. Chat channel voice messages use the same settings.")}
         >
           <ToggleButton
             checked={form.enabled}
-            onChange={(enabled) => onChangeForm((prev) => ({ ...prev, enabled }))}
+            onChange={(enabled) => { edits.complete(); onChangeForm((prev) => ({ ...prev, enabled })); }}
             ariaLabel={tx("settings.rows.transcription", "Transcription")}
             label={form.enabled ? tx("settings.values.on", "On") : tx("settings.values.off", "Off")}
           />
         </SettingsRow>
+        ) : null}
+        {embedded || form.enabled ? <>
         <SettingsRow title={tx("settings.rows.transcriptionProvider", "Provider")}>
           <ProviderPicker
             providers={transcription.providers}
             value={form.provider}
             emptyLabel={tx("settings.voice.selectProvider", "Select provider")}
             showProviderLogos={showBrandLogos}
-            onChange={(provider) => onChangeForm((prev) => ({ ...prev, provider }))}
+            onChange={(provider) => { edits.complete(); onChangeForm((prev) => ({ ...prev, provider })); }}
           />
         </SettingsRow>
         <SettingsRow
@@ -123,27 +136,28 @@ export function TranscriptionSettings({
         </SettingsRow>
         <SettingsRow
           title={tx("settings.rows.transcriptionModel", "Model")}
-          description={tx("settings.help.transcriptionModel", "Leave as the resolved default unless your provider needs a custom model id.")}
+          description={tx("settings.help.transcriptionModel", "Keep the default model unless your provider requires a specific model ID.")}
         >
           <Input
             value={form.model}
             onChange={(event) => onChangeForm((prev) => ({ ...prev, model: event.target.value }))}
-            className="h-8 w-[min(300px,70vw)] rounded-full text-[13px]"
+            className="h-9 w-full rounded-full text-end text-[13px]"
           />
         </SettingsRow>
         <SettingsRow
           title={tx("settings.rows.transcriptionLanguage", "Language")}
-          description={tx("settings.help.transcriptionLanguage", "Optional ISO-639 hint such as en, zh, ja, or ko.")}
+          description={tx("settings.help.transcriptionLanguage", "Optional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean.")}
         >
           <Input
             value={form.language}
             onChange={(event) => onChangeForm((prev) => ({ ...prev, language: event.target.value }))}
             placeholder={tx("settings.voice.languageAuto", "Auto")}
-            className="h-8 w-[min(180px,60vw)] rounded-full text-[13px]"
+            className="h-9 w-full rounded-full text-end text-[13px]"
           />
         </SettingsRow>
+        <SettingsAdvancedOptions>
         <SettingsRow title={tx("settings.rows.voiceLimits", "Limits")}>
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="grid w-full gap-2">
             <NumberInput
               value={form.maxDurationSec}
               min={1}
@@ -160,12 +174,17 @@ export function TranscriptionSettings({
             />
           </div>
         </SettingsRow>
+        </SettingsAdvancedOptions>
+        </> : null}
         <RestartSettingsFooter
+          error={Boolean(error)}
+          message={error}
+          autoSave
           dirty={dirty}
           saving={saving}
-          pendingRestart={requiresRestartPending}
-          dirtyMessage={tx("settings.status.restartAfterSaving", "Save changes, then restart when ready.")}
-          pendingMessage={tx("settings.status.savedRestartApply", "Saved. Restart when ready.")}
+          pendingRestart={!embedded && requiresRestartPending}
+          dirtyMessage={tx("settings.status.restartAfterSaving", "Save changes, then restart nanobot to apply them.")}
+          pendingMessage={tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")}
           onSave={onSave}
           onRestart={onRestart}
           isRestarting={isRestarting}

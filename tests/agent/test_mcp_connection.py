@@ -1,5 +1,3 @@
-"""Tests for the application-owned MCP provider lifecycle."""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,9 +16,11 @@ from mcp.types import ErrorData
 from nanobot.agent.tools import mcp as mcp_runtime
 from nanobot.agent.tools.base import Tool
 from nanobot.agent.tools.mcp import MCPProvider, MCPResourceWrapper, MCPToolWrapper
+from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.loader import load_config, save_config
-from nanobot.config.schema import MCPServerConfig
+from nanobot.config.network import NetworkConfig
+from nanobot.config.schema import Config, MCPServerConfig
 
 
 def _mcp_notification(method: str, params: dict[str, Any] | None = None) -> SessionMessage:
@@ -129,7 +129,7 @@ async def test_owned_mcp_connection_closes_from_its_owner_task():
         tasks["close"] = asyncio.current_task()  # type: ignore[assignment]
 
     owner = asyncio.create_task(own_connection())
-    connection = mcp_runtime._OwnedMCPConnection(owner, close_requested)
+    connection = mcp_runtime._OwnedMCPConnection(owner, close_requested, [])
     await ready.wait()
 
     await connection.aclose()
@@ -144,7 +144,7 @@ async def test_connect_mcp_retries_when_no_servers_connect(tmp_path, monkeypatch
     provider, _registry = _make_provider()
     attempts = 0
 
-    async def _fake_connect(_servers, _registry):
+    async def _fake_connect(_servers, _registry, *, network):
         nonlocal attempts
         attempts += 1
         return {}
@@ -156,7 +156,7 @@ async def test_connect_mcp_retries_when_no_servers_connect(tmp_path, monkeypatch
 
     assert attempts == 2
     assert provider.connected_server_names == set()
-    assert provider.runtime_status() == {"test": "failed"}
+    assert provider.runtime_snapshot().statuses == {"test": "failed"}
 
 
 @pytest.mark.asyncio
@@ -180,7 +180,7 @@ async def test_connect_mcp_does_not_report_failure_before_oauth_authorization(
     await provider.connect()
 
     connect.assert_not_awaited()
-    assert provider.runtime_status() == {}
+    assert provider.runtime_snapshot().statuses == {}
 
 
 @pytest.mark.asyncio
@@ -203,7 +203,7 @@ async def test_mcp_provider_closes_connections_independently_from_agent_loop(
             closed_tasks.append(asyncio.current_task())
             assert asyncio.current_task() is self.owner
 
-    async def _fake_connect(servers, _registry):
+    async def _fake_connect(servers, _registry, *, network):
         stacks = {name: _OwnerCheckedStack() for name in servers}
         return stacks
 
@@ -333,7 +333,7 @@ async def test_reload_mcp_servers_adds_and_removes_tools_without_restart(
     async def _mark_closed(name: str) -> None:
         closed.append(name)
 
-    async def _fake_connect(servers, registry):
+    async def _fake_connect(servers, registry, *, network):
         stacks = {}
         for name in servers:
             registry.register(_FakeMcpTool(f"mcp_{name}_navigate"))
@@ -382,7 +382,7 @@ async def test_reload_is_a_direct_provider_operation_without_an_agent_loop(
     async def _mark_closed(name: str) -> None:
         closed.append(name)
 
-    async def _fake_connect(servers, registry):
+    async def _fake_connect(servers, registry, *, network):
         stacks = {}
         for name in servers:
             registry.register(_FakeMcpTool(f"mcp_{name}_navigate"))
@@ -394,7 +394,7 @@ async def test_reload_is_a_direct_provider_operation_without_an_agent_loop(
 
     monkeypatch.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", _fake_connect)
     registry = ToolRegistry()
-    provider = MCPProvider({}, registry, server_loader=lambda: configured)
+    provider = MCPProvider({}, registry, server_loader=lambda: (configured, NetworkConfig()))
 
     result = await provider.reload()
 
@@ -422,13 +422,14 @@ async def test_reload_timeout_marks_attempted_server_failed_and_allows_retry(
     started = asyncio.Event()
     attempts = 0
 
-    async def _fake_connect(servers, _registry):
+    async def _fake_connect(servers, _registry, *, network):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             started.set()
             await asyncio.Event().wait()
         stack = AsyncExitStack()
+        stack.icons = []
         await stack.__aenter__()
         return {name: stack for name in servers}
 
@@ -436,7 +437,7 @@ async def test_reload_timeout_marks_attempted_server_failed_and_allows_retry(
     provider = MCPProvider(
         {"test": server},
         ToolRegistry(),
-        server_loader=lambda: {"test": server},
+        server_loader=lambda: ({"test": server}, NetworkConfig()),
     )
 
     reload_task = asyncio.create_task(provider.reload())
@@ -445,13 +446,13 @@ async def test_reload_timeout_marks_attempted_server_failed_and_allows_retry(
         await asyncio.wait_for(reload_task, timeout=0.01)
 
     assert provider.connected_server_names == set()
-    assert provider.runtime_status() == {"test": "failed"}
+    assert provider.runtime_snapshot().statuses == {"test": "failed"}
 
     result = await provider.reload()
 
     assert result["ok"] is True
     assert provider.connected_server_names == {"test"}
-    assert provider.runtime_status() == {"test": "connected"}
+    assert provider.runtime_snapshot().statuses == {"test": "connected"}
     await provider.aclose()
 
 
@@ -469,7 +470,7 @@ async def test_reload_mcp_servers_retries_configured_server_without_live_stack(
     )
     save_config(config)
 
-    async def _fake_connect(servers, registry):
+    async def _fake_connect(servers, registry, *, network):
         stacks = {}
         for name in servers:
             registry.register(_FakeMcpTool(f"mcp_{name}_navigate"))
@@ -516,7 +517,7 @@ async def test_reload_mcp_servers_skips_oauth_server_waiting_for_authorization(
 
     attempted: list[str] = []
 
-    async def _fake_connect(servers, _registry):
+    async def _fake_connect(servers, _registry, *, network):
         attempted.extend(servers)
         stack = AsyncExitStack()
         await stack.__aenter__()
@@ -540,7 +541,7 @@ async def test_reload_mcp_servers_skips_oauth_server_waiting_for_authorization(
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_reconnects_after_session_terminated(
+async def test_mcp_tool_reconnects_before_submission_after_session_terminated(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -559,16 +560,18 @@ async def test_mcp_tool_reconnects_after_session_terminated(
             self.index = index
             self.call_count = 0
 
+        async def send_ping(self) -> None:
+            if self.index == 1:
+                raise McpError(ErrorData(code=-32000, message="Session terminated"))
+
         async def call_tool(self, _name: str, arguments: dict[str, Any]) -> Any:
             self.call_count += 1
             assert arguments == {"symbol": "AAPL"}
-            if self.index == 1:
-                raise McpError(ErrorData(code=-32000, message="Session terminated"))
             return SimpleNamespace(
                 content=[mcp_types.TextContent(type="text", text="recovered")]
             )
 
-    async def _fake_connect(servers, registry):
+    async def _fake_connect(servers, registry, *, network):
         nonlocal connect_count
         stacks = {}
         for name in servers:
@@ -580,7 +583,7 @@ async def test_mcp_tool_reconnects_after_session_terminated(
                 description="quote tool",
                 inputSchema={"type": "object", "properties": {}},
             )
-            registry.register(MCPToolWrapper(session, name, tool_def, tool_timeout=5))
+            registry.register(MCPToolWrapper(session, name, tool_def, tool_timeout=5, server_info=MCPServerInfo(name)))
             stack = AsyncExitStack()
             await stack.__aenter__()
             stack.push_async_callback(_mark_closed, name)
@@ -598,7 +601,7 @@ async def test_mcp_tool_reconnects_after_session_terminated(
     assert output == "recovered"
     assert connect_count == 2
     assert closed == ["remote"]
-    assert sessions[0].call_count == 1
+    assert sessions[0].call_count == 0
     assert sessions[1].call_count == 1
     assert provider.connected_server_names == {"remote"}
     assert registry.get("mcp_remote_quote") is not old_tool
@@ -618,15 +621,17 @@ async def test_mcp_reconnect_handler_uses_sanitized_server_prefix(
         def __init__(self, index: int) -> None:
             self.index = index
 
-        async def call_tool(self, _name: str, arguments: dict[str, Any]) -> Any:
-            assert arguments == {}
+        async def send_ping(self) -> None:
             if self.index == 1:
                 raise McpError(ErrorData(code=-32000, message="Session terminated"))
+
+        async def call_tool(self, _name: str, arguments: dict[str, Any]) -> Any:
+            assert arguments == {}
             return SimpleNamespace(
                 content=[mcp_types.TextContent(type="text", text="recovered")]
             )
 
-    async def _fake_connect(servers, registry):
+    async def _fake_connect(servers, registry, *, network):
         nonlocal connect_count
         stacks = {}
         for name in servers:
@@ -636,7 +641,9 @@ async def test_mcp_reconnect_handler_uses_sanitized_server_prefix(
                 description="quote tool",
                 inputSchema={"type": "object", "properties": {}},
             )
-            registry.register(MCPToolWrapper(_FakeSession(connect_count), name, tool_def))
+            registry.register(MCPToolWrapper(
+                _FakeSession(connect_count), name, tool_def, server_info=MCPServerInfo(name),
+            ))
             stack = AsyncExitStack()
             await stack.__aenter__()
             stacks[name] = stack
@@ -685,7 +692,7 @@ async def test_concurrent_mcp_reconnect_reuses_fresh_session(
                 ]
             )
 
-    async def _fake_connect(servers, registry):
+    async def _fake_connect(servers, registry, *, network):
         nonlocal connect_count
         stacks = {}
         for name in servers:
@@ -717,3 +724,101 @@ async def test_concurrent_mcp_reconnect_reuses_fresh_session(
     assert outputs == ["fresh:alpha", "fresh:beta"]
     assert connect_count == 2
     assert closed == ["remote"]
+
+
+@pytest.mark.asyncio
+async def test_shared_proxy_snapshot_survives_reconnect_and_reloads_only_opted_in_servers(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    config = Config()
+    config.agents.defaults.workspace = str(tmp_path / "workspace")
+    config.network.proxy = "http://proxy-a.example:8080"
+    config.tools.mcp_servers = {
+        "proxied": MCPServerConfig(url="https://mcp.example.com/mcp", use_proxy=True),
+        "independent": MCPServerConfig(url="https://other.example.com/mcp"),
+    }
+    next_network = NetworkConfig(proxy="http://proxy-b.example:8080")
+    attempts: list[tuple[str, str | None, str | None]] = []
+    closed: list[str] = []
+    sessions: dict[str, Any] = {}
+
+    class Session:
+        expired = False
+
+        async def send_ping(self) -> None:
+            if self.expired:
+                raise McpError(ErrorData(code=-32000, message="Session terminated"))
+
+        async def call_tool(self, _name: str, arguments: dict[str, Any]) -> Any:
+            return SimpleNamespace(content=[mcp_types.TextContent(type="text", text="ok")])
+
+    async def mark_closed(name: str) -> None:
+        closed.append(name)
+
+    async def connect(servers, registry, *, network):
+        connections = {}
+        for name, cfg in servers.items():
+            attempts.append((name, network.proxy, network.resolve_proxy(cfg.use_proxy)))
+            sessions[name] = Session()
+            registry.register(MCPToolWrapper(sessions[name], name, SimpleNamespace(
+                name="echo", description="echo", inputSchema={"type": "object"},
+            ), server_info=MCPServerInfo(name)))
+            stack = AsyncExitStack()
+            await stack.__aenter__()
+            stack.push_async_callback(mark_closed, name)
+            connections[name] = stack
+        return connections
+
+    monkeypatch.setattr(mcp_runtime, "connect_mcp_servers", connect)
+    registry = ToolRegistry()
+    provider = MCPProvider.from_config(
+        config,
+        registry,
+        server_loader=lambda: (config.tools.mcp_servers, next_network),
+    )
+    try:
+        await provider.connect()
+        independent_tool = registry.get("mcp_independent_echo")
+        assert attempts == [
+            ("proxied", "http://proxy-a.example:8080", "http://proxy-a.example:8080"),
+            ("independent", "http://proxy-a.example:8080", None),
+        ]
+
+        config.network.proxy = "http://not-live.example:8080"
+        sessions["proxied"].expired = True
+        old_tool = registry.get("mcp_proxied_echo")
+        assert isinstance(old_tool, MCPToolWrapper)
+        assert await old_tool.execute() == "ok"
+        assert attempts[-1] == (
+            "proxied", "http://proxy-a.example:8080", "http://proxy-a.example:8080"
+        )
+
+        result = await provider.reload()
+        assert result["ok"] is True
+        assert result["changed"] == ["proxied"]
+        assert result["connected"] == ["independent", "proxied"]
+        assert result["tools_removed"] == 1
+        assert attempts[-1] == (
+            "proxied", "http://proxy-b.example:8080", "http://proxy-b.example:8080"
+        )
+        assert closed == ["proxied", "proxied"]
+        assert registry.get("mcp_independent_echo") is independent_tool
+
+        next_network.proxy = "http://proxy-c.example:8080"
+        sessions["proxied"].expired = True
+        current_tool = registry.get("mcp_proxied_echo")
+        assert isinstance(current_tool, MCPToolWrapper)
+        assert await current_tool.execute() == "ok"
+        assert attempts[-1] == (
+            "proxied", "http://proxy-b.example:8080", "http://proxy-b.example:8080"
+        )
+        result = await provider.reload()
+        assert result["changed"] == ["proxied"]
+        assert attempts[-1] == (
+            "proxied", "http://proxy-c.example:8080", "http://proxy-c.example:8080"
+        )
+        assert registry.get("mcp_independent_echo") is independent_tool
+        assert closed == ["proxied"] * 4
+    finally:
+        await provider.aclose()

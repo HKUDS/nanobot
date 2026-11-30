@@ -6,6 +6,100 @@ For tagged releases, see [GitHub Releases](https://github.com/HKUDS/nanobot/rele
 
 ## Highlights
 
+- **2026-10-28** 🚀 Released [v0.4.0](https://github.com/HKUDS/nanobot/releases/tag/v0.4.0), with remote WebUI connections, SQLite conversation storage, richer attachments and diagrams, and expanded channel support.
+- **2026-10-27** 🗂️ Batch topic archiving and clearer WebUI mentions; reply text streamed before model failures is retained for later context.
+- **2026-10-26** 🧰 WebUI `!` shell-command completion and literal output; delegated tasks and their details stay within reach.
+- **2026-10-25** ⏰ Agent tools can edit, enable or disable scheduled tasks and inspect recent runs; Ctrl+K searches loaded message text and session handles.
+- **2026-10-24** ⚡ Smaller target-specific terminal builds, Kimi K3.1 Pro parameter support, and corrected API session routing.
+- **2026-10-23** 🧭 Compact WebUI workspace toolbar, MiniMax-M3.1-Flash support, and corrected DeepSeek Responses reasoning replay.
+- **2026-10-22** 📎 Local-file attachments and video playback in WebUI, shared proxy settings for remote MCP, and UI controls for idle-compaction timing.
+- **2026-10-21** 🔄 WebUI history joins the shared SQLite store; About adds update review and installation-owner guidance, with in-app installation gated on verified release approval.
+- **2026-10-20** 🖼️ Mermaid diagrams as terminal images, QQ QR-code setup, and WebUI reading-size preferences.
+- **2026-10-19** 🔍 DeepSeek Search, WebUI Mermaid diagrams, and Docker Compose first-run onboarding without a preconfigured model.
+- **2026-10-18** 📬 WhatsApp Agent Platform channel, complete prompt-history navigation, and Markdown file previews with a source toggle.
+- **2026-10-17** 📬 Scheduled channel results gain bounded retry after confirmed pre-send failures; context compaction considers provider-reported token usage.
+- **2026-10-16** 🗃️ SQLite-backed session state with legacy JSONL import, separate shell wait/inactivity/runtime limits, and more reliable WebUI reconnection and queued prompts.
+- **2026-10-15** 🔐 Plugin skills load from approved content snapshots, and context compaction is serialized with turns in the same session.
+- **2026-10-14** 🔌 Expanded MCP service presets, streamed bounded file-diff previews, and correct handling of supported Kimi K3 reasoning efforts.
+- **2026-10-13** 📚 Bundled documentation helps nanobot answer usage and setup questions, and PPTX extraction retains empty table columns.
+- **2026-10-12** ⚙️ Per-preset request overrides, plus reusable named custom connections and separate headers/body settings for image generation.
+- **2026-10-11** 🧭 Model/provider setup is integrated into preset editing, and model requests receive current workspace-access context.
+- **2026-10-10** ⚙️ Explicit request API choices for presets and custom providers, plus `--home` to select an instance directory.
+- **2026-10-09** 💬 QQ quoted-message context, slash-prefixed paths kept in normal chat, and simpler interface wording across locales.
+- **2026-10-08** 🗂️ WebUI host directory picker, binary HTTP attachment uploads, and Codex Responses WebSocket continuation.
+- **2026-10-07** ⏰ Scheduled-task chat changes can be reviewed before saving, and run history links to the conversation used for each run.
+- **2026-10-06** 🐛 Improved layouts for wide equations, plus source-commit links and prefilled bug-report diagnostics in About.
+- **2026-10-05** 🤝 Session-owned subtask messaging and cancellation, plus XLSX reads beyond incorrect declared dimensions.
+- **2026-10-04** 📱 Touch-keyboard Enter inserts a newline, send-button guidance can interject into active replies, and mobile composer menus stay within the viewport.
+- **2026-10-03** 📝 File creation preserves supplied newlines, Telegram links retain their URLs, and shell hard timeouts are enforced without polling.
+- **2026-10-02** 🌐 Connect the WebUI to existing remote nanobot instances, with host identity, pairing, connection management and recovery.
+- **2026-09-30** 🔔 Global context-compaction notice settings with per-channel overrides, and configured provider fallbacks for insufficient-credit errors.
+- **2026-09-29** 🖥️ Terminal-default colors keep unknown themes readable, and keyboard navigation reaches overflow choices in pickers.
+- **2026-09-28** 🔎 File search uses ripgrep when installed, terminal history restores from canonical events, and WebUI Codex title generation is restored.
+- **2026-09-27** 📜 Earlier WebUI history loading gains retry states, and Responses streams stop on terminal events.
+- **2026-09-26** 🔌 Linear member access management and browser authorization improvements, plus complete paginated MCP tool discovery.
+- **2026-09-25** 💬 WebUI restores text drafts in saved chats across navigation and reloads, and localizes agent activity.
+- **2026-09-24** 🔔 Opt-in completion sounds, custom context-window budgets, and restored session-scoped file previews in WebUI.
+- **2026-09-23** 🔗 Linear acknowledges sessions before downloading attachments; file searches stay scoped and resumable, and BOM-marked text is decoded correctly.
+- **2026-09-22** 🔗 Clickable Markdown links in the terminal, contextual WebUI message controls, and wrapping Markdown table content.
+- **2026-09-21** 💬 Temporary chats retain state during WebUI navigation, fallback replies are labeled, and Copilot device sign-in completes in the browser.
+- **2026-09-20** 💬 WebUI replies identify the fallback preset used; stopped follow-ups stay canceled after restarts, and local context-tail truncation is removed.
+- **2026-09-19** 🔌 Native Linear agent channel support, searchable provider setup, and consistent provider and channel identities across the WebUI.
+- **2026-09-18** ♻️ Explicit recovery continuations, Discord reply-context support, and clearer channel setup before model configuration is complete.
+- **2026-09-17** 📬 Per-session inbox serialization preserves message order and queued-turn completion; stale compaction continuations and canceled automations no longer leak into later work.
+- **2026-09-16** 📦 Platform wheels bundle the version-matched native terminal UI, terminal input stays responsive during output, and release checks verify TUI compliance materials before tagging.
+- **2026-09-15** 🚀 Released [v0.3.5](https://github.com/HKUDS/nanobot/releases/tag/v0.3.5), bringing a shared terminal workbench, multi-pane WebUI, visible context continuity, and stronger session, provider, and channel reliability.
+- **2026-09-14** ⏰ Automation edits preserve pending runs, remote projects use host paths, and chat controls adapt to narrower layouts.
+- **2026-09-13** 📱 Automation calendar and per-run reply workflows, simpler mobile composer and settings interactions, and consistent app identities in mentions.
+- **2026-09-12** ⚡ Large history replay is bounded, cached, and deferred; Responses history drops provider-owned item identifiers before reuse.
+- **2026-09-11** 🧭 Guided chat-channel setup, simpler automation management, and in-place context-compaction notices across Telegram and Discord.
+- **2026-09-10** ⚙️ Expanded autosaving settings, automatic MCP OAuth token refresh, and a macOS Seatbelt sandbox backend with tighter boundaries.
+- **2026-09-09** 📊 Terminal `/usage` context and token charts, bounded WebUI history rendering, and fresher skill suggestions.
+- **2026-09-08** 💬 Rich Telegram streaming, AnySearch web search, attach-only Desktop terminal targets, and recursive glob filters for file searches.
+- **2026-09-07** 🔌 WeCom media uploads use the SDK API; CI runs tests in parallel and skips unrelated jobs.
+- **2026-09-06** 📊 Context-window usage in the terminal footer and consistent runtime notifications across clients.
+- **2026-09-05** 🧠 Visible context-compaction progress in the WebUI, terminal, and chat channels.
+- **2026-09-04** 📊 WebUI context usage and cache reuse shown by conversation round.
+- **2026-09-03** 🔐 Matrix SAS verification fixes, fallback handling for raised provider errors, and recovery from stale WebUI stream state after reconnects.
+- **2026-09-02** 🧙 First-run model setup in the WebUI, improved preset creation and activation, and cleanup of unsaved pane sessions.
+- **2026-09-01** 📝 Terminal drafts typed after submission are preserved; Dream avoids duplicate profile context and gateway listener checks handle platform differences.
+- **2026-08-31** 💬 Rich Telegram streaming previews, cumulative memory summaries, and simpler terminal headers.
+- **2026-08-30** 📬 Email fetches headers before message bodies, DingTalk drains inbound work on shutdown, and reasoning streams close on cancellation.
+- **2026-08-29** 🖥️ The `nanobot` command opens the native terminal agent; OAuth model catalogs are discovered online, with Grok 4.6 subscription support.
+- **2026-08-28** 🖥️ The full terminal UI remains available inside Herdr panes.
+- **2026-08-27** 📎 Clipboard image attachments in the native terminal, smoother paged history, and a model-picker shortcut to settings.
+- **2026-08-26** 🔌 MCP readiness retries before turns, stable Codex prompt-cache routing, and detection of rapid same-size file rewrites.
+- **2026-08-25** 🧰 Skill-reference completion in the terminal, document retrieval on demand, and waiting for shell sessions without repeated polling.
+- **2026-08-24** 🔄 Visible session activity and recovery controls in the terminal, preserved shell state after Ctrl+C, and ordered WebUI follow-ups.
+- **2026-08-23** 🖥️ Named nanobot processes, separate WebUI answer and reasoning sections, and refreshed maintainer and contributor credits.
+- **2026-08-22** 💬 Unified WebUI turn activity, LaTeX rendered as Unicode in the terminal, and retirement of disabled Dream and heartbeat jobs.
+- **2026-08-21** 🧠 DeepSeek V4 vision, terminal `/detach` to keep work running, and retries before switching to a fallback provider.
+- **2026-08-20** 🖥️ New terminal chats use the launch workspace, exit prints a resume command, and standard SOCKS5 proxies are supported.
+- **2026-08-19** 🔗 Session mentions let agents read and message other saved conversations, with fixes for transcript retention and invalid compaction summaries.
+- **2026-08-18** ⚡ Faster terminal startup, refreshed expired gateway credentials, and recovery from stalled Telegram polling.
+- **2026-08-17** 🖥️ Native terminal UI with a shared gateway, session navigation, slash commands, and queued follow-ups.
+- **2026-08-16** 🔌 OrcaRouter gateway support, atomic model-preset renames, and ordered WebUI mutation replay after reconnects.
+- **2026-08-15** ⏰ Cron persistence-failure recovery and replay guards, grouped-tab range selection, and clearer model-preset names.
+- **2026-08-14** 🗂️ Dragging topics into and out of pane groups, a native workspace folder picker, and session-file concurrency fixes.
+- **2026-08-13** 🔌 DeepSeek V4 Pro Responses support, Gemini tool-history compatibility across model switches, and persisted Weixin QR-login credentials.
+- **2026-08-12** 🖥️ A WebUI workbench with grouped conversation panes and adjustable layouts.
+- **2026-08-11** 📱 Mobile home-screen installation through PWA support, portable Agent Plugins, and visible MCP connection failures.
+- **2026-08-10** 🔑 Browser OAuth for remote MCP servers, forced Weixin QR-login fixes, and improved WebUI recovery states.
+- **2026-08-09** 🎙️ WebUI guidance for voice input's HTTPS requirement and expanded user-path test coverage.
+- **2026-08-08** ⏳ Temporary chats in the WebUI, with explicit expiry guidance and cleanup of session-owned shell processes.
+- **2026-08-07** 🎛️ Responsive model-preset details, clearer preset deletion controls, and Weixin login and streaming fixes.
+- **2026-08-06** 📝 Drag sessions into composer mentions, save sidebar ordering, and load the WebUI with a smaller initial payload.
+- **2026-08-05** ⚙️ Provider-native request switches, separate Mattermost thread/channel policies, and outbound WhatsApp media detection.
+- **2026-08-04** 🔐 Trusted-proxy authentication, public WebSocket URL configuration, and linked session references.
+- **2026-08-03** 🔌 Eden AI gateway support, faster saved-session loading, and fixes for IME input and local-trigger message display.
+- **2026-08-01** 🔌 DeepSeek Responses API support, Weixin recovery after session expiry, and explicit provider namespace handling.
+- **2026-07-31** 💬 Slack thread opener isolation, WebUI scroll-position preservation, and timezone data on all platforms.
+- **2026-07-30** 🧩 Skills marketplace with SkillHub, remote Codex OAuth login, and preserved reasoning state for Responses providers.
+- **2026-07-29** 📬 WebUI message-delivery status, media references in memory consolidation, and UTF-8 input handling on PowerShell 5.
+- **2026-07-28** 🧰 Actionable startup diagnostics and WebUI recovery, SDK host integration hooks, and improved streaming scroll behavior.
+- **2026-07-27** 🧠 Dream model preset overrides and history-integrity fixes; DingTalk sender mentions and an option to disable private chats.
+- **2026-07-26** 🖥️ Fresh desktop installs open the WebUI; channel tool hints are enabled by default, with mobile overflow and file-diff display fixes.
+- **2026-07-25** 🚀 Released [v0.3.0 — The Agency Release](https://github.com/HKUDS/nanobot/releases/tag/v0.3.0), with guided WebUI setup, inline subagents, per-session model presets, and live configuration reloads.
 - **2026-07-24** 🧭 Guided first-run setup, inline subagents, and model switching from the composer.
 - **2026-07-23** 🔎 Grok OAuth with hosted X Search, live image settings, and clearer fallback models.
 - **2026-07-22** 🔌 Parallel Search, live configuration reloads, richer app discovery, and a smoother mobile WebUI.
@@ -35,6 +129,7 @@ For tagged releases, see [GitHub Releases](https://github.com/HKUDS/nanobot/rele
 - **2026-06-27** 🔒 Collision-safe sessions, safer shells, Neonize WhatsApp.
 - **2026-06-25** 🎛️ Thinking controls, MiMo voice input, opt-in Telegram rich messages.
 - **2026-06-24** 🌙 Kimi Coding and OpenCode, steadier reasoning and Anthropic tool calls.
+- **2026-06-23** 🚀 Added v0.2.2 release news and aligned release announcement dates.
 - **2026-06-22** 🚀 Released **v0.2.2** — **The Durability Release** makes nanobot sturdier for daily agent work: segmented WebUI transcripts, first-class Python SDK runtime controls, automation management, richer search/STT providers, and stronger gateway/session/provider reliability. Please see [release notes](https://github.com/HKUDS/nanobot/releases/tag/v0.2.2) for details.
 - **2026-06-21** 🧰 Python SDK runtime controls, optional Keenable key, cleaner run hooks.
 - **2026-06-20** 💬 Telegram rich messages, safer SDK concurrency, smoother Quick Start.
@@ -45,18 +140,19 @@ For tagged releases, see [GitHub Releases](https://github.com/HKUDS/nanobot/rele
 - **2026-06-15** 📱 Mobile WebUI polish, optional file tools, real API usage.
 - **2026-06-14** 🖼️ Themed cover, partner links, stronger Codex image streaming.
 - **2026-06-13** 🗓️ Session-bound automations, sturdier WhatsApp, faster WebUI startup.
-
 - **2026-06-12** 💬 Slack allowlisted channels can require mentions.
 - **2026-06-11** ✂️ Fenced-code message splitting.
 - **2026-06-10** 📜 Segmented transcripts, Exa/Bocha search, StepFun/SiliconFlow ASR.
 - **2026-06-09** 🎙️ Shared voice input, more STT providers, TeX and email polish.
 - **2026-06-08** 🧮 Token heatmap fix, safer MCP HTTP probing, docs cleanup.
+- **2026-06-07** 💬 WhatsApp recognizes group mentions that use LID identifiers.
 - **2026-06-06** 🧰 SDK MCP cleanup, removable OpenAI image defaults.
 - **2026-06-05** 🖼️ Azure AAD, custom image providers, `/skill`, steadier pairing.
 - **2026-06-04** 🔌 MCP reconnects, `uv pip` install fallback, QQ pairing.
 - **2026-06-03** 🧠 Hidden-history recovery, quieter email progress handling.
 - **2026-06-02** 📬 Email attachments, Napcat QQ, Volcengine search, simpler Dream.
 - **2026-06-01** 🚀 Released **v0.2.1** — **The Workbench Release** turns the packaged WebUI into a daily agent workbench: clearer Thought/response timelines, live file-edit activity, project workspaces, model and context controls, steadier sustained goals, CLI Apps + MCP extensions, and broader provider/channel support. Please see [release notes](https://github.com/HKUDS/nanobot/releases/tag/v0.2.1) for details.
+- **2026-05-31** ⏰ Heartbeat skips empty or completed-only task lists; Matrix SAS verification and WebUI code-block language fallback fixes.
 - **2026-05-30** 🔐 Safer Matrix verification, bounded media downloads, clearer WebUI model timeline.
 - **2026-05-29** 🧩 Extension registry, context-window tuning, document extraction controls.
 - **2026-05-28** 🗂️ Project workspaces, access controls, steadier goals and streaming.

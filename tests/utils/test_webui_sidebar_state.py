@@ -1,10 +1,16 @@
+import asyncio
 import json
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 import nanobot.webui.sidebar_state as sidebar_state
+from nanobot.session.manager import Session, SessionManager
 from nanobot.webui.sidebar_state import (
+    WebUISidebarState,
     default_webui_sidebar_state,
     read_webui_sidebar_state,
     webui_sidebar_state_path,
@@ -52,7 +58,13 @@ def test_sidebar_state_normalizes_partial_payload(tmp_path, monkeypatch) -> None
                         },
                     },
                 },
-                "view": {"density": "tiny", "show_archived": True, "sort": "nope"},
+                "view": {
+                    "density": "tiny",
+                    "show_archived": True,
+                    "sort": "nope",
+                    "show_previews": True,
+                    "show_timestamps": True,
+                },
             }
         ),
         encoding="utf-8",
@@ -62,7 +74,7 @@ def test_sidebar_state_normalizes_partial_payload(tmp_path, monkeypatch) -> None
 
     assert state["schema_version"] == 1
     assert state["pinned_keys"] == ["websocket:a"]
-    assert state["archived_keys"] == ["websocket:b"]
+    assert "archived_keys" not in state
     assert state["session_order"] == ["websocket:b", "websocket:a"]
     assert state["title_overrides"] == {"websocket:a": "Release notes"}
     assert state["project_name_overrides"] == {"/repo": "Core"}
@@ -83,8 +95,6 @@ def test_sidebar_state_normalizes_partial_payload(tmp_path, monkeypatch) -> None
     }
     assert state["view"] == {
         "density": "comfortable",
-        "show_previews": False,
-        "show_timestamps": False,
         "show_archived": True,
         "sort": "updated_desc",
     }
@@ -100,20 +110,19 @@ def test_sidebar_state_write_is_scoped_to_config_data_dir(tmp_path, monkeypatch)
             "session_order": ["websocket:b", "websocket:a"],
             "title_overrides": {"websocket:a": "Release"},
             "project_name_overrides": {"/repo": "Core"},
-            "view": {"density": "compact", "show_previews": True, "sort": "manual"},
+            "view": {"density": "compact", "sort": "manual"},
         }
     )
 
     assert state["pinned_keys"] == ["websocket:a"]
-    assert state["archived_keys"] == ["websocket:b"]
+    assert "archived_keys" not in state
     assert state["session_order"] == ["websocket:b", "websocket:a"]
     assert state["title_overrides"] == {"websocket:a": "Release"}
     assert state["project_name_overrides"] == {"/repo": "Core"}
     assert state["view"]["density"] == "compact"
-    assert state["view"]["show_previews"] is True
     assert state["view"]["sort"] == "manual"
     assert webui_sidebar_state_path().is_file()
-    assert read_webui_sidebar_state()["pinned_keys"] == ["websocket:a"]
+    assert read_webui_sidebar_state() == state
 
 
 def test_sidebar_state_persists_only_visible_workbench_groups(tmp_path, monkeypatch) -> None:
@@ -178,3 +187,143 @@ def test_sidebar_state_serializes_concurrent_writes(monkeypatch) -> None:
 
     assert results == payloads
     assert peak_writes == 1
+
+
+async def test_sidebar_archive_migration_preserves_preferences_and_restored_state(tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    path = webui_sidebar_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "archived_keys": ["websocket:old", "websocket:empty", "websocket:draft"],
+        "pinned_keys": ["websocket:pinned"],
+        "collapsed_groups": {"archived:workspace:chats": False},
+    }), encoding="utf-8")
+    manager = SessionManager(tmp_path)
+    manager.save(Session(key="websocket:old", messages=[{"role": "user", "content": "saved"}]))
+    await manager.state.fork("websocket:old", "websocket:empty", 0)
+    manager.get_or_create("websocket:draft")
+    sidebar = WebUISidebarState(manager.state)
+    try:
+        loaded = await sidebar.read()
+        assert "archived_keys" not in loaded
+        assert await manager.state.archived_keys() == ["websocket:empty", "websocket:old"]
+        assert loaded["pinned_keys"] == ["websocket:pinned"]
+        assert loaded["collapsed_groups"] == {"archived:workspace:chats": False}
+        assert "archived_keys" not in json.loads(path.read_text(encoding="utf-8"))
+        await manager.state.set_archived(["websocket:old"], False)
+        saved = await sidebar.write({**loaded, "archived_keys": []})
+        assert saved == loaded
+        assert await manager.state.archived_keys() == ["websocket:empty"]
+        assert {session["key"] for session in manager.list_sessions()} == {"websocket:old", "websocket:empty"}
+        assert manager.read_session_snapshot("websocket:draft") is None
+    finally:
+        await manager.state.aclose()
+
+    reopened = SessionManager(tmp_path)
+    sidebar = WebUISidebarState(reopened.state)
+    try:
+        restored = await sidebar.read()
+        assert await reopened.state.archived_keys() == ["websocket:empty"]
+        assert restored["pinned_keys"] == ["websocket:pinned"]
+        changed_preferences = await sidebar.write({"view": {"density": "compact"}})
+        assert "archived_keys" not in changed_preferences
+        assert changed_preferences["view"]["density"] == "compact"
+        assert "archived_keys" not in json.loads(path.read_text(encoding="utf-8"))
+    finally:
+        await reopened.state.aclose()
+
+
+async def test_archive_import_failure_keeps_json_source_for_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    path = webui_sidebar_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    source = json.dumps({"archived_keys": ["websocket:first", "websocket:fail"]})
+    path.write_text(source, encoding="utf-8")
+    manager = SessionManager(tmp_path)
+    for key in ("websocket:first", "websocket:fail"):
+        manager.save(Session(key=key))
+    with sqlite3.connect(manager._store.path) as db:
+        db.execute("""CREATE TRIGGER fail_archive BEFORE INSERT ON session_archives
+                      WHEN NEW.key='websocket:fail'
+                      BEGIN SELECT RAISE(ABORT, 'archive failed'); END""")
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="archive failed"):
+            await WebUISidebarState(manager.state).read()
+        assert path.read_text(encoding="utf-8") == source
+        assert await manager.state.archives_imported() is False
+        assert await manager.state.archived_keys() == []
+        with sqlite3.connect(manager._store.path) as db:
+            assert db.execute("SELECT key FROM session_archives").fetchall() == []
+            db.execute("DROP TRIGGER fail_archive")
+        await WebUISidebarState(manager.state).read()
+        assert await manager.state.archived_keys() == ["websocket:fail", "websocket:first"]
+    finally:
+        await manager.state.aclose()
+
+
+async def test_sidebar_reads_and_preferences_do_not_wait_for_unrelated_session_write(tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    manager = SessionManager(tmp_path)
+    sidebar = WebUISidebarState(manager.state)
+    await manager.state.import_messages("websocket:busy", [{"role": "user", "content": "hello"}])
+    saved = await sidebar.write({"pinned_keys": ["websocket:busy"]})
+    held, release, entered = threading.Event(), threading.Event(), threading.Event()
+
+    def hold_writer():
+        with sqlite3.connect(manager._store.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            held.set()
+            assert release.wait(10)
+
+    original = manager._store.run_write
+
+    def observe_write(operation):
+        entered.set()
+        return original(operation)
+
+    holder = asyncio.create_task(asyncio.to_thread(hold_writer))
+    writer = None
+    try:
+        assert await asyncio.to_thread(held.wait, 2)
+        monkeypatch.setattr(manager._store, "run_write", observe_write)
+        writer = asyncio.create_task(manager.state.update_metadata("websocket:busy", {"title": "Updated"}))
+        assert await asyncio.to_thread(entered.wait, 2)
+        loaded = await asyncio.wait_for(sidebar.read(), 2)
+        assert loaded == saved
+        changed = await asyncio.wait_for(sidebar.write({**saved, "view": {"density": "compact"}}), 2)
+        assert changed["pinned_keys"] == ["websocket:busy"]
+        assert changed["view"]["density"] == "compact"
+        assert not writer.done()
+    finally:
+        release.set()
+        await holder
+        if writer is not None:
+            await writer
+        await manager.state.aclose()
+
+
+async def test_archive_only_update_keeps_preferences_unchanged(tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    manager = SessionManager(tmp_path)
+    manager.save(Session(key="websocket:empty"))
+    sidebar = WebUISidebarState(manager.state)
+    try:
+        saved = await sidebar.write({"view": {"density": "compact"}, "archived_keys": []})
+        path = webui_sidebar_state_path()
+        before = path.read_bytes()
+        before_mtime = path.stat().st_mtime_ns
+        await manager.state.set_archived(["websocket:empty"], True)
+        assert await manager.state.archived_keys() == ["websocket:empty"]
+        assert path.read_bytes() == before
+        assert path.stat().st_mtime_ns == before_mtime
+        restored = await sidebar.write({**saved, "archived_keys": []})
+        assert restored == saved
+        assert await manager.state.archived_keys() == ["websocket:empty"]
+        assert path.stat().st_mtime_ns == before_mtime
+        # A comparison failure must not prevent the existing repair-on-write path.
+        for damaged in ("{broken", json.dumps({"view": {"density": []}})):
+            path.write_text(damaged, encoding="utf-8")
+            repaired = await sidebar.write(saved)
+            assert json.loads(path.read_text(encoding="utf-8")) == repaired
+    finally:
+        await manager.state.aclose()

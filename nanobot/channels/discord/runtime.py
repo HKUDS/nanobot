@@ -1,4 +1,3 @@
-"""Discord channel implementation using discord.py."""
 # pyright: reportPrivateUsage=false, reportUnusedFunction=false
 
 from __future__ import annotations
@@ -13,13 +12,16 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import Field
 
+from nanobot.bus.delivery import ChannelNotReadyError
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import ProgressEvent
+from nanobot.bus.outbound_events import ContextCompactionEvent, ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
-from nanobot.command.builtin import build_help_text
+from nanobot.command.application import build_help_text
+from nanobot.command_copy import catalog, command_text, locale_code
+from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_media_dir
-from nanobot.config.schema import Base
+from nanobot.config_base import Base
 from nanobot.utils.helpers import safe_filename, split_message
 
 DISCORD_AVAILABLE = importlib.util.find_spec("discord") is not None
@@ -34,7 +36,7 @@ if DISCORD_AVAILABLE:
     from discord import app_commands
     from discord.abc import Messageable
 
-MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024  # 20MB
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_MESSAGE_LEN = 2000  # Discord message character limit
 TYPING_INTERVAL_S = 8
 
@@ -62,12 +64,23 @@ class DiscordConfig(Base):
     working_emoji: str = "🔧"
     working_emoji_delay: float = 2.0
     streaming: bool = True
-    proxy: str | None = None
-    proxy_username: str | None = None
-    proxy_password: str | None = None
+    reply_to_message: bool = False
+    use_proxy: bool = False
 
 
 if DISCORD_AVAILABLE:
+
+    def _description(key: str) -> app_commands.locale_str:
+        return app_commands.locale_str(command_text(key, "en"), key=key)
+
+    class _CommandTranslator(app_commands.Translator):
+        async def translate(
+            self, string: app_commands.locale_str, locale: discord.Locale,
+            context: app_commands.TranslationContextTypes,
+        ) -> str | None:
+            # Only descriptions carry a catalog key; command and option names stay literal.
+            key = string.extras.get("key")
+            return catalog()[key].get(locale_code(locale.value)) if key else None
 
     class DiscordBotClient(discord.Client):
         """discord.py client that forwards events to the channel."""
@@ -85,6 +98,9 @@ if DISCORD_AVAILABLE:
             self.tree = app_commands.CommandTree(self)
             self._register_app_commands()
 
+        async def setup_hook(self) -> None:
+            await self.tree.set_translator(_CommandTranslator())
+
         async def on_ready(self) -> None:
             self._channel._bot_user_id = str(self.user.id) if self.user else None
             self._channel.logger.info("bot connected as user {}", self._channel._bot_user_id)
@@ -95,6 +111,8 @@ if DISCORD_AVAILABLE:
                 self._channel.logger.warning("app command sync failed: {}", e)
 
         async def on_message(self, message: discord.Message) -> None:
+            if self._channel._client is not self or not self._channel.is_running:
+                return
             await self._channel._handle_discord_message(message)
 
         async def on_thread_delete(self, thread: discord.Thread) -> None:
@@ -107,7 +125,6 @@ if DISCORD_AVAILABLE:
                 self._channel._remember_channel(after)
 
         async def _reply_ephemeral(self, interaction: discord.Interaction, text: str) -> bool:
-            """Send an ephemeral interaction response and report success."""
             try:
                 await interaction.response.send_message(text, ephemeral=True)
                 return True
@@ -149,28 +166,30 @@ if DISCORD_AVAILABLE:
         async def _forward_slash_command(
             self,
             interaction: discord.Interaction,
-            command_text: str,
+            command: str,
         ) -> None:
+            locale = interaction.locale.value
             sender_id = str(interaction.user.id)
             channel_id = interaction.channel_id
 
             if channel_id is None:
-                self._channel.logger.warning("slash command missing channel_id: {}", command_text)
+                self._channel.logger.warning("slash command missing channel_id: {}", command)
                 return
 
             if not self._channel.is_allowed(sender_id):
-                await self._reply_ephemeral(interaction, "You are not allowed to use this bot.")
+                await self._reply_ephemeral(interaction, command_text("native.denied", locale))
                 return
 
             channel = await self._resolve_interaction_channel(interaction)
             if not await self._interaction_channel_allowed(interaction, channel):
-                await self._reply_ephemeral(interaction, "This channel is not allowed for this bot.")
+                await self._reply_ephemeral(interaction, command_text("native.channelDenied", locale))
                 return
 
-            await self._reply_ephemeral(interaction, f"Processing {command_text}...")
+            await self._reply_ephemeral(interaction, command_text("native.processing", locale, command=command))
 
             metadata: dict[str, Any] = {
                 "interaction_id": str(interaction.id),
+                "locale": locale,
                 "guild_id": str(interaction.guild_id) if interaction.guild_id else None,
                 "is_slash_command": True,
             }
@@ -186,31 +205,22 @@ if DISCORD_AVAILABLE:
             await self._channel._handle_message(
                 sender_id=sender_id,
                 chat_id=str(channel_id),
-                content=command_text,
+                content=command,
                 metadata=metadata,
                 session_key=session_key,
             )
 
         def _register_app_commands(self) -> None:
-            commands = (
-                ("new", "Stop current task and start a new conversation", "/new"),
-                ("stop", "Stop the current task", "/stop"),
-                ("restart", "Restart the bot", "/restart"),
-                ("status", "Show bot status", "/status"),
-                ("history", "Show recent conversation messages", "/history"),
-            )
+            def register_simple(name: str) -> None:
+                @self.tree.command(name=name, description=_description(f"palette.{name}.description"))
+                async def command_handler(interaction: discord.Interaction) -> None:
+                    await self._forward_slash_command(interaction, f"/{name}")
 
-            for name, description, command_text in commands:
+            for name in ("new", "stop", "cancel_goal", "restart", "status"):
+                register_simple(name)
 
-                @self.tree.command(name=name, description=description)
-                async def command_handler(
-                    interaction: discord.Interaction,
-                    _command_text: str = command_text,
-                ) -> None:
-                    await self._forward_slash_command(interaction, _command_text)
-
-            @self.tree.command(name="model", description="Show or switch runtime model preset")
-            @app_commands.describe(preset="Optional model preset name, such as default")
+            @self.tree.command(name="model", description=_description("palette.model.description"))
+            @app_commands.describe(preset=_description("native.presetDescription"))
             async def model_command(
                 interaction: discord.Interaction,
                 preset: str | None = None,
@@ -219,8 +229,8 @@ if DISCORD_AVAILABLE:
                 command_text = f"/model {preset}" if preset else "/model"
                 await self._forward_slash_command(interaction, command_text)
 
-            @self.tree.command(name="trigger", description="Create a named local trigger for this chat")
-            @app_commands.describe(name="Trigger name")
+            @self.tree.command(name="trigger", description=_description("palette.trigger.description"))
+            @app_commands.describe(name=_description("native.triggerNameDescription"))
             async def trigger_command(
                 interaction: discord.Interaction,
                 name: str,
@@ -229,17 +239,17 @@ if DISCORD_AVAILABLE:
                 command_text = f"/trigger {name}" if name else "/trigger"
                 await self._forward_slash_command(interaction, command_text)
 
-            @self.tree.command(name="help", description="Show available commands")
+            @self.tree.command(name="help", description=_description("palette.help.description"))
             async def help_command(interaction: discord.Interaction) -> None:
-                sender_id = str(interaction.user.id)
-                if not self._channel.is_allowed(sender_id):
-                    await self._reply_ephemeral(interaction, "You are not allowed to use this bot.")
+                locale = interaction.locale.value
+                if not self._channel.is_allowed(str(interaction.user.id)):
+                    await self._reply_ephemeral(interaction, command_text("native.denied", locale))
                     return
                 channel = await self._resolve_interaction_channel(interaction)
                 if not await self._interaction_channel_allowed(interaction, channel):
-                    await self._reply_ephemeral(interaction, "This channel is not allowed for this bot.")
+                    await self._reply_ephemeral(interaction, command_text("native.channelDenied", locale))
                     return
-                await self._reply_ephemeral(interaction, build_help_text())
+                await self._reply_ephemeral(interaction, build_help_text(locale=locale))
 
             @self.tree.error
             async def on_app_command_error(
@@ -257,6 +267,22 @@ if DISCORD_AVAILABLE:
 
         async def send_outbound(self, msg: OutboundMessage) -> None:
             """Send a nanobot outbound message using Discord transport rules."""
+            compaction = msg.event if isinstance(msg.event, ContextCompactionEvent) else None
+            if compaction is not None and not (
+                compaction.notify or self._channel.show_compaction_notices
+            ):
+                return
+            # A compaction's outcome replaces its own start notice in place, so
+            # the lifecycle stays visible as one message instead of two (#5719).
+            # Without a stored notice (restart, edit refused) it is sent as usual.
+            if compaction is not None and compaction.phase != "started":
+                notice = self._channel._compaction_notices.pop(
+                    (msg.chat_id, compaction.compaction_id),
+                    None,
+                )
+                if notice is not None and await self._edit_compaction_notice(notice, msg.content or ""):
+                    return
+
             channel_id = int(msg.chat_id)
 
             channel = self._channel._known_channels.get(msg.chat_id) or self.get_channel(channel_id)
@@ -268,15 +294,20 @@ if DISCORD_AVAILABLE:
                     raise
 
             messageable_channel = cast(Messageable, channel)
-            reference, mention_settings = self._build_reply_context(messageable_channel, msg.reply_to)
+            reply_to = self._channel._reply_target(msg.metadata, explicit=msg.reply_to)
+            reference, mention_settings = self._channel._build_reply_context(
+                messageable_channel,
+                reply_to,
+                fail_if_not_exists=msg.reply_to is not None,
+            )
             sent_media = False
             failed_media: list[str] = []
 
-            for index, media_path in enumerate(msg.media or []):
+            for media_path in msg.media or []:
                 if await self._send_file(
                     messageable_channel,
                     media_path,
-                    reference=reference if index == 0 else None,
+                    reference=reference if not sent_media else None,
                     mention_settings=mention_settings,
                 ):
                     sent_media = True
@@ -290,17 +321,32 @@ if DISCORD_AVAILABLE:
                 if index == 0 and reference is not None and not sent_media:
                     kwargs["reference"] = reference
                     kwargs["allowed_mentions"] = mention_settings
-                await messageable_channel.send(**kwargs)
+                sent = await messageable_channel.send(**kwargs)
+                if compaction is not None and compaction.phase == "started" and index == 0:
+                    self._channel._remember_compaction_notice(
+                        msg.chat_id,
+                        compaction.compaction_id,
+                        sent,
+                    )
+
+        async def _edit_compaction_notice(self, notice: discord.Message, content: str) -> bool:
+            if not content:
+                return False
+            try:
+                await notice.edit(content=content)
+            except Exception as e:
+                self._channel.logger.warning("compaction notice edit failed, sending instead: {}", e)
+                return False
+            return True
 
         async def _send_file(
             self,
             channel: Messageable,
             file_path: str,
             *,
-            reference: discord.PartialMessage | None,
+            reference: discord.MessageReference | None,
             mention_settings: discord.AllowedMentions,
         ) -> bool:
-            """Send a file attachment via discord.py."""
             path = Path(file_path)
             if not path.is_file():
                 self._channel.logger.warning("file not found, skipping: {}", file_path)
@@ -331,29 +377,12 @@ if DISCORD_AVAILABLE:
             fallback = "\n".join(f"[attachment: {name} - send failed]" for name in failed_media)
             return split_message(fallback, MAX_MESSAGE_LEN)
 
-        def _build_reply_context(
-            self,
-            channel: Messageable,
-            reply_to: str | None,
-        ) -> tuple[discord.PartialMessage | None, discord.AllowedMentions]:
-            """Build reply context for outbound messages."""
-            mention_settings = discord.AllowedMentions(replied_user=False)
-            if not reply_to:
-                return None, mention_settings
-            try:
-                message_id = int(reply_to)
-            except ValueError:
-                self._channel.logger.warning("Invalid reply target: {}", reply_to)
-                return None, mention_settings
-
-            return cast(Any, channel).get_partial_message(message_id), mention_settings
-
-
 class DiscordChannel(BaseChannel):
     """Discord channel using discord.py."""
 
     name = "discord"
     display_name = "Discord"
+    uses_shared_proxy = True
     _STREAM_EDIT_INTERVAL = 0.8
 
     @classmethod
@@ -385,16 +414,53 @@ class DiscordChannel(BaseChannel):
             return cls._channel_key(parent)
         return None
 
-    def __init__(self, config: Any, bus: MessageBus):
+    def _reply_target(
+        self,
+        metadata: dict[str, Any] | None,
+        *,
+        explicit: str | None = None,
+    ) -> str | None:
+        if explicit:
+            return explicit
+        if not self.config.reply_to_message or not metadata:
+            return None
+        message_id = metadata.get("message_id")
+        return str(message_id) if message_id is not None else None
+
+    def _build_reply_context(
+        self,
+        channel: Messageable,
+        reply_to: str | None,
+        *,
+        fail_if_not_exists: bool,
+    ) -> tuple[discord.MessageReference | None, discord.AllowedMentions]:
+        mention_settings = discord.AllowedMentions(replied_user=False)
+        if not reply_to:
+            return None, mention_settings
+        try:
+            message_id = int(reply_to)
+        except ValueError:
+            self.logger.warning("Invalid reply target: {}", reply_to)
+            return None, mention_settings
+
+        partial = cast(Any, channel).get_partial_message(message_id)
+        return partial.to_reference(fail_if_not_exists=fail_if_not_exists), mention_settings
+
+    def __init__(
+        self, config: Any, bus: MessageBus, *, network: NetworkConfig | None = None,
+    ):
         if isinstance(config, dict):
             config = DiscordConfig.model_validate(config)
-        super().__init__(config, bus)
+        super().__init__(config, bus, network=network)
         self.config: DiscordConfig = config
+        self._proxy = self.network.resolve_proxy(self.config.use_proxy)
         self._client: DiscordBotClient | None = None
         self._typing_tasks: dict[str, asyncio.Task[None]] = {}
         self._bot_user_id: str | None = None
-        self._pending_reactions: dict[str, Any] = {}  # chat_id -> message object
-        self._working_emoji_tasks: dict[str, asyncio.Task[None]] = {}
+        self._pending_reactions: dict[str, Any] = {}
+        self._compaction_notices: dict[tuple[str, str], discord.Message] = {}
+        self._working_emoji_tasks: dict[str, set[asyncio.Task[None]]] = {}
+        self._inbound_tasks: set[asyncio.Task[Any]] = set()
         self._stream_bufs: dict[str, _StreamBuf] = {}
         self._known_channels: dict[str, Any] = {}
 
@@ -418,27 +484,10 @@ class DiscordChannel(BaseChannel):
             intents = discord.Intents.none()
             intents.value = self.config.intents
 
-            proxy_auth = None
-            has_user = bool(self.config.proxy_username)
-            has_pass = bool(self.config.proxy_password)
-            if has_user and has_pass:
-                import aiohttp
-
-                proxy_auth = aiohttp.BasicAuth(
-                    login=cast(str, self.config.proxy_username),
-                    password=cast(str, self.config.proxy_password),
-                )
-            elif has_user != has_pass:
-                self.logger.warning(
-                    "proxy auth incomplete: both proxy_username and "
-                    "proxy_password must be set; ignoring partial credentials",
-                )
-
             self._client = DiscordBotClient(
                 self,
                 intents=intents,
-                proxy=self.config.proxy,
-                proxy_auth=proxy_auth,
+                proxy=self._proxy,
             )
         except Exception:
             self.logger.exception("Failed to initialize client")
@@ -457,18 +506,26 @@ class DiscordChannel(BaseChannel):
             self.logger.exception("client startup failed")
         finally:
             self._running = False
-            await self._reset_runtime_state(close_client=True)
+            await self._reset_runtime_state()
 
     async def stop(self) -> None:
         """Stop the Discord channel."""
         self._running = False
-        await self._reset_runtime_state(close_client=True)
+        await self._reset_runtime_state()
+
+    def _remember_compaction_notice(
+        self,
+        chat_id: str,
+        compaction_id: str,
+        message: discord.Message,
+    ) -> None:
+        self._compaction_notices[(chat_id, compaction_id)] = message
 
     async def send(self, msg: OutboundMessage) -> None:
         """Send a message through Discord using discord.py."""
         client = self._client
         if client is None or not client.is_ready():
-            raise RuntimeError("Discord client is not ready")
+            raise ChannelNotReadyError("Discord client is not ready")
 
         is_progress = isinstance(msg.event, ProgressEvent)
 
@@ -533,7 +590,17 @@ class DiscordChannel(BaseChannel):
         now = time.monotonic()
         if buf.message is None:
             try:
-                buf.message = await target.send(content=buf.text)
+                reply_to = self._reply_target(metadata)
+                reference, mention_settings = self._build_reply_context(
+                    target,
+                    reply_to,
+                    fail_if_not_exists=False,
+                )
+                kwargs: dict[str, Any] = {"content": buf.text}
+                if reference is not None:
+                    kwargs["reference"] = reference
+                    kwargs["allowed_mentions"] = mention_settings
+                buf.message = await target.send(**kwargs)
                 buf.last_edit = now
             except Exception as e:
                 self.logger.warning("stream initial send failed: {}", e)
@@ -551,6 +618,16 @@ class DiscordChannel(BaseChannel):
             raise
 
     async def _handle_discord_message(self, message: discord.Message) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._inbound_tasks.add(task)
+        try:
+            await self._process_discord_message(message)
+        finally:
+            if task is not None:
+                self._inbound_tasks.discard(task)
+
+    async def _process_discord_message(self, message: discord.Message) -> None:
         """Handle incoming Discord messages from discord.py.
 
         Self-loop guard: only drop messages from this bot's own account. Messages
@@ -585,7 +662,6 @@ class DiscordChannel(BaseChannel):
 
         await self._start_typing(message.channel)
 
-        # Add read receipt reaction immediately, working emoji after delay
         try:
             await message.add_reaction(self.config.read_receipt_emoji)
             self._pending_reactions[channel_id] = message
@@ -598,7 +674,17 @@ class DiscordChannel(BaseChannel):
             with suppress(Exception):
                 await message.add_reaction(self.config.working_emoji)
 
-        self._working_emoji_tasks[channel_id] = asyncio.create_task(_delayed_working_emoji())
+        task = asyncio.create_task(_delayed_working_emoji())
+        self._working_emoji_tasks.setdefault(channel_id, set()).add(task)
+
+        def reaction_done(done: asyncio.Task[None]) -> None:
+            tasks = self._working_emoji_tasks.get(channel_id)
+            if tasks is not None:
+                tasks.discard(done)
+                if not tasks:
+                    self._working_emoji_tasks.pop(channel_id, None)
+
+        task.add_done_callback(reaction_done)
 
         try:
             await self._handle_message(
@@ -620,7 +706,6 @@ class DiscordChannel(BaseChannel):
         await self._handle_discord_message(message)
 
     async def _resolve_channel(self, chat_id: str) -> Any | None:
-        """Resolve a Discord channel from cache first, then network fetch."""
         client = self._client
         if client is None or not client.is_ready():
             return None
@@ -643,7 +728,6 @@ class DiscordChannel(BaseChannel):
         buf: _StreamBuf,
         message: discord.Message,
     ) -> None:
-        """Commit the final streamed content and flush overflow chunks."""
         chunks = DiscordBotClient._build_chunks(buf.text, [], False)
         if not chunks:
             self._stream_bufs.pop(chat_id, None)
@@ -670,12 +754,10 @@ class DiscordChannel(BaseChannel):
         sender_id: str,
         content: str,
     ) -> bool:
-        """Check if inbound Discord message should be processed."""
         # Reject unauthorized guild messages before any side effects, but let DMs
         # reach BaseChannel._handle_message so it can issue a pairing code.
         if message.guild is not None and not self.is_allowed(sender_id):
             return False
-        # Channel-based filtering: only respond in allowed channels
         allow_channels = self.config.allow_channels
         if allow_channels:
             channel_ids = self._channel_allow_keys(message.channel)
@@ -689,7 +771,6 @@ class DiscordChannel(BaseChannel):
         self,
         attachments: list[discord.Attachment],
     ) -> tuple[list[str], list[str]]:
-        """Download supported attachments and return paths + display markers."""
         media_paths: list[str] = []
         markers: list[str] = []
         media_dir = get_media_dir("discord")
@@ -740,7 +821,6 @@ class DiscordChannel(BaseChannel):
         }
 
     def _should_respond_in_group(self, message: discord.Message, content: str) -> bool:
-        """Check if the bot should respond in a guild channel based on policy."""
         if self.config.group_policy == "open":
             return True
 
@@ -781,7 +861,6 @@ class DiscordChannel(BaseChannel):
         return str(getattr(author, "id", "")) == bot_user_id
 
     async def _start_typing(self, channel: Messageable) -> None:
-        """Start periodic typing indicator for a channel."""
         channel_id = self._channel_key(channel)
         await self._stop_typing(channel_id)
 
@@ -799,7 +878,6 @@ class DiscordChannel(BaseChannel):
         self._typing_tasks[channel_id] = asyncio.create_task(typing_loop())
 
     async def _stop_typing(self, channel_id: str) -> None:
-        """Stop typing indicator for a channel."""
         task = self._typing_tasks.pop(self._channel_key(channel_id), None)
         if task is None:
             return
@@ -808,32 +886,51 @@ class DiscordChannel(BaseChannel):
             await task
 
     async def _clear_reactions(self, chat_id: str) -> None:
-        """Remove all pending reactions after bot replies."""
-        # Cancel delayed working emoji if it hasn't fired yet
-        task = self._working_emoji_tasks.pop(chat_id, None)
-        if task and not task.done():
-            task.cancel()
-
+        # Keep tasks owned until done, so a concurrent reset can drain them too.
+        tasks = tuple(self._working_emoji_tasks.get(chat_id, ()))
+        # Snapshot before yielding; a newer receipt must survive this cleanup.
         msg_obj = self._pending_reactions.pop(chat_id, None)
+        bot_user = self._client.user if self._client else None
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
         if msg_obj is None:
             return
-        bot_user = self._client.user if self._client else None
         for emoji in (self.config.read_receipt_emoji, self.config.working_emoji):
             with suppress(Exception):
                 await msg_obj.remove_reaction(emoji, bot_user)
 
     async def _cancel_all_typing(self) -> None:
-        """Stop all typing tasks."""
         channel_ids = list(self._typing_tasks)
         for channel_id in channel_ids:
             await self._stop_typing(channel_id)
 
-    async def _reset_runtime_state(self, close_client: bool) -> None:
-        """Reset client and typing state."""
+    async def _cancel_all_reactions(self) -> None:
+        tasks = tuple(task for group in self._working_emoji_tasks.values() for task in group)
+        self._pending_reactions.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._working_emoji_tasks.clear()
+
+    async def _reset_runtime_state(self) -> None:
+        self._running = False
+        # Drain callbacks before clearing the state they can still create after an await.
+        current = asyncio.current_task()
+        inbound = tuple(task for task in self._inbound_tasks if task is not current)
+        for task in inbound:
+            task.cancel()
+        if inbound:
+            await asyncio.gather(*inbound, return_exceptions=True)
         await self._cancel_all_typing()
+        await self._cancel_all_reactions()
+        self._compaction_notices.clear()
         self._stream_bufs.clear()
         self._known_channels.clear()
-        if close_client and self._client is not None and not self._client.is_closed():
+        if self._client is not None and not self._client.is_closed():
             try:
                 await self._client.close()
             except Exception as e:

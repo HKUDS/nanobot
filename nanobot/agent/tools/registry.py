@@ -1,5 +1,3 @@
-"""Tool registry for dynamic tool management."""
-
 from __future__ import annotations
 
 import json
@@ -10,6 +8,18 @@ from nanobot.agent.tools.context import ContextAware, current_request_context
 
 if TYPE_CHECKING:
     from nanobot.runtime_context import RuntimeContextProvider
+
+_ERROR_HINT = (
+    "\n\n[Consider this result in the context of the user's goal "
+    "and decide whether and how to proceed.]"
+)
+
+
+def with_tool_error_hint(payload: str) -> str:
+    """Append tool error guidance exactly once."""
+    if payload.endswith(_ERROR_HINT):
+        return payload
+    return payload + _ERROR_HINT
 
 
 def is_tool_error_result(result: Any) -> bool:
@@ -22,6 +32,8 @@ class ToolRegistry:
 
     Allows dynamic registration and execution of tools.
     """
+
+    disabled_names: frozenset[str] = frozenset()
 
     def __init__(self):
         self._tools: dict[str, Tool] = {}
@@ -37,6 +49,9 @@ class ToolRegistry:
         self._tools.pop(name, None)
         self._cached_definitions = None
 
+    def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
+        return _AllowedTools(self, disabled) if disabled - self.disabled_names else self
+
     def get(self, name: str) -> Tool | None:
         """Get a tool by name."""
         return self._tools.get(name)
@@ -44,8 +59,9 @@ class ToolRegistry:
     def get_runtime_context_providers(self) -> list[RuntimeContextProvider]:
         """Return tool-owned providers in stable tool-name order."""
         providers: list[RuntimeContextProvider] = []
-        for name in sorted(self._tools):
-            provider = self._tools[name].runtime_context_provider()
+        for name in sorted(self.tool_names):
+            tool = self.get(name)
+            provider = tool.runtime_context_provider() if tool is not None else None
             if provider is not None:
                 providers.append(provider)
         return providers
@@ -61,7 +77,7 @@ class ToolRegistry:
             return None
         matches = [
             registered
-            for registered in self._tools
+            for registered in self.tool_names
             if self._lookup_key(registered) == key
         ]
         if len(matches) == 1:
@@ -112,7 +128,7 @@ class ToolRegistry:
         name: str,
         params: Any,
     ) -> tuple[Tool | None, Any, str | None]:
-        """Resolve, cast, and validate one tool call."""
+        """Resolve and validate one tool call without changing argument values."""
         tool = self.get(name)
         if not tool:
             suggestion = self._suggest_name(str(name))
@@ -138,13 +154,13 @@ class ToolRegistry:
                 )
             )
 
-        cast_params = tool.cast_params(cast(dict[str, Any], params))
-        errors = tool.validate_params(cast_params)
+        arguments = cast(dict[str, Any], params)
+        errors = tool.validate_params(arguments)
         if errors:
-            return tool, cast_params, (
+            return tool, arguments, (
                 ToolResult.error(f"Error: Invalid parameters for tool '{name}': " + "; ".join(errors))
             )
-        return tool, cast_params, None
+        return tool, arguments, None
 
     @classmethod
     def _coerce_argument_value(cls, value: Any) -> Any:
@@ -186,19 +202,21 @@ class ToolRegistry:
 
     async def execute(self, name: str, params: Any) -> Any:
         """Execute a tool by name with given parameters."""
-        hint = "\n\n[Analyze the error above and try a different approach.]"
         tool, params, error = self.prepare_call(name, params)
         if error:
-            return ToolResult.error(str(error) + hint)
+            return ToolResult.error(with_tool_error_hint(str(error)))
 
         try:
             assert tool is not None  # guarded by prepare_call()
             result = await tool.execute(**params)
             if is_tool_error_result(result):
-                return ToolResult.error(str(result) + hint)
+                return ToolResult.error(
+                    with_tool_error_hint(str(result)),
+                    error_code=result.error_code if isinstance(result, ToolResult) else None,
+                )
             return result
         except Exception as e:
-            return ToolResult.error(f"Error executing {name}: {str(e)}" + hint)
+            return ToolResult.error(with_tool_error_hint(f"Error executing {name}: {str(e)}"))
 
     @property
     def tool_names(self) -> list[str]:
@@ -210,3 +228,30 @@ class ToolRegistry:
 
     def __contains__(self, name: str) -> bool:
         return self.has(name)
+
+
+class _AllowedTools(ToolRegistry):
+    """Session denials filter the live registry, not a copy of potentially retired MCP wrappers."""
+
+    def __init__(self, source: ToolRegistry, disabled: frozenset[str]) -> None:
+        super().__init__()
+        self._source = source
+        self.disabled_names = source.disabled_names | disabled
+        self._snapshot: list[dict[str, Any]] | None = None
+
+    def get(self, name: str) -> Tool | None:
+        return None if name in self.disabled_names else self._source.get(name)
+
+    @property
+    def tool_names(self) -> list[str]:
+        return [name for name in self._source.tool_names if name not in self.disabled_names]
+
+    def __len__(self) -> int:
+        return len(self.tool_names)
+
+    def get_definitions(self) -> list[dict[str, Any]]:
+        snapshot = self._source.get_definitions()
+        if snapshot is not self._snapshot or self._cached_definitions is None:
+            self._snapshot = snapshot
+            self._cached_definitions = [s for s in snapshot if self._schema_name(s) not in self.disabled_names]
+        return self._cached_definitions

@@ -1,14 +1,14 @@
-"""Shared lifecycle hook primitives for agent runs."""
-
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from loguru import logger
 
+from nanobot.agent.tools.context import tool_log_content_allowed
+from nanobot.events import NO_EVENTS, EventSink
 from nanobot.providers.base import LLMResponse, LLMUsage, ToolCallRequest
 
 
@@ -24,6 +24,8 @@ class AgentHookContext:
     tool_results: list[Any] = field(default_factory=list)
     tool_events: list[dict[str, str]] = field(default_factory=list)
     streamed_content: bool = False
+    # Raw segments observed this round, retained only if its terminal response fails.
+    streamed_content_parts: list[str] = field(default_factory=list, repr=False)
     streamed_reasoning: bool = False
     stream_continues_current_message: bool = False
     final_content: str | None = None
@@ -45,13 +47,14 @@ class AgentRunHookContext:
     tool_events: list[dict[str, str]] = field(default_factory=list)
     had_injections: bool = False
     exception: BaseException | None = None
+    failure_error_kind: str | None = None
 
 
 @dataclass(slots=True)
 class AgentTurnHookContext:
     """Turn-local inputs available when constructing per-turn hooks."""
 
-    on_progress: Callable[..., Awaitable[None]] | None = None
+    events: EventSink = NO_EVENTS
     workspace: Path | None = None
     channel: str = "cli"
     chat_id: str = "direct"
@@ -71,6 +74,13 @@ class AgentHook:
     def wants_streaming(self) -> bool:
         return False
 
+    def has_run_hooks(self) -> bool:
+        """Whether run-level callbacks consume a detached context snapshot."""
+        return any(
+            getattr(getattr(self, name), "__func__", None) is not getattr(AgentHook, name)
+            for name in ("before_run", "after_run", "on_error", "on_finally")
+        )
+
     async def before_run(self, context: AgentRunHookContext) -> None:
         pass
 
@@ -81,6 +91,10 @@ class AgentHook:
         pass
 
     async def on_finally(self, context: AgentRunHookContext) -> None:
+        pass
+
+    async def before_model_request(self) -> None:
+        """Observe a prepared logical request, including recovery requests."""
         pass
 
     async def before_iteration(self, context: AgentHookContext) -> None:
@@ -98,6 +112,13 @@ class AgentHook:
         event: dict[str, Any],
     ) -> None:
         """Observe a provider-hosted tool lifecycle event."""
+        pass
+
+    async def on_tool_execution_event(self, context: AgentHookContext) -> None:
+        """One call's start or terminal result with call-local tool lists.
+
+        Cancellation notification is best-effort; channels own queued delivery.
+        """
         pass
 
     async def before_execute_tools(self, context: AgentHookContext) -> None:
@@ -170,6 +191,14 @@ class CompositeHook(AgentHook):
     def wants_streaming(self) -> bool:
         return any(h.wants_streaming() for h in self._hooks)
 
+    def has_run_hooks(self) -> bool:
+        if any(
+            getattr(getattr(self, name), "__func__", None) is not getattr(CompositeHook, name)
+            for name in ("before_run", "after_run", "on_error", "on_finally")
+        ):
+            return True
+        return any(h.has_run_hooks() for h in self._hooks)
+
     async def _for_each_hook_safe(self, method_name: str, *args: Any, **kwargs: Any) -> None:
         for h in self._hooks:
             if getattr(h, "_reraise", False):
@@ -179,7 +208,12 @@ class CompositeHook(AgentHook):
             try:
                 await getattr(h, method_name)(*args, **kwargs)
             except Exception:
-                logger.exception("AgentHook.{} error in {}", method_name, type(h).__name__)
+                logger.opt(exception=tool_log_content_allowed()).error(
+                    "AgentHook.{} error in {}", method_name, type(h).__name__,
+                )
+
+    async def before_model_request(self) -> None:
+        await self._for_each_hook_safe("before_model_request")
 
     async def before_iteration(self, context: AgentHookContext) -> None:
         await self._for_each_hook_safe("before_iteration", context)
@@ -208,6 +242,9 @@ class CompositeHook(AgentHook):
         event: dict[str, Any],
     ) -> None:
         await self._for_each_hook_safe("on_provider_tool_event", context, event)
+
+    async def on_tool_execution_event(self, context: AgentHookContext) -> None:
+        await self._for_each_hook_safe("on_tool_execution_event", context)
 
     async def before_execute_tools(self, context: AgentHookContext) -> None:
         await self._for_each_hook_safe("before_execute_tools", context)
@@ -287,6 +324,7 @@ class SDKCaptureHook(AgentHook):
         self.usage: LLMUsage | None = None
         self.stop_reason: str | None = None
         self.error: str | None = None
+        self.failure_error_kind: str | None = None
         self.tool_events: list[dict[str, str]] = []
         self.had_injections: bool = False
 
@@ -307,3 +345,4 @@ class SDKCaptureHook(AgentHook):
         self.error = context.error
         self.tool_events = list(context.tool_events)
         self.had_injections = context.had_injections
+        self.failure_error_kind = context.failure_error_kind

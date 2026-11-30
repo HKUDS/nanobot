@@ -1,25 +1,24 @@
-"""Tests for token-bounded session history replay."""
-
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.loop import AgentLoop
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import LLMResponse
 from nanobot.session.manager import Session
-from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT
 
 
 def _make_loop(tmp_path: Path, context_window_tokens: int = 200_000) -> AgentLoop:
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
     provider.generation.max_tokens = 4096
-    return AgentLoop(
+    return make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
@@ -69,25 +68,30 @@ def test_explicit_message_limit_still_starts_at_user_turn() -> None:
 @pytest.mark.asyncio
 async def test_process_message_hands_complete_replay_to_runner(tmp_path: Path) -> None:
     loop = _make_loop(tmp_path, context_window_tokens=32_768)
-    loop.provider.chat_with_retry = AsyncMock(
+    loop.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="ok", tool_calls=[], usage=None)
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
 
-    session = loop.sessions.get_or_create("cli:test")
-    with patch.object(session, "get_history", wraps=session.get_history) as get_history:
-        result = await loop._process_message(
-            InboundMessage(channel="cli", sender_id="user", chat_id="test", content="hello")
-        )
+    session = await loop.sessions.state.import_messages("cli:test", _populated_session(30).messages)
+    expected_history = session.get_history()
+    loop.provider.aclose = AsyncMock()
+    result = await loop.process_direct("hello", session_key="cli:test")
 
     assert result is not None
-    assert get_history.call_args.kwargs == {"extend_to_user": False}
+    sent = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    assert sent[1:-1] == expected_history
+    assert sent[-1]["content"].startswith("hello\n\n")
+    await loop.aclose()
 
 
 @pytest.mark.asyncio
 async def test_runner_checkpoint_keeps_current_user_as_replay_boundary(tmp_path: Path) -> None:
     loop = _make_loop(tmp_path, context_window_tokens=8_000)
-    loop.provider.chat_with_retry = AsyncMock(
+    loop.provider.estimate_prompt_tokens.side_effect = (
+        lambda messages, tools, model: (100 * len(messages), "test")
+    )
+    loop.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="ok", tool_calls=[], usage=None)
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
@@ -110,9 +114,10 @@ async def test_runner_checkpoint_keeps_current_user_as_replay_boundary(tmp_path:
     )
 
     assert result is not None
-    sent_messages = loop.provider.chat_with_retry.await_args.kwargs["messages"]
+    sent_messages = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
     sent_text = "\n".join(str(message.get("content")) for message in sent_messages)
     assert "new question" in sent_text
-    assert [message["role"] for message in sent_messages] == ["system", "user", "user"]
-    assert sent_messages[1]["content"] == SUMMARY_CONTINUATION_TEXT
+    assert [message["role"] for message in sent_messages] == ["system", "user"]
+    assert sent_messages[1]["content"].startswith("new question\n\n")
+    assert f"Current project (JSON path): {json.dumps(str(tmp_path.resolve()), ensure_ascii=False)}" in sent_messages[1]["content"]
     assert any(message.get("content") == "long older turn" for message in session.messages)

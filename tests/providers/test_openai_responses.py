@@ -1,12 +1,12 @@
-"""Tests for the shared openai_responses converters and parsers."""
-
 import json
 from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 from loguru import logger
+from openai.types.responses import ResponseFunctionToolCall
 
 from nanobot.providers.base import LLMUsage
 from nanobot.providers.openai_responses.converters import (
@@ -33,9 +33,32 @@ from nanobot.providers.openai_responses.state import (
     responses_state_items,
 )
 
-# ======================================================================
-# converters - split_tool_call_id
-# ======================================================================
+
+async def test_sdk_tool_alias_survives_capture_and_next_request_replay():
+    item = ResponseFunctionToolCall.model_validate({
+        "type": "function_call", "id": "fc_alias", "call_id": "call_alias",
+        "name": "lookup", "arguments": "{}", "async": True,
+    })
+    events = [SimpleNamespace(
+        type="response.completed",
+        response=SimpleNamespace(status="completed", usage=None, output=[item]),
+    )]
+
+    async def stream():
+        for event in events:
+            yield event
+
+    capture = ResponsesStreamCapture()
+    await consume_sdk_stream(stream(), capture=capture)
+    state = build_responses_state(
+        provider="fixture", model="fixture", input_items=[], output_items=capture.output_items,
+    )
+    _, items, replayed = prepare_responses_input(
+        [], state=state, provider="fixture", model="fixture",
+    )
+    assert replayed
+    assert items[0]["async"] is True
+    assert "async_" not in items[0]
 
 
 class TestSplitToolCallId:
@@ -56,11 +79,6 @@ class TestSplitToolCallId:
 
     def test_non_string(self):
         assert split_tool_call_id(42) == ("call_0", None)
-
-
-# ======================================================================
-# converters - convert_user_message
-# ======================================================================
 
 
 class TestConvertUserMessage:
@@ -102,7 +120,6 @@ class TestConvertUserMessage:
         assert result["content"] == [{"type": "input_text", "text": ""}]
 
     def test_meta_fields_not_leaked(self):
-        """_meta on content blocks must never appear in converted output."""
         result = convert_user_message([
             {"type": "text", "text": "hi", "_meta": {"path": "/tmp/x"}},
         ])
@@ -111,11 +128,6 @@ class TestConvertUserMessage:
     def test_non_dict_items_skipped(self):
         result = convert_user_message(["just a string", 42])
         assert result["content"] == [{"type": "input_text", "text": ""}]
-
-
-# ======================================================================
-# converters - convert_messages
-# ======================================================================
 
 
 class TestConvertMessages:
@@ -151,6 +163,7 @@ class TestConvertMessages:
         assert items[0]["role"] == "assistant"
         assert items[0]["content"][0]["type"] == "output_text"
         assert items[0]["content"][0]["text"] == "I'll help"
+        assert "id" not in items[0]
 
     def test_preserves_deepseek_reasoning_content(self):
         _, items = convert_messages([
@@ -160,14 +173,13 @@ class TestConvertMessages:
         assert items == [
             {
                 "type": "reasoning",
-                "content": [{"type": "output_text", "text": "think first"}],
+                "content": [{"type": "reasoning_text", "text": "think first"}],
             },
             {
                 "type": "message",
                 "role": "assistant",
                 "content": [{"type": "output_text", "text": "answer"}],
                 "status": "completed",
-                "id": "msg_0",
             },
         ]
 
@@ -193,7 +205,7 @@ class TestConvertMessages:
 
         assert items[0]["type"] == "reasoning"
         assert items[0]["content"] == [
-            {"type": "output_text", "text": "Michael topped up DeepSeek with $10."},
+            {"type": "reasoning_text", "text": "Michael topped up DeepSeek with $10."},
         ]
         assert items[1]["type"] == "function_call"
 
@@ -212,7 +224,7 @@ class TestConvertMessages:
         }])
         assert items[0]["type"] == "function_call"
         assert items[0]["call_id"] == "call_abc"
-        assert items[0]["id"] == "fc_1"
+        assert "id" not in items[0]
         assert items[0]["name"] == "get_weather"
         assert items[0]["arguments"] == '{"city": "SF"}'
 
@@ -228,58 +240,31 @@ class TestConvertMessages:
 
         assert json.loads(items[0]["arguments"]) == {"path": "foo.txt"}
 
-    def test_duplicate_response_item_ids_are_made_unique(self):
-        """Codex rejects replayed Responses input items with duplicate ids."""
+    def test_discards_provider_item_ids_without_changing_call_ids(self):
         _, items = convert_messages([
             {
                 "role": "assistant",
                 "content": None,
                 "tool_calls": [{
-                    "id": "call_a|rs_same",
-                    "function": {"name": "first", "arguments": "{}"},
+                    "id": "call_1|fc_1",
+                    "function": {"name": "get_weather", "arguments": "{}"},
                 }],
             },
-            {"role": "tool", "tool_call_id": "call_a|rs_same", "content": "ok"},
-            {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [{
-                    "id": "call_b|rs_same",
-                    "function": {"name": "second", "arguments": "{}"},
-                }],
-            },
-            {"role": "tool", "tool_call_id": "call_b|rs_same", "content": "ok"},
+            {"role": "tool", "tool_call_id": "call_1|fc_1", "content": "ok"},
         ])
-        function_call_ids = [
-            item["id"] for item in items if item.get("type") == "function_call"
-        ]
-        assert function_call_ids == ["rs_same", "rs_same_2"]
-        assert len(function_call_ids) == len(set(function_call_ids))
 
-    def test_fallback_response_item_ids_are_unique_with_multiple_tool_calls(self):
-        _, items = convert_messages([{
-            "role": "assistant",
-            "content": None,
-            "tool_calls": [
-                {"id": "call_a", "function": {"name": "first", "arguments": "{}"}},
-                {"id": "call_b", "function": {"name": "second", "arguments": "{}"}},
-            ],
-        }])
-        function_call_ids = [
-            item["id"] for item in items if item.get("type") == "function_call"
-        ]
-        assert function_call_ids == ["fc_0", "fc_0_2"]
-        assert len(function_call_ids) == len(set(function_call_ids))
+        assert all("id" not in item for item in items)
+        assert items[0]["call_id"] == "call_1"
+        assert items[1]["call_id"] == "call_1"
 
     def test_assistant_with_tool_calls_no_id(self):
-        """Fallback IDs when tool_call.id is missing."""
         _, items = convert_messages([{
             "role": "assistant",
             "content": None,
             "tool_calls": [{"function": {"name": "f1", "arguments": "{}"}}],
         }])
         assert items[0]["call_id"] == "call_0"
-        assert items[0]["id"].startswith("fc_")
+        assert "id" not in items[0]
 
     def test_tool_message(self):
         _, items = convert_messages([{
@@ -357,7 +342,6 @@ class TestConvertMessages:
         assert items[0]["output"] == json.dumps(content, ensure_ascii=False)
 
     def test_non_standard_keys_not_leaked(self):
-        """Extra keys on messages must not appear in converted items."""
         _, items = convert_messages([{
             "role": "user",
             "content": "hi",
@@ -369,7 +353,6 @@ class TestConvertMessages:
         assert "_meta" not in str(item)
 
     def test_full_conversation_roundtrip(self):
-        """System + user + assistant(tool_call) + tool -> correct structure."""
         msgs = [
             {"role": "system", "content": "Be concise."},
             {"role": "user", "content": "Weather in SF?"},
@@ -384,15 +367,10 @@ class TestConvertMessages:
         ]
         instructions, items = convert_messages(msgs)
         assert instructions == "Be concise."
-        assert len(items) == 3  # user, function_call, function_call_output
+        assert len(items) == 3
         assert items[0]["role"] == "user"
         assert items[1]["type"] == "function_call"
         assert items[2]["type"] == "function_call_output"
-
-
-# ======================================================================
-# converters - convert_tools
-# ======================================================================
 
 
 class TestConvertTools:
@@ -409,12 +387,34 @@ class TestConvertTools:
         assert result[0]["description"] == "Get weather"
         assert "properties" in result[0]["parameters"]
 
+    @pytest.mark.parametrize("wrapped", [False, True])
+    @pytest.mark.parametrize("strict", [None, False, True])
+    def test_preserves_strict_and_optional_parameters(self, wrapped, strict):
+        parameters = {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "customView": {"type": "string", "minLength": 1},
+            },
+            "required": [],
+        }
+        function = {"name": "list_issues", "parameters": parameters}
+        if strict is not None:
+            function["strict"] = strict
+        tool = {"type": "function", "function": function} if wrapped else function
+
+        result = convert_tools([tool])[0]
+
+        assert result["strict"] is (strict if strict is not None else False)
+        assert result["parameters"] == parameters
+        assert parameters["required"] == []
+        assert ("strict" in function) is (strict is not None)
+
     def test_tool_without_name_skipped(self):
         tools = [{"type": "function", "function": {"parameters": {}}}]
         assert convert_tools(tools) == []
 
     def test_tool_without_function_wrapper(self):
-        """Direct dict without type=function wrapper."""
         tools = [{"name": "f1", "description": "d", "parameters": {}}]
         result = convert_tools(tools)
         assert result[0]["name"] == "f1"
@@ -431,11 +431,6 @@ class TestConvertTools:
             {"type": "function", "function": {"name": "b", "parameters": {}}},
         ]
         assert len(convert_tools(tools)) == 2
-
-
-# ======================================================================
-# parsing - map_finish_reason
-# ======================================================================
 
 
 class TestMapFinishReason:
@@ -467,11 +462,6 @@ class TestMapFinishReason:
     )
     def test_non_replayable_finish_reasons(self, finish_reason):
         assert is_replayable_finish_reason(finish_reason) is False
-
-
-# ======================================================================
-# parsing - parse_response_output
-# ======================================================================
 
 
 class TestParseResponseOutput:
@@ -536,7 +526,6 @@ class TestParseResponseOutput:
         assert result.provider_state is not None
 
     def test_malformed_tool_arguments_logged(self):
-        """Malformed JSON arguments should log a warning and remain non-object."""
         resp = {
             "output": [{
                 "type": "function_call",
@@ -643,7 +632,6 @@ class TestParseResponseOutput:
         assert result.provider_state is None
 
     def test_sdk_model_object(self):
-        """parse_response_output should handle SDK objects with model_dump()."""
         mock = MagicMock()
         mock.model_dump.return_value = {
             "output": [{"type": "message", "role": "assistant",
@@ -655,16 +643,6 @@ class TestParseResponseOutput:
         assert result.content == "sdk"
         assert result.usage is not None
         assert result.usage.input_tokens == 1
-
-    def test_usage_maps_responses_api_keys(self):
-        """Responses API uses input_tokens/output_tokens, not prompt_tokens/completion_tokens."""
-        resp = {
-            "output": [],
-            "status": "completed",
-            "usage": {"input_tokens": 100, "output_tokens": 50, "total_tokens": 150},
-        }
-        result = parse_response_output(resp)
-        assert result.usage == LLMUsage.reported(input_tokens=100, output_tokens=50)
 
     def test_non_stream_preserves_provider_reported_total(self):
         result = parse_response_output({
@@ -753,6 +731,36 @@ class TestParseResponseOutput:
 
 
 class TestResponsesConversationState:
+    def test_replayed_reasoning_items_omit_unsupported_status(self):
+        state = build_responses_state(
+            provider="openai:test",
+            model="gpt-5.6",
+            input_items=[{"role": "user", "content": "previous"}],
+            output_items=[{
+                "type": "reasoning",
+                "id": "rs_1",
+                "status": None,
+                "encrypted_content": "opaque",
+            }],
+        ).with_pending_messages([
+            {"role": "user", "content": "continue"},
+        ])
+
+        _, items, replayed = prepare_responses_input(
+            [{"role": "user", "content": "current"}],
+            state=state,
+            provider="openai:test",
+            model="gpt-5.6",
+        )
+
+        assert replayed is True
+        reasoning_item = next(
+            item for item in items
+            if item.get("type") == "reasoning"
+        )
+        assert "status" not in reasoning_item
+        assert reasoning_item["encrypted_content"] == "opaque"
+
     def test_server_compaction_prunes_superseded_prefix(self):
         state = build_responses_state(
             provider="openai:test",
@@ -810,9 +818,9 @@ class TestResponsesConversationState:
     ):
         assert resolve_compact_threshold(context_window, max_output) == expected
 
-    def test_compaction_compatibility_recognizes_old_sdk_signature_error(self):
+    def test_local_sdk_errors_do_not_disable_server_compaction(self):
         error = TypeError("create() got an unexpected keyword argument 'context_management'")
-        assert is_compaction_compatibility_error(error) is True
+        assert is_compaction_compatibility_error(error) is False
         assert is_compaction_compatibility_error(TypeError("unrelated argument")) is False
 
     def test_state_observability_logs_counts_without_opaque_content(self):
@@ -851,6 +859,46 @@ class TestResponsesConversationState:
         assert "pending_messages=1" in log_text
         assert "dropped_items=2" in log_text
         assert secret not in log_text
+
+    def test_fresh_and_pending_conversions_omit_item_ids(self):
+        pending_messages = [{
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [{
+                "id": "call_1|fc_1",
+                "function": {"name": "read_file", "arguments": "{}"},
+            }],
+        }]
+
+        _, fresh_items, replayed = prepare_responses_input(
+            pending_messages,
+            state=None,
+            provider="openai:test",
+            model="gpt-5.6",
+        )
+
+        assert replayed is False
+        assert fresh_items[0]["call_id"] == "call_1"
+        assert "id" not in fresh_items[0]
+
+        state = build_responses_state(
+            provider="openai:test",
+            model="gpt-5.6",
+            input_items=[{"role": "user", "content": "previous"}],
+            output_items=[{"type": "message", "id": "msg_previous"}],
+        ).with_pending_messages(pending_messages)
+
+        _, items, replayed = prepare_responses_input(
+            [{"role": "user", "content": "current"}],
+            state=state,
+            provider="openai:test",
+            model="gpt-5.6",
+        )
+
+        assert replayed is True
+        assert items[1]["id"] == "msg_previous"
+        assert items[2]["call_id"] == "call_1"
+        assert "id" not in items[2]
 
     def test_replays_exact_items_then_only_pending_and_new_messages(self):
         prior_items = [
@@ -906,12 +954,39 @@ class TestResponsesConversationState:
         }
         assert "lossy public transcript" not in str(items)
 
+    @pytest.mark.parametrize("last_system, expected", [
+        ("latest instructions", "latest instructions"),
+        ([{"type": "text", "text": "not a string"}], ""),
+    ])
+    def test_replay_uses_the_latest_system_message(self, last_system, expected):
+        state = build_responses_state(
+            provider="openai:test", model="test-model",
+            input_items=[{"role": "user", "content": "accepted"}], output_items=[],
+        ).with_pending_messages([{"role": "user", "content": "new"}])
+        messages = [
+            {"role": "system", "content": "old instructions"},
+            {"role": "user", "content": "historical"},
+            {"role": "system", "content": last_system},
+        ]
+
+        instructions, items, replayed = prepare_responses_input(
+            messages, state=state, provider="openai:test", model="test-model",
+        )
+        assert replayed is True
+        assert instructions == expected
+        assert items == [
+            {"role": "user", "content": "accepted"},
+            {"role": "user", "content": [{"type": "input_text", "text": "new"}]},
+        ]
+
+        fallback_instructions, fallback_items, replayed = prepare_responses_input(
+            messages, state=state, provider="openai:other", model="test-model",
+        )
+        assert replayed is False
+        assert (fallback_instructions, fallback_items) == convert_messages(messages)
+
     def test_replayed_and_delta_reasoning_items_keep_array_content(self):
-        # Regression for PR #5214: token consolidation clears
-        # ``provider_state``, so the next turn converts the full history
-        # (including assistant reasoning) instead of replaying server items.
-        # Both paths must keep reasoning ``content`` as a list - DeepSeek's
-        # Responses gateway rejects the string form with a serde error.
+        # DeepSeek rejects string content for both replayed and newly converted reasoning (#5214).
         prior_items = [
             {
                 "type": "reasoning",
@@ -954,15 +1029,11 @@ class TestResponsesConversationState:
         assert instructions == "You are KITT."
         assert replayed is True
         reasoning_items = [item for item in items if item.get("type") == "reasoning"]
-        assert len(reasoning_items) == 2  # one replayed, one converted delta
-        for item in reasoning_items:
-            assert isinstance(item["content"], list)
-            assert item["content"][0]["type"] == "output_text"
-
-
-# ======================================================================
-# parsing - consume_sse
-# ======================================================================
+        assert len(reasoning_items) == 2
+        assert isinstance(reasoning_items[0]["content"], list)
+        assert reasoning_items[0]["content"][0]["type"] == "output_text"
+        assert isinstance(reasoning_items[1]["content"], list)
+        assert reasoning_items[1]["content"][0]["type"] == "reasoning_text"
 
 
 class _SseResponse:
@@ -976,6 +1047,44 @@ class _SseResponse:
 
 
 class TestConsumeSse:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("prefix", ["", "\ufeff"])
+    async def test_leading_utf8_bom_preserves_first_content_delta(self, prefix):
+        events = [
+            {"type": "response.output_text.delta", "delta": "Hello "},
+            {"type": "response.output_text.delta", "delta": "\ufeff世界"},
+            {"type": "response.completed", "response": {"status": "completed"}},
+        ]
+        wire = prefix + "".join(
+            f"data: {json.dumps(event, ensure_ascii=False)}\n\n" for event in events
+        )
+        response = httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=wire.encode("utf-8"),
+        )
+        deltas = []
+
+        async def on_delta(delta):
+            deltas.append(delta)
+
+        content, tool_calls, finish_reason, _, _ = await consume_sse_with_reasoning(
+            response, on_content_delta=on_delta,
+        )
+
+        assert content == "Hello \ufeff世界"
+        assert deltas == ["Hello ", "\ufeff世界"]
+        assert tool_calls == []
+        assert finish_reason == "stop"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("event_type", ["response.output_text.delta", "response.refusal.delta"])
+    async def test_eof_without_terminal_event_is_a_connection_error(self, event_type):
+        response = _SseResponse([{"type": event_type, "delta": "partial"}])
+
+        with pytest.raises(ConnectionError, match="terminal response event"):
+            await consume_sse_with_reasoning(response)
+
     @pytest.mark.asyncio
     async def test_legacy_consume_sse_returns_three_tuple(self):
         response = _SseResponse([
@@ -1296,7 +1405,8 @@ class TestConsumeSse:
             },
         ])
 
-        await consume_sse_with_reasoning(response, capture=capture)
+        with pytest.raises(ConnectionError, match="terminal response event"):
+            await consume_sse_with_reasoning(response, capture=capture)
 
         assert capture.completed is False
 
@@ -1338,6 +1448,46 @@ class TestConsumeSse:
         _, _, _, _, reasoning = await consume_sse_with_reasoning(response)
 
         assert reasoning == "part summary"
+
+    @pytest.mark.asyncio
+    async def test_reasoning_text_streamed(self):
+        response = _SseResponse([
+            {"type": "response.reasoning_text.delta", "delta": "step 1 "},
+            {"type": "response.reasoning_text.delta", "delta": "step 2"},
+            {"type": "response.reasoning_text.done", "text": "step 1 step 2"},
+            {"type": "response.completed", "response": {"status": "completed", "output": []}},
+        ])
+        deltas: list[str] = []
+
+        async def on_reasoning(delta: str) -> None:
+            deltas.append(delta)
+
+        _, _, _, _, reasoning = await consume_sse_with_reasoning(
+            response,
+            on_reasoning_delta=on_reasoning,
+        )
+
+        assert reasoning == "step 1 step 2"
+        assert deltas == ["step 1 ", "step 2"]
+
+    @pytest.mark.asyncio
+    async def test_reasoning_text_done_without_deltas(self):
+        response = _SseResponse([
+            {"type": "response.reasoning_text.done", "text": "final reasoning"},
+            {"type": "response.completed", "response": {"status": "completed", "output": []}},
+        ])
+        deltas: list[str] = []
+
+        async def on_reasoning(delta: str) -> None:
+            deltas.append(delta)
+
+        _, _, _, _, reasoning = await consume_sse_with_reasoning(
+            response,
+            on_reasoning_delta=on_reasoning,
+        )
+
+        assert reasoning == "final reasoning"
+        assert deltas == ["final reasoning"]
 
     @pytest.mark.asyncio
     async def test_raw_sse_usage_extracted(self):
@@ -1503,12 +1653,16 @@ class TestConsumeSse:
         assert type(tool_calls[0].arguments) is type(arguments)
 
 
-# ======================================================================
-# parsing - consume_sdk_stream
-# ======================================================================
-
-
 class TestConsumeSdkStream:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("event_type", ["response.output_text.delta", "response.refusal.delta"])
+    async def test_eof_without_terminal_event_is_a_connection_error(self, event_type):
+        async def stream():
+            yield SimpleNamespace(type=event_type, delta="partial")
+
+        with pytest.raises(ConnectionError, match="terminal response event"):
+            await consume_sdk_stream(stream())
+
     @pytest.mark.asyncio
     async def test_text_stream(self):
         ev1 = MagicMock(type="response.output_text.delta", delta="Hello")
@@ -1598,7 +1752,7 @@ class TestConsumeSdkStream:
                 "call_id": "ws_1",
                 "name": "web_search",
                 "arguments": {
-                    "query": "nanobot DeepSeek · nanobot latest release",
+                    "query": "nanobot DeepSeek\nnanobot latest release",
                 },
                 "result": {
                     "status": "completed",
@@ -1985,6 +2139,10 @@ class TestConsumeSdkStream:
             MagicMock(type="response.reasoning_text.delta", delta="step 1 "),
             MagicMock(type="response.reasoning_text.delta", delta="step 2"),
             MagicMock(type="response.reasoning_text.done", text="step 1 step 2"),
+            SimpleNamespace(
+                type="response.completed",
+                response=SimpleNamespace(status="completed", usage=None, output=[]),
+            ),
         ]
         emitted: list[str] = []
 
@@ -2025,7 +2183,6 @@ class TestConsumeSdkStream:
 
     @pytest.mark.asyncio
     async def test_malformed_tool_args_logged(self):
-        """Malformed JSON in streaming tool args should log a warning and remain non-object."""
         item_added = MagicMock(type="function_call", call_id="c1", id="fc1", arguments="")
         item_added.name = "f"
         ev1 = MagicMock(type="response.output_item.added", item=item_added)

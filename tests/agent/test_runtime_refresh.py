@@ -6,6 +6,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from agent.session_helpers import make_agent_loop
+from nanobot.agent.context import ContextBuilder
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.queue import MessageBus
@@ -17,7 +19,7 @@ from nanobot.providers.base import GenerationSettings
 from nanobot.providers.factory import ProviderSnapshot, load_provider_snapshot
 from nanobot.session.model_selection import (
     SESSION_MODEL_PRESET_METADATA_KEY,
-    model_preset_from_metadata,
+    SessionModelPreset,
 )
 from nanobot.webui.settings_api import update_agent_settings
 
@@ -29,10 +31,10 @@ def _provider(default_model: str, max_tokens: int = 123) -> MagicMock:
     return provider
 
 
-def test_provider_refresh_updates_only_runtime_resolver(tmp_path: Path) -> None:
+def test_provider_refresh_updates_runtime_resolver(tmp_path: Path) -> None:
     old_provider = _provider("old-model")
     new_provider = _provider("new-model", max_tokens=456)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=old_provider,
         workspace=tmp_path,
@@ -53,42 +55,12 @@ def test_provider_refresh_updates_only_runtime_resolver(tmp_path: Path) -> None:
     assert loop.provider is new_provider
     assert loop.model == "new-model"
     assert loop.context_window_tokens == 2000
-    assert not hasattr(loop.runner, "provider")
-    assert not hasattr(loop.subagents, "provider")
-    assert not hasattr(loop.subagents, "model")
-    assert not hasattr(loop.subagents.runner, "provider")
-    assert not hasattr(loop.consolidator, "provider")
-    assert not hasattr(loop.consolidator, "model")
-    assert not hasattr(loop.consolidator, "context_window_tokens")
-    assert not hasattr(loop.consolidator, "max_completion_tokens")
-
-
-def test_loop_has_no_mutable_runtime_mirrors_or_legacy_snapshot_api(tmp_path: Path) -> None:
-    loop = AgentLoop(
-        bus=MessageBus(),
-        provider=_provider("test-model"),
-        workspace=tmp_path,
-        model="test-model",
-        context_window_tokens=1000,
-    )
-
-    assert {
-        "provider",
-        "model",
-        "context_window_tokens",
-        "model_presets",
-        "_active_preset",
-        "_provider_signature",
-        "_max_messages",
-    }.isdisjoint(loop.__dict__)
-    assert not hasattr(loop, "_apply_provider_snapshot")
-    assert not hasattr(loop, "_build_model_preset_snapshot")
 
 
 def test_llm_runtime_refreshes_provider_snapshot(tmp_path: Path) -> None:
     old_provider = _provider("old-model")
     new_provider = _provider("new-model", max_tokens=456)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=old_provider,
         workspace=tmp_path,
@@ -108,14 +80,13 @@ def test_llm_runtime_refreshes_provider_snapshot(tmp_path: Path) -> None:
     assert runtime.provider is new_provider
     assert runtime.model == "new-model"
     assert loop.provider is new_provider
-    assert not hasattr(loop.runner, "provider")
 
 
 def test_llm_runtime_surfaces_invalidated_config_errors(tmp_path: Path) -> None:
     def fail_refresh() -> ProviderSnapshot:
         raise ValueError("invalid config")
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=_provider("old-model"),
         workspace=tmp_path,
@@ -157,7 +128,7 @@ def test_same_snapshot_default_clears_preset_and_publishes_update(tmp_path: Path
         signature=("fast-model", "auto", "same-runtime"),
     )
     published: list[tuple[str, str | None]] = []
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=base_provider,
         workspace=tmp_path,
@@ -179,7 +150,7 @@ def test_same_snapshot_default_clears_preset_and_publishes_update(tmp_path: Path
     assert published == [("fast-model", None)]
 
 
-def test_named_default_refresh_is_used_by_sessions_without_override(tmp_path: Path) -> None:
+async def test_named_default_refresh_is_used_by_sessions_without_override(tmp_path: Path) -> None:
     provider = _provider("shared-model")
     shared_signature = ("shared-model", "auto", "same-settings")
     snapshots = {
@@ -199,7 +170,7 @@ def test_named_default_refresh_is_used_by_sessions_without_override(tmp_path: Pa
         ),
     }
     default_snapshot = snapshots["deep"]
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
@@ -220,8 +191,8 @@ def test_named_default_refresh_is_used_by_sessions_without_override(tmp_path: Pa
     session = loop.sessions.get_or_create("sdk:new-after-refresh")
 
     assert runtime.model_preset == "deep"
-    assert loop.runtime_for_session(session).model_preset == "deep"
-    assert model_preset_from_metadata(session.metadata) is None
+    assert (await loop.runtime_for_session(session)).model_preset == "deep"
+    assert SessionModelPreset.from_metadata(session.metadata).base_preset is None
 
 
 @pytest.mark.asyncio
@@ -242,7 +213,7 @@ async def test_config_invalidation_defers_canonical_notification_until_default_r
             model_preset="fast",
         )
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
@@ -255,14 +226,14 @@ async def test_config_invalidation_defers_canonical_notification_until_default_r
         model_preset="fast",
         preset_snapshot_loader=load_preset,
     )
-    loop.runtime_events.subscribe(published.append, RuntimeModelChanged)
+    loop.bus.subscribe(published.append, RuntimeModelChanged)
     session = loop.sessions.get_or_create("websocket:chat")
     session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "fast"
     current_model = "model-b"
     catalog["fast"] = ModelPresetConfig(model="model-b")
 
     loop.invalidate_runtime_config()
-    runtime = loop.runtime_for_session(session)
+    runtime = (await loop.runtime_for_session(session))
     await asyncio.sleep(0)
 
     assert published == []
@@ -293,7 +264,7 @@ async def test_config_refresh_publishes_renamed_canonical_preset(tmp_path: Path)
             model_preset=name,
         )
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
@@ -306,7 +277,7 @@ async def test_config_refresh_publishes_renamed_canonical_preset(tmp_path: Path)
         model_preset="fast",
         preset_snapshot_loader=load_preset,
     )
-    loop.runtime_events.subscribe(published.append, RuntimeModelChanged)
+    loop.bus.subscribe(published.append, RuntimeModelChanged)
     catalog["Codex"] = catalog.pop("fast")
     default_name = "Codex"
 
@@ -324,7 +295,7 @@ def test_next_turn_captures_generation_changed_after_previous_admission(
 ) -> None:
     provider = _provider("test-model")
     provider.generation = GenerationSettings(temperature=0.2, max_tokens=1024)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
@@ -361,6 +332,7 @@ def test_settings_context_window_refreshes_runtime_state(
 
     loop = AgentLoop.from_config(
         config,
+        context_builder=ContextBuilder(config.workspace_path),
         tool_registry=ToolRegistry(),
         provider_snapshot_loader=loader,
     )

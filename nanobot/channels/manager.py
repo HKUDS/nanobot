@@ -1,27 +1,32 @@
-"""Channel manager for coordinating chat channels."""
-
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import inspect
+import random
+import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
 from loguru import logger
 
+from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
+from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import (
+    CommandResultEvent,
     ProgressEvent,
     RetryWaitEvent,
     RuntimeModelUpdatedEvent,
     StreamDeltaEvent,
     StreamedResponseEvent,
     StreamEndEvent,
-    outbound_event_from_message,
+    TurnFailureNotice,
     replace_outbound_event,
 )
 from nanobot.bus.queue import MessageBus
@@ -33,22 +38,27 @@ from nanobot.channels.contracts import (
     channel_runtime_name,
     resolve_channel_action_target,
 )
-from nanobot.channels.registry import channel_default_enabled
+from nanobot.channels.outbox import RETRY_SECONDS, DeliveryOutbox
+from nanobot.channels.turn_notices import turn_failure_notice_text
+from nanobot.command.results import command_result
 from nanobot.config.schema import Config
+from nanobot.security.workspace_access import WorkspaceScopeResolver
+from nanobot.security.workspace_policy import resolve_allowed_path
 from nanobot.utils.restart import (
     RestartNotice,
     consume_restart_notice_from_env,
-    format_restart_completed_message,
+    restart_completed_line,
 )
 
 if TYPE_CHECKING:
+    from nanobot.agent.subagent import SubagentManager
     from nanobot.cron.service import CronService
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
+    from nanobot.webui.gateway_services import EnqueueIfIdle
 
 
 def _default_webui_dist() -> Path | None:
-    """Return the absolute path to the bundled webui dist directory if it exists."""
     try:
         import nanobot.web as web_pkg  # type: ignore[import-not-found]
     except ImportError:
@@ -57,8 +67,10 @@ def _default_webui_dist() -> Path | None:
     return candidate if candidate.is_dir() else None
 
 
-# Retry delays for message sending (exponential backoff: 1s, 2s, 4s)
 _SEND_RETRY_DELAYS = (1, 2, 4)
+_OUTBOUND_CONCURRENCY = 32
+_OUTBOUND_PENDING_LIMIT = 256
+_OUTBOUND_BATCH_LIMIT = 32
 _RESTART_NOTICE_START_TIMEOUT_S = 30.0
 _RESTART_NOTICE_START_POLL_S = 0.25
 ORIGIN_REPLY_FINGERPRINTS_MAX_SIZE = 1000
@@ -67,6 +79,7 @@ _BOOL_CAMEL_ALIASES: dict[str, str] = {
     "send_progress": "sendProgress",
     "send_tool_hints": "sendToolHints",
     "show_reasoning": "showReasoning",
+    "show_compaction_notices": "showCompactionNotices",
 }
 
 def _default_channel_config(name: str) -> dict[str, Any] | None:
@@ -103,12 +116,16 @@ class ChannelManager:
         webui_static_dist: bool = True,
         webui_runtime_surface: str = "browser",
         webui_runtime_capabilities: dict[str, Any] | None = None,
-        webui_mcp_runtime_status: Callable[[], Mapping[str, str]] | None = None,
+        webui_mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
         webui_mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        webui_image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         webui_skill_state_action: Callable[[set[str]], None] | None = None,
         webui_recovery_action: (
             Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
         ) = None,
+        webui_subagent_manager: SubagentManager | None = None,
+        webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
+        enqueue_if_idle: EnqueueIfIdle | None = None,
         config_path: Path | None = None,
     ):
         if config_path is None:
@@ -128,33 +145,48 @@ class ChannelManager:
         self._webui_static_dist = webui_static_dist
         self._webui_runtime_surface = webui_runtime_surface
         self._webui_runtime_capabilities = dict(webui_runtime_capabilities or {})
-        self._webui_mcp_runtime_status = webui_mcp_runtime_status
+        self._webui_mcp_runtime_snapshot = webui_mcp_runtime_snapshot
         self._webui_mcp_reload = webui_mcp_reload
+        self._webui_image_generation_reload = webui_image_generation_reload
         self._webui_skill_state_action = webui_skill_state_action
         self._webui_recovery_action = webui_recovery_action
+        self._webui_subagent_manager = webui_subagent_manager
+        self._webui_discard_session = webui_discard_session
+        self._enqueue_if_idle = enqueue_if_idle
         self.channels: dict[str, BaseChannel] = {}
         self._channel_owners: dict[str, str] = {}
         self._channel_runtime_specs: dict[str, tuple[str, str]] = {}
         self._channel_errors: dict[str, str] = {}
         self._channel_tasks: dict[str, asyncio.Task[None]] = {}
         self._dispatch_task: asyncio.Task[None] | None = None
+        self._restart_notice_task: asyncio.Task[None] | None = None
+        self._outbound_tasks: dict[asyncio.Task[None], tuple[str, str]] = {}
+        self._outbound_tails: dict[tuple[str, str], asyncio.Task[None]] = {}
+        self._outbound_batches: dict[tuple[str, str], list[OutboundMessage]] = {}
+        self._outbound_pending: list[OutboundMessage] = []
+        self._outbound_dispatching = False
+        self._outbound_slots = asyncio.Semaphore(_OUTBOUND_PENDING_LIMIT)
+        self._outbound_sends = asyncio.Semaphore(_OUTBOUND_CONCURRENCY)
+        self._stopping_channels: set[str] = set()
         self._started = False
         self._origin_reply_fingerprints: OrderedDict[tuple[str, str, str], str] = OrderedDict()
+        self._outbox = DeliveryOutbox(self._config_path.parent / "delivery" / "outbox.sqlite3")
+        self._scheduled_deliveries: set[str] = set()
+        self.bus.prepare_outbound = self._prepare_outbound
 
         self._init_channels()
+        self._remove_delivery_check: Callable[[], None] | None = (
+            self.bus.admission.register_pending_work(lambda: self.has_pending_delivery)
+        )
 
     def _channel_section(
         self,
         name: str,
         *,
-        config: Config | None = None,
+        default_enabled: bool,
         default_sections: dict[str, Any] | None = None,
-        default_enabled: bool | None = None,
     ) -> Any:
-        config = config or self.config
-        section = getattr(config.channels, name, None)
-        if default_enabled is None:
-            default_enabled = channel_default_enabled(name)
+        section = getattr(self.config.channels, name, None)
         if section is not None or not default_enabled:
             return section
         if default_sections is None:
@@ -167,13 +199,14 @@ class ChannelManager:
 
     def _build_channel(
         self,
-        name: str,
         cls: type[BaseChannel],
         section: Any,
         *,
         runtime_name: str | None = None,
     ) -> BaseChannel:
         kwargs: dict[str, Any] = {}
+        if cls.uses_shared_proxy:
+            kwargs["network"] = self.config.network
         if cls.name == "websocket":
             from nanobot.channels.websocket.runtime import WebSocketConfig
             from nanobot.webui.gateway_services import build_gateway_services
@@ -200,14 +233,19 @@ class ChannelManager:
                 local_trigger_pending_ids=self._webui_local_trigger_pending_ids,
                 channel_feature_action=self.apply_channel_feature_action,
                 channel_runtime_status=self.get_status,
-                mcp_runtime_status=self._webui_mcp_runtime_status,
+                mcp_runtime_snapshot=self._webui_mcp_runtime_snapshot,
                 mcp_reload=self._webui_mcp_reload,
+                image_generation_reload=self._webui_image_generation_reload,
                 skill_state_action=self._webui_skill_state_action,
                 recovery_action=self._webui_recovery_action,
+                subagent_manager=self._webui_subagent_manager,
+                discard_session=self._webui_discard_session,
+                enqueue_if_idle=self._enqueue_if_idle,
                 logger=logger,
             )
             kwargs["gateway"] = gateway
         channel = cls(section, self.bus, **kwargs)
+        channel.tool_hint_max_length = self.config.agents.defaults.tool_hint_max_length
         if runtime_name and runtime_name != channel.name:
             channel.name = runtime_name
         progress_default, tool_hints_default = channel.progress_transport_defaults() or (
@@ -223,10 +261,16 @@ class ChannelManager:
         channel.show_reasoning = self._resolve_bool_override(
             section, "show_reasoning", self.config.channels.show_reasoning,
         )
+        # Retain adapter-validated legacy values (QQ already owned this option).
+        notice_default = self._resolve_bool_override(
+            channel.config, "show_compaction_notices", self.config.channels.show_compaction_notices,
+        )
+        channel.show_compaction_notices = self._resolve_bool_override(
+            section, "show_compaction_notices", notice_default,
+        )
         return channel
 
     def _init_channels(self) -> None:
-        """Initialize enabled runtimes from dependency-free channel descriptors."""
         from nanobot.channels.registry import discover_plugins
         from nanobot.optional_features import ensure_enabled_channel_dependencies
 
@@ -283,7 +327,6 @@ class ChannelManager:
                     (
                         runtime_name,
                         self._build_channel(
-                            name,
                             cls,
                             spec.config,
                             runtime_name=runtime_name,
@@ -331,15 +374,12 @@ class ChannelManager:
             else:
                 allow = getattr(cfg, "allow_from", None)
             if allow is None:
-                # allowFrom omitted → pairing-only mode.  Unapproved senders
-                # receive a pairing code instead of being silently ignored.
                 logger.info(
                     '"{}" has no allowFrom; unapproved users will receive a pairing code',
                     name,
                 )
 
     def _should_send_progress(self, channel_name: str, *, tool_hint: bool = False) -> bool:
-        """Return whether progress (or tool-hints) may be sent to *channel_name*."""
         ch = self.channels.get(channel_name)
         if ch is None:
             logger.debug("Progress check for unknown channel: {}", channel_name)
@@ -347,12 +387,6 @@ class ChannelManager:
         return ch.send_tool_hints if tool_hint else ch.send_progress
 
     def _resolve_bool_override(self, section: Any, key: str, default: bool) -> bool:
-        """Return *key* from *section* if it is a bool, otherwise *default*.
-
-        For dict configs also checks the camelCase alias (e.g. ``sendProgress``
-        for ``send_progress``) so raw JSON/TOML configs work alongside
-        Pydantic models.
-        """
         if isinstance(section, dict):
             section_data = cast(dict[str, Any], section)
             value = section_data.get(key)
@@ -365,12 +399,13 @@ class ChannelManager:
         return value if isinstance(value, bool) else default
 
     async def _start_channel(self, name: str, channel: BaseChannel) -> None:
-        """Start a channel and log any exceptions."""
         errors = getattr(self, "_channel_errors", None)
         if errors is None:
             errors = self._channel_errors = {}
         errors.pop(name, None)
         try:
+            if name != "websocket":
+                await self.bus.admission.wait_until_open()
             await channel.start()
         except asyncio.CancelledError:
             raise
@@ -389,6 +424,14 @@ class ChannelManager:
         return task
 
     async def _stop_channel(self, name: str) -> bool:
+        self._stopping_channels.add(name)
+        try:
+            await self._cancel_outbound(name)
+            return await self._stop_channel_runtime(name)
+        finally:
+            self._stopping_channels.discard(name)
+
+    async def _stop_channel_runtime(self, name: str) -> bool:
         channel = self.channels.get(name)
         if channel is None:
             self._channel_tasks.pop(name, None)
@@ -527,7 +570,6 @@ class ChannelManager:
                 (
                     runtime_name,
                     self._build_channel(
-                        name,
                         cls,
                         spec.config,
                         runtime_name=runtime_name,
@@ -583,30 +625,31 @@ class ChannelManager:
 
     async def start_all(self) -> None:
         """Start all channels and the outbound dispatcher."""
+        if self._remove_delivery_check is None:
+            self._remove_delivery_check = self.bus.admission.register_pending_work(
+                lambda: self.has_pending_delivery,
+            )
         if not self.channels:
             logger.warning("No channels enabled")
             return
 
         self._started = True
-        # Start outbound dispatcher
         self._dispatch_task = asyncio.create_task(self._dispatch_outbound())
 
-        # Start channels
         tasks: list[asyncio.Task[None]] = []
         for name, channel in self.channels.items():
             tasks.append(self._start_channel_task(name, channel))
 
         self._notify_restart_done_if_needed()
 
-        # Wait for all to complete (they should run forever)
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def _notify_restart_done_if_needed(self) -> asyncio.Task[None] | None:
-        """Schedule restart completion after the target channel starts."""
         notice = consume_restart_notice_from_env()
         if not notice:
             return None
-        return asyncio.create_task(self._send_restart_notice_when_started(notice))
+        self._restart_notice_task = asyncio.create_task(self._send_restart_notice_when_started(notice))
+        return self._restart_notice_task
 
     async def _send_restart_notice_when_started(
         self,
@@ -615,18 +658,14 @@ class ChannelManager:
         timeout_s: float = _RESTART_NOTICE_START_TIMEOUT_S,
         poll_s: float = _RESTART_NOTICE_START_POLL_S,
     ) -> None:
-        """Deliver a restart notice after the target channel starts."""
+        await self.bus.admission.wait_until_open()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_s
         target = self.channels.get(notice.channel)
         if target is None:
             logger.warning("Restart notice target channel is not enabled: {}", notice.channel)
             return
-        if notice.channel == "websocket":
-            # Reconnect and recovery are already represented by WebSocket
-            # protocol state. A generic restart-complete notice must not
-            # masquerade as a recovery transition and overwrite a real
-            # awaiting-user checkpoint in connected clients.
+        if not notice.should_notify_chat:
             return
 
         while not target.is_running:
@@ -642,11 +681,9 @@ class ChannelManager:
 
         await self._send_with_retry(
             target,
-            OutboundMessage(
-                channel=notice.channel,
-                chat_id=notice.chat_id,
-                content=format_restart_completed_message(notice.started_at_raw),
-                metadata=dict(notice.metadata or {}),
+            command_result(
+                notice.channel, notice.chat_id, "/restart", restart_completed_line(notice.started_at_raw),
+                metadata=notice.metadata, notification_id=f"command-result:{uuid4().hex}",
             ),
             deadline=deadline,
         )
@@ -656,15 +693,22 @@ class ChannelManager:
         logger.info("Stopping all channels...")
         self._started = False
 
-        # Stop dispatcher
         if self._dispatch_task:
             self._dispatch_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self._dispatch_task
 
-        # Stop all channels
+        if self._restart_notice_task:
+            self._restart_notice_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._restart_notice_task
+            self._restart_notice_task = None
+
         for name in list(self.channels):
             await self._stop_channel(name)
+        if self._remove_delivery_check is not None:
+            self._remove_delivery_check()
+            self._remove_delivery_check = None
 
     @staticmethod
     def _fingerprint_content(content: str) -> str:
@@ -683,7 +727,7 @@ class ChannelManager:
 
     def _should_suppress_outbound(self, msg: OutboundMessage) -> bool:
         metadata = msg.metadata or {}
-        if isinstance(outbound_event_from_message(msg), ProgressEvent):
+        if isinstance(msg.event, ProgressEvent):
             return False
         fingerprint = self._fingerprint_content(msg.content)
         if not fingerprint:
@@ -704,26 +748,199 @@ class ChannelManager:
 
         return False
 
+    def _prepare_outbound(self, msg: OutboundMessage) -> OutboundMessage:
+        if isinstance(notice := msg.event, TurnFailureNotice) and msg.channel != "websocket":
+            channel = self.channels.get(msg.channel)
+            text = channel.format_turn_failure_notice(notice, msg) if channel else turn_failure_notice_text(notice)
+            msg = replace(msg, content=text, event=None)
+        if msg.delivery is not None:
+            with self.bus.admission.activity():
+                self._outbox.record(msg)
+        return msg
+
+    @property
+    def has_pending_delivery(self) -> bool:
+        """A synchronous idle check, including channel-owned transport queues.
+
+        Read on the gateway event loop immediately before closing admission.
+        This is delivery liveness, not proof that every channel writer stopped.
+        """
+        return bool(
+            self.bus.outbound_size or self._outbound_pending or self._outbound_dispatching
+            or self._outbound_tasks
+            or (self._restart_notice_task is not None and not self._restart_notice_task.done())
+            or any(channel.has_pending_delivery for channel in self.channels.values())
+        )
+
+    async def _cancel_outbound(self, channel: str | None = None) -> None:
+        tasks = [task for task, key in self._outbound_tasks.items()
+                 if channel is None or key[0] == channel]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _queue_outbound(self, channel: BaseChannel, msg: OutboundMessage) -> None:
+        """Bound queued envelopes; preserve FIFO per destination, not across chats.
+
+        Retry waits retain their destination tail and admission, not a send permit.
+        Only an unscheduled tail still waiting to start can accept a bounded batch.
+        Saturation pauses dispatch rather than creating unbounded tasks or dropping messages.
+        """
+        if msg.delivery_id in self._scheduled_deliveries:
+            return
+        if isinstance(msg.event, ProgressEvent) and msg.event.tool_events:
+            msg = channel.prepare_tool_events(msg)
+        await self._outbound_slots.acquire()
+        if msg.channel in self._stopping_channels or self.channels.get(msg.channel) is not channel:
+            self._outbound_slots.release()
+            return
+        key = (msg.channel, msg.chat_id)
+        pending = self._outbound_batches.get(key)
+        if (
+            pending is not None
+            and msg.delivery_id is None
+            and msg.sent is None and pending[-1].sent is None
+            and len(pending) < _OUTBOUND_BATCH_LIMIT
+            and channel.can_batch_send(pending[-1], msg) is True
+        ):
+            pending.append(msg)
+            return
+
+        previous = self._outbound_tails.get(key)
+        messages = [msg]
+        if msg.delivery_id is not None:
+            self._scheduled_deliveries.add(msg.delivery_id)
+            self._outbound_batches.pop(key, None)
+        else:
+            self._outbound_batches[key] = messages
+
+        async def send() -> None:
+            if previous is not None:
+                await asyncio.shield(asyncio.gather(previous, return_exceptions=True))
+            if self._outbound_batches.get(key) is messages:
+                self._outbound_batches.pop(key, None)
+            batch = tuple(messages)
+            if len(batch) > 1:
+                async with self._outbound_sends:
+                    # Partial delivery must never cause a blind replay of the batch.
+                    await channel.send_batch(batch)
+            elif msg.delivery_id is not None:
+                # Acquire before claiming: queued cancellation must remain pending.
+                async with self._outbound_sends:
+                    await self._send_scheduled(channel, msg)
+            else:
+                await self._send_with_retry(channel, msg)
+
+        task = asyncio.create_task(send(), name=f"outbound-{msg.channel}-{msg.chat_id}")
+        self._outbound_tasks[task] = key
+        self._outbound_tails[key] = task
+
+        def finished(done: asyncio.Task[None]) -> None:
+            self._outbound_tasks.pop(done, None)
+            if msg.delivery_id is not None:
+                self._scheduled_deliveries.discard(msg.delivery_id)
+            if self._outbound_tails.get(key) is done:
+                self._outbound_tails.pop(key, None)
+            if self._outbound_batches.get(key) is messages:
+                self._outbound_batches.pop(key, None)
+            for _ in messages:
+                self._outbound_slots.release()
+            if not done.cancelled() and (error := done.exception()) is not None:
+                logger.error("Outbound delivery to {}:{} failed: {}", *key, error)
+
+        task.add_done_callback(finished)
+
+    async def _send_scheduled(self, channel: BaseChannel, msg: OutboundMessage) -> None:
+        request = msg.delivery
+        if request is not None and request.session_generation is not None and self._session_manager:
+            session = await self._session_manager.state.read(request.session_key)
+            if session is None or session.generation != request.session_generation:
+                self._outbox.finish(msg, "failed", "session_replaced")
+                return
+            if msg.media:
+                # An accepted local path can become a symlink during an outage.
+                # Recheck the current source policy before the adapter opens it.
+                scope = WorkspaceScopeResolver(
+                    self.config.workspace_path, self.config.tools.restrict_to_workspace,
+                ).for_turn(channel=request.session_key.split(":", 1)[0],
+                           message_metadata={}, session_metadata=session.metadata)
+                try:
+                    for path in msg.media:
+                        if not path.startswith(("http://", "https://")):
+                            resolve_allowed_path(
+                                path, workspace=scope.project_path,
+                                allowed_root=scope.project_path if scope.restrict_to_workspace else None,
+                                extra_allowed_roots=[self._config_path.parent / "media"],
+                            )
+                except (OSError, ValueError):
+                    self._outbox.finish(msg, "failed", "attachment_access_denied")
+                    return
+        if not self._outbox.claim(msg):
+            return
+        try:
+            await self._send_once(channel, msg)
+        except ChannelNotReadyError:
+            # The adapter guarantees that no part of the message was submitted.
+            self._outbox.finish(msg, "pending", "channel_not_ready")
+        except DeliveryRejectedError:
+            self._outbox.finish(msg, "failed", "delivery_rejected")
+        except asyncio.CancelledError:
+            self._outbox.finish(msg, "unknown", "interrupted_send")
+            raise
+        except Exception as error:
+            # A timeout can follow an accepted send, including a partial multi-part send.
+            # Retrying the whole result here could deliver it twice.
+            self._outbox.finish(msg, "unknown", type(error).__name__)
+        else:
+            self._outbox.finish(msg, "sent")
+
+    async def _recover_scheduled(self) -> None:
+        with self.bus.admission.activity():
+            for msg in self._outbox.ready():
+                channel = self.channels.get(msg.channel)
+                if channel is None:
+                    self._outbox.finish(msg, "failed", "channel_disabled")
+                else:
+                    await self._queue_outbound(channel, msg)
+
     async def _dispatch_outbound(self) -> None:
-        """Dispatch outbound messages to the appropriate channel."""
+        try:
+            await self.bus.admission.wait_until_open()
+            await self._dispatch_outbound_loop()
+        finally:
+            await self._cancel_outbound()
+
+    async def _dispatch_outbound_loop(self) -> None:
         logger.info("Outbound dispatcher started")
 
         # Buffer for messages that couldn't be processed during delta coalescing
         # (since asyncio.Queue doesn't support push_front)
-        pending: list[OutboundMessage] = []
+        pending = self._outbound_pending
+        next_recovery = 0.0
 
         while True:
             try:
-                # First check pending buffer before waiting on queue
+                await self.bus.admission.wait_until_open()
+                if time.monotonic() >= next_recovery:
+                    next_recovery = time.monotonic() + RETRY_SECONDS
+                    try:
+                        await self._recover_scheduled()
+                    except Exception:
+                        logger.exception("Scheduled delivery recovery failed; check the instance delivery store")
                 if pending:
                     msg = pending.pop(0)
                 else:
-                    msg = await asyncio.wait_for(
-                        self.bus.consume_outbound(),
-                        timeout=1.0
-                    )
+                    # wait_for creates a child task: it can remove the last
+                    # queued message before this dispatcher records ownership.
+                    # Keep dequeue and the busy claim in the same task.
+                    async with asyncio.timeout(1.0):
+                        msg = await self.bus.consume_outbound()
+                self._outbound_dispatching = True
+                # Intake can close while an empty queue is awaited. Retain the
+                # message, but do not start another transport write while paused.
+                await self.bus.admission.wait_until_open()
 
-                event = outbound_event_from_message(msg)
+                event = msg.event
                 progress_event = event if isinstance(event, ProgressEvent) else None
                 if progress_event and (
                     progress_event.reasoning_delta
@@ -737,7 +954,7 @@ class ChannelManager:
                     # content silently drops here.
                     channel = self.channels.get(msg.channel)
                     if channel is not None and channel.show_reasoning:
-                        await self._send_with_retry(channel, msg)
+                        await self._queue_outbound(channel, msg)
                     continue
 
                 if progress_event:
@@ -760,12 +977,10 @@ class ChannelManager:
                 ):
                     continue
 
-                # Coalesce consecutive stream delta messages for the same (channel, chat_id)
-                # to reduce API calls and improve streaming latency
                 if isinstance(event, StreamDeltaEvent):
                     msg, extra_pending = self._coalesce_stream_deltas(msg)
                     pending.extend(extra_pending)
-                    event = outbound_event_from_message(msg)
+                    event = msg.event
 
                 channel = self.channels.get(msg.channel)
                 if channel:
@@ -777,42 +992,21 @@ class ChannelManager:
                             StreamDeltaEvent | StreamEndEvent | StreamedResponseEvent,
                         )
                     ):
-                        if self._should_suppress_outbound(msg):
+                        if msg.delivery_id is None and self._should_suppress_outbound(msg):
                             logger.info("Suppressing duplicate outbound message to {}:{}", msg.channel, msg.chat_id)
                             continue
-                    await self._send_with_retry(channel, msg)
+                    await self._queue_outbound(channel, msg)
                 else:
                     logger.warning("Unknown channel: {}", msg.channel)
+                    if msg.delivery_id is not None:
+                        self._outbox.finish(msg, "failed", "channel_disabled")
 
             except asyncio.TimeoutError:
                 continue
             except asyncio.CancelledError:
                 break
-
-    @staticmethod
-    async def _send_reasoning_delta(
-        channel: BaseChannel,
-        msg: OutboundMessage,
-        event: ProgressEvent,
-    ) -> None:
-        await channel.send_reasoning_delta(
-            msg.chat_id,
-            msg.content,
-            msg.metadata,
-            stream_id=event.stream_id,
-        )
-
-    @staticmethod
-    async def _send_reasoning_end(
-        channel: BaseChannel,
-        msg: OutboundMessage,
-        event: ProgressEvent,
-    ) -> None:
-        await channel.send_reasoning_end(
-            msg.chat_id,
-            msg.metadata,
-            stream_id=event.stream_id,
-        )
+            finally:
+                self._outbound_dispatching = False
 
     @staticmethod
     async def _send_stream_event(
@@ -848,11 +1042,14 @@ class ChannelManager:
     @staticmethod
     async def _send_once(channel: BaseChannel, msg: OutboundMessage) -> None:
         """Send one outbound message without retry policy."""
-        event = outbound_event_from_message(msg)
-        if isinstance(event, ProgressEvent) and event.reasoning_end:
-            await ChannelManager._send_reasoning_end(channel, msg, event)
+        event = msg.event
+        if msg.channel == "websocket":
+            # WebUI admits the whole envelope before projecting any frame or touching a buffer.
+            await channel.send(msg)
+        elif isinstance(event, ProgressEvent) and event.reasoning_end:
+            await channel.send_reasoning_end(msg.chat_id, msg.metadata, stream_id=event.stream_id)
         elif isinstance(event, ProgressEvent) and event.reasoning_delta:
-            await ChannelManager._send_reasoning_delta(channel, msg, event)
+            await channel.send_reasoning_delta(msg.chat_id, msg.content, msg.metadata, stream_id=event.stream_id)
         elif isinstance(event, ProgressEvent) and event.reasoning:
             # BaseChannel translates one-shot reasoning to a single delta +
             # end pair so plugins only implement the streaming primitives.
@@ -863,25 +1060,18 @@ class ChannelManager:
                 event.file_edit_events,
                 msg.metadata,
             )
-        elif isinstance(event, StreamDeltaEvent):
+        elif isinstance(event, StreamDeltaEvent | StreamEndEvent):
             await ChannelManager._send_stream_event(channel, msg, event)
-        elif isinstance(event, StreamEndEvent):
-            await ChannelManager._send_stream_event(channel, msg, event)
+        elif isinstance(event, CommandResultEvent):
+            if await channel.send_command_result(msg) != "queued":
+                msg.confirm_sent()
         elif not isinstance(event, StreamedResponseEvent):
             await channel.send(msg)
 
     def _coalesce_stream_deltas(
         self, first_msg: OutboundMessage
     ) -> tuple[OutboundMessage, list[OutboundMessage]]:
-        """Merge consecutive stream deltas for the same (channel, chat_id, stream_id).
-
-        This reduces the number of API calls when the queue has accumulated multiple
-        deltas, which happens when LLM generates faster than the channel can process.
-
-        Returns:
-            tuple of (merged_message, list_of_non_matching_messages)
-        """
-        first_event = outbound_event_from_message(first_msg)
+        first_event = first_msg.event
         first_stream_id = first_event.stream_id if isinstance(first_event, StreamDeltaEvent) else None
         target_key = (first_msg.channel, first_msg.chat_id, first_stream_id)
         combined_content = first_msg.content
@@ -892,16 +1082,15 @@ class ChannelManager:
         )
         non_matching: list[OutboundMessage] = []
 
-        # Only merge consecutive deltas. As soon as we hit any other message,
-        # stop and hand that boundary back to the dispatcher via `pending`.
+        # A matching end event can carry the last text chunk. Leave the first
+        # nonmatching message for the dispatcher to preserve delivery order.
         while True:
             try:
                 next_msg = self.bus.outbound.get_nowait()
             except asyncio.QueueEmpty:
                 break
 
-            # Check if this message belongs to the same stream
-            next_event = outbound_event_from_message(next_msg)
+            next_event = next_msg.event
             next_stream_id = (
                 next_event.stream_id
                 if isinstance(next_event, StreamDeltaEvent | StreamEndEvent)
@@ -915,20 +1104,17 @@ class ChannelManager:
             is_delta = isinstance(next_event, StreamDeltaEvent)
             is_end = isinstance(next_event, StreamEndEvent)
 
-            if same_target and (is_delta or (is_end and next_msg.content)):
-                # Accumulate content
+            if (same_target and next_msg.metadata == first_msg.metadata
+                    and next_msg.delivery == first_msg.delivery and (is_delta or (is_end and next_msg.content))):
                 combined_content += next_msg.content
-                # If we see stream_end, remember it and stop coalescing this stream
                 if isinstance(next_event, StreamEndEvent):
                     final_event = StreamEndEvent(
                         stream_id=next_stream_id,
                         resuming=next_event.resuming,
                         merge_next=next_event.merge_next,
                     )
-                    # Stream ended - stop coalescing this stream
                     break
             else:
-                # First non-matching message defines the coalescing boundary.
                 non_matching.append(next_msg)
                 break
 
@@ -942,25 +1128,31 @@ class ChannelManager:
         *,
         deadline: float | None = None,
     ) -> None:
-        """Send a message with retry on failure using exponential backoff.
-
-        When deadline is provided, retry until that monotonic time instead of
-        stopping at the configured attempt limit.
-
-        Note: CancelledError is re-raised to allow graceful shutdown.
-        """
         max_attempts = max(self.config.channels.send_max_retries, 1)
         attempt = 0
 
         while True:
-            attempt += 1
             try:
-                await self._send_once(channel, msg)
-                return  # Send succeeded
+                async with asyncio.timeout_at(deadline):
+                    await self._outbound_sends.acquire()
+            except TimeoutError:
+                logger.warning("Send to {} deadline expired waiting for a send slot", msg.channel)
+                return
+            try:
+                try:
+                    if deadline is not None and asyncio.get_running_loop().time() >= deadline:
+                        logger.warning("Send to {} deadline expired before submission", msg.channel)
+                        return
+                    attempt += 1
+                    # The deadline bounds admission, not an already-submitted send.
+                    await self._send_once(channel, msg)
+                finally:
+                    self._outbound_sends.release()
+                return
             except asyncio.CancelledError:
                 raise  # Propagate cancellation for graceful shutdown
             except Exception as e:
-                if not channel.should_retry_send_error(e):
+                if isinstance(e, DeliveryRejectedError) or not channel.should_retry_send_error(e):
                     logger.error(
                         "Send to {} failed with a non-retryable {}: {}",
                         msg.channel,
@@ -980,7 +1172,8 @@ class ChannelManager:
                         msg.channel, attempt,
                     )
                     return
-                delay = _SEND_RETRY_DELAYS[min(attempt - 1, len(_SEND_RETRY_DELAYS) - 1)]
+                base = _SEND_RETRY_DELAYS[min(attempt - 1, len(_SEND_RETRY_DELAYS) - 1)]
+                delay = random.uniform(base / 2, base)
                 if deadline is not None:
                     delay = min(delay, max(0.0, deadline - loop.time()))
                 attempt_label = str(attempt)
@@ -993,7 +1186,7 @@ class ChannelManager:
                 try:
                     await asyncio.sleep(delay)
                 except asyncio.CancelledError:
-                    raise  # Propagate cancellation during sleep
+                    raise
 
     def get_channel(self, name: str) -> BaseChannel | None:
         """Get a channel by name."""

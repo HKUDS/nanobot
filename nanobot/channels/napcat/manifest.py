@@ -1,5 +1,3 @@
-"""NapCat management contract."""
-
 from nanobot.channels._manifest import DIRECT_GROUP_POLICIES, field, required
 from nanobot.channels.contracts import ChannelSetupSpec
 from nanobot.channels.plugin import ChannelPlugin
@@ -10,6 +8,9 @@ SETUP_SPEC = ChannelSetupSpec(
         "accessToken": field("secret"),
         "allowFrom": field("list"),
         "groupPolicy": field("enum", choices=DIRECT_GROUP_POLICIES, default="mention"),
+        "groupPolicyOverrides": field("json", default={}),
+        "welcomeNewMembers": field("bool", default=True),
+        "maxImageBytes": field("int", default=20 * 1024 * 1024),
     },
     required=(required("wsUrl"),),
     official_url="https://napneko.github.io/",

@@ -1,5 +1,3 @@
-"""Dependency-free Feishu/Lark management contract."""
-
 from nanobot.channels._manifest import DIRECT_GROUP_POLICIES, field, required_fields
 from nanobot.channels.contracts import ChannelSetupSpec
 from nanobot.channels.feishu.instances import FEISHU_MANAGEMENT
@@ -24,6 +22,16 @@ SETUP_SPEC = ChannelSetupSpec(
         ),
         "allowFrom": field("list", snapshot=False),
         "topicIsolation": field("bool", default=True, snapshot=False),
+        "name": field(default="nanobot", snapshot=False),
+        "encryptKey": field("secret", snapshot=False),
+        "verificationToken": field("secret", snapshot=False),
+        "reactEmoji": field(default="THUMBSUP", snapshot=False),
+        "doneEmoji": field(snapshot=False),
+        "toolHintPrefix": field(default="🔧", snapshot=False),
+        "replyToMessage": field("bool", default=False, snapshot=False),
+        "streaming": field("bool", default=True, snapshot=False),
+        "instanceId": field(writable=False, snapshot=False),
+        "identityKey": field(writable=False, snapshot=False),
     },
     required=required_fields("appId", "appSecret"),
     official_url="https://open.feishu.cn/app",

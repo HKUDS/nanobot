@@ -1,22 +1,25 @@
-"""Execute tool calls and turn their outcomes into model observations."""
-
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from functools import cache
 from typing import Any, cast
 
 from loguru import logger
 
 from nanobot.agent.hook import AgentHook, AgentHookContext
-from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
+from nanobot.agent.tools.base import ToolResult
+from nanobot.agent.tools.context import tool_log_content_allowed
+from nanobot.agent.tools.file_state import file_read_context
+from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result, with_tool_error_hint
+from nanobot.agent.tools.tool_search import discovery_target
 from nanobot.providers.base import ToolCallRequest
 from nanobot.utils.runtime import (
     repeated_external_lookup_error,
     repeated_workspace_violation_error,
 )
 
-_RETRY_HINT = "\n\n[Analyze the error above and try a different approach.]"
 # SSRF is a hard security block at the tool boundary, but the agent turn
 # should recover conversationally instead of aborting the runtime.
 _SSRF_MARKERS: tuple[str, ...] = (
@@ -32,7 +35,6 @@ _SSRF_BOUNDARY_NOTE = (
     "If the user explicitly trusts this private URL, ask them to whitelist "
     "the exact IP/CIDR via tools.ssrfWhitelist."
 )
-# Non-SSRF boundary markers returned to the model as recoverable tool errors.
 _WORKSPACE_VIOLATION_MARKERS: tuple[str, ...] = (
     "outside the configured workspace",
     "outside allowed directory",
@@ -43,11 +45,11 @@ _WORKSPACE_VIOLATION_MARKERS: tuple[str, ...] = (
 )
 
 
-def _with_retry_hint(payload: str) -> str:
-    """Append the recovery hint exactly once."""
-    if payload.endswith(_RETRY_HINT):
-        return payload
-    return payload + _RETRY_HINT
+@dataclass(frozen=True)
+class ToolCallResult:
+    tool_call: ToolCallRequest
+    result: Any
+    event: dict[str, str]
 
 
 async def execute_tool_calls(
@@ -59,48 +61,89 @@ async def execute_tool_calls(
     workspace_violation_counts: dict[str, int],
     hook: AgentHook,
     context: AgentHookContext,
-) -> tuple[list[Any], list[dict[str, str]]]:
-    """Execute one model response's tool calls in stable result order."""
-    tool_results: list[tuple[Any, dict[str, str]]] = []
-    for batch in _partition_tool_batches(tools, tool_calls, concurrent=concurrent):
-        if concurrent and len(batch) > 1:
-            batch_results = await asyncio.gather(*(
-                _execute_tool_call(
-                    tools,
-                    tool_call,
-                    external_lookup_counts,
-                    workspace_violation_counts,
-                    hook,
-                    context,
-                )
-                for tool_call in batch
-            ))
-            tool_results.extend(batch_results)
-        else:
-            for tool_call in batch:
-                result = await _execute_tool_call(
-                    tools,
-                    tool_call,
-                    external_lookup_counts,
-                    workspace_violation_counts,
-                    hook,
-                    context,
-                )
-                tool_results.append(result)
+    model_messages: list[dict[str, Any]] | None = None,
+    compacted_tool_results: set[str] | None = None,
+    on_settled: Callable[[list[ToolCallResult]], Awaitable[None]] | None = None,
+) -> None:
+    """Own tool tasks through settlement, including results whose notification failed."""
+    @cache
+    def read_results() -> dict[str, str]:
+        """Index once, on the first read-dedup check in this batch."""
+        return {
+            message["tool_call_id"]: message["content"]
+            for message in model_messages or []
+            if message.get("role") == "tool"
+            and isinstance(message.get("tool_call_id"), str)
+            and isinstance(message.get("content"), str)
+            and message["tool_call_id"] not in (compacted_tool_results or ())
+        }
+    tool_results: list[ToolCallResult | None] = [None] * len(tool_calls)
 
-    results = [result for result, _event in tool_results]
-    events = [event for _result, event in tool_results]
-    return results, events
+    async def execute(index: int, tool_call: ToolCallRequest) -> None:
+        _, event_call = discovery_target(tools, tool_call)
+        call_context = replace(context, tool_calls=[event_call], tool_results=[], tool_events=[])
+        try:
+            await hook.on_tool_execution_event(call_context)
+            result, event = await _execute_tool_call_inner(
+                tools, tool_call, external_lookup_counts, workspace_violation_counts,
+                hook, context, read_results,
+            )
+        except asyncio.CancelledError:
+            cancelled = replace(call_context, tool_results=["Tool execution cancelled"], tool_events=[{
+                "name": event_call.name, "status": "error", "detail": "cancelled",
+            }])
+            # Give immediate consumers a terminal event, but do not wait for a
+            # blocked consumer during cancellation. Own and drain the attempt.
+            notification = asyncio.create_task(hook.on_tool_execution_event(cancelled))
+            try:
+                await asyncio.sleep(0)
+            finally:
+                notification.cancel()
+                await asyncio.gather(notification, return_exceptions=True)
+            raise
+        # Notification failure or cancellation must not discard an actual result.
+        tool_results[index] = ToolCallResult(tool_call, result, event)
+        await hook.on_tool_execution_event(replace(
+            call_context, tool_results=[result], tool_events=[event],
+        ))
+
+    try:
+        offset = 0
+        for batch in _partition_tool_batches(tools, tool_calls, concurrent=concurrent):
+            if concurrent and len(batch) > 1:
+                tasks = [
+                    asyncio.create_task(execute(offset + index, tool_call))
+                    for index, tool_call in enumerate(batch)
+                ]
+                try:
+                    await asyncio.gather(*tasks)
+                except BaseException:
+                    # gather propagates ordinary errors before siblings finish.
+                    # The run must not release ownership while they can act.
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    raise
+            else:
+                for index, tool_call in enumerate(batch):
+                    await execute(offset + index, tool_call)
+            offset += len(batch)
+    finally:
+        settled = [result for result in tool_results if result is not None]
+        if settled and on_settled is not None:
+            await on_settled(settled)
 
 
-async def _execute_tool_call(
-    tools: ToolRegistry,
-    tool_call: ToolCallRequest,
+async def _execute_tool_call_inner(
+    run_tools: ToolRegistry,
+    wire_call: ToolCallRequest,
     external_lookup_counts: dict[str, int],
     workspace_violation_counts: dict[str, int],
     hook: AgentHook,
     context: AgentHookContext,
+    read_results: Callable[[], dict[str, str]],
 ) -> tuple[Any, dict[str, str]]:
+    tools, tool_call = discovery_target(run_tools, wire_call)
     lookup_error = repeated_external_lookup_error(
         tool_call.name,
         tool_call.arguments,
@@ -112,7 +155,7 @@ async def _execute_tool_call(
             "status": "error",
             "detail": "repeated external lookup blocked",
         }
-        return _with_retry_hint(lookup_error), event
+        return with_tool_error_hint(lookup_error), event
 
     prepare_call = cast(
         Callable[[str, Any], object] | None,
@@ -126,7 +169,7 @@ async def _execute_tool_call(
             if len(prepared_tuple) == 3:
                 tool, params, prep_error = cast(tuple[Any, Any, str | None], prepared_tuple)
     if prep_error:
-        payload = _with_retry_hint(prep_error)
+        payload = with_tool_error_hint(prep_error)
         event = {
             "name": tool_call.name,
             "status": "error",
@@ -143,12 +186,20 @@ async def _execute_tool_call(
             return handled
         return payload, event
 
+    # Capture the discovered wrapper; direct calls keep their normal prepare/execute contract.
+    binding = tools.get(tool_call.name) if tools is not run_tools else None
     await hook.before_execute_tool(context, tool_call, tool, params)
     try:
-        if tool is not None:
-            result = await tool.execute(**params)
-        else:
-            result = await tools.execute(tool_call.name, params)
+        with file_read_context(tool_call.id, read_results):
+            # The hook can yield through a reconnect or permission change. Don't invoke
+            # a retired wrapper, or transfer its authorization to a new same-name tool.
+            current, _ = discovery_target(run_tools, wire_call)
+            if current is not tools or (binding is not None and tools.get(tool_call.name) is not binding):
+                result = ToolResult.error("Tool availability changed before execution. Check the available tools again.")
+            elif tool is not None:
+                result = await tool.execute(**params)
+            else:
+                result = await tools.execute(tool_call.name, params)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -158,7 +209,7 @@ async def _execute_tool_call(
             "status": "error",
             "detail": str(exc),
         }
-        payload = _with_retry_hint(f"Error: {type(exc).__name__}: {exc}")
+        payload = with_tool_error_hint(f"Error: {type(exc).__name__}: {exc}")
         handled = _classify_violation(
             raw_text=str(exc),
             soft_payload=payload,
@@ -172,12 +223,14 @@ async def _execute_tool_call(
 
     if is_tool_error_result(result):
         await hook.on_execute_tool_error(context, tool_call, tool, params, result)
-        payload = _with_retry_hint(result)
+        payload = with_tool_error_hint(result)
         event = {
             "name": tool_call.name,
             "status": "error",
             "detail": result.replace("\n", " ").strip()[:120],
         }
+        if isinstance(result, ToolResult) and result.error_code:
+            event["error_code"] = result.error_code
         handled = _classify_violation(
             raw_text=result,
             soft_payload=payload,
@@ -209,7 +262,6 @@ def is_ssrf_violation(text: str) -> bool:
 
 
 def _is_workspace_violation(text: str) -> bool:
-    """Return whether text describes any workspace or network boundary rejection."""
     if not text:
         return False
     lowered = text.lower()
@@ -230,7 +282,8 @@ def _classify_violation(
         logger.warning(
             "Tool {} blocked by SSRF guard; returning non-retryable tool error: {}",
             tool_call.name,
-            raw_text.replace("\n", " ").strip()[:200],
+            raw_text.replace("\n", " ").strip()[:200]
+            if tool_log_content_allowed() else "[content hidden]",
         )
         event["detail"] = _event_detail("ssrf_violation: ", raw_text)
         return _ssrf_soft_payload(raw_text), event
@@ -278,8 +331,8 @@ def _partition_tool_batches(
     batches: list[list[ToolCallRequest]] = []
     current: list[ToolCallRequest] = []
     for tool_call in tool_calls:
-        get_tool = cast(Callable[[str], Any] | None, getattr(tools, "get", None))
-        tool = get_tool(tool_call.name) if callable(get_tool) else None
+        effective_tools, effective_call = discovery_target(tools, tool_call)
+        tool = effective_tools.get(effective_call.name)
         can_batch = bool(tool and tool.concurrency_safe)
         if can_batch:
             current.append(tool_call)

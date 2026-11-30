@@ -1,10 +1,8 @@
-"""Public SDK value objects and event constants."""
-
 from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, TypeAlias, cast
+from typing import Any, Literal, TypeAlias, cast
 
 from nanobot.providers.base import LLMUsage
 from nanobot.runtime_context import public_history_messages
@@ -58,6 +56,7 @@ class RunResult:
     stop_reason: str | None = None
     error: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    failure_error_kind: str | None = None
 
 
 @dataclass(slots=True)
@@ -139,28 +138,6 @@ def snapshot_from_session(
     )
 
 
-def snapshot_from_payload(
-    payload: Mapping[str, Any],
-    *,
-    include_runtime_context: bool = False,
-) -> SessionSnapshot:
-    raw_messages: list[Any] = list(payload.get("messages") or [])
-    messages: list[dict[str, Any]] = [
-        deepcopy(dict(cast(Mapping[str, Any], message)))
-        for message in raw_messages
-        if isinstance(message, Mapping)
-    ]
-    if not include_runtime_context:
-        messages = public_history_messages(messages)
-    return SessionSnapshot(
-        key=str(payload.get("key") or ""),
-        created_at=payload.get("created_at"),
-        updated_at=payload.get("updated_at"),
-        metadata=deepcopy(dict(cast(Mapping[str, Any], payload.get("metadata") or {}))),
-        messages=messages,
-    )
-
-
 def result_from_response(response: Any, capture: Any) -> RunResult:
     content = (response.content if response else None) or ""
     metadata = dict(response.metadata) if response and response.metadata else {}
@@ -171,5 +148,6 @@ def result_from_response(response: Any, capture: Any) -> RunResult:
         usage=capture.usage,
         stop_reason=capture.stop_reason,
         error=capture.error,
+        failure_error_kind=capture.failure_error_kind,
         metadata=metadata,
     )

@@ -1,10 +1,36 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { ComposerUsagePopover } from "@/components/thread/ComposerUsagePopover";
+import { ToastProvider } from "@/components/ui/toast";
+import { ComposerDraftStore } from "@/lib/composer-draft";
+import { encodeImage } from "@/lib/imageEncode";
 import { SESSION_DRAG_TYPE } from "@/lib/session-drag";
-import type { ChatSummary, CliAppInfo, McpPresetInfo, SlashCommand } from "@/lib/types";
+import type { ChatSummary, CliAppInfo, McpPresetInfo, SlashCommand, WorkspaceScopePayload } from "@/lib/types";
+
+function workspacePickerProps(scope: WorkspaceScopePayload) {
+  const resolvePath = (path: string) => path.startsWith("~/") ? `/Users/test/${path.slice(2)}` : path;
+  return {
+    onLoadWorkspaceProjects: async () => ({
+      schema_version: 1,
+      default_access_mode: "default" as const,
+      default_scope: scope,
+      recent_projects: [],
+      favorite_projects: [],
+      controls: { can_change_project: true },
+    }),
+    onBrowseWorkspaceDirectories: async (path: string) => ({
+      path: resolvePath(path), parent: null, entries: [], partial: false,
+      truncated: false, host: "test-host", platform: "Linux",
+    }),
+    onResolveWorkspaceProject: async (path: string) => ({
+      path: resolvePath(path), name: path.replace(/\\/g, "/").split("/").filter(Boolean).pop() || path,
+    }),
+    onFavoriteWorkspaceProject: async () => [],
+  };
+}
 
 vi.mock("@/lib/imageEncode", () => ({
   encodeImage: vi.fn(async (file: File) => ({
@@ -25,9 +51,9 @@ const COMMANDS: SlashCommand[] = [
     acceptsArgs: false,
   },
   {
-    command: "/history",
-    title: "Show conversation history",
-    description: "Print the last N persisted messages.",
+    command: "/inspect",
+    title: "Inspect session",
+    description: "Inspect a session.",
     icon: "history",
     argHint: "[n]",
     lifecycle: "side_channel",
@@ -127,7 +153,7 @@ const MCP_PRESETS: McpPresetInfo[] = [
   },
 ];
 
-function session(chatId: string, title: string, preview = ""): ChatSummary {
+function session(chatId: string, title: string, preview = "", handleName = title): ChatSummary {
   const key = `websocket:${chatId}`;
   const handleId = Array.from(chatId)
     .map((character) => character.codePointAt(0)?.toString(16).padStart(4, "0") ?? "0000")
@@ -144,7 +170,7 @@ function session(chatId: string, title: string, preview = ""): ChatSummary {
     preview,
     handle: {
       id: `handle_${handleId}`,
-      name: title,
+      name: handleName,
     },
   };
 }
@@ -346,6 +372,17 @@ function renderPresetComposer(
   };
 }
 
+function stubCoarsePointer(): void {
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+    matches: query.includes("pointer: coarse"),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })));
+}
+
 describe("ThreadComposer", () => {
   it("locks an async send and keeps the draft when it is rejected", async () => {
     let resolveSend!: (accepted: boolean) => void;
@@ -406,6 +443,87 @@ describe("ThreadComposer", () => {
     expect(input).not.toHaveFocus();
   });
 
+  it("inserts a newline instead of sending on Enter on coarse-pointer devices", () => {
+    stubCoarsePointer();
+    const onSend = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        placeholder="Type your message..."
+      />,
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "line one" } });
+    const keyEvent = createEvent.keyDown(input, { key: "Enter" });
+    fireEvent(input, keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBe(false);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps sending on Enter on precision-pointer devices", () => {
+    const onSend = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        placeholder="Type your message..."
+      />,
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "desktop message" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSend).toHaveBeenCalledWith("desktop message", undefined, undefined);
+  });
+
+  it("still selects a slash command with Enter on coarse-pointer devices", () => {
+    stubCoarsePointer();
+    const onSend = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        placeholder="Type your message..."
+        slashCommands={COMMANDS}
+      />,
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "/" } });
+    expect(screen.getByRole("option", { name: /\/inspect/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(input).toHaveValue("/inspect ");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("labels the keyboard action as enter on coarse-pointer devices", () => {
+    stubCoarsePointer();
+    render(
+      <ThreadComposer
+        onSend={vi.fn()}
+        placeholder="Type your message..."
+      />,
+    );
+
+    expect(screen.getByLabelText("Message input")).toHaveAttribute("enterkeyhint", "enter");
+  });
+
+  it("does not set enterkeyhint on precision-pointer devices", () => {
+    render(
+      <ThreadComposer
+        onSend={vi.fn()}
+        placeholder="Type your message..."
+      />,
+    );
+
+    expect(screen.getByLabelText("Message input")).not.toHaveAttribute("enterkeyhint");
+  });
+
   it("focuses and sends a removable quoted answer excerpt", async () => {
     const onSend = vi.fn();
     const onQuotedContextChange = vi.fn();
@@ -445,7 +563,7 @@ describe("ThreadComposer", () => {
 
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "keep this draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Remove quoted context" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove quote" }));
 
     expect(onQuotedContextChange).toHaveBeenCalledWith(null);
     expect(input).toHaveValue("keep this draft");
@@ -463,17 +581,17 @@ describe("ThreadComposer", () => {
 
     expect(screen.getByText("claude-opus-4-5")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reason" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Thinking" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deep research" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Voice input" })).not.toBeInTheDocument();
     const input = screen.getByPlaceholderText("Ask anything...");
     expect(input).toBeInTheDocument();
     expect(input.className).toContain("min-h-[78px]");
-    expect(input.className).toContain("text-[16px]");
+    expect(input.className).toContain("text-composer");
     expect(input.className).toContain("pt-[27px]");
     fireEvent.change(input, { target: { value: "1" } });
     expect(input.className).toContain("pt-[27px]");
-    expect(input.parentElement?.parentElement?.className).toContain("max-w-[58rem]");
+    expect(input.parentElement?.parentElement?.className).toContain("max-w-[var(--composer-content-width,58rem)]");
   });
 
   it("defers textarea autosizing until IME composition commits", () => {
@@ -513,7 +631,6 @@ describe("ThreadComposer", () => {
         modelPresets={[
           {
             name: "gpt-5-6-sol",
-            label: "gpt-5.6-sol",
             model: "openai-codex/gpt-5.6-sol",
             provider: "openai_codex",
           },
@@ -533,17 +650,16 @@ describe("ThreadComposer", () => {
 
   it("shows a compact context meter beside the model selector", async () => {
     render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        modelLabel="gpt-5.6-sol"
-        modelPreset="gpt-5-6-sol"
-        modelProvider="openai_codex"
-        contextUsage={{
-          contextTokens: 74_900,
-          contextWindowTokens: 1_000_000,
-        }}
-        placeholder="Ask anything..."
-      />,
+      <ComposerUsagePopover context={{ contextTokens: 74_900, contextWindowTokens: 1_000_000 }} rounds={[]}>
+        {(renderContextUsage) => <ThreadComposer
+          onSend={vi.fn()}
+          modelLabel="gpt-5.6-sol"
+          modelPreset="gpt-5-6-sol"
+          modelProvider="openai_codex"
+          renderContextUsage={renderContextUsage}
+          placeholder="Ask anything..."
+        />}
+      </ComposerUsagePopover>,
     );
 
     const context = screen.getByTestId("composer-context-usage");
@@ -551,14 +667,64 @@ describe("ThreadComposer", () => {
     expect(context).not.toHaveTextContent("Context 74.9K / 1M");
     expect(screen.getByTestId("composer-context-meter")).toBeInTheDocument();
     expect(context).toHaveAccessibleName(
-      "Context · 74.9K / 1M. 7% used.",
+      "Context 7%. Open context usage",
     );
 
     fireEvent.focus(context);
     const tooltip = await screen.findByRole("tooltip");
-    expect(tooltip).toHaveTextContent("Context · 74.9K / 1M");
-    expect(tooltip.parentElement).toHaveClass("rounded-full", "px-2.5", "py-1");
+    expect(tooltip).toHaveTextContent("Context 7%");
     expect(tooltip.parentElement).not.toHaveTextContent("Available");
+  });
+
+  it("opens the current graph and replays its request snapshots from the beginning", async () => {
+    // Happy DOM has no canvas renderer; supply the operations used by graph paint
+    // so replay can receive the same painted-frame acknowledgement as a browser.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      setTransform: vi.fn(), clearRect: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(),
+      moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), arc: vi.fn(), fill: vi.fn(),
+      roundRect: vi.fn(), fillText: vi.fn(), measureText: (text: string) => ({ width: text.length * 6 }),
+    } as unknown as CanvasRenderingContext2D);
+    render(<ComposerUsagePopover context={{ contextTokens: 200, contextWindowTokens: 1000 }} rounds={[]}
+      snapshots={[
+        { id: "first", contextWindowTokens: 1000, usage: { prompt_tokens: 100 }, graph: { nodes: [{ path: "/a.md", name: "a.md", state: "loaded", tokens: 40 }], edges: [] } },
+        { id: "second", contextWindowTokens: 1000, usage: { prompt_tokens: 200 }, graph: { nodes: [{ path: "/b.md", name: "b.md", state: "loaded", tokens: 60 }], edges: [] } },
+      ]}>
+      {(renderContextUsage) => <ThreadComposer onSend={vi.fn()} renderContextUsage={renderContextUsage} />}
+    </ComposerUsagePopover>);
+    fireEvent.click(screen.getByTestId("composer-context-usage"));
+    expect(await screen.findByRole("button", { name: "b.md" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
+    const replay = screen.getByRole("button", { name: "Play context history" });
+    fireEvent.click(replay);
+    expect(replay).toBeDisabled();
+    expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "10");
+    expect(await screen.findByRole("button", { name: "a.md" })).toBeInTheDocument();
+    await waitFor(() => expect(replay).toBeEnabled(), { timeout: 2500 });
+    expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
+  });
+
+  it("shows the latest round cache metrics when inspecting legacy history", () => {
+    render(<ComposerUsagePopover context={{ contextTokens: 14700, contextWindowTokens: 200000 }}
+      rounds={[{ inputTokens: 18000, cachedTokens: 12000 }, { inputTokens: 29400, cachedTokens: 26180 }]}>
+      {(renderContextUsage) => <ThreadComposer onSend={vi.fn()} renderContextUsage={renderContextUsage} />}
+    </ComposerUsagePopover>);
+    fireEvent.click(screen.getByTestId("composer-context-usage"));
+    const meter = screen.getByRole("progressbar", { name: "Context" });
+    fireEvent.pointerEnter(meter.parentElement!.parentElement!);
+    expect(screen.getByText("Cache hit rate")).toBeInTheDocument();
+    expect(screen.getByText("89%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play context history" })).toBeDisabled();
+  });
+
+  it("keeps context usage visible when the provider omits cache metrics", () => {
+    render(<ComposerUsagePopover context={{ contextTokens: 14700, contextWindowTokens: 200000 }} rounds={[{ inputTokens: 29400 }]}>
+      {(renderContextUsage) => <ThreadComposer onSend={vi.fn()} renderContextUsage={renderContextUsage} />}
+    </ComposerUsagePopover>);
+    fireEvent.click(screen.getByTestId("composer-context-usage"));
+    const meter = screen.getByRole("progressbar", { name: "Context" });
+    expect(meter).toHaveAttribute("aria-valuenow", "7");
+    fireEvent.pointerEnter(meter.parentElement!.parentElement!);
+    expect(screen.queryByText("Cache hit rate")).not.toBeInTheDocument();
   });
 
   it("keeps the thread composer compact while matching the hero style", () => {
@@ -578,14 +744,15 @@ describe("ThreadComposer", () => {
     expect(modelPill).not.toHaveClass("font-semibold");
     const providerLogo = screen.getByTestId("composer-model-logo-openai");
     expect(providerLogo).toBeInTheDocument();
-    expect(providerLogo).not.toHaveClass("border", "bg-background");
+    for (const className of ["border", "bg-background"]) {
+      expect(providerLogo).not.toHaveClass(className);
+    }
     const input = screen.getByPlaceholderText("Type your message...");
     expect(input.className).toContain("min-h-[50px]");
-    expect(input.className).toContain("text-[16px]");
-    expect(input.parentElement?.parentElement?.className).toContain("max-w-[49.5rem]");
+    expect(input.className).toContain("text-composer");
+    expect(input.parentElement?.parentElement?.className).toContain("max-w-[var(--composer-content-width,49.5rem)]");
     expect(input.parentElement?.parentElement?.className).toContain("rounded-panel");
     expect(input.parentElement?.parentElement?.className).not.toContain("shadow-");
-    expect(screen.getByRole("button", { name: "Attach files" }).className).toContain("bg-card");
     expect(screen.getByRole("button", { name: "Send message" }).className).toContain("bg-foreground");
     expect(screen.queryByText(/Enter to send/)).not.toBeInTheDocument();
   });
@@ -595,7 +762,7 @@ describe("ThreadComposer", () => {
     expect(badge).toHaveClass("h-9");
     expect(badge).toHaveClass("w-fit");
     fireEvent.click(badge);
-    const picker = screen.getByRole("dialog", { name: "Switch model for this chat" });
+    const picker = screen.getByRole("dialog", { name: "Switch model" });
     expect(picker).toHaveClass("w-[min(18rem,calc(100vw-2rem))]");
     expect(badge).toHaveClass("w-fit");
     expect(badge.querySelector(".composer-model-pill")).not.toHaveClass("w-full");
@@ -619,8 +786,8 @@ describe("ThreadComposer", () => {
     const { badge } = renderPresetComposer("thread", onManageModels);
 
     fireEvent.click(badge);
-    const picker = screen.getByRole("dialog", { name: "Switch model for this chat" });
-    fireEvent.click(within(picker).getByRole("button", { name: "Manage models" }));
+    const picker = screen.getByRole("dialog", { name: "Switch model" });
+    fireEvent.click(within(picker).getByRole("button", { name: "Manage presets" }));
 
     expect(onManageModels).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -649,6 +816,34 @@ describe("ThreadComposer", () => {
     fireEvent.click(badge);
     fireEvent.click(screen.getByRole("option", { name: "dflash" }));
     expect(onPresetChange).toHaveBeenCalledWith("dflash");
+  });
+
+  it("switches the same primary button between voice and send as the draft changes", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} onTranscribeAudio={vi.fn(async () => "voice")} />);
+    const input = screen.getByRole("textbox");
+    const action = screen.getByRole("button", { name: "Voice input" });
+    expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(screen.getByRole("button", { name: "Voice input" })).toBe(action);
+    fireEvent.change(input, { target: { value: "send this" } });
+    expect(screen.getByRole("button", { name: "Send message" })).toBe(action);
+    expect(screen.queryByRole("button", { name: "Voice input" })).not.toBeInTheDocument();
+    fireEvent.click(action);
+    expect(onSend).toHaveBeenCalledWith("send this", undefined, undefined);
+    expect(screen.getByRole("button", { name: "Voice input" })).toBe(action);
+  });
+
+  it("uses send for an attachment-only draft and restores voice after removal", async () => {
+    mockBlobUrls();
+    const { container } = render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "voice")} />);
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["image"], "photo.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Voice input" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove attachment" }));
+    expect(screen.getByRole("button", { name: "Voice input" })).toBeInTheDocument();
   });
 
   it("transcribes voice input into the composer without sending", async () => {
@@ -685,6 +880,7 @@ describe("ThreadComposer", () => {
         onTranscribeAudio={vi.fn(async () => "unused")}
         placeholder="Type your message..."
       />,
+      { wrapper: ToastProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
@@ -695,7 +891,10 @@ describe("ThreadComposer", () => {
           + "Open this WebUI over HTTPS to use voice input.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveClass("max-h-24");
+    const input = screen.getByRole("textbox", { name: "Message input" });
+    fireEvent.change(input, { target: { value: "Continue by typing" } });
+    expect(screen.getByRole("alert").closest("[data-toast-tone=error]")).not.toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Open this WebUI over HTTPS");
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 
@@ -704,11 +903,8 @@ describe("ThreadComposer", () => {
     vi.stubGlobal("isSecureContext", true);
     vi.stubGlobal("MediaRecorder", undefined);
     render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        onTranscribeAudio={vi.fn(async () => "unused")}
-        placeholder="Type your message..."
-      />,
+      <ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "unused")} />,
+      { wrapper: ToastProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
@@ -726,7 +922,9 @@ describe("ThreadComposer", () => {
       "running",
       [new Float32Array([0, 0.5, -0.5])],
     );
-    const onTranscribeAudio = vi.fn(async () => "mimo voice");
+    const onTranscribeAudio = vi.fn<NonNullable<React.ComponentProps<typeof ThreadComposer>["onTranscribeAudio"]>>(
+      async () => "mimo voice",
+    );
     render(
       <ThreadComposer
         onSend={vi.fn()}
@@ -762,9 +960,9 @@ describe("ThreadComposer", () => {
 
   it("does not start duplicate voice recordings while microphone access is pending", async () => {
     const { getUserMedia, stopTrack } = mockVoiceRecorder();
-    let resolveStream: ((stream: MediaStream) => void) | undefined;
+    let resolveStream: ((stream: Awaited<ReturnType<typeof getUserMedia>>) => void) | undefined;
     getUserMedia.mockImplementation(() => new Promise((resolve) => {
-      resolveStream = resolve as (stream: MediaStream) => void;
+      resolveStream = resolve;
     }));
     const onTranscribeAudio = vi.fn(async () => "one recording");
     render(
@@ -782,7 +980,7 @@ describe("ThreadComposer", () => {
     expect(getUserMedia).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      resolveStream?.({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream);
+      resolveStream?.({ getTracks: () => [{ stop: stopTrack }] });
     });
     expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
     await waitForVoiceCapture();
@@ -792,27 +990,26 @@ describe("ThreadComposer", () => {
     await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveValue("one recording"));
   });
 
-  it("distinguishes a missing microphone from a blocked permission", async () => {
+  it("shows microphone-not-found as one toast across repeated attempts", async () => {
     const { getUserMedia } = mockVoiceRecorder();
-    getUserMedia.mockRejectedValue(Object.assign(new Error("no microphone"), {
-      name: "NotFoundError",
-    }));
+    getUserMedia.mockRejectedValue(new DOMException("No microphone", "NotFoundError"));
     render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        onTranscribeAudio={vi.fn(async () => "unused")}
-        placeholder="Type your message..."
-      />,
+      <ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "unused")} />,
+      { wrapper: ToastProvider },
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("No microphone was found. Connect a microphone and try again.")).toBeInTheDocument();
-    });
+    const retry = screen.getByRole("button", { name: "Voice input" });
+    fireEvent.click(retry);
+    const first = await screen.findByRole("alert");
+    expect(first.closest("[data-toast-tone=error]")).not.toBeNull();
+    expect(first).toHaveTextContent("Connect a microphone to record.");
+    fireEvent.click(retry);
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("Connect a microphone to record.");
   });
 
-  it("clears a previous voice error when retrying microphone access", async () => {
+  it("allows retrying microphone access after a permission toast", async () => {
     const { getUserMedia } = mockVoiceRecorder();
     getUserMedia.mockRejectedValueOnce(new Error("permission denied"));
     const onTranscribeAudio = vi.fn(async () => "voice retry");
@@ -822,15 +1019,17 @@ describe("ThreadComposer", () => {
         onTranscribeAudio={onTranscribeAudio}
         placeholder="Type your message..."
       />,
+      { wrapper: ToastProvider },
     );
 
     const voiceButton = screen.getByRole("button", { name: "Voice input" });
     fireEvent.click(voiceButton);
-    await waitFor(() => expect(screen.getByText("Allow microphone access in the address bar, then retry.")).toBeInTheDocument());
+    const permission = await screen.findByRole("alert");
+    expect(permission).toHaveTextContent("Allow microphone access in the address bar, then retry.");
+    expect(permission.closest("[data-toast-tone=error]")).not.toBeNull();
 
     fireEvent.click(voiceButton);
 
-    await waitFor(() => expect(screen.queryByText("Allow microphone access in the address bar, then retry.")).not.toBeInTheDocument());
     expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
   });
@@ -877,7 +1076,7 @@ describe("ThreadComposer", () => {
     );
 
     const voiceButton = screen.getByRole("button", { name: "Voice input" });
-    expect(voiceButton).toHaveAttribute("title", "Click to dictate or hold");
+    expect(voiceButton).not.toHaveAttribute("title");
     expect(voiceButton).toHaveAttribute("aria-keyshortcuts", "Control+Shift+D");
     fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
     expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
@@ -891,10 +1090,11 @@ describe("ThreadComposer", () => {
 
   it("ignores the delayed click emitted after a long-press voice recording", async () => {
     const { getUserMedia } = mockVoiceRecorder();
+    const onSend = vi.fn();
     const onTranscribeAudio = vi.fn(async () => "held once");
     render(
       <ThreadComposer
-        onSend={vi.fn()}
+        onSend={onSend}
         onTranscribeAudio={onTranscribeAudio}
         placeholder="Type your message..."
       />,
@@ -916,8 +1116,9 @@ describe("ThreadComposer", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
+    expect(onSend).not.toHaveBeenCalled();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(onTranscribeAudio).toHaveBeenCalledTimes(1);
   });
@@ -934,11 +1135,13 @@ describe("ThreadComposer", () => {
         onTranscribeAudio={onTranscribeAudio}
         placeholder="Type your message..."
       />,
+      { wrapper: ToastProvider },
     );
 
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    fireEvent.keyDown(window, { key: "D", code: "KeyD", ctrlKey: true, shiftKey: true });
+    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
     await waitForVoiceCapture();
     fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
 
@@ -953,11 +1156,8 @@ describe("ThreadComposer", () => {
     mockVoiceRecorder();
     const onTranscribeAudio = vi.fn(async () => "should not appear");
     render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        onTranscribeAudio={onTranscribeAudio}
-        placeholder="Type your message..."
-      />,
+      <ThreadComposer onSend={vi.fn()} onTranscribeAudio={onTranscribeAudio} />,
+      { wrapper: ToastProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
@@ -1019,64 +1219,204 @@ describe("ThreadComposer", () => {
     expect(screen.getByDisplayValue("voice text")).toBeInTheDocument();
   });
 
-  it("renders and changes workspace access mode", async () => {
+  it.each(["thread", "hero"] as const)("keeps narrow %s permissions inline and usage below without losing the draft", async (variant) => {
+    let width = 390;
+    vi.stubGlobal("innerWidth", width);
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => rect({ width, height: 160 }),
+    );
+    const onSend = vi.fn();
     const onWorkspaceScopeChange = vi.fn();
-    render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        placeholder="Type your message..."
-        workspaceScope={{
-          project_path: "/tmp/project",
-          project_name: "project",
-          access_mode: "restricted",
-          restrict_to_workspace: true,
-        }}
-        workspaceControls={{ can_change_project: true, can_use_full_access: true }}
-        onWorkspaceScopeChange={onWorkspaceScopeChange}
-      />,
+    const { container } = render(
+      <ComposerUsagePopover context={{ contextTokens: 500, contextWindowTokens: 1000 }} rounds={[]}>
+        {(renderContextUsage) => <ThreadComposer
+          variant={variant}
+          compactWhenIdle
+          onSend={onSend}
+          modelLabel="codex"
+          workspaceScope={{ project_path: "/tmp/project", project_name: "project", access_mode: "full", restrict_to_workspace: false }}
+          onWorkspaceScopeChange={onWorkspaceScopeChange}
+          renderContextUsage={renderContextUsage}
+        />}
+      </ComposerUsagePopover>,
     );
+    const form = container.querySelector("form")!;
+    const input = screen.getByRole("textbox");
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const meta = container.querySelector(".thread-composer-meta")!;
+    const primary = container.querySelector(".thread-composer-footer-primary")!;
+    expect(form).toHaveAttribute("data-compact-controls", "true");
+    expect(container.querySelector(".thread-composer-surface")).not.toHaveAttribute("data-compact");
+    expect(primary).toContainElement(access);
+    expect(meta).toContainElement(screen.getByTestId("composer-context-usage"));
+    expect(within(meta as HTMLElement).getByText("Context 50%")).toBeVisible();
+    expect(container.querySelector(".thread-composer-footer-actions")).toContainElement(screen.getByLabelText("codex"));
+    fireEvent.change(input, { target: { value: "keep this draft" } });
 
-    fireEvent.pointerDown(screen.getByRole("button", { name: /Workspace access mode/ }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /Full Access/ }));
+    // A narrow desktop panel uses the same layout; resizing must not replace the textarea.
+    width = 800;
+    vi.stubGlobal("innerWidth", width);
+    fireEvent(window, new Event("resize"));
+    expect(form).not.toHaveAttribute("data-compact-controls");
+    expect(primary).toContainElement(access);
+    expect(screen.getByRole("textbox")).toBe(input);
+    expect(input).toHaveValue("keep this draft");
+    expect(container.querySelector(".thread-composer-footer-actions")).toContainElement(screen.getByLabelText("codex"));
+    expect(screen.getAllByRole("button", { name: "Workspace access mode: Full Access" })).toHaveLength(1);
 
-    expect(onWorkspaceScopeChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        project_path: "/tmp/project",
-        access_mode: "full",
-        restrict_to_workspace: false,
-      }),
-    );
+    width = 320;
+    fireEvent(window, new Event("resize"));
+    expect(form).toHaveAttribute("data-compact-controls", "true");
+    expect(input).toHaveValue("keep this draft");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("keep this draft", undefined, undefined));
+    expect(onWorkspaceScopeChange).not.toHaveBeenCalled();
   });
 
-  it("exposes full and compact workspace labels for container-driven compression", () => {
-    render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        placeholder="Type your message..."
-        variant="hero"
-        workspaceScope={{
-          project_path: "/tmp/project",
-          project_name: "project",
-          access_mode: "full",
-          restrict_to_workspace: false,
-        }}
-        workspaceControls={{ can_change_project: true, can_use_full_access: true }}
-        onWorkspaceScopeChange={vi.fn()}
-      />,
-    );
-
-    const accessButton = screen.getByRole("button", {
-      name: "Workspace access mode: Full Access",
-    });
-    const fullLabel = within(accessButton).getByText("Full Access");
-    const shortLabel = within(accessButton).getByText("Full");
-    expect(accessButton).toHaveAttribute("title", "Full Access");
-    expect(fullLabel).toHaveClass("thread-composer-access-label-full");
-    expect(shortLabel).toHaveClass("thread-composer-access-label-short");
-    expect(shortLabel).toHaveClass("hidden");
+  it.each(["thread", "hero"] as const)("places %s mobile permission opposite workspace below the composer", async (variant) => {
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      matches: query === "(max-width: 639px)" || query.includes("pointer: coarse"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockReturnValue(rect({ width: 320, height: 160 }));
+    const scope = { project_path: "/srv/workspace", project_name: "workspace", access_mode: "full" as const };
+    const onWorkspaceScopeChange = vi.fn();
+    const { container } = render(<ComposerUsagePopover context={{ contextTokens: 500, contextWindowTokens: 1000 }} rounds={[]}>
+      {(renderContextUsage) => <ThreadComposer variant={variant} onSend={vi.fn()} workspaceScope={scope}
+        workspaceDefaultScope={scope} {...workspacePickerProps(scope)} workspaceControls={{ can_change_project: true }}
+        onWorkspaceScopeChange={onWorkspaceScopeChange} renderContextUsage={renderContextUsage} />}
+    </ComposerUsagePopover>);
+    const meta = container.querySelector(".thread-composer-meta")!;
+    const workspace = screen.getByRole("button", { name: "Switch directory" });
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    expect(container.querySelector(".thread-composer-surface")!.nextElementSibling).toBe(meta);
+    expect(meta.querySelector(".thread-composer-workspace-group")).toContainElement(workspace);
+    expect(meta).toContainElement(access);
+    const usage = screen.getByTestId("composer-context-usage");
+    expect(meta).toContainElement(usage);
+    expect(usage).toHaveTextContent(/^50%$/);
+    expect(usage).toHaveAccessibleName("Context 50%. Open context usage");
+    expect(access.closest(".thread-composer-footer-primary")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(access);
+    await user.click(screen.getByRole("menuitemradio", { name: "Default Permission" }));
+    expect(onWorkspaceScopeChange).toHaveBeenCalledWith(expect.objectContaining({ access_mode: "restricted" }));
   });
 
-  it("keeps project selection as a compact composer dropdown", async () => {
+  it.each(["handle tap", "Escape"])("opens narrow context usage as a bottom sheet and restores interaction after %s", async (dismissal) => {
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockReturnValue(
+      rect({ width: 390, height: 160 }),
+    );
+    vi.stubGlobal("innerWidth", 390);
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(
+      <ComposerUsagePopover context={{ contextTokens: 10000, contextWindowTokens: 200000 }}
+        rounds={[{ inputTokens: 10000, cachedTokens: 8000 }]}>
+        {(renderContextUsage) => <ThreadComposer onSend={onSend} renderContextUsage={renderContextUsage} />}
+      </ComposerUsagePopover>,
+    );
+    const trigger = screen.getByTestId("composer-context-usage");
+    await user.click(trigger);
+    const sheet = screen.getByRole("dialog", { name: "Context usage" });
+    expect(sheet).toHaveClass("mt-auto", "h-[85%]");
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(within(sheet).getByRole("heading", { name: "Context usage" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "5");
+    expect(within(sheet).getByRole("button", { name: "Play context history" })).toBeDisabled();
+    expect(document.body).toHaveStyle({ pointerEvents: "none" });
+
+    if (dismissal === "Escape") await user.keyboard("{Escape}");
+    else await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.body).not.toHaveStyle({ pointerEvents: "none" });
+    expect(trigger).toHaveFocus();
+    await user.type(screen.getByRole("textbox"), "still works");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("still works", undefined, undefined);
+  });
+
+  it("releases the mobile modal lock when resizing and keeps the desktop sidebar open", async () => {
+    let width = 390;
+    vi.stubGlobal("innerWidth", width);
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => rect({ width, height: 160 }),
+    );
+    const user = userEvent.setup();
+    render(<ComposerUsagePopover context={{ contextTokens: 500, contextWindowTokens: 1000 }} rounds={[]}>
+      {(renderContextUsage) => <ThreadComposer onSend={vi.fn()} renderContextUsage={renderContextUsage} />}
+    </ComposerUsagePopover>);
+    await user.click(screen.getByTestId("composer-context-usage"));
+    expect(screen.getByRole("dialog")).toHaveClass("mt-auto");
+
+    width = 800;
+    vi.stubGlobal("innerWidth", width);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.body).not.toHaveStyle({ pointerEvents: "none" });
+    expect(screen.getByRole("complementary", { name: "Context usage" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "50");
+  });
+
+  it.each([
+    ["restricted", "Default Permission", "Read files, edit files, and run commands only inside the working directory."],
+    ["full", "Full Access", "Allow file access and commands outside the working directory."],
+  ] as const)("explains the current %s permission on hover", async (mode, label, description) => {
+    const user = userEvent.setup();
+    render(<ThreadComposer onSend={vi.fn()} workspaceScope={{ project_path: "/tmp/project", project_name: "project", access_mode: mode, restrict_to_workspace: mode === "restricted" }} onWorkspaceScopeChange={vi.fn()} />);
+    const access = screen.getByRole("button", { name: `Workspace access mode: ${label}` });
+    expect(access).toHaveTextContent(label);
+    expect(document.getElementById(access.getAttribute("aria-describedby")!)).toHaveTextContent(description);
+    await user.hover(access);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(description);
+  });
+
+  it("changes access only after selecting a different menu option and preserves the project", async () => {
+    const user = userEvent.setup();
+    const onWorkspaceScopeChange = vi.fn();
+    const restricted: WorkspaceScopePayload = {
+      project_path: "/tmp/project", project_name: "project",
+      access_mode: "restricted", restrict_to_workspace: true,
+    };
+    const composer = (workspaceScope: WorkspaceScopePayload, disabled = false) => (
+      <ThreadComposer onSend={vi.fn()} placeholder="Type your message..."
+        workspaceScope={workspaceScope} workspaceScopeDisabled={disabled}
+        onWorkspaceScopeChange={onWorkspaceScopeChange} />
+    );
+    const { rerender } = render(composer(restricted));
+    const access = screen.getByRole("button", { name: "Workspace access mode: Default Permission" });
+    const full = { ...restricted, access_mode: "full" as const, restrict_to_workspace: false };
+    await user.click(access);
+    expect(screen.getByRole("menuitemradio", { name: "Default Permission" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Full Access" })).toHaveAttribute("aria-checked", "false");
+    expect(onWorkspaceScopeChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("menuitemradio", { name: "Default Permission" }));
+    expect(onWorkspaceScopeChange).not.toHaveBeenCalled();
+    await user.click(access);
+    await user.click(screen.getByRole("menuitemradio", { name: "Full Access" }));
+    expect(onWorkspaceScopeChange).toHaveBeenCalledTimes(1);
+    expect(onWorkspaceScopeChange).toHaveBeenCalledWith(full);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    rerender(composer(full));
+    expect(access).toHaveAccessibleName("Workspace access mode: Full Access");
+    await user.click(access);
+    expect(screen.getByRole("menuitemradio", { name: "Full Access" })).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onWorkspaceScopeChange).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(access).toHaveFocus());
+    await user.keyboard("{Enter}{Home}{Enter}");
+    expect(onWorkspaceScopeChange).toHaveBeenLastCalledWith(restricted);
+    rerender(composer(full, true));
+    expect(access).toBeDisabled();
+    await user.click(access);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onWorkspaceScopeChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens project selection in a searchable dialog", async () => {
     const user = userEvent.setup();
     const onWorkspaceScopeChange = vi.fn();
     const defaultScope = {
@@ -1096,27 +1436,26 @@ describe("ThreadComposer", () => {
           restrict_to_workspace: false,
         }}
         workspaceDefaultScope={defaultScope}
-        workspaceControls={{ can_change_project: true, can_use_full_access: true }}
+        {...workspacePickerProps(defaultScope)}
+        workspaceControls={{ can_change_project: true, can_browse_directories: true, can_resolve_project: true }}
         onWorkspaceScopeChange={onWorkspaceScopeChange}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Choose project" }));
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
 
-    expect(await screen.findByRole("button", { name: /Default workspace/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "/Users/test/.nanobot/workspace" })).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-    const input = screen.getByLabelText("Paste path");
+    await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
+    const input = screen.getByRole("combobox");
     fireEvent.change(input, { target: { value: "relative/project" } });
-    fireEvent.click(screen.getByRole("button", { name: "Use Path" }));
-
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Enter an absolute folder path on this machine.",
-    );
+    expect(screen.queryByRole("option", { name: "relative/project" })).not.toBeInTheDocument();
     expect(onWorkspaceScopeChange).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: "/Users/test/project-alpha" } });
-    fireEvent.click(screen.getByRole("button", { name: "Use Path" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
 
     expect(onWorkspaceScopeChange).toHaveBeenCalledWith(expect.objectContaining({
       project_path: "/Users/test/project-alpha",
@@ -1125,13 +1464,15 @@ describe("ThreadComposer", () => {
       restrict_to_workspace: false,
     }));
 
-    await user.click(screen.getByRole("button", { name: "Choose project" }));
-    const reopenedInput = await screen.findByLabelText("Paste path");
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
+    const reopenedInput = await screen.findByRole("combobox");
     fireEvent.change(reopenedInput, { target: { value: "~/Pictures/Photos" } });
-    fireEvent.click(screen.getByRole("button", { name: "Use Path" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
 
     expect(onWorkspaceScopeChange).toHaveBeenLastCalledWith(expect.objectContaining({
-      project_path: "~/Pictures/Photos",
+      project_path: "/Users/test/Pictures/Photos",
       project_name: "Photos",
       access_mode: "full",
       restrict_to_workspace: false,
@@ -1140,10 +1481,12 @@ describe("ThreadComposer", () => {
 
   it.each([
     ["Windows", "D:\\Users\\test\\.nanobot\\workspace", "D:\\path\\to\\project"],
+    ["Windows UNC", "\\\\server\\share\\workspace", "\\\\server\\share\\project"],
     ["macOS", "/Users/test/.nanobot/workspace", "/Users/name/project"],
     ["Linux", "/home/test/.nanobot/workspace", "/home/name/project"],
-  ])("uses a %s path example for the project picker", async (_, projectPath, placeholder) => {
+  ])("accepts a %s project path", async (_, projectPath, selectedPath) => {
     const user = userEvent.setup();
+    const onWorkspaceScopeChange = vi.fn();
     const defaultScope = {
       project_path: projectPath,
       project_name: "workspace",
@@ -1158,80 +1501,120 @@ describe("ThreadComposer", () => {
         variant="hero"
         workspaceScope={defaultScope}
         workspaceDefaultScope={defaultScope}
-        workspaceControls={{ can_change_project: true, can_use_full_access: true }}
-        onWorkspaceScopeChange={vi.fn()}
+        {...workspacePickerProps(defaultScope)}
+        workspaceControls={{ can_change_project: true }}
+        onWorkspaceScopeChange={onWorkspaceScopeChange}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Choose project" }));
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
 
-    expect(await screen.findByLabelText("Paste path")).toHaveAttribute("placeholder", placeholder);
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: selectedPath } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    await waitFor(() => expect(onWorkspaceScopeChange).toHaveBeenCalledWith(expect.objectContaining({ project_path: selectedPath })));
   });
 
-  it("slides project controls closed without offering a compact replacement", () => {
+  it("locks project selection independently of the editable permission menu", async () => {
+    const user = userEvent.setup();
+    const onWorkspaceScopeChange = vi.fn();
     const defaultScope = {
       project_path: "/Users/test/.nanobot/workspace",
       project_name: "workspace",
       access_mode: "full" as const,
       restrict_to_workspace: false,
     };
-    const composer = (workspaceControlsHidden: boolean) => (
+    const composer = (workspaceControlsHidden: boolean, variant: "hero" | "thread" = "hero", workspaceProjectLocked = false) => (
       <ThreadComposer
         onSend={vi.fn()}
         placeholder="Ask anything..."
-        variant="hero"
+        variant={variant}
         workspaceControlsHidden={workspaceControlsHidden}
+        workspaceProjectLocked={workspaceProjectLocked}
         workspaceScope={defaultScope}
         workspaceDefaultScope={defaultScope}
-        workspaceControls={{ can_change_project: true, can_use_full_access: true }}
-        onWorkspaceScopeChange={vi.fn()}
+        {...workspacePickerProps(defaultScope)}
+        workspaceControls={{ can_change_project: true }}
+        onWorkspaceScopeChange={onWorkspaceScopeChange}
       />
     );
     const { container, rerender } = render(composer(false));
-    const drawer = container.querySelector("[data-composer-workspace-drawer]");
-
-    expect(drawer).toHaveAttribute("data-state", "open");
-    expect(drawer).not.toHaveAttribute("aria-hidden");
-    expect(container.querySelector("[data-composer-workspace-compact]")).not.toBeInTheDocument();
-
+    const trigger = screen.getByRole("button", { name: "Switch directory" });
+    expect(trigger).toHaveTextContent("workspace");
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const footer = container.querySelector(".thread-composer-footer-primary")!;
+    expect(Array.from(footer.querySelectorAll("button"))).toEqual([
+      screen.getByRole("button", { name: "Attach files" }), access,
+    ]);
+    const meta = container.querySelector(".thread-composer-meta")!;
+    expect(meta).toContainElement(trigger);
+    expect(container.querySelector(".thread-composer-surface")!.nextElementSibling).toBe(meta);
     rerender(composer(true));
-
-    expect(container.querySelector("[data-composer-workspace-drawer]")).toBe(drawer);
-    expect(drawer).toHaveAttribute("data-state", "closed");
-    expect(drawer).toHaveAttribute("aria-hidden", "true");
-    expect(within(drawer as HTMLElement).getByRole("button", {
-      hidden: true,
-      name: "Choose project",
-    })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Choose project" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", {
-      name: "Workspace access mode: Full Access",
-    })).not.toBeInTheDocument();
-
+    expect(screen.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Workspace access mode: Full Access" })).not.toBeInTheDocument();
     rerender(composer(false));
-
-    expect(container.querySelector("[data-composer-workspace-drawer]")).toBe(drawer);
-    expect(drawer).toHaveAttribute("data-state", "open");
-    expect(within(drawer as HTMLElement).getByRole("button", {
-      name: "Choose project",
-    })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Switch directory" })).toBeEnabled();
+    rerender(composer(false, "thread"));
+    expect(screen.getByRole("button", { name: "Switch directory" })).toBeEnabled();
+    rerender(composer(false, "thread", true));
+    expect(screen.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
+    const accessAfterLock = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    await user.click(accessAfterLock);
+    await user.click(screen.getByRole("menuitemradio", { name: "Default Permission" }));
+    expect(onWorkspaceScopeChange).toHaveBeenCalledWith({
+      ...defaultScope, access_mode: "restricted", restrict_to_workspace: true,
+    });
+    rerender(composer(true, "thread", true));
+    expect(screen.queryByText("workspace")).not.toBeInTheDocument();
   });
 
-  it("uses the native folder picker for project selection on native host", async () => {
+  it("keeps the inline permission menu and directory picker mounted across composer widths", () => {
+    let width = 390;
+    vi.stubGlobal("innerWidth", width);
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockImplementation(() => rect({ width, height: 160 }));
+    const defaultScope = { project_path: "/srv/workspace", project_name: "workspace", access_mode: "full" as const };
+    const { container } = render(<ThreadComposer variant="hero" onSend={vi.fn()} workspaceScope={defaultScope}
+      workspaceDefaultScope={defaultScope}
+        {...workspacePickerProps(defaultScope)} workspaceControls={{ can_change_project: true }} onWorkspaceScopeChange={vi.fn()} />);
+    const input = screen.getByRole("textbox");
+    const row = container.querySelector(".thread-composer-meta")!;
+    const trigger = screen.getByRole("button", { name: "Switch directory" });
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    expect(row.querySelector(".thread-composer-workspace-group")).toContainElement(trigger);
+    expect(container.querySelector(".thread-composer-footer-primary")).toContainElement(access);
+    width = 800;
+    vi.stubGlobal("innerWidth", width);
+    fireEvent(window, new Event("resize"));
+    expect(container.querySelector(".thread-composer-meta")).toBe(row);
+    expect(screen.getByRole("button", { name: "Switch directory" })).toBe(trigger);
+    expect(screen.getByRole("button", { name: "Workspace access mode: Full Access" })).toBe(access);
+    expect(screen.getByRole("textbox")).toBe(input);
+  });
+
+  it("browses and selects the connected host's project in one dialog on a native client", async () => {
+    const user = userEvent.setup();
     const onWorkspaceScopeChange = vi.fn();
-    const pickFolder = vi.fn().mockResolvedValue("/Users/test/native-project");
     const defaultScope = {
       project_path: "/Users/test/.nanobot/workspace",
       project_name: "workspace",
       access_mode: "full" as const,
       restrict_to_workspace: false,
     };
+    const project = { path: `${defaultScope.project_path}/project`, name: "project" };
+    const onBrowseWorkspaceDirectories = vi.fn((rawPath: string) => {
+      const path = rawPath.replace(/\/$/, "");
+      return Promise.resolve({
+        path, parent: path === defaultScope.project_path ? "/Users/test/.nanobot" : defaultScope.project_path,
+        entries: path === defaultScope.project_path ? [project] : [],
+        truncated: false, host: "dev-mac", platform: "Darwin",
+      });
+    });
+    const onResolveWorkspaceProject = vi.fn().mockResolvedValue(project);
     Object.defineProperty(window, "nanobotHost", {
       configurable: true,
       value: {
         getRuntimeInfo: vi.fn(),
         restartEngine: vi.fn(),
-        pickFolder,
         openLogs: vi.fn(),
         exportDiagnostics: vi.fn(),
       },
@@ -1244,71 +1627,43 @@ describe("ThreadComposer", () => {
         variant="hero"
         workspaceScope={defaultScope}
         workspaceDefaultScope={defaultScope}
-        workspaceControls={{ can_change_project: true, can_use_full_access: true }}
-        onWorkspaceScopeChange={onWorkspaceScopeChange}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
-
-    await waitFor(() => expect(pickFolder).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: /Default workspace/ })).not.toBeInTheDocument();
-    expect(onWorkspaceScopeChange).toHaveBeenCalledWith(expect.objectContaining({
-      project_path: "/Users/test/native-project",
-      project_name: "native-project",
-      access_mode: "full",
-      restrict_to_workspace: false,
-    }));
-  });
-
-  it("uses the gateway folder picker for a locally hosted WebUI", async () => {
-    const onWorkspaceScopeChange = vi.fn();
-    const pickFolder = vi.fn().mockResolvedValue("/Users/test/gateway-project");
-    const defaultScope = {
-      project_path: "/Users/test/.nanobot/workspace",
-      project_name: "workspace",
-      access_mode: "full" as const,
-      restrict_to_workspace: false,
-    };
-
-    render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        placeholder="Ask anything..."
-        variant="hero"
-        workspaceScope={defaultScope}
-        workspaceDefaultScope={defaultScope}
+        {...workspacePickerProps(defaultScope)}
         workspaceControls={{
           can_change_project: true,
-          can_use_full_access: true,
-          can_pick_folder: true,
+          can_browse_directories: true,
+          can_resolve_project: true,
         }}
-        onPickWorkspaceFolder={pickFolder}
+        onBrowseWorkspaceDirectories={onBrowseWorkspaceDirectories}
+        onResolveWorkspaceProject={onResolveWorkspaceProject}
         onWorkspaceScopeChange={onWorkspaceScopeChange}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
-
-    await waitFor(() => expect(pickFolder).toHaveBeenCalled());
-    expect(screen.queryByLabelText("Paste path")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    expect(screen.getByRole("dialog", { name: "Choose directory" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: project.path }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
+    expect(onWorkspaceScopeChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Choose directory" })).not.toBeInTheDocument());
+    expect(onResolveWorkspaceProject).toHaveBeenCalledWith(project.path);
     expect(onWorkspaceScopeChange).toHaveBeenCalledWith(expect.objectContaining({
-      project_path: "/Users/test/gateway-project",
-      project_name: "gateway-project",
+      project_path: project.path,
+      project_name: project.name,
       access_mode: "full",
       restrict_to_workspace: false,
     }));
   });
 
-  it("uses the web path menu when no native host picker is available", async () => {
+  it("preserves Full Access when selecting an entered host path", async () => {
     const user = userEvent.setup();
+    const onWorkspaceScopeChange = vi.fn();
     const defaultScope = {
-      project_path: "/Users/test/.nanobot/workspace",
+      project_path: "/srv/nanobot/workspace",
       project_name: "workspace",
       access_mode: "full" as const,
       restrict_to_workspace: false,
     };
-
     render(
       <ThreadComposer
         onSend={vi.fn()}
@@ -1316,77 +1671,31 @@ describe("ThreadComposer", () => {
         variant="hero"
         workspaceScope={defaultScope}
         workspaceDefaultScope={defaultScope}
-        workspaceControls={{ can_change_project: true, can_use_full_access: true }}
-        onWorkspaceScopeChange={vi.fn()}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Choose project" }));
-
-    expect(await screen.findByRole("button", { name: /Default workspace/ })).toBeInTheDocument();
-    expect(screen.getByLabelText("Paste path")).toBeInTheDocument();
-  });
-
-  it("closes the sustained goal through its existing drawer", () => {
-    const { container, rerender } = render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        placeholder="Type your message..."
-        goalState={{
-          active: true,
-          objective: "Ship the release",
-          ui_summary: "Preparing release",
+        {...workspacePickerProps(defaultScope)}
+        workspaceControls={{
+          can_change_project: true,
         }}
+        onWorkspaceScopeChange={onWorkspaceScopeChange}
       />,
     );
 
-    const drawer = container.querySelector("[data-composer-status-drawer]");
-    expect(drawer).not.toBeNull();
-    expect(drawer).toHaveAttribute("data-state", "open");
-    expect(drawer).not.toHaveAttribute("aria-hidden");
-    const status = screen.getByRole("status");
-    expect(status).toHaveClass("composer-status-drawer-content");
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
 
-    rerender(
-      <ThreadComposer
-        onSend={vi.fn()}
-        placeholder="Type your message..."
-        goalState={{ active: false }}
-      />,
-    );
+    expect(await screen.findByRole("combobox")).toBeInTheDocument();
 
-    expect(container.querySelector("[data-composer-status-drawer]")).toBe(drawer);
-    expect(drawer).toHaveAttribute("data-state", "closed");
-    expect(drawer).toHaveAttribute("aria-hidden", "true");
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(drawer?.querySelector('[role="status"]')).toBe(status);
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "/srv/nas-project" },
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
 
-    fireEvent.transitionEnd(drawer as Element, { propertyName: "grid-template-rows" });
-    expect(container.querySelector("[data-composer-status-drawer]")).toBeNull();
+    expect(onWorkspaceScopeChange).toHaveBeenCalledWith(expect.objectContaining({
+      project_path: "/srv/nas-project",
+      access_mode: "full",
+      restrict_to_workspace: false,
+    }));
   });
 
-  it("opens an upward anchored goal panel with markdown content when expand is clicked", async () => {
-    const longObjective =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz0123456789GoalTail";
-    render(
-      <ThreadComposer
-        onSend={vi.fn()}
-        placeholder="Type your message..."
-        goalState={{
-          active: true,
-          objective: longObjective,
-          ui_summary: "Short summary for strip",
-        }}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Show full goal" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Goal" });
-    expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("Short summary for strip");
-    expect(dialog).toHaveTextContent(longObjective);
-  });
 
   it("opens a slash command palette and inserts the selected command", () => {
     const onSend = vi.fn();
@@ -1405,13 +1714,15 @@ describe("ThreadComposer", () => {
     expect(palette).toBeInTheDocument();
     expect(palette).toHaveStyle({ maxHeight: "288px" });
     expect(screen.queryByRole("option", { name: /\/stop/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /\/history/i })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: /\/inspect/i })).toHaveAttribute(
       "aria-selected",
       "true",
     );
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(input).toHaveValue("/history ");
+    expect(input).toHaveValue("/inspect ");
+    expect(screen.getByTestId("composer-slash-command")).toHaveTextContent("/inspect");
+    expect(input.previousElementSibling?.textContent).toBe("/inspect ");
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
   });
@@ -1484,7 +1795,7 @@ describe("ThreadComposer", () => {
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "/" } });
 
-    expect(screen.getByRole("option", { name: /Stop current task/i })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: /Stop task/i })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -1496,7 +1807,7 @@ describe("ThreadComposer", () => {
   });
 
   it("orders recent slash commands first for the blank slash menu", () => {
-    window.localStorage.setItem("nanobot.webui.slashCommandRecents", JSON.stringify(["/history"]));
+    window.localStorage.setItem("nanobot.webui.slashCommandRecents", JSON.stringify(["/inspect"]));
     render(
       <ThreadComposer
         onSend={vi.fn()}
@@ -1509,7 +1820,7 @@ describe("ThreadComposer", () => {
       target: { value: "/" },
     });
 
-    expect(screen.getByRole("option", { name: /\/history/i })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: /\/inspect/i })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -1582,9 +1893,8 @@ describe("ThreadComposer", () => {
     );
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(input).toHaveValue("@blender ");
-    expect(screen.getByTestId("composer-cli-mention-blender")).toHaveTextContent("@blender");
-    expect(screen.queryByTestId("composer-cli-app-tray")).not.toBeInTheDocument();
+    expect(input).toHaveValue("@Blender ");
+    expect(screen.getByTestId("composer-cli-mention-blender")).toHaveTextContent("@Blender");
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox", { name: "Mentions" })).not.toBeInTheDocument();
 
@@ -1664,8 +1974,8 @@ describe("ThreadComposer", () => {
 
     fireEvent.keyDown(input, { key: "Tab" });
 
-    expect(input).toHaveValue("use @blender ");
-    expect(screen.getByTestId("composer-cli-mention-blender")).toHaveTextContent("@blender");
+    expect(input).toHaveValue("use @Blender ");
+    expect(screen.getByTestId("composer-cli-mention-blender")).toHaveTextContent("@Blender");
   });
 
   it("shows configured MCP presets in the mention palette and submits metadata", () => {
@@ -1689,9 +1999,9 @@ describe("ThreadComposer", () => {
 
     fireEvent.keyDown(input, { key: "Tab" });
 
-    expect(input).toHaveValue("use @browserbase ");
+    expect(input).toHaveValue("use @\u00a0Browserbase ");
     const mention = screen.getByTestId("composer-mcp-mention-browserbase");
-    expect(mention).toHaveTextContent("@browserbase");
+    expect(mention.textContent).toBe("@\u00a0Browserbase");
     expect(mention).toHaveClass("font-normal");
     expect(mention).not.toHaveClass("font-[550]");
 
@@ -1711,7 +2021,147 @@ describe("ThreadComposer", () => {
     });
   });
 
-  it("attaches persisted sessions only through the shared mention palette", () => {
+  it.each(["typed", "pasted"])("attaches %s session handles without selecting a candidate", async (entry) => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const targets = [session("pricing", "Pricing", "", "bime"), session("notes", "Notes", "", "bari")];
+    render(<ThreadComposer onSend={onSend} sessions={targets} />);
+    const input = screen.getByLabelText("Message input");
+    const text = "参考 @bime @bime @BARI";
+
+    if (entry === "typed") await user.type(input, text);
+    else {
+      await user.click(input);
+      await user.paste(text);
+    }
+
+    expect(screen.getAllByTestId("composer-session-mention-bime")).toHaveLength(2);
+    expect(screen.getByTestId("composer-session-mention-bari")).toHaveTextContent("@BARI");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(text, undefined, {
+      sessionMentions: targets.map((target) => ({
+        id: target.handle?.id,
+        name: target.handle?.name,
+        session_key: target.key,
+        title: target.title,
+      })),
+    });
+  });
+
+  it.each(["typed", "pasted"])("recognizes %s session handles separated by punctuation without spaces", async (entry) => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const targets = [session("pricing", "Pricing", "", "bime"), session("notes", "Notes", "", "luma")];
+    render(<ThreadComposer onSend={onSend} sessions={targets} />);
+    const input = screen.getByLabelText("Message input");
+    const text = "@bime、@luma，@luma";
+
+    if (entry === "typed") await user.type(input, text);
+    else {
+      await user.click(input);
+      await user.paste(text);
+    }
+
+    expect(screen.getByTestId("composer-session-mention-bime")).toHaveTextContent("@bime");
+    expect(screen.getAllByTestId("composer-session-mention-luma")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(text, undefined, {
+      sessionMentions: targets.map((target) => ({
+        id: target.handle?.id, name: target.handle?.name, session_key: target.key, title: target.title,
+      })),
+    });
+  });
+
+  it.each(["、", ",", "："])("completes a session handle after %s without inserting a leading space", (separator) => {
+    const onSend = vi.fn();
+    const targets = [session("pricing", "Pricing", "", "bime"), session("notes", "Notes", "", "luma")];
+    render(<ThreadComposer onSend={onSend} sessions={targets} />);
+    const input = screen.getByLabelText("Message input");
+    const text = `@bime${separator}@lu`;
+    fireEvent.change(input, { target: { value: text, selectionStart: text.length } });
+
+    expect(screen.getByRole("option", { name: /@luma/i })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input).toHaveValue(`@bime${separator}@luma `);
+    expect(screen.getByTestId("composer-session-mention-luma")).toHaveTextContent("@luma");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(`@bime${separator}@luma`, undefined, {
+      sessionMentions: targets.map((target) => ({
+        id: target.handle?.id, name: target.handle?.name, session_key: target.key, title: target.title,
+      })),
+    });
+  });
+
+  it("previews and drops a session after punctuation without changing the surrounding text", () => {
+    const onSend = vi.fn();
+    const targets = [session("pricing", "Pricing", "", "bime"), session("notes", "Notes", "", "luma")];
+    render(<ThreadComposer onSend={onSend} sessions={targets} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@bime、", selectionStart: 6 } });
+    const dataTransfer = { types: [SESSION_DRAG_TYPE], files: [], getData: () => targets[1].key };
+
+    fireEvent.dragOver(input, { dataTransfer });
+    expect(screen.getByTestId("composer-session-drag-preview")).toHaveTextContent("@luma");
+    expect(input).toHaveValue("@bime、");
+    fireEvent.drop(input, { dataTransfer });
+    expect(input).toHaveValue("@bime、@luma ");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("@bime、@luma", undefined, {
+      sessionMentions: targets.map((target) => ({
+        id: target.handle?.id, name: target.handle?.name, session_key: target.key, title: target.title,
+      })),
+    });
+  });
+
+  it("leaves unknown handles, partial names, titles and embedded email or path handles as plain text", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} sessions={[session("pricing", "Pricing", "", "bime")]} />);
+    const text = "@missing @bi @bimex @Pricing mail@bime word@bime /tmp/@bime";
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: text, selectionStart: text.length } });
+
+    expect(screen.queryByTestId("composer-session-mention-bime")).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox", { name: "Mentions" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(text, undefined, undefined);
+  });
+
+  it("updates session references when a typed handle is changed or removed", () => {
+    const onSend = vi.fn();
+    const target = session("notes", "Notes", "", "bari");
+    render(<ThreadComposer onSend={onSend} sessions={[session("pricing", "Pricing", "", "bime"), target]} />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "@bime @bari" } });
+    expect(screen.getByTestId("composer-session-mention-bime")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "@bim @bari" } });
+
+    expect(screen.queryByTestId("composer-session-mention-bime")).not.toBeInTheDocument();
+    expect(screen.getByTestId("composer-session-mention-bari")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("@bim @bari", undefined, {
+      sessionMentions: [{ id: target.handle?.id, name: "bari", session_key: target.key, title: "Notes" }],
+    });
+  });
+
+  it("gives typed session handles the same priority over App and MCP names as the palette", () => {
+    const onSend = vi.fn();
+    const targets = [session("image-notes", "Image notes", "", "gimp"), session("browser-notes", "Browser notes", "", "bari")];
+    render(<ThreadComposer onSend={onSend} sessions={targets} cliApps={CLI_APPS}
+      mcpPresets={[{ ...MCP_PRESETS[0], name: "bari" }]} />);
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "@gimp @bari" } });
+
+    expect(screen.getByTestId("composer-session-mention-gimp")).toBeInTheDocument();
+    expect(screen.getByTestId("composer-session-mention-bari")).toBeInTheDocument();
+    expect(screen.queryByTestId("composer-cli-mention-gimp")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("composer-mcp-mention-bari")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("@gimp @bari", undefined, {
+      sessionMentions: targets.map((target) => ({
+        id: target.handle?.id, name: target.handle?.name, session_key: target.key, title: target.title,
+      })),
+    });
+  });
+
+  it("attaches persisted sessions through the shared mention palette", () => {
     const onSend = vi.fn();
     render(
       <ThreadComposer
@@ -1722,13 +2172,6 @@ describe("ThreadComposer", () => {
     );
 
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, {
-      target: { value: "普通文字 @收费设计", selectionStart: 10 },
-    });
-    expect(screen.queryByTestId("composer-session-mention-收费设计")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(onSend).toHaveBeenLastCalledWith("普通文字 @收费设计", undefined, undefined);
-
     fireEvent.change(input, {
       target: { value: "参考 @收费", selectionStart: 6 },
     });
@@ -1832,40 +2275,59 @@ describe("ThreadComposer", () => {
     expect(screen.queryByTestId("composer-session-drag-preview")).not.toBeInTheDocument();
   });
 
-  it("releases the eight-session limit when a mention is removed", () => {
+  it.each([" ", "、"])("rejects more than eight typed session references separated by %j without silently dropping them", (separator) => {
     const onSend = vi.fn();
-    render(
-      <ThreadComposer
-        onSend={onSend}
-        placeholder="Type your message..."
-        sessions={Array.from(
-          { length: 9 },
-          (_, index) => session(`topic-${index}`, `Topic${index}`),
-        )}
-      />,
-    );
+    const targets = Array.from({ length: 9 }, (_, index) => session(`topic-${index}`, `Topic${index}`));
+    render(<ThreadComposer onSend={onSend} sessions={targets} />, { wrapper: ToastProvider });
+    const input = screen.getByLabelText("Message input");
+    const handles = targets.map((target) => `@${target.handle?.name}`);
+    fireEvent.change(input, { target: { value: handles.join(separator) } });
 
-    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
-    for (let index = 0; index < 8; index += 1) {
-      const value = `${input.value}${input.value ? " " : ""}@Topic${index}`;
-      fireEvent.change(input, { target: { value, selectionStart: value.length } });
-      fireEvent.keyDown(input, { key: "Tab" });
+    for (const target of targets) {
+      expect(screen.getByTestId(`composer-session-mention-${target.handle?.name}`)).toBeInTheDocument();
     }
-    const replacement = `${input.value.replace("@Topic0 ", "")} @Topic8`;
-    fireEvent.change(input, {
-      target: { value: replacement, selectionStart: replacement.length },
-    });
-    fireEvent.keyDown(input, { key: "Tab" });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("A message can mention up to 8 chats");
 
-    const options = onSend.mock.calls[0]?.[2];
-    expect(options.sessionMentions).toHaveLength(8);
-    expect(options.sessionMentions.map((mention: { session_key: string }) => (
-      mention.session_key
-    ))).toEqual(expect.arrayContaining(["websocket:topic-8"]));
+    fireEvent.change(input, { target: { value: handles.slice(1).join(separator) } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend.mock.calls[0]?.[2].sessionMentions.map((mention: { session_key: string }) => mention.session_key))
+      .toEqual(targets.slice(1).map((target) => target.key));
   });
 
-  it("keeps a selected session stable across refreshes and queued guidance", () => {
+  it.each(["palette", "drop"])("releases the eight-session limit for %s insertion when a mention is removed", (entry) => {
+    const onSend = vi.fn();
+    const targets = Array.from({ length: 9 }, (_, index) => session(`topic-${index}`, `Topic${index}`, "", `ref${index}x`));
+    render(<ThreadComposer onSend={onSend} sessions={targets} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    const text = `${targets.slice(0, 8).map((target) => `@${target.handle?.name}`).join(" ")} @ref8`;
+    fireEvent.change(input, { target: { value: text, selectionStart: text.length } });
+    expect(screen.queryByRole("option", { name: /@ref8x/i })).not.toBeInTheDocument();
+    const dataTransfer = { types: [SESSION_DRAG_TYPE], files: [], getData: () => targets[8].key };
+    if (entry === "drop") {
+      fireEvent.dragOver(input, { dataTransfer });
+      expect(screen.queryByTestId("composer-session-drag-preview")).not.toBeInTheDocument();
+      fireEvent.drop(input, { dataTransfer });
+      expect(input).toHaveValue(text);
+    }
+
+    const replacement = input.value.replace("@ref0x ", "");
+    fireEvent.change(input, { target: { value: replacement, selectionStart: replacement.length } });
+    expect(screen.getByRole("option", { name: /@ref8x/i })).toBeInTheDocument();
+    if (entry === "palette") fireEvent.keyDown(input, { key: "Tab" });
+    else {
+      input.setSelectionRange(replacement.lastIndexOf("@"), replacement.length);
+      fireEvent.dragOver(input, { dataTransfer });
+      expect(screen.getByTestId("composer-session-drag-preview")).toHaveTextContent("@ref8x");
+      fireEvent.drop(input, { dataTransfer });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend.mock.calls[0]?.[2].sessionMentions.map((mention: { session_key: string }) => mention.session_key))
+      .toEqual(targets.slice(1).map((target) => target.key));
+  });
+
+  it.each(["typed", "selected"])("keeps a %s session stable across refreshes and queued guidance", (entry) => {
     const onSend = vi.fn();
     const target = session("z-target", "Plan", "Original plan");
     const { rerender } = render(
@@ -1879,25 +2341,27 @@ describe("ThreadComposer", () => {
     );
 
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
-    fireEvent.keyDown(input, { key: "Tab" });
+    if (entry === "typed") fireEvent.change(input, { target: { value: "@Plan " } });
+    else {
+      fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
+      fireEvent.keyDown(input, { key: "Tab" });
+    }
 
+    // The referenced chat was deleted and its handle reused by a new chat.
+    const replacement = session("a-new", "New plan", "", "Plan");
     rerender(
       <ThreadComposer
         onSend={onSend}
         onStop={vi.fn()}
         isStreaming
         placeholder="Type your message..."
-        sessions={[
-          { ...target, title: "Renamed plan" },
-          session("a-new", "Plan", target.preview),
-        ]}
+        sessions={[replacement]}
       />,
     );
 
     expect(screen.getByTestId("composer-session-mention-Plan")).toHaveTextContent("@Plan");
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.click(screen.getByRole("button", { name: "Guide" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
 
     expect(onSend).toHaveBeenCalledWith("@Plan", undefined, {
       sessionMentions: [{
@@ -1908,6 +2372,145 @@ describe("ThreadComposer", () => {
       }],
       continueActiveTurn: true,
     });
+  });
+
+  it.each(["palette", "drop"])("prevents %s insertion from retargeting a draft when a handle is reused", (entry) => {
+    const onSend = vi.fn();
+    const original = session("original", "Original plan", "", "bime");
+    const replacement = session("replacement", "New plan", "", "bime");
+    const composer = (target: ChatSummary) => <ThreadComposer onSend={onSend} sessions={[target]} />;
+    const { rerender } = render(composer(original));
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@bime " } });
+    rerender(composer(replacement));
+    const dataTransfer = { types: [SESSION_DRAG_TYPE], files: [], getData: () => replacement.key };
+
+    if (entry === "palette") {
+      fireEvent.change(input, { target: { value: "@bime @bi", selectionStart: 9 } });
+      expect(screen.queryByRole("option", { name: /@bime/i })).not.toBeInTheDocument();
+    } else {
+      fireEvent.dragOver(input, { dataTransfer });
+      expect(screen.queryByTestId("composer-session-drag-preview")).not.toBeInTheDocument();
+      fireEvent.drop(input, { dataTransfer });
+      expect(input).toHaveValue("@bime ");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend.mock.calls[0]?.[2].sessionMentions).toEqual([{
+      id: original.handle?.id, name: "bime", session_key: original.key, title: original.title,
+    }]);
+
+    if (entry === "palette") {
+      fireEvent.change(input, { target: { value: "@bi", selectionStart: 3 } });
+      expect(screen.getByRole("option", { name: /@bime/i })).toBeInTheDocument();
+      fireEvent.keyDown(input, { key: "Tab" });
+    } else {
+      fireEvent.dragOver(input, { dataTransfer });
+      expect(screen.getByTestId("composer-session-drag-preview")).toHaveTextContent("@bime");
+      fireEvent.drop(input, { dataTransfer });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend.mock.calls[1]?.[2].sessionMentions).toEqual([{
+      id: replacement.handle?.id, name: "bime", session_key: replacement.key, title: replacement.title,
+    }]);
+  });
+
+  it("highlights slash commands alongside skills without changing native edits or sending", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} slashCommands={COMMANDS} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    const text = "/inspect $workflow 中文 English";
+    fireEvent.change(input, { target: { value: text, selectionStart: text.length } });
+
+    const command = screen.getByTestId("composer-slash-command");
+    const skill = screen.getByTestId("composer-skill-reference-workflow");
+    expect(command).toHaveTextContent("/inspect");
+    expect(command.className).toBe(skill.className);
+    expect(command.getAttribute("style")).toBe(skill.getAttribute("style"));
+    expect(input.previousElementSibling).toHaveAttribute("aria-hidden", "true");
+    expect(input.previousElementSibling?.textContent).toBe(text);
+
+    input.setSelectionRange(1, 4);
+    const setData = vi.fn();
+    fireEvent.copy(input, { clipboardData: { setData } });
+    expect(setData).toHaveBeenCalledWith("text/plain", "ins");
+    fireEvent.cut(input, { clipboardData: { setData } });
+    expect(input).toHaveValue("/pect $workflow 中文 English");
+    expect(screen.queryByTestId("composer-slash-command")).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    expect(input).toHaveValue(text);
+    expect(input.selectionStart).toBe(1);
+    expect(input.selectionEnd).toBe(4);
+    expect(screen.getByTestId("composer-slash-command")).toHaveTextContent("/inspect");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(text, undefined, { sideChannel: true });
+  });
+
+  it("highlights literal skill references while preserving partial edits, clipboard text and sending", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    const text = "like $workflow 与 $skill-creator，$";
+    fireEvent.change(input, { target: { value: text, selectionStart: text.length } });
+
+    expect(screen.getByTestId("composer-skill-reference-workflow")).toHaveTextContent(/^\$workflow$/);
+    expect(screen.getByTestId("composer-skill-reference-skill-creator")).toHaveTextContent(/^\$skill-creator$/);
+    expect(input).toHaveValue(text);
+    expect(input.previousElementSibling).toHaveAttribute("aria-hidden", "true");
+    expect(input.previousElementSibling?.textContent).toBe(text);
+
+    const start = text.indexOf("workflow") + 1;
+    const end = start + 4;
+    input.setSelectionRange(start, end);
+    const setData = vi.fn();
+    fireEvent.copy(input, { clipboardData: { setData } });
+    expect(setData).toHaveBeenCalledWith("text/plain", text.slice(start, end));
+    fireEvent.cut(input, { clipboardData: { setData } });
+    expect(input).toHaveValue(text.slice(0, start) + text.slice(end));
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    expect(input).toHaveValue(text);
+    expect(input.selectionStart).toBe(start);
+    expect(input.selectionEnd).toBe(end);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(text, undefined, undefined);
+  });
+
+  it("highlights only the leading bang with the skill-reference color and preserves literal command text", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "$workflow " } });
+    const referenceColor = screen.getByTestId("composer-skill-reference-workflow").style.color;
+    const command = '  !echo "hello! $workflow @typography"\nWrite-Output done';
+    fireEvent.change(input, { target: { value: command } });
+    const bang = screen.getByTestId("composer-shell-prefix");
+    expect(bang).toHaveTextContent(/^!$/);
+    expect(bang.style.color).toBe(referenceColor);
+    expect(input.previousElementSibling).toHaveAttribute("aria-hidden", "true");
+    expect(input.previousElementSibling?.textContent).toBe(command);
+    expect(input).toHaveValue(command);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith(command.trim(), undefined, { sideChannel: true, userShell: true });
+  });
+
+  it.each(["", "/inspect "])("mirrors inline references during composition without submitting the IME confirmation: %s", (prefix) => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} slashCommands={COMMANDS} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: `${prefix}$workflow ` } });
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: `${prefix}$workflow zhong` } });
+    if (prefix) expect(screen.getByTestId("composer-slash-command")).toHaveTextContent("/inspect");
+    expect(screen.getByTestId("composer-skill-reference-workflow")).toHaveTextContent(/^\$workflow$/);
+    expect(input.previousElementSibling?.textContent).toBe(input.value);
+    expect(input.previousElementSibling).toHaveClass("z-20");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: `${prefix}$workflow 中` } });
+    fireEvent.compositionEnd(input, { data: "中" });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(`${prefix}$workflow 中`, undefined, prefix ? { sideChannel: true } : undefined);
   });
 
   it("opens skills only from a $ reference and prioritizes the skill name", () => {
@@ -1945,15 +2548,15 @@ describe("ThreadComposer", () => {
 
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "/git", selectionStart: 4 } });
-    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "please use $arxiv", selectionStart: 17 } });
 
-    const palette = screen.getByRole("listbox", { name: "Slash commands" });
+    const palette = screen.getByRole("listbox", { name: "Skills" });
     const option = within(palette).getByRole("option", { name: new RegExp(skillName, "i") });
-    const name = within(option).getByText(skillName);
+    const name = option.querySelector("[data-palette-skill-name]");
+    expect(name).toHaveTextContent(skillName);
     expect(name).not.toHaveClass("truncate");
-    expect(within(option).queryByText(`$${skillName}`)).not.toBeInTheDocument();
     expect(within(palette).queryByText("arxiv-disabled")).not.toBeInTheDocument();
     expect(within(palette).queryByText("arxiv-unavailable")).not.toBeInTheDocument();
     expect(within(palette).queryByText("/model")).not.toBeInTheDocument();
@@ -1961,6 +2564,8 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(input, { key: "Tab" });
 
     expect(input).toHaveValue(`please use $${skillName} `);
+    expect(screen.getByTestId(`composer-skill-reference-${skillName}`))
+      .toHaveTextContent(`$${skillName}`);
   });
 
   it("ranks skill name matches ahead of earlier description matches", () => {
@@ -1982,8 +2587,8 @@ describe("ThreadComposer", () => {
             available: true,
           },
           {
-            name: "update-setup",
-            description: "One-time setup wizard",
+            name: "upload-files",
+            description: "Transfer local files",
             source: "builtin",
             available: true,
           },
@@ -2000,23 +2605,31 @@ describe("ThreadComposer", () => {
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "$up", selectionStart: 3 } });
 
-    const options = within(screen.getByRole("listbox", { name: "Slash commands" }))
+    const options = within(screen.getByRole("listbox", { name: "Skills" }))
       .getAllByRole("option");
-    expect(options.map((option) => option.textContent)).toEqual([
-      "upExact match",
-      "update-setupOne-time setup wizard",
-      "setup-updateConfigure upgrades",
-      "skill-creatorCreate or update AgentSkills",
-    ]);
+    expect(options).toHaveLength(4);
+    expect(options[0]).toHaveTextContent("$up");
+    expect(options[0]).toHaveTextContent("Custom");
+    expect(options[1]).toHaveTextContent("$upload-files");
+    expect(options[2]).toHaveTextContent("$setup-update");
+    expect(options[3]).toHaveTextContent("$skill-creator");
   });
 
-  it("keeps a recently selected skill visible at the top of the blank skill menu", () => {
-    const skills = Array.from({ length: 9 }, (_, index) => ({
-      name: `skill-${index}`,
-      description: `Skill ${index}`,
-      source: "builtin",
-      available: true,
-    }));
+  it("groups mixed-source skills and keeps a recently selected skill at the top of the blank menu", () => {
+    const skills = [
+      ...Array.from({ length: 8 }, (_, index) => ({
+        name: `skill-${index}`,
+        description: `Skill ${index}`,
+        source: "builtin",
+        available: true,
+      })),
+      {
+        name: "workspace-deploy",
+        description: "Deploy workspace build",
+        source: "workspace",
+        available: true,
+      },
+    ];
     render(
       <ThreadComposer
         onSend={vi.fn()}
@@ -2026,15 +2639,42 @@ describe("ThreadComposer", () => {
     );
 
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "$skill-8", selectionStart: 8 } });
+    fireEvent.change(input, { target: { value: "$skill-7", selectionStart: 8 } });
     fireEvent.keyDown(input, { key: "Tab" });
     fireEvent.change(input, { target: { value: "$", selectionStart: 1 } });
 
-    const options = within(screen.getByRole("listbox", { name: "Slash commands" }))
-      .getAllByRole("option");
-    expect(options).toHaveLength(8);
-    expect(options[0]).toHaveTextContent("skill-8");
-    expect(options[0]).toHaveTextContent("Recent");
+    const palette = screen.getByRole("listbox", { name: "Skills" });
+    expect(within(palette).getByRole("group", { name: "Recent" })).toBeInTheDocument();
+    expect(within(palette).getByRole("group", { name: "Custom" })).toBeInTheDocument();
+    expect(within(palette).getByRole("group", { name: "Built-in" })).toBeInTheDocument();
+    const options = within(palette).getAllByRole("option");
+    expect(options).toHaveLength(9);
+    expect(options[0]).toHaveTextContent("$skill-7");
+    expect(options[1]).toHaveTextContent("$workspace-deploy");
+  });
+
+  it("shows session handles without an icon and preserves app icons after their identifiers", () => {
+    render(<ThreadComposer
+      onSend={vi.fn()}
+      sessions={[session("pricing", "Pricing", "", "bime")]}
+      cliApps={CLI_APPS}
+      mcpPresets={MCP_PRESETS}
+    />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
+
+    const conversation = screen.getByRole("option", { name: /@bime Pricing/i });
+    const app = screen.getByRole("option", { name: /@gimp GIMP/i });
+    const mcp = screen.getByRole("option", { name: /@browserbase Browserbase/i });
+    expect(conversation.children[0]).toHaveTextContent("@bime");
+    expect(conversation.children[1]).toHaveTextContent("Pricing");
+    expect(conversation.querySelector('[data-product-icon="conversation"]')).not.toBeInTheDocument();
+    expect(app.children[0]).toHaveTextContent("@gimp");
+    expect(app.children[1].querySelector("img")).toHaveAttribute("src", CLI_APPS[0].logo_url);
+    expect(app.children[1]).toHaveTextContent("GIMP");
+    expect(mcp.children[0]).toHaveTextContent("@browserbase");
+    expect(mcp.children[1].querySelector("img")).toHaveAttribute("src", MCP_PRESETS[0].logo_url);
+    expect(mcp.children[1]).toHaveTextContent("Browserbase");
   });
 
   it("shows right-side source badges so users can distinguish CLI apps from MCP servers", () => {
@@ -2052,8 +2692,10 @@ describe("ThreadComposer", () => {
 
     expect(screen.queryByText("CLI Apps")).not.toBeInTheDocument();
     expect(screen.queryByText("MCP servers")).not.toBeInTheDocument();
-    const gimp = screen.getByRole("option", { name: /GIMP @gimp .* CLI/i });
-    const browserbase = screen.getByRole("option", { name: /Browserbase @browserbase .* MCP/i });
+    const gimp = screen.getByRole("option", { name: /@gimp GIMP .* CLI/i });
+    const browserbase = screen.getByRole("option", { name: /@browserbase Browserbase .* MCP/i });
+    expect(gimp).toHaveClass("touch-target");
+    expect(browserbase).toHaveClass("touch-target");
     expect(within(gimp).getByText("CLI")).toBeInTheDocument();
     expect(within(browserbase).getByText("MCP")).toBeInTheDocument();
     expect(within(gimp).getByText("@gimp")).toBeInTheDocument();
@@ -2076,7 +2718,23 @@ describe("ThreadComposer", () => {
 
     fireEvent.keyDown(input, { key: "Tab" });
 
-    expect(input).toHaveValue("use @blender tonight");
+    expect(input).toHaveValue("use @Blender tonight");
+  });
+
+  it("keeps literal mixed-script spacing in both composer input layers", () => {
+    render(<ThreadComposer onSend={vi.fn()} cliApps={CLI_APPS} />);
+    const input = screen.getByLabelText("Message input");
+    const value = "定位原因, 提 @gimp issue, i并提 $workflow";
+    fireEvent.change(input, { target: { value, selectionStart: value.length } });
+
+    const display = "定位原因, 提 @\u00a0GIMP issue, i并提 $workflow";
+    const overlay = input.previousElementSibling;
+    expect(input).toHaveValue(display);
+    expect(overlay).toHaveAttribute("aria-hidden", "true");
+    expect(overlay?.textContent).toBe(display);
+    expect(input).toHaveClass("[text-autospace:no-autospace]");
+    expect(overlay).toHaveClass("[text-autospace:no-autospace]");
+    expect(screen.getByTestId("composer-skill-reference-workflow")).toHaveTextContent("$workflow");
   });
 
   it("renders a CLI app mention logo inline without moving the text cursor slot", () => {
@@ -2093,24 +2751,51 @@ describe("ThreadComposer", () => {
       target: { value: "meeting in @gimp", selectionStart: 16 },
     });
 
-    expect(input).toHaveValue("meeting in @gimp");
+    expect(input).toHaveValue("meeting in @\u00a0GIMP");
     const token = screen.getByTestId("composer-cli-mention-gimp");
-    expect(token).toHaveTextContent("@gimp");
+    expect(token.textContent).toBe("@\u00a0GIMP");
     expect(token).toHaveClass("font-normal");
     expect(token).not.toHaveClass("font-[550]");
     expect(token.className).not.toContain("zoom-in");
     expect(token.className).not.toContain("px-");
     expect(token.className).not.toContain("mx-");
-    expect(token.getAttribute("style")).toContain("color: #5C5543");
-    expect(token.getAttribute("style")).not.toContain("text-shadow");
-    expect(screen.queryByTestId("composer-cli-app-tray")).not.toBeInTheDocument();
+    expect(token).toHaveClass("text-foreground");
+    expect(token.style.textShadow).toBe("");
     const logo = screen.getByTestId("composer-cli-mention-logo-gimp");
     expect(logo.className).toContain("top-1/2");
-    expect(logo.className).toContain("left-1/2");
+    expect(logo.className).toContain("left-0");
     expect(logo.className).not.toContain("-top-");
+    expect(logo).toHaveClass("h-[0.9em]", "w-[0.9em]", "rounded-[0.25em]");
+    // The shared text projection reserves the gap; no CSS margin may shift the caret.
+    expect(logo.parentElement).toHaveTextContent("@");
+    expect(logo.parentElement).toHaveClass("inline");
+    expect(logo.parentElement).not.toHaveClass("inline-block");
+    expect(logo.parentElement?.className).not.toMatch(/(?:^|\s)(?:w-|m[rlx]-|p[rlx]-)/);
   });
 
-  it("uses the shared accent when an installed CLI app has no brand metadata", () => {
+  it.each(["cli", "mcp"] as const)("emphasizes the %s brand without changing composer text metrics", (kind) => {
+    render(<ThreadComposer
+      onSend={vi.fn()}
+      cliApps={kind === "cli" ? [{ ...CLI_APPS[0], name: "linear", display_name: "Linear" }] : []}
+      mcpPresets={kind === "mcp" ? [{ ...MCP_PRESETS[0], name: "linear", display_name: "Linear" }] : []}
+    />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "@linear 帮我查看", selectionStart: 12 } });
+    const token = screen.getByTestId(`composer-${kind}-mention-linear`);
+    const name = token.lastElementChild!;
+    expect(name).toHaveTextContent("Linear");
+    expect(name).toHaveClass("[-webkit-text-stroke:0.4px_currentColor]");
+    expect(token).toHaveClass("font-normal");
+    expect(token.firstElementChild).not.toHaveClass("[-webkit-text-stroke:0.4px_currentColor]");
+    expect(input).toHaveValue("@\u00a0Linear 帮我查看");
+    expect(input).not.toHaveClass("font-semibold");
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "@\u00a0Linear 帮我查看n" } });
+    expect(token.lastElementChild).toBe(name);
+    expect(name).toHaveClass("[-webkit-text-stroke:0.4px_currentColor]");
+  });
+
+  it("uses the theme foreground when an installed CLI app has no brand metadata", () => {
     const mention = "@obsidian-agent-cli";
     const app: CliAppInfo = {
       name: "obsidian-agent-cli",
@@ -2142,8 +2827,137 @@ describe("ThreadComposer", () => {
     });
 
     const token = screen.getByTestId("composer-cli-mention-obsidian-agent-cli");
-    expect(token.getAttribute("style")).toContain("var(--inline-token-highlight)");
-    expect(token.getAttribute("style")).not.toContain("var(--primary)");
+    expect(token).toHaveClass("text-foreground");
+  });
+
+  it.each([
+    ["linear", "Linear"], ["drawio", "Draw.io"], ["google-drive", "Google Drive"],
+    ["iterm2", "iTerm2"], ["gimp", "GIMP"], ["1password", "1Password"],
+    ["local", "本地应用"], ["fallback", "  "],
+  ])("shows %s's brand in the input and sends its identifier", (name, displayName) => {
+    const onSend = vi.fn();
+    const app = { ...CLI_APPS[0], name, display_name: displayName };
+    render(<ThreadComposer onSend={onSend} cliApps={[app]} />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: `请用 @${name} 帮我`, selectionStart: name.length + 5 } });
+    const label = displayName.trim() || name;
+    expect(input).toHaveValue(`请用 @\u00a0${label} 帮我`);
+    expect(screen.getByTestId(`composer-cli-mention-${name}`).textContent).toBe(`@\u00a0${label}`);
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith(`请用 @${name} 帮我`, undefined, {
+      cliApps: [expect.objectContaining({ name, display_name: displayName })],
+    });
+  });
+
+  it("keeps multiple long mentions intact while editing, copying, cutting and undoing", async () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} cliApps={[
+      { ...CLI_APPS[0], name: "drive", display_name: "Google Drive" },
+      { ...CLI_APPS[1], name: "drawio", display_name: "Draw.io" },
+    ]} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@drive @drawio" } });
+    input.setSelectionRange(14, 14);
+    await userEvent.type(input, " hello", { skipClick: true });
+    expect(input).toHaveValue("@\u00a0Google Drive hello @Draw.io");
+    input.setSelectionRange(0, 14);
+    const setData = vi.fn();
+    fireEvent.copy(input, { clipboardData: { setData } });
+    expect(setData).toHaveBeenCalledWith("text/plain", "@drive");
+    fireEvent.cut(input, { clipboardData: { setData } });
+    expect(input).toHaveValue(" hello @Draw.io");
+    fireEvent.keyDown(input, { key: "z", metaKey: true });
+    expect(input).toHaveValue("@\u00a0Google Drive hello @Draw.io");
+    fireEvent.keyDown(input, { key: "z", metaKey: true, shiftKey: true });
+    expect(input).toHaveValue(" hello @Draw.io");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("hello @drawio", undefined, {
+      cliApps: [expect.objectContaining({ name: "drawio" })],
+    });
+  });
+
+  it("deletes a brand mention as a unit and restores it on undo", async () => {
+    render(<ThreadComposer onSend={vi.fn()} mcpPresets={[
+      { ...MCP_PRESETS[0], name: "drive", display_name: "Google Drive" },
+    ]} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@drive!" } });
+    input.setSelectionRange(14, 14);
+    await userEvent.keyboard("{Backspace}");
+    expect(input).toHaveValue("!");
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    expect(input).toHaveValue("@\u00a0Google Drive!");
+  });
+
+  it("does not interrupt Chinese composition or submit on an IME confirmation", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} cliApps={[
+      { ...CLI_APPS[0], name: "drive", display_name: "Google Drive" },
+    ]} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@drive " } });
+    const logo = screen.getByTestId("composer-cli-mention-logo-drive");
+    fireEvent.compositionStart(input);
+    expect(screen.getByTestId("composer-cli-mention-logo-drive")).toBe(logo);
+    fireEvent.change(input, { target: { value: "@\u00a0Google Drive 中", selectionStart: 16 } });
+    expect(input).toHaveValue("@\u00a0Google Drive 中");
+    expect(input).toHaveClass("text-transparent");
+    expect(input.previousElementSibling).toHaveClass("z-20");
+    expect(screen.getByTestId("composer-cli-mention-logo-drive")).toBe(logo);
+    expect(input.previousElementSibling?.textContent).toBe(input.value);
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input, { data: "中" });
+    expect(input).toHaveValue("@\u00a0Google Drive 中");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("@drive 中", undefined, {
+      cliApps: [expect.objectContaining({ name: "drive" })],
+    });
+  });
+
+  it("does not remove a mention when composition is canceled inside its label", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} mcpPresets={[
+      { ...MCP_PRESETS[0], name: "drive", display_name: "Google Drive" },
+    ]} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@drive next" } });
+    input.setSelectionRange(4, 4);
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "@\u00a0Gonogle Drive next", selectionStart: 5 } });
+    fireEvent.change(input, { target: { value: "@\u00a0Google Drive next", selectionStart: 4 } });
+    fireEvent.compositionEnd(input, { data: "" });
+    expect(input).toHaveValue("@\u00a0Google Drive next");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("@drive next", undefined, {
+      mcpPresets: [expect.objectContaining({ name: "drive" })],
+    });
+  });
+
+  it("clears mention editing and undo state when switching sessions during composition", () => {
+    const props = { onSend: vi.fn(), cliApps: CLI_APPS };
+    const { rerender } = render(<ThreadComposer {...props} pendingQueueKey="chat-a" />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "@gimp " } });
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "@\u00a0GIMP 草稿" } });
+    rerender(<ThreadComposer {...props} pendingQueueKey="chat-b" />);
+    expect(input).toHaveValue("");
+    fireEvent.compositionEnd(input, { data: "草稿" });
+    fireEvent.keyDown(input, { key: "z", metaKey: true });
+    expect(input).toHaveValue("");
+  });
+
+  it("mirrors the trailing empty line and scroll offset of a decorated textarea", () => {
+    render(<ThreadComposer onSend={vi.fn()} cliApps={CLI_APPS} />);
+    const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@gimp\n" } });
+    const overlay = input.previousElementSibling as HTMLElement;
+    expect(overlay.textContent).toBe("@\u00a0GIMP\n\u200b");
+    expect(input).toHaveClass("block");
+    input.scrollTop = 80;
+    fireEvent.scroll(input);
+    expect(overlay.scrollTop).toBe(80);
   });
 
   it("opens the slash command palette downward when there is more room below", async () => {
@@ -2200,6 +3014,94 @@ describe("ThreadComposer", () => {
     });
   });
 
+  it.each(["/", "@"]) ("fits %s suggestions in the app frame while iOS pans the keyboard", (trigger) => {
+    stubVisualViewport({ height: 396, offsetTop: 350 });
+    let formTop = 274;
+    let frameHeight = 396;
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => rect({ top: formTop, width: 388, height: 112 }),
+    );
+    vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => rect({ top: 0, width: 420, height: frameHeight }),
+    );
+    render(
+      <div id="root" className="visual-viewport" style={{ overflowY: "hidden" }}>
+        <ThreadComposer onSend={vi.fn()} slashCommands={COMMANDS} cliApps={CLI_APPS} />
+      </div>,
+    );
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: trigger, selectionStart: 1 } });
+    const palette = screen.getByRole("listbox");
+    expect(palette).toHaveClass("bottom-full");
+    expect(palette).toHaveStyle({ maxHeight: "266px" });
+
+    // Keyboard dismissal moves the composer; keep measuring the same frame.
+    formTop = 620;
+    frameHeight = 746;
+    Object.assign(window.visualViewport!, { height: 746, offsetTop: 0 });
+    act(() => window.visualViewport!.dispatchEvent(new Event("resize")));
+    expect(palette).toHaveStyle({ maxHeight: "288px" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(input).not.toHaveValue(trigger);
+  });
+
+  it.each(["/", "@"]) ("keeps %s selectable beside the input in a short landscape frame", (trigger) => {
+    stubVisualViewport({ height: 128, offsetTop: 208 });
+    let landscape = true;
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => rect({ top: landscape ? 44 : 274, width: landscape ? 744 : 388, height: 112 }),
+    );
+    vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLDivElement) {
+      return this.id === "root"
+        ? rect({ top: 0, width: landscape ? 776 : 420, height: landscape ? 128 : 396 })
+        : rect({ top: landscape ? 44 : 0, width: landscape ? 776 : 420, height: landscape ? 84 : 396 });
+    });
+    const onSend = vi.fn();
+    render(
+      <div id="root" className="visual-viewport short-visual-viewport" style={{ overflowY: "hidden" }}>
+        <div style={{ overflowY: "auto" }}>
+          <ThreadComposer onSend={onSend} slashCommands={COMMANDS} cliApps={CLI_APPS} />
+        </div>
+      </div>,
+    );
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: trigger, selectionStart: 1 } });
+    const palette = screen.getByRole("listbox");
+    expect(palette).toHaveClass("col-start-2");
+    expect(palette).not.toHaveClass("absolute");
+    expect(palette).toHaveStyle({ maxHeight: "84px" });
+    expect(input.closest("form")).toHaveAttribute("data-palette-beside", "true");
+
+    landscape = false;
+    document.getElementById("root")!.classList.remove("short-visual-viewport");
+    Object.assign(window.visualViewport!, { height: 396, offsetTop: 350 });
+    act(() => window.visualViewport!.dispatchEvent(new Event("resize")));
+    expect(palette).toHaveClass("bottom-full");
+    expect(palette).toHaveStyle({ maxHeight: "266px" });
+    expect(input).toHaveValue(trigger);
+    fireEvent.mouseDown(screen.getAllByRole("option")[0]!);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(input.closest("form")).not.toHaveAttribute("data-palette-beside");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("uses visual bounds outside fitting (pinch zoom: %s)", (zoomed) => {
+    stubVisualViewport({ height: 300, offsetTop: 100 });
+    if (zoomed) Object.assign(window.visualViewport!, { scale: 2 });
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockReturnValue(
+      rect({ top: 220, width: 390, height: 100 }),
+    );
+    render(
+      <div id="root" className={zoomed ? "visual-viewport" : undefined}>
+        <ThreadComposer onSend={vi.fn()} slashCommands={COMMANDS} />
+      </div>,
+    );
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/" } });
+    expect(screen.getByRole("listbox")).toHaveStyle({ maxHeight: "112px" });
+    expect(screen.getByRole("listbox")).toHaveClass("bottom-full");
+  });
+
   it("dismisses the slash command palette on outside click", () => {
     render(
       <div>
@@ -2222,23 +3124,96 @@ describe("ThreadComposer", () => {
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
   });
 
-  it("keeps image generation mode out of the composer chrome", () => {
+  it.each(["!pwd", "  ! pwd  ", "!Write-Output first\nWrite-Output second", "!"])("runs bang input directly without a configured model: %s", (command) => {
     const onSend = vi.fn();
-    render(
-      <ThreadComposer
-        onSend={onSend}
-        placeholder="Type your message..."
-      />,
-    );
-
-    expect(screen.queryByRole("button", { name: "Toggle image generation mode" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Image aspect ratio" })).not.toBeInTheDocument();
-
+    render(<ThreadComposer onSend={onSend} modelNeedsSetup />);
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "Draw a friendly robot" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.change(input, { target: { value: command } });
+    fireEvent.click(screen.getByRole("button", { name: "Run Shell command" }));
 
-    expect(onSend).toHaveBeenCalledWith("Draw a friendly robot", undefined, undefined);
+    expect(onSend).toHaveBeenCalledWith(command.trim(), undefined, { sideChannel: true, userShell: true });
+    expect(input).toHaveValue("");
+  });
+
+  it("keeps bang commands separate from pending guidance and the active turn", async () => {
+    const onSend = vi.fn();
+    const onStop = vi.fn();
+    const { rerender } = render(<ThreadComposer onSend={onSend} onStop={onStop} isStreaming />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "waiting guidance" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.change(input, { target: { value: "!pwd" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onSend).toHaveBeenCalledWith("!pwd", undefined, { sideChannel: true, userShell: true });
+    expect(within(screen.getByRole("group", { name: "Waiting to send" })).getByText("waiting guidance")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop response" })).toBeInTheDocument();
+    expect(onStop).not.toHaveBeenCalled();
+
+    rerender(<ThreadComposer onSend={onSend} onStop={onStop} isStreaming={false} />);
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
+    expect(onSend).toHaveBeenLastCalledWith("waiting guidance");
+  });
+
+  it.each(["!echo @gimp", "!echo $weather"])("keeps bang arguments literal instead of opening a mention or skill menu: %s", (command) => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} cliApps={CLI_APPS} skills={[{ name: "weather", description: "Weather", source: "builtin", available: true }]} />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: command, selectionStart: command.length } });
+    expect(input).toHaveValue(command);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith(command, undefined, { sideChannel: true, userShell: true });
+  });
+
+  it("keeps exclamation marks inside ordinary messages on the chat path", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} />);
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "Please explain !pwd" } });
+    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("Please explain !pwd", undefined, undefined);
+  });
+
+  it("retains a bang draft when delivery is rejected without retrying it", async () => {
+    const onSend = vi.fn().mockRejectedValue(new Error("Shell send rejected"));
+    const { rerender } = render(<ThreadComposer onSend={onSend} />, { wrapper: ToastProvider });
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "!pwd" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Shell send rejected"));
+    expect(input).toHaveValue("!pwd");
+    rerender(<ThreadComposer onSend={onSend} isStreaming={false} />);
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onSend).toHaveBeenCalledWith("!pwd", undefined, { sideChannel: true, userShell: true });
+  });
+
+  it("rejects attachments on bang input without losing the draft or attachment", async () => {
+    const onSend = vi.fn();
+    const { container } = render(<ThreadComposer onSend={onSend} />, { wrapper: ToastProvider });
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["image"], "photo.png", { type: "image/png" })] },
+    });
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "!pwd" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run Shell command" })).toBeEnabled());
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Remove attachments and quoted text before running a command.");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(input).toHaveValue("!pwd");
+    expect(screen.getByRole("button", { name: "Remove attachment" })).toHaveAttribute("aria-description", "photo.png");
+  });
+
+  it("rejects quoted context on bang input without clearing it", () => {
+    const onSend = vi.fn();
+    const onQuotedContextChange = vi.fn();
+    render(<ThreadComposer onSend={onSend} quotedContext="keep this quote" onQuotedContextChange={onQuotedContextChange} />, { wrapper: ToastProvider });
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "!pwd" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Remove attachments and quoted text before running a command.");
+    expect(input).toHaveValue("!pwd");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onQuotedContextChange).not.toHaveBeenCalled();
   });
 
   it("marks known slash commands as side-channel sends", () => {
@@ -2252,10 +3227,10 @@ describe("ThreadComposer", () => {
     );
 
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "/history" } });
+    fireEvent.change(input, { target: { value: "/inspect" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(onSend).toHaveBeenCalledWith("/history", undefined, { sideChannel: true });
+    expect(onSend).toHaveBeenCalledWith("/inspect", undefined, { sideChannel: true });
   });
 
   it("does not infer side-channel behavior before command metadata loads", () => {
@@ -2272,6 +3247,19 @@ describe("ThreadComposer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
     expect(onSend).toHaveBeenCalledWith("/status", undefined, undefined);
+  });
+
+  it("sends a possible stop command without waiting when command metadata is unavailable", () => {
+    const onSend = vi.fn();
+    const onStop = vi.fn();
+    render(<ThreadComposer onSend={onSend} onStop={onStop} isStreaming />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "/stop" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSend).toHaveBeenCalledWith("/stop", undefined, { continueActiveTurn: true });
+    expect(onStop).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
   });
 
   it("marks new chat commands as side-channel sends that finalize the active turn", () => {
@@ -2325,19 +3313,20 @@ describe("ThreadComposer", () => {
 
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "/new with a title" } });
+    expect(screen.queryByTestId("composer-slash-command")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
     expect(onSend).toHaveBeenCalledWith("/new with a title", undefined, undefined);
   });
 
-  it("routes a manually submitted stop command through the stop handler", () => {
+  it.each([false, true])("routes /stop through the stop handler (streaming=%s)", (isStreaming) => {
     const onSend = vi.fn();
     const onStop = vi.fn();
     render(
       <ThreadComposer
         onSend={onSend}
         onStop={onStop}
-        isStreaming
+        isStreaming={isStreaming}
         placeholder="Type your message..."
         slashCommands={COMMANDS}
       />,
@@ -2427,6 +3416,96 @@ describe("ThreadComposer", () => {
     expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
   });
 
+  it("switches the primary action from Stop to Send while streaming once the user types", () => {
+    const onSend = vi.fn();
+    const onStop = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        onStop={onStop}
+        isStreaming
+        placeholder="Type your message..."
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Stop response" })).toBeInTheDocument();
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "one more thing: " } });
+
+    expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(onStop).not.toHaveBeenCalled();
+    expect(onSend).toHaveBeenCalledWith("one more thing:", undefined, {
+      continueActiveTurn: true,
+    });
+  });
+
+  it("interjects with the send button on coarse-pointer devices while streaming", () => {
+    stubCoarsePointer();
+    const onSend = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        onStop={vi.fn()}
+        isStreaming
+        placeholder="Type your message..."
+      />,
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "hold on, actually…" } });
+    const keyEvent = createEvent.keyDown(input, { key: "Enter" });
+    fireEvent(input, keyEvent);
+
+    expect(keyEvent.defaultPrevented).toBe(false);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(onSend).toHaveBeenCalledWith("hold on, actually…", undefined, {
+      continueActiveTurn: true,
+    });
+  });
+
+  it("includes waiting guidance when the send button submits a newer draft", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} onStop={vi.fn()} isStreaming />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "waiting guidance" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.change(input, { target: { value: "send this now" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(onSend).toHaveBeenCalledWith("waiting guidance\nsend this now", undefined, { continueActiveTurn: true });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+  });
+
+  it("does not mark side-channel commands as guidance during an active turn", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} onStop={vi.fn()} isStreaming slashCommands={COMMANDS} />);
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/inspect 5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(onSend).toHaveBeenCalledWith("/inspect 5", undefined, { sideChannel: true });
+  });
+
+  it("keeps Stop available while a draft attachment is encoding", () => {
+    vi.mocked(encodeImage).mockReturnValueOnce(new Promise(() => {}));
+    const onStop = vi.fn();
+    const { container } = render(<ThreadComposer onSend={vi.fn()} onStop={onStop} isStreaming />);
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "unfinished draft" } });
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["image"], "photo.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("Message input")).toHaveValue("unfinished draft");
+  });
+
   it("queues plain guidance while a task is running", () => {
     const onSend = vi.fn();
     render(
@@ -2439,14 +3518,19 @@ describe("ThreadComposer", () => {
     );
 
     const input = screen.getByLabelText("Message input");
+    expect(input).toHaveAttribute("placeholder", "Type your message...");
     fireEvent.change(input, { target: { value: "keep the UI minimal" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onSend).not.toHaveBeenCalled();
     expect(input).toHaveValue("");
     expect(screen.getByText("keep the UI minimal")).toBeInTheDocument();
+    expect(screen.getByText("Waiting to send")).toBeInTheDocument();
+    expect(screen.queryByText(
+      "Send now, or wait for the current response to finish.",
+    )).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Guide" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
 
     expect(onSend).toHaveBeenCalledWith(
       "keep the UI minimal",
@@ -2455,6 +3539,44 @@ describe("ThreadComposer", () => {
     );
     expect(screen.queryByText("keep the UI minimal")).not.toBeInTheDocument();
   });
+
+  it.each(["/tmp", "/home/user/project", "/stop/config.json", "/neaw"])(
+    "queues ordinary slash-prefixed text %s until the response finishes",
+    (content) => {
+      const onSend = vi.fn();
+      const composer = (isStreaming: boolean) => (
+        <ThreadComposer onSend={onSend} isStreaming={isStreaming} slashCommands={COMMANDS} />
+      );
+      const { rerender } = render(composer(true));
+      const input = screen.getByLabelText("Message input");
+      fireEvent.change(input, { target: { value: content } });
+      expect(screen.queryByTestId("composer-slash-command")).not.toBeInTheDocument();
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(onSend).not.toHaveBeenCalled();
+      expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent(content);
+
+      rerender(composer(false));
+
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onSend).toHaveBeenCalledWith(content);
+      expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["/inspect 5", "/stop now", "/STOP@nanobot now"])(
+    "sends registered command %s to the gateway without queuing it",
+    (content) => {
+      const onSend = vi.fn();
+      render(<ThreadComposer onSend={onSend} isStreaming slashCommands={COMMANDS} />);
+      fireEvent.change(screen.getByLabelText("Message input"), { target: { value: content } });
+      fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onSend.mock.calls[0][0]).toBe(content);
+      expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    },
+  );
 
   it("guides queued guidance when Enter is pressed again", () => {
     const onSend = vi.fn();
@@ -2491,10 +3613,11 @@ describe("ThreadComposer", () => {
     expect(screen.queryByText("send this guidance now")).not.toBeInTheDocument();
   });
 
-  it("disarms the second Enter shortcut when keyboard voice recording starts", async () => {
+  it("does not send waiting guidance during keyboard recording or transcription", async () => {
     mockVoiceRecorder();
     const onSend = vi.fn();
-    const onTranscribeAudio = vi.fn(async () => "voice guidance");
+    let finishTranscription!: (text: string) => void;
+    const onTranscribeAudio = vi.fn(() => new Promise<string>((resolve) => { finishTranscription = resolve; }));
     render(
       <ThreadComposer
         onSend={onSend}
@@ -2520,9 +3643,14 @@ describe("ThreadComposer", () => {
     await waitForVoiceCapture();
     fireEvent.keyUp(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
     await waitFor(() => expect(onTranscribeAudio).toHaveBeenCalled());
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("keep this queued");
+    await act(async () => { finishTranscription("voice guidance"); });
+    expect(input).toHaveValue("voice guidance");
   });
 
-  it("disarms the second Enter shortcut after stopping the active response", () => {
+  it("keeps stopped guidance paused until an explicit Enter", () => {
     const onSend = vi.fn();
     const onStop = vi.fn();
     const { rerender } = render(
@@ -2538,7 +3666,6 @@ describe("ThreadComposer", () => {
     fireEvent.change(input, { target: { value: "keep this queued" } });
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
-    fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(onSend).not.toHaveBeenCalled();
@@ -2560,13 +3687,17 @@ describe("ThreadComposer", () => {
         placeholder="Type your message..."
       />,
     );
-    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
-
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByText("keep this queued")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith(
+      "keep this queued", undefined, { continueActiveTurn: true },
+    );
   });
 
-  it("disarms the second Enter shortcut when the composer loses focus", () => {
+  it.each(["refocusing", "clearing edits"])("sends waiting guidance with Enter after %s", (interaction) => {
     const onSend = vi.fn();
     render(
       <ThreadComposer
@@ -2580,15 +3711,58 @@ describe("ThreadComposer", () => {
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "leave this queued" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.blur(input);
-    fireEvent.focus(input);
+    if (interaction === "refocusing") {
+      fireEvent.blur(input);
+      fireEvent.focus(input);
+    } else {
+      fireEvent.change(input, { target: { value: "x" } });
+      fireEvent.change(input, { target: { value: "" } });
+    }
+    expect(onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getByText("leave this queued")).toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith(
+      "leave this queued", undefined, { continueActiveTurn: true },
+    );
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
   });
 
-  it("guides the newly queued prompt when older guidance is still waiting", () => {
+  it.each(["shiftKey", "altKey", "ctrlKey", "metaKey"])("keeps waiting guidance on modified Enter (%s)", (modifier) => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} isStreaming />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "waiting guidance" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", [modifier]: true });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("waiting guidance");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("waiting guidance", undefined, { continueActiveTurn: true });
+  });
+
+  it("keeps waiting guidance during IME confirmation and sends after composition ends", () => {
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} isStreaming />);
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "waiting guidance" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("waiting guidance");
+
+    fireEvent.compositionEnd(input, { data: "" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith(
+      "waiting guidance", undefined, { continueActiveTurn: true },
+    );
+  });
+
+  it("merges consecutive queued inputs and interjects the whole message on a second Enter", () => {
     const onSend = vi.fn();
     render(
       <ThreadComposer
@@ -2607,16 +3781,15 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onSend).toHaveBeenCalledWith(
-      "guide this one now",
+      "older guidance\nguide this one now",
       undefined,
       { continueActiveTurn: true },
     );
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("older guidance")).toBeInTheDocument();
-    expect(screen.queryByText("guide this one now")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
   });
 
-  it("keeps queued guidance attached to the composer and sends it one item at a time", async () => {
+  it("shows one pending message and sends all consecutive inputs once after completion", async () => {
     const onSend = vi.fn();
     const { rerender } = render(
       <ThreadComposer
@@ -2633,14 +3806,13 @@ describe("ThreadComposer", () => {
     fireEvent.change(input, { target: { value: "second follow-up" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    const queue = screen.getByRole("group", { name: "Queued guidance" });
+    const queue = screen.getByRole("group", { name: "Waiting to send" });
     expect(queue).toHaveClass("composer-status-strip");
     expect(queue).toHaveClass("mx-3");
     expect(queue.parentElement?.className).toContain("group/composer");
-    expect(within(queue).getByText("first follow-up")).toBeInTheDocument();
-    expect(within(queue).getByText("second follow-up")).toBeInTheDocument();
-    expect(within(queue).getAllByRole("button", { name: "Edit guidance" })).toHaveLength(2);
-    expect(within(queue).getAllByRole("button", { name: "Guide" })).toHaveLength(2);
+    expect(within(queue).getByText("first follow-up second follow-up")).toHaveTextContent("first follow-up second follow-up");
+    expect(within(queue).getAllByRole("button", { name: "Edit message" })).toHaveLength(1);
+    expect(within(queue).getAllByRole("button", { name: "Send now" })).toHaveLength(1);
 
     rerender(
       <ThreadComposer
@@ -2652,11 +3824,10 @@ describe("ThreadComposer", () => {
     );
 
     await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith("first follow-up");
+      expect(onSend).toHaveBeenCalledWith("first follow-up\nsecond follow-up");
     });
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("first follow-up")).not.toBeInTheDocument();
-    expect(screen.getByText("second follow-up")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
 
     rerender(
       <ThreadComposer
@@ -2675,11 +3846,8 @@ describe("ThreadComposer", () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(onSend).toHaveBeenLastCalledWith("second follow-up");
-    });
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("group", { name: "Queued guidance" })).not.toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
   });
 
   it("lets users edit queued guidance before it is sent", async () => {
@@ -2697,13 +3865,22 @@ describe("ThreadComposer", () => {
     fireEvent.change(input, { target: { value: "rough follow-up" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    const editButton = screen.getByRole("button", { name: "Edit guidance" });
-    fireEvent.click(editButton);
+    const editButton = screen.getByRole("button", { name: "Edit message" });
+    const textarea = input as HTMLTextAreaElement;
+    const setSelection = textarea.setSelectionRange.bind(textarea);
+    const focusedSelections: boolean[] = [];
+    vi.spyOn(textarea, "setSelectionRange").mockImplementation((start, end, direction) => {
+      focusedSelections.push(document.activeElement === textarea);
+      setSelection(start, end, direction);
+    });
+    await userEvent.click(editButton);
     await waitFor(() => {
       expect(input).toHaveFocus();
     });
+    expect(focusedSelections).toEqual([true]);
+    expect(textarea.selectionStart).toBe("rough follow-up".length);
     expect(input).toHaveValue("rough follow-up");
-    expect(screen.queryByRole("group", { name: "Queued guidance" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: "polished follow-up" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
@@ -2721,65 +3898,23 @@ describe("ThreadComposer", () => {
     });
   });
 
-  it("requeues edited guidance at the end of the pending list", async () => {
+  it("edits the complete pending message without overwriting a newer draft", () => {
     const onSend = vi.fn();
-    const { rerender } = render(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming
-        placeholder="Type your message..."
-      />,
-    );
-
+    const { rerender } = render(<ThreadComposer onSend={onSend} isStreaming />);
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "first follow-up" } });
+    for (const text of ["first follow-up", "second follow-up"]) {
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    fireEvent.change(input, { target: { value: "third follow-up" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+    expect(input).toHaveValue("first follow-up\nsecond follow-up\nthird follow-up");
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "edited complete message" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.change(input, { target: { value: "second follow-up" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-
-    fireEvent.click(screen.getAllByRole("button", { name: "Edit guidance" })[0]);
-    await waitFor(() => {
-      expect(input).toHaveValue("first follow-up");
-    });
-    fireEvent.change(input, { target: { value: "first follow-up edited" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-
-    rerender(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming={false}
-        placeholder="Type your message..."
-      />,
-    );
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith("second follow-up");
-    });
+    rerender(<ThreadComposer onSend={onSend} />);
     expect(onSend).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming
-        placeholder="Type your message..."
-      />,
-    );
-    rerender(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming={false}
-        placeholder="Type your message..."
-      />,
-    );
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenLastCalledWith("first follow-up edited");
-    });
-    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend).toHaveBeenCalledWith("edited complete message");
   });
 
   it("queues image guidance while running and restores it for editing", async () => {
@@ -2799,20 +3934,20 @@ describe("ThreadComposer", () => {
     expect(fileInput).toBeTruthy();
     const file = new File(["image"], "draft.png", { type: "image/png" });
     fireEvent.change(fileInput!, { target: { files: [file] } });
-    await screen.findByText("draft.png");
+    await screen.findByRole("img", { name: "draft.png" });
 
     fireEvent.change(input, { target: { value: "look at this" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getByRole("group", { name: "Queued guidance" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toBeInTheDocument();
     expect(screen.getByText("look at this")).toBeInTheDocument();
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit guidance" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
     expect(input).toHaveValue("look at this");
-    expect(screen.getByTestId("composer-chip")).toHaveTextContent("draft.png");
-    expect(screen.queryByRole("group", { name: "Queued guidance" })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "draft.png" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: "Enter" });
     rerender(
@@ -2837,98 +3972,52 @@ describe("ThreadComposer", () => {
     });
   });
 
-  it("reorders queued guidance while dragging over another row", async () => {
+  it("deletes the complete pending message across remounts", () => {
     const onSend = vi.fn();
-    const { rerender } = render(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming
-        placeholder="Type your message..."
-      />,
-    );
-
+    const first = render(<ThreadComposer onSend={onSend} isStreaming pendingQueueKey="chat-a" />);
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "first follow-up" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.change(input, { target: { value: "second follow-up" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-
-    const handles = screen.getAllByLabelText("Drag to reorder");
-    const secondRow = screen
-      .getByText("second follow-up")
-      .closest("[data-queued-prompt-row='true']");
-    expect(secondRow).toBeTruthy();
-
-    const dataTransfer = {
-      effectAllowed: "",
-      dropEffect: "",
-      setData: vi.fn(),
-      getData: vi.fn(),
-    };
-    fireEvent.dragStart(handles[0], { dataTransfer });
-    fireEvent.dragEnter(secondRow!, { dataTransfer });
-    fireEvent.dragEnd(handles[0], { dataTransfer });
-
-    rerender(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming={false}
-        placeholder="Type your message..."
-      />,
-    );
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith("second follow-up");
-    });
+    for (const text of ["1", "2"]) {
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Delete message" }));
+    first.unmount();
+    render(<ThreadComposer onSend={onSend} pendingQueueKey="chat-a" />);
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("moves later queued guidance before an earlier item while dragging", async () => {
-    const onSend = vi.fn();
-    const { rerender } = render(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming
-        placeholder="Type your message..."
-      />,
+  it("keeps queued guidance in its session when switching from running to idle", () => {
+    const sendA = vi.fn();
+    const sendB = vi.fn();
+    const view = render(
+      <ThreadComposer onSend={sendA} isStreaming pendingQueueKey="chat-a" />,
     );
-
-    const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "first follow-up" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.change(input, { target: { value: "second follow-up" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-
-    const handles = screen.getAllByLabelText("Drag to reorder");
-    const firstRow = screen
-      .getByText("first follow-up")
-      .closest("[data-queued-prompt-row='true']");
-    expect(firstRow).toBeTruthy();
-
-    const dataTransfer = {
-      effectAllowed: "",
-      dropEffect: "",
-      setData: vi.fn(),
-      getData: vi.fn(),
-    };
-    fireEvent.dragStart(handles[1], { dataTransfer });
-    fireEvent.dragEnter(firstRow!, { dataTransfer });
-    fireEvent.dragEnd(handles[1], { dataTransfer });
-
-    rerender(
-      <ThreadComposer
-        onSend={onSend}
-        onStop={vi.fn()}
-        isStreaming={false}
-        placeholder="Type your message..."
-      />,
-    );
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledWith("second follow-up");
+    fireEvent.change(screen.getByLabelText("Message input"), {
+      target: { value: "follow-up for A" },
     });
+    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(screen.getByText("follow-up for A")).toBeInTheDocument();
+    expect(sendA).not.toHaveBeenCalled();
+
+    view.rerender(
+      <ThreadComposer onSend={sendB} isStreaming={false} pendingQueueKey="chat-b" />,
+    );
+    expect(sendB).not.toHaveBeenCalled();
+    expect(screen.queryByText("follow-up for A")).not.toBeInTheDocument();
+
+    view.rerender(
+      <ThreadComposer onSend={sendA} isStreaming pendingQueueKey="chat-a" />,
+    );
+    expect(screen.getByText("follow-up for A")).toBeInTheDocument();
+    expect(sendA).not.toHaveBeenCalled();
+    view.rerender(
+      <ThreadComposer onSend={sendA} isStreaming={false} pendingQueueKey="chat-a" />,
+    );
+    expect(sendA).toHaveBeenCalledTimes(1);
+    expect(sendA).toHaveBeenCalledWith("follow-up for A");
+    expect(sendB).not.toHaveBeenCalled();
+    expect(screen.queryByText("follow-up for A")).not.toBeInTheDocument();
   });
 
   it("persists queued guidance per chat across remounts", async () => {
@@ -2946,7 +4035,7 @@ describe("ThreadComposer", () => {
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "remember this follow-up" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit guidance" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
     fireEvent.change(input, { target: { value: "remember this edited follow-up" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.getByText("remember this edited follow-up")).toBeInTheDocument();
@@ -2974,7 +4063,6 @@ describe("ThreadComposer", () => {
       />,
     );
     expect(await screen.findByText("remember this edited follow-up")).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
 
     unmount();
@@ -2989,9 +4077,9 @@ describe("ThreadComposer", () => {
     );
 
     expect(await screen.findByText("remember this edited follow-up")).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Guide" }));
+    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend).toHaveBeenCalledWith(
       "remember this edited follow-up",
       undefined,
@@ -3013,7 +4101,149 @@ describe("ThreadComposer", () => {
     });
   });
 
+  it("resumes a restored queue only after its waiting turn is confirmed complete", async () => {
+    let acceptDelivery!: (accepted: boolean) => void;
+    const delivery = new Promise<boolean>((resolve) => { acceptDelivery = resolve; });
+    const onSend = vi.fn().mockReturnValueOnce(delivery);
+    const first = render(
+      <ThreadComposer onSend={onSend} isStreaming activeTurnId="turn-a" pendingQueueKey="chat-a" />,
+    );
+    const input = screen.getByLabelText("Message input");
+    for (const text of ["first follow-up", "second follow-up"]) {
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    first.unmount();
+    const otherSend = vi.fn();
+    const other = render(
+      <ThreadComposer onSend={otherSend} pendingQueueKey="chat-b" completedTurnIds={["turn-a"]} />,
+    );
+    expect(otherSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    other.unmount();
+
+    const returned = render(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={[]} />,
+    );
+    expect(screen.getByText("first follow-up second follow-up")).toBeInTheDocument();
+    expect(onSend).not.toHaveBeenCalled();
+    returned.rerender(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-other"]} />,
+    );
+    expect(onSend).not.toHaveBeenCalled();
+    returned.rerender(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />,
+    );
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("first follow-up\nsecond follow-up"));
+    for (let update = 0; update < 3; update += 1) {
+      returned.rerender(
+        <ThreadComposer onSend={(...args) => onSend(...args)} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />,
+      );
+    }
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
+    await act(async () => { acceptDelivery(true); await delivery; });
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+    returned.rerender(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" isStreaming activeTurnId="turn-next" completedTurnIds={["turn-a"]} />,
+    );
+    returned.rerender(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />,
+    );
+    expect(onSend).toHaveBeenCalledTimes(1);
+    returned.unmount();
+    render(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a", "turn-next"]} />,
+    );
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("group", { name: "Waiting to send" })).not.toBeInTheDocument();
+  });
+
+  it.each(["button", "palette"])("keeps queued messages manual after stopping through %s and remounting", (entrypoint) => {
+    const onSend = vi.fn();
+    const onStop = vi.fn();
+    const view = render(
+      <ThreadComposer onSend={onSend} onStop={onStop} isStreaming activeTurnId="turn-a" pendingQueueKey="chat-a" slashCommands={COMMANDS} />,
+    );
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "keep for later" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    if (entrypoint === "button") fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
+    else {
+      fireEvent.change(input, { target: { value: "/sto" } });
+      fireEvent.mouseDown(screen.getByRole("option", { name: /\/stop/i }));
+    }
+    expect(onStop).toHaveBeenCalledTimes(1);
+    view.unmount();
+    const returned = render(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />,
+    );
+    expect(screen.getByText("keep for later")).toBeInTheDocument();
+    expect(onSend).not.toHaveBeenCalled();
+    // A run started in another pane must not re-arm a queue the user stopped.
+    returned.rerender(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" isStreaming activeTurnId="turn-other-pane" completedTurnIds={["turn-a"]} />,
+    );
+    returned.rerender(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a", "turn-other-pane"]} />,
+    );
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("keep for later");
+  });
+
+  it("retains a rejected queued attachment for manual retry after remounting", async () => {
+    mockBlobUrls();
+    let rejectDelivery!: (error: Error) => void;
+    const delivery = new Promise<boolean>((_resolve, reject) => { rejectDelivery = reject; });
+    const onSend = vi.fn().mockReturnValue(delivery);
+    const first = render(
+      <ThreadComposer onSend={onSend} isStreaming activeTurnId="turn-a" pendingQueueKey="chat-a" />,
+    );
+    fireEvent.change(first.container.querySelector<HTMLInputElement>('input[type="file"]')!, {
+      target: { files: [new File(["image"], "queued.png", { type: "image/png" })] },
+    });
+    await screen.findByRole("img", { name: "queued.png" });
+    for (const text of ["queued attachment", "more guidance"]) {
+      fireEvent.change(screen.getByLabelText("Message input"), { target: { value: text } });
+      fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
+    }
+    first.unmount();
+    const returned = render(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />,
+    );
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    await act(async () => { rejectDelivery(new Error("Attachment upload interrupted")); });
+    expect(screen.getByText("queued attachment more guidance")).toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    returned.unmount();
+    render(
+      <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />,
+    );
+    expect(screen.getByText("queued attachment more guidance")).toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    onSend.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend.mock.calls[1][0]).toBe("queued attachment\nmore guidance");
+    expect(onSend.mock.calls[1][1]).toEqual([expect.objectContaining({ media: expect.objectContaining({ name: "queued.png" }) })]);
+  });
+
+  it("retains legacy queued drafts for manual sending when mounted idle", () => {
+    window.localStorage.setItem("nanobot.webui.composerQueuedGuidance.v1:chat-a", JSON.stringify([
+      { id: "legacy-draft", text: "legacy follow-up" },
+    ]));
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["old-turn"]} />);
+    expect(screen.getByText("legacy follow-up")).toBeInTheDocument();
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend).toHaveBeenCalledWith("legacy follow-up");
+  });
+
   it("keeps temporary chat guidance in memory only", async () => {
+    const setItem = vi.spyOn(window.localStorage, "setItem");
     const onSend = vi.fn();
     const view = render(
       <ThreadComposer
@@ -3030,11 +4260,7 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(await screen.findByText("do not persist this")).toBeInTheDocument();
-    expect(
-      window.localStorage.getItem(
-        "nanobot.webui.composerQueuedGuidance.v1:temporary-private",
-      ),
-    ).toBeNull();
+    expect(setItem).not.toHaveBeenCalled();
 
     view.unmount();
     render(
@@ -3050,11 +4276,150 @@ describe("ThreadComposer", () => {
     await waitFor(() => {
       expect(screen.queryByText("do not persist this")).not.toBeInTheDocument();
     });
-    expect(
-      window.localStorage.getItem(
-        "nanobot.webui.composerQueuedGuidance.v1:temporary-private",
-      ),
-    ).toBeNull();
+    expect(setItem).not.toHaveBeenCalled();
   });
 
+});
+
+
+describe("session composer drafts", () => {
+  it("resolves typed draft handles when the catalog arrives and persists their identity", () => {
+    const draftStore = new ComposerDraftStore();
+    const onSend = vi.fn();
+    const target = session("pricing", "Pricing", "", "bime");
+    const composer = (sessions: ChatSummary[], store = draftStore) => (
+      <ThreadComposer draftKey="typed-handle" draftStore={store} persistDraft onSend={onSend} sessions={sessions} />
+    );
+    const view = render(composer([]));
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "参考 @bime" } });
+    expect(screen.queryByTestId("composer-session-mention-bime")).not.toBeInTheDocument();
+
+    view.rerender(composer([target]));
+    expect(screen.getByTestId("composer-session-mention-bime")).toBeInTheDocument();
+    view.unmount();
+    render(composer([], new ComposerDraftStore()));
+
+    expect(screen.getByLabelText("Message input")).toHaveValue("参考 @bime");
+    expect(screen.getByTestId("composer-session-mention-bime")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("参考 @bime", undefined, {
+      sessionMentions: [{ id: target.handle?.id, name: "bime", session_key: target.key, title: "Pricing" }],
+    });
+  });
+
+  it("restores independent drafts across session switches and remounts", () => {
+    const draftStore = new ComposerDraftStore();
+    const composer = (key: string) => (
+      <ThreadComposer key={key} draftKey={key} draftStore={draftStore} onSend={vi.fn()} />
+    );
+    const view = render(composer("chat-a"));
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "  draft A\nnext line" } });
+    view.rerender(composer("chat-b"));
+    expect(screen.getByLabelText("Message input")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "draft B" } });
+    view.rerender(composer("chat-a"));
+    expect(screen.getByLabelText("Message input")).toHaveValue("  draft A\nnext line");
+    fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "z", ctrlKey: true });
+    expect(screen.getByLabelText("Message input")).toHaveValue("  draft A\nnext line");
+    view.unmount();
+    render(composer("chat-b"));
+    expect(screen.getByLabelText("Message input")).toHaveValue("draft B");
+  });
+
+  it("retains in-progress IME text without carrying composition into another chat", () => {
+    const draftStore = new ComposerDraftStore();
+    const composer = (key: string) => (
+      <ThreadComposer key={key} draftKey={key} draftStore={draftStore} onSend={vi.fn()} cliApps={CLI_APPS} />
+    );
+    const view = render(composer("chat-a"));
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "@gimp " } });
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "@\u00a0GIMP 草稿" } });
+    view.rerender(composer("chat-b"));
+    expect(screen.getByLabelText("Message input")).toHaveValue("");
+    view.rerender(composer("chat-a"));
+    expect(screen.getByLabelText("Message input")).toHaveValue("@\u00a0GIMP 草稿");
+  });
+
+  it.each([true, false])("clears only accepted sends (accepted=%s)", (accepted) => {
+    const draftStore = new ComposerDraftStore();
+    const composer = (key: string) => (
+      <ThreadComposer key={key} draftKey={key} draftStore={draftStore} onSend={() => accepted} />
+    );
+    const view = render(composer("chat-a"));
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "send me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    view.rerender(composer("chat-b"));
+    view.rerender(composer("chat-a"));
+    expect(screen.getByLabelText("Message input")).toHaveValue(accepted ? "" : "send me");
+  });
+
+  it.each([false, true])("clears an accepted draft after restoring it unchanged (attachment=%s)", async (attachment) => {
+    mockBlobUrls();
+    const draftStore = new ComposerDraftStore();
+    let resolveSend!: (accepted: boolean) => void;
+    const onSend = vi.fn(() => new Promise<boolean>((resolve) => { resolveSend = resolve; }));
+    const composer = (key: string) => (
+      <ThreadComposer key={key} draftKey={key} draftStore={draftStore} persistDraft onSend={onSend} />
+    );
+    const view = render(composer("unchanged-draft"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "send once" } });
+    if (attachment) {
+      const file = new File(["image"], "draft.png", { type: "image/png" });
+      fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    view.rerender(composer("other-draft"));
+    view.rerender(composer("unchanged-draft"));
+    expect(screen.getByRole("textbox")).toHaveValue("send once");
+    if (attachment) await screen.findByRole("img", { name: "draft.png" });
+    fireEvent.click(screen.getByRole("textbox"));
+    await act(async () => resolveSend(true));
+    view.unmount();
+    expect(new ComposerDraftStore().get("unchanged-draft", true)).toBeUndefined();
+  });
+
+  it("does not delete a newer draft when an earlier async send completes", async () => {
+    const draftStore = new ComposerDraftStore();
+    let resolveSend!: (accepted: boolean) => void;
+    const onSend = vi.fn(() => new Promise<boolean>((resolve) => { resolveSend = resolve; }));
+    const composer = (key: string) => (
+      <ThreadComposer key={key} draftKey={key} draftStore={draftStore} onSend={onSend} />
+    );
+    const view = render(composer("chat-a"));
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    view.rerender(composer("chat-b"));
+    view.rerender(composer("chat-a"));
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "newer draft" } });
+    await act(async () => resolveSend(true));
+    view.rerender(composer("chat-b"));
+    view.rerender(composer("chat-a"));
+    expect(screen.getByLabelText("Message input")).toHaveValue("newer draft");
+  });
+
+  it("restores attachments and quoted context with their original session", async () => {
+    mockBlobUrls();
+    const draftStore = new ComposerDraftStore();
+    const onSend = vi.fn();
+    const composer = (key: string, quote = draftStore.get(key)?.quotedContext) => (
+      <ThreadComposer key={key} draftKey={key} draftStore={draftStore} quotedContext={quote} onSend={onSend} />
+    );
+    const view = render(composer("chat-a", "quoted answer"));
+    const file = new File(["image"], "draft.png", { type: "image/png" });
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    view.rerender(composer("chat-b"));
+    expect(screen.queryByRole("img", { name: "draft.png" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Quoted context")).not.toBeInTheDocument();
+    view.rerender(composer("chat-a"));
+    expect(await screen.findByRole("img", { name: "draft.png" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Quoted context")).toHaveTextContent("quoted answer");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("", [expect.objectContaining({
+      media: expect.objectContaining({ name: "draft.png" }),
+    })], { quotedContext: "quoted answer" });
+  });
 });

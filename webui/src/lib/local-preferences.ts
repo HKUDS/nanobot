@@ -1,13 +1,17 @@
-export type LocalDensity = "comfortable" | "compact";
 export type LocalActivityMode = "auto" | "expanded";
+export type ReadingTextSize = "small" | "standard" | "large" | "custom";
+export const MIN_READING_SIZE = 14;
+export const MAX_READING_SIZE = 28;
 export type FileEditDisplayMode = "summary" | "diff" | "collapsed_diff";
 
 export interface LocalPreferences {
-  density: LocalDensity;
   activityMode: LocalActivityMode;
+  readingTextSize: ReadingTextSize;
+  customReadingTextSize: number;
   codeWrap: boolean;
   brandLogos: boolean;
   browserNotifications: boolean;
+  notificationSound: boolean;
   fileEditDisplayMode: FileEditDisplayMode;
 }
 
@@ -20,15 +24,17 @@ type PersistedLocalPreferences = Partial<LocalPreferences> & {
 };
 
 export const DEFAULT_LOCAL_PREFS: LocalPreferences = {
-  density: "comfortable",
   activityMode: "auto",
+  readingTextSize: "standard",
+  customReadingTextSize: 18,
   codeWrap: true,
   brandLogos: true,
   browserNotifications: false,
+  notificationSound: false,
   fileEditDisplayMode: "summary",
 };
 
-export function normalizeFileEditDisplayMode(value: unknown): FileEditDisplayMode {
+function normalizeFileEditDisplayMode(value: unknown): FileEditDisplayMode {
   return value === "diff" || value === "collapsed_diff" ? value : "summary";
 }
 
@@ -38,13 +44,18 @@ export function readLocalPreferences(): LocalPreferences {
     if (!raw) return DEFAULT_LOCAL_PREFS;
     const parsed = JSON.parse(raw) as PersistedLocalPreferences;
     return {
-      density: parsed.density === "compact" ? "compact" : "comfortable",
       activityMode: parsed.activityMode === "expanded" ? "expanded" : "auto",
+      readingTextSize: parsed.readingTextSize === "small" || parsed.readingTextSize === "large" || parsed.readingTextSize === "custom"
+        ? parsed.readingTextSize : "standard",
+      customReadingTextSize: typeof parsed.customReadingTextSize === "number" && Number.isFinite(parsed.customReadingTextSize)
+        ? Math.min(MAX_READING_SIZE, Math.max(MIN_READING_SIZE, Math.round(parsed.customReadingTextSize)))
+        : DEFAULT_LOCAL_PREFS.customReadingTextSize,
       codeWrap: parsed.codeWrap !== false,
       brandLogos: parsed.schemaVersion === LOCAL_PREFS_SCHEMA_VERSION
         ? parsed.brandLogos !== false
         : true,
       browserNotifications: parsed.browserNotifications === true,
+      notificationSound: parsed.notificationSound === true,
       fileEditDisplayMode: normalizeFileEditDisplayMode(parsed.fileEditDisplayMode),
     };
   } catch {

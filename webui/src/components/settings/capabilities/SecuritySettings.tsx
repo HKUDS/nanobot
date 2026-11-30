@@ -1,3 +1,4 @@
+import { useEditCompletion, type EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,7 +8,7 @@ import {
   SettingsRow,
   SettingsSectionTitle,
 } from "@/components/settings/shared/SettingsControls";
-import { ToggleButton } from "@/components/settings/ToggleButton";
+import { ToggleButton } from "@/components/ui/toggle-button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type {
   NetworkSafetySettingsUpdate,
@@ -37,6 +38,8 @@ export function visibleWebuiDefaultAccessMode(mode: string | null | undefined): 
 }
 
 export function AdvancedSettings({
+  editCompletion,
+  error,
   form,
   dirty,
   saving,
@@ -47,6 +50,8 @@ export function AdvancedSettings({
   onRestart,
   isRestarting,
 }: {
+  editCompletion?: EditCompletion;
+  error?: string;
   form: NetworkSafetySettingsUpdate;
   dirty: boolean;
   saving: boolean;
@@ -58,9 +63,11 @@ export function AdvancedSettings({
   isRestarting?: boolean;
 }) {
   const { t } = useTranslation();
+  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion);
+  const edits = editCompletion ?? localEdits;
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   return (
-    <div className="space-y-7">
+    <div className="settings-stack" onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}>
       <section>
         <SettingsSectionTitle>
           {isNativeHostSurface
@@ -110,6 +117,9 @@ export function AdvancedSettings({
             />
           </SettingsRow>
           <RestartSettingsFooter
+            autoSave
+            error={Boolean(error)}
+            message={error}
             dirty={dirty}
             saving={saving}
             pendingRestart={requiresRestartPending}
@@ -120,12 +130,6 @@ export function AdvancedSettings({
         </SettingsGroup>
       </section>
 
-      <p className="max-w-3xl px-1 text-sm leading-6 text-muted-foreground">
-        {tx(
-          "settings.help.securityManagedControls",
-          "Web fetches always protect local, private, and metadata services. Core channel safety stays in config.json.",
-        )}
-      </p>
     </div>
   );
 }

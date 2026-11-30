@@ -1,5 +1,3 @@
-"""Runtime-specific helper functions and constants."""
-
 from __future__ import annotations
 
 import re
@@ -15,11 +13,6 @@ _MAX_REPEAT_EXTERNAL_LOOKUPS = 2
 # Third same-target workspace violation in a turn escalates to "stop retrying".
 _MAX_REPEAT_WORKSPACE_VIOLATIONS = 2
 _LENGTH_RECOVERY_TAIL_CHARS = 64
-
-EMPTY_FINAL_RESPONSE_MESSAGE = (
-    "I completed the tool steps but couldn't produce a final answer. "
-    "Please try again or narrow the task."
-)
 
 FINALIZATION_RETRY_PROMPT = (
     "Please provide your response to the user based on the conversation above."
@@ -98,7 +91,8 @@ def external_lookup_signature(tool_name: str, arguments: Any) -> str | None:
     if tool_name == "web_fetch":
         url = str(arguments.get("url") or "").strip()
         if url:
-            return f"web_fetch:{url.lower()}"
+            # URL paths and query values can identify different resources by case.
+            return f"web_fetch:{url}"
     if tool_name == "web_search":
         query = str(arguments.get("query") or arguments.get("search_term") or "").strip()
         if query:
@@ -162,7 +156,6 @@ def workspace_violation_signature(
 
 
 def _normalize_violation_target(raw: str) -> str:
-    """Normalize *raw* path so that equivalent spellings collide on the same key."""
     try:
         normalized = Path(raw).expanduser().resolve().as_posix()
     except Exception:
