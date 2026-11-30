@@ -91,6 +91,15 @@ class _FakeChannel:
         return None
 
 
+async def _poll_until_finished(store: WhatsAppConnectStore, session_id: str) -> dict[str, Any]:
+    async with asyncio.timeout(5):
+        while True:
+            result = await store.poll(session_id)
+            if result["status"] != "pending":
+                return result
+            await asyncio.sleep(0)
+
+
 @pytest.mark.asyncio
 async def test_whatsapp_connect_commits_new_session_after_scan(
     monkeypatch: pytest.MonkeyPatch,
@@ -103,7 +112,7 @@ async def test_whatsapp_connect_commits_new_session_after_scan(
     monkeypatch.setattr(store, "_build_channel", lambda: (channel, target))
 
     started = await store.start(force=True)
-    completed = await store.poll(started["session_id"])
+    completed = await _poll_until_finished(store, started["session_id"])
 
     assert started["status"] == "pending"
     assert started["qr_url"] == "whatsapp-qr-payload"
@@ -156,8 +165,7 @@ async def test_whatsapp_connect_clears_qr_while_finishing_login(
     assert store.has_pending_work is True
 
     stop_gate.set()
-    await asyncio.sleep(0)
-    completed = await store.poll(started["session_id"])
+    completed = await _poll_until_finished(store, started["session_id"])
 
     assert completed["status"] == "succeeded"
     assert target.read_bytes() == b"new-session"
@@ -174,12 +182,7 @@ async def test_whatsapp_connect_waits_for_native_client_before_committing(
     monkeypatch.setattr(store, "_build_channel", lambda: (channel, target))
 
     started = await store.start(force=True)
-    completed: dict[str, Any] = {"status": "pending"}
-    for _ in range(10):
-        completed = await store.poll(started["session_id"])
-        if completed["status"] != "pending":
-            break
-        await asyncio.sleep(0)
+    completed = await _poll_until_finished(store, started["session_id"])
 
     assert completed["status"] == "succeeded"
     assert channel.client.native_released is True
@@ -270,7 +273,7 @@ async def test_native_thread_timeout_keeps_database_and_can_retry_cleanup(
             with pytest.raises(RuntimeError, match="still stopping"):
                 await store.cancel(started["session_id"])
         else:
-            result = await store.poll(started["session_id"])
+            result = await _poll_until_finished(store, started["session_id"])
             assert result["status"] == "failed"
             assert "still stopping" in result["message"]
         assert store.has_pending_work is True
