@@ -3,6 +3,7 @@
     "guide": {
       "entry": "通过{{method}}更新",
       "methods": {
+        "application": "桌面应用",
         "managed": "nanobot 安装器",
         "uv": "uv",
         "pipx": "pipx",
@@ -14,6 +15,7 @@
       "host": "网关：{{host}}",
       "updateCommand": "更新命令",
       "reasons": {
+        "application": "这里检查的是 nanobot 内核版本。要查看桌面版更新，请在运行 nanobot 的电脑上打开桌面应用的更新菜单。",
         "restart": "新版本已安装，重启 nanobot 即可生效。",
         "registry": "在终端运行下方命令，完成后重启 nanobot。",
         "preview": "请从 GitHub Releases 安装对应预览包并重启。",

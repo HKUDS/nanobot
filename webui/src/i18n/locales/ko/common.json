@@ -3,6 +3,7 @@
     "guide": {
       "entry": "{{method}}로 업데이트",
       "methods": {
+        "application": "데스크톱 앱",
         "managed": "nanobot 설치 프로그램",
         "uv": "uv",
         "pipx": "pipx",
@@ -14,6 +15,7 @@
       "host": "게이트웨이: {{host}}",
       "updateCommand": "업데이트 명령",
       "reasons": {
+        "application": "이 페이지에서는 nanobot 코어 버전을 확인합니다. 데스크톱 앱 업데이트는 nanobot을 실행하는 컴퓨터의 앱 메뉴에서 확인하세요.",
         "restart": "새 버전이 이미 설치되었습니다. nanobot을 재시작하면 적용됩니다.",
         "registry": "터미널에서 아래 명령을 실행한 뒤 nanobot을 재시작하세요.",
         "preview": "GitHub Releases에서 맞는 프리뷰 패키지를 설치한 뒤 재시작하세요.",

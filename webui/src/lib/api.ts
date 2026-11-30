@@ -970,17 +970,18 @@ export async function fetchWorkspaces(
   );
 }
 
-export type UpdateMethod = "managed" | "uv" | "pipx" | "pip" | "source" | "container" | "system";
+export const UPDATE_METHODS = ["managed", "uv", "pipx", "pip", "source", "container", "system", "application"] as const;
+export type UpdateMethod = (typeof UPDATE_METHODS)[number];
 /** Only methods that either self-update or provide a runnable upgrade command warrant a modal. */
 export function hasInteractiveUpdateDialog(method?: UpdateMethod | null): boolean {
-  return method !== "source" && method !== "container" && method !== "system";
+  return method == null || method === "managed" || method === "uv" || method === "pipx" || method === "pip";
 }
 export interface UpdateGuide {
   method: UpdateMethod;
   host: string;
   environment: string;
   update_command: string | null;
-  reason: "registry" | "preview" | "policy" | "extras" | "manager" | "source" | "container" | "system" | "review" | "restart";
+  reason: "registry" | "preview" | "policy" | "extras" | "manager" | "source" | "container" | "system" | "application" | "review" | "restart";
 }
 export interface UpdateReview {
   id: string;

@@ -201,6 +201,23 @@ def preparation_gateway(review_gateway, monkeypatch):
     return fixture
 
 
+async def test_application_owner_guides_to_native_update_and_refuses_preparation(preparation_gateway, monkeypatch):
+    fixture = preparation_gateway
+    snapshot = fixture.snapshot.model_copy(update={"owner": "application"})
+    monkeypatch.setattr(update_plan, "inspect_installation", lambda: snapshot)
+    gateway, plan = await preparation_plan(fixture)
+    response = await fetch(gateway, READ + "?id=" + plan.id)
+    reviewed = json.loads(response.body)
+    assert reviewed["execution_available"] is False
+    assert reviewed["plan"]["execution_blocked_reason"] == "installation_owner"
+    guide = reviewed["plan"]["guide"]
+    assert (guide["method"], guide["reason"]) == ("application", "application")
+    assert guide["update_command"] is None
+    prepared = await gateway.http.dispatch_webui_mutation(connection(local=True), PREPARE, {"id": plan.id})
+    assert prepared.status_code == 409
+    assert not (fixture.directory / "jobs").exists()
+
+
 async def preparation_plan(fixture):
     gateway = fixture.gateway()
     response = await gateway.http.dispatch_webui_mutation(

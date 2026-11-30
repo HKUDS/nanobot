@@ -74,7 +74,7 @@ def test_pip_requires_known_extras_and_uses_exact_interpreter(tmp_path):
     assert installation_method(snapshot) == "managed"
 
 
-@pytest.mark.parametrize("owner", ["source", "container", "system"])
+@pytest.mark.parametrize("owner", ["source", "container", "system", "application"])
 def test_deployments_do_not_get_guessed_install_or_restart_commands(tmp_path, owner):
     guide = update_guide(installation(tmp_path, owner), "0.3.7", extras=[])
     assert guide.reason == owner and guide.update_command is None

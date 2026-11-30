@@ -3,6 +3,7 @@
     "guide": {
       "entry": "עדכון דרך {{method}}",
       "methods": {
+        "application": "יישום שולחן העבודה",
         "managed": "מתקין nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -14,6 +15,7 @@
       "host": "שער החיבור: {{host}}",
       "updateCommand": "פקודת עדכון",
       "reasons": {
+        "application": "כאן נבדקת גרסת הליבה של nanobot. לבדיקת עדכונים ליישום שולחן העבודה, יש לפתוח את תפריט היישום במחשב שבו nanobot פועל.",
         "restart": "הגרסה החדשה כבר מותקנת. הפעל מחדש את nanobot כדי להחיל אותה.",
         "registry": "הרץ את הפקודה למטה בטרמינל ולאחר מכן הפעל מחדש את nanobot.",
         "preview": "התקן את חבילת התצוגה המקדימה המתאימה מ-GitHub Releases והפעל מחדש את nanobot.",

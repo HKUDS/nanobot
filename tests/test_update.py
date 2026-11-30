@@ -248,6 +248,27 @@ def test_tool_manager_environment_is_not_overwritten(tmp_path, monkeypatch, rece
     assert command in update.update_blocked_reason(dev=True)
 
 
+@pytest.mark.parametrize("dev", [False, True])
+def test_application_owned_runtime_refuses_package_updates_before_discovery(tmp_path, monkeypatch, dev):
+    if Path("/.dockerenv").exists():
+        pytest.skip("Container deployment takes precedence")
+    marker = tmp_path / "nanobot-application"
+    marker.write_text("Update through the application.\n")
+    # A desktop installer can use uv to build its private runtime.
+    (tmp_path / "uv-receipt.toml").touch()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.delenv("RENDER", raising=False)
+    discovery = Mock()
+    installer = Mock()
+    monkeypatch.setattr(update, "latest_release", discovery)
+    monkeypatch.setattr(update, "_install", installer)
+    with pytest.raises(update.UpdateError, match="belongs to the desktop app"):
+        update.update_installation(dev=dev)
+    discovery.assert_not_called()
+    installer.assert_not_called()
+    assert marker.read_text() == "Update through the application.\n"
+
+
 def test_update_noop_does_not_install_or_require_restart(isolated_update, monkeypatch):
     monkeypatch.setattr(update, "__version__", "0.3.5")
     monkeypatch.setattr(update, "_is_editable", lambda: False)

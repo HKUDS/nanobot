@@ -1072,6 +1072,36 @@ def test_run_blocks_working_dir_outside_workspace(tmp_path: Path) -> None:
         manager.run("gimp", working_dir="/etc", restrict_to_workspace=True)
 
 
+@pytest.mark.parametrize("action", ["install", "update", "uninstall"])
+def test_desktop_cli_apps_cannot_change_bundled_packages(tmp_path, monkeypatch, action):
+    manager = _manager(tmp_path)
+    _seed_catalog(manager)
+    app = manager.get_app("gimp")
+    monkeypatch.setattr(manager, "get_app", lambda *args, **kwargs: app)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    (tmp_path / "nanobot-application").touch()
+    monkeypatch.setattr(cli_service.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(manager, "_run_argv", lambda *args, **kwargs: pytest.fail("ran a package manager"))
+    installed = {} if action == "install" else {"gimp": {"entry_point": app["entry_point"]}}
+    manager._save_installed(installed)
+
+    with pytest.raises(CliAppError, match="desktop app") as exc:
+        getattr(manager, action)("gimp")
+    assert exc.value.status == 409
+    assert manager._load_installed() == installed
+
+
+def test_desktop_cli_apps_allow_uv_tool_but_not_uv_pip(tmp_path, monkeypatch):
+    manager = _manager(tmp_path)
+    (tmp_path / "nanobot-application").touch()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    app = {"name": "sample", "package_manager": "uv", "install_cmd": "uv tool install sample"}
+    assert manager._argv_for_action(app, "install") == ["uv", "tool", "install", "sample"]
+    app["install_cmd"] = "uv pip install sample"
+    with pytest.raises(CliAppError, match="desktop app"):
+        manager._argv_for_action(app, "install")
+
+
 def test_install_uses_uv_pip_when_pip_unavailable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

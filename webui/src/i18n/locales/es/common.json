@@ -3,6 +3,7 @@
     "guide": {
       "entry": "Actualizar mediante {{method}}",
       "methods": {
+        "application": "aplicación de escritorio",
         "managed": "el instalador de nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -14,6 +15,7 @@
       "host": "Gateway: {{host}}",
       "updateCommand": "Comando de actualización",
       "reasons": {
+        "application": "Esta página comprueba la versión del núcleo de nanobot. Para buscar actualizaciones de la aplicación de escritorio, abre su menú en el equipo donde se ejecuta nanobot.",
         "restart": "La nueva versión ya está instalada. Reinicia nanobot para aplicarla.",
         "registry": "Ejecuta el comando de abajo en una terminal y reinicia nanobot.",
         "preview": "Instala el paquete preliminar desde GitHub Releases y reinicia nanobot.",

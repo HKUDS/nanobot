@@ -3,6 +3,7 @@
     "guide": {
       "entry": "Perbarui melalui {{method}}",
       "methods": {
+        "application": "aplikasi desktop",
         "managed": "penginstal nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -14,6 +15,7 @@
       "host": "Gateway: {{host}}",
       "updateCommand": "Perintah pembaruan",
       "reasons": {
+        "application": "Halaman ini memeriksa versi inti nanobot. Untuk pembaruan aplikasi desktop, periksa menu aplikasi di komputer yang menjalankan nanobot.",
         "restart": "Versi baru sudah terpasang. Mulai ulang nanobot untuk menerapkannya.",
         "registry": "Jalankan perintah di bawah di terminal, lalu mulai ulang nanobot.",
         "preview": "Pasang paket pratinjau yang sesuai dari GitHub Releases, lalu mulai ulang nanobot.",

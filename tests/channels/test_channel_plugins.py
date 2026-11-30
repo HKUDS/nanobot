@@ -1759,6 +1759,38 @@ def test_plugins_disable_rejects_non_channel_and_allows_websocket(monkeypatch, t
     ] is False
 
 
+@pytest.mark.parametrize("bundled", [False, True], ids=["missing-dependency", "bundled-dependency"])
+def test_desktop_channel_enable_and_start_only_use_bundled_dependencies(monkeypatch, tmp_path, bundled):
+    from nanobot.optional_features import (
+        OptionalFeatureError,
+        enable_optional_feature,
+        ensure_enabled_channel_dependencies,
+    )
+
+    (tmp_path / "nanobot-application").touch()
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    config_path = tmp_path / "config.json"
+    dependency = "packaging" if bundled else "nanobot-test-missing-sdk"
+    plugin = _channel_plugin(_FakePlugin, dependencies=(dependency,))
+    _stub_channel_registry(monkeypatch, plugin)
+
+    def no_install(*args, **kwargs):
+        pytest.fail("A channel must not start a package manager in the desktop runtime")
+
+    failures = ensure_enabled_channel_dependencies({plugin.name}, {plugin.name: plugin}, runner=no_install)
+    if bundled:
+        assert not failures
+        result = enable_optional_feature(plugin.name, config_path=config_path, runner=no_install)
+        assert result["last_action"]["enabled"]
+        assert json.loads(config_path.read_text())["channels"][plugin.name]["enabled"]
+    else:
+        assert "desktop app" in failures[plugin.name]
+        with pytest.raises(OptionalFeatureError, match="desktop app") as exc:
+            enable_optional_feature(plugin.name, config_path=config_path, runner=no_install)
+        assert exc.value.status == 409
+        assert not config_path.exists()
+
+
 def test_enable_optional_feature_blocks_install_when_disallowed(monkeypatch, tmp_path):
     from nanobot.optional_features import OptionalFeatureError, enable_optional_feature
 

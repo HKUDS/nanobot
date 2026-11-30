@@ -3,6 +3,7 @@
     "guide": {
       "entry": "Cập nhật qua {{method}}",
       "methods": {
+        "application": "ứng dụng máy tính",
         "managed": "trình cài đặt nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -14,6 +15,7 @@
       "host": "Gateway: {{host}}",
       "updateCommand": "Lệnh cập nhật",
       "reasons": {
+        "application": "Trang này kiểm tra phiên bản lõi nanobot. Để kiểm tra bản cập nhật cho ứng dụng máy tính, hãy mở menu ứng dụng trên máy đang chạy nanobot.",
         "restart": "Phiên bản mới đã được cài đặt. Khởi động lại nanobot để áp dụng.",
         "registry": "Chạy lệnh bên dưới trong terminal rồi khởi động lại nanobot.",
         "preview": "Cài gói bản xem trước tương ứng từ GitHub Releases rồi khởi động lại nanobot.",
