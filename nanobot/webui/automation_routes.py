@@ -25,6 +25,7 @@ from nanobot.webui.http_utils import query_first as _query_first
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.session_automations import (
     all_automations_payload,
+    session_automation_counts,
     session_automation_jobs,
     session_automations_payload,
 )
@@ -65,10 +66,16 @@ class WebUIAutomationRoutes:
     async def dispatch_read(
         self, request: WsRequest, path: str, authorize: Callable[[WsRequest], bool],
     ) -> Response | None:
-        if path not in {"/api/webui/automations", "/api/webui/automations/result", "/api/webui/automations/chats"}:
+        if path not in {
+            "/api/webui/automations", "/api/webui/automations/counts",
+            "/api/webui/automations/result", "/api/webui/automations/chats",
+        }:
             return None
         if not authorize(request):
             return _http_error(401, "Unauthorized")
+        if path == "/api/webui/automations/counts":
+            counts = session_automation_counts(self.cron_service, self.local_trigger_store)
+            return _http_json_response({"counts": counts})
         if path == "/api/webui/automations/result":
             return await self._handle_webui_automation_result(request)
         if path == "/api/webui/automations/chats":

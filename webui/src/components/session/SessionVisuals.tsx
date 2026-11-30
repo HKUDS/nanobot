@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Check, Columns2, Pin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -6,6 +6,7 @@ import { AutomationsIcon } from "@/components/icons/product-icons";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import {
+  formatCompactRelativeTime,
   formatElapsedDuration,
   type SessionAttentionState,
 } from "@/lib/session-intelligence";
@@ -13,16 +14,33 @@ import type { SessionHandle } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import "./session-zen.css";
 
-/** Shared 1-second ticker only mounted when at least one running session is visible. */
-export function useLiveClock(active: boolean, intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [active, intervalMs]);
-  return now;
+function clock(interval: number) {
+  const subscribers = new Set<() => void>();
+  let timer: number | undefined;
+  return {
+    subscribe(notify: () => void) {
+      subscribers.add(notify);
+      if (timer === undefined) timer = window.setInterval(() => subscribers.forEach(fn => fn()), interval);
+      return () => {
+        subscribers.delete(notify);
+        if (!subscribers.size) { window.clearInterval(timer); timer = undefined; }
+      };
+    },
+    snapshot: () => Math.floor(Date.now() / interval),
+  };
+}
+
+const seconds = clock(1000);
+const minutes = clock(60_000);
+
+export function useLiveClock(showSeconds: boolean): number {
+  const source = showSeconds ? seconds : minutes;
+  useSyncExternalStore(source.subscribe, source.snapshot);
+  return Date.now();
+}
+
+export function SessionAge({ updatedMs, locale }: { updatedMs: number; locale?: string }) {
+  return formatCompactRelativeTime(updatedMs, locale, useLiveClock(false));
 }
 
 /**
@@ -45,9 +63,7 @@ export function SessionStatusDot({
   const box = size === "md" ? "h-4 w-4" : "h-3.5 w-3.5";
 
   if (state === "recovery") {
-    const label = t("chat.activity.recovery", {
-      defaultValue: "Needs your attention",
-    });
+    const label = t("chat.activity.recovery");
     return (
       <HoverHint content={label} side="top">
         <span
@@ -72,7 +88,7 @@ export function SessionStatusDot({
   }
 
   if (state === "running") {
-    const label = t("chat.activity.running", { defaultValue: "Running" });
+    const label = t("chat.activity.running");
     return (
       <HoverHint content={label} side="top">
         <span
@@ -87,7 +103,7 @@ export function SessionStatusDot({
   }
 
   if (state === "updated") {
-    const label = t("chat.activity.updated", { defaultValue: "New update" });
+    const label = t("chat.activity.updated");
     return (
       <HoverHint content={label} side="top">
         <span
@@ -150,6 +166,11 @@ export function ZenDoneCircle({
       </button>
     </HoverHint>
   );
+}
+
+export function RunningSessionElapsed({ startedAtSec }: { startedAtSec: number | null | undefined }) {
+  const nowMs = useLiveClock(Boolean(startedAtSec));
+  return <LiveElapsedBadge startedAtSec={startedAtSec} nowMs={nowMs} />;
 }
 
 /** Calm tabular elapsed time — pure typography without loud pill chrome. */
@@ -216,15 +237,12 @@ export function AutomationProtectedBadge({
   count,
   compact = false,
 }: {
-  count: number;
+  count: number | null;
   compact?: boolean;
 }) {
-  const { i18n } = useTranslation();
-  if (count <= 0) return null;
-  const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
-  const label = isZh
-    ? `已关联 ${count} 个定时任务`
-    : `${count} linked automation${count > 1 ? "s" : ""}`;
+  const { t } = useTranslation();
+  if (!count || count <= 0) return null;
+  const label = t("chat.activity.linkedAutomations", { count });
   return (
     <HoverHint content={label} side="top">
       <span
@@ -246,10 +264,9 @@ export function SplitGroupBadge({
   compact?: boolean;
   className?: string;
 }) {
-  const { i18n } = useTranslation();
+  const { t } = useTranslation();
   if (!title) return null;
-  const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
-  const label = isZh ? `分屏：${title}` : `Split: ${title}`;
+  const label = t("workbench.splitNamed", { title });
   return (
     <HoverHint content={label} side="top">
       <span

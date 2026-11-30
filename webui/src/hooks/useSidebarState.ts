@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useClient } from "@/providers/ClientProvider";
 import { normalizeWorkbenchState } from "@/components/workbench/workbench-model";
 import { fetchSidebarState } from "@/lib/api";
+import { normalizeWorkspacePath } from "@/lib/workspace";
 import type { ChatSummary, SidebarStatePayload } from "@/lib/types";
 
 const DEFAULT_SIDEBAR_STATE: SidebarStatePayload = {
@@ -88,7 +89,8 @@ function normalizeSidebarState(raw: unknown): SidebarStatePayload {
     pinned_keys: uniqueStrings(value.pinned_keys),
     session_order: uniqueStrings(value.session_order),
     title_overrides: stringMap(value.title_overrides),
-    project_name_overrides: stringMap(value.project_name_overrides),
+    project_name_overrides: Object.fromEntries(Object.entries(stringMap(value.project_name_overrides))
+      .map(([path, name]) => [normalizeWorkspacePath(path), name])),
     tags_by_key: tagsMap(value.tags_by_key),
     collapsed_groups: boolMap(value.collapsed_groups),
     workbench: normalizeWorkbenchState(value.workbench),

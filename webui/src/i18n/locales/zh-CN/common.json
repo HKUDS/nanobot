@@ -1902,6 +1902,13 @@
     "actions": "“{{title}}” 的话题操作",
     "newInProject": "在 {{project}} 中开始新话题",
     "activity": {
+      "waiting": "待确认",
+      "viewing": "当前打开",
+      "runningCount": "{{count}} 个运行中",
+      "waitingCount": "{{count}} 个待确认",
+      "readyCount": "{{count}} 个有新结果",
+      "linkedAutomations_one": "已关联 {{count}} 个定时任务",
+      "linkedAutomations_other": "已关联 {{count}} 个定时任务",
       "running": "智能体正在运行",
       "complete": "智能体已完成",
       "updated": "有新内容",
@@ -1933,6 +1940,25 @@
       "earlier": "更早",
       "archived": "已归档"
     }
+  },
+  "missionControl": {
+    "selectStale": "选中 7 天未活跃的会话",
+    "stale": "7 天未活跃",
+    "activeSessions": "当前会话",
+    "liveSessions": "进行中",
+    "groups": "分组",
+    "noActiveSessions": "暂无活跃会话",
+    "filterArchived": "筛选已归档会话",
+    "restoreAll": "全部恢复",
+    "noArchivedSessions": "暂无已归档会话",
+    "restoreNamed": "恢复：{{title}}",
+    "addToGroup": "加入分组",
+    "selectNamed": "选择：{{title}}",
+    "archiveNamed": "归档：{{title}}",
+    "removeFromGroup": "移出分组",
+    "removeFromGroupNamed": "移出分组：{{title}}",
+    "group": "分组",
+    "groupNamed": "分组：{{title}}"
   },
   "archiveConfirm": {
     "title": "归档此话题？",
@@ -2621,6 +2647,9 @@
     "copied": "已复制"
   },
   "workbench": {
+    "paneCount_one": "{{count}} 个窗格",
+    "paneCount_other": "{{count}} 个窗格",
+    "splitNamed": "分屏：{{title}}",
     "aria": "工作台",
     "panes": "窗格",
     "tabAria": "分组：{{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "从本次删除中移除「{{title}}」"
   },
   "common": {
+    "all": "全部",
+    "moreActions": "更多操作",
+    "back": "返回",
+    "clearFilter": "清除筛选",
+    "clearSearch": "清除搜索",
+    "noMatches": "没有匹配结果",
+    "clear": "清空",
+    "selectAll": "全选",
+    "clearSelection": "取消选择",
+    "viewAll": "查看全部",
+    "more": "更多",
     "retry": "重试",
     "dismiss": "关闭",
     "close": "关闭",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "主页",
+      "lightMode": "切换到浅色模式",
+      "darkMode": "切换到深色模式",
+      "breadcrumb": "导航路径",
+      "switchView": "切换页面",
+      "switchProject": "切换项目",
+      "switchSession": "切换会话",
+      "archiveSession": "归档会话"
+    },
     "dialog": {
       "manual": "粘贴路径",
       "absolutePathRequired": "请输入这台机器上的绝对文件夹路径。"

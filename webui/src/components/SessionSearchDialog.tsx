@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import type { ChatSummary } from "@/lib/types";
 
 interface ParsedSearchQuery {
-  status: "all" | "live" | "active" | "archived";
+  status: "all" | "live" | "running" | "active" | "archived";
   projects: string[];
   terms: string[];
   textQuery: string;
@@ -46,7 +46,11 @@ function parseSessionSearchQuery(raw: string): ParsedSearchQuery {
         status = "active";
         continue;
       }
-      if (value === "live" || value === "running" || value === "运行中") {
+      if (value === "running" || value === "运行中") {
+        status = "running";
+        continue;
+      }
+      if (value === "live") {
         status = "live";
         continue;
       }
@@ -78,7 +82,7 @@ interface SessionSearchDialogProps {
   runningChatIds?: readonly string[];
   updatedChatIds?: readonly string[];
   recoveryChatIds?: readonly string[];
-  automationCountsByKey?: ReadonlyMap<string, number>;
+  automationCountsByKey?: ReadonlyMap<string, number> | null;
   defaultWorkspacePath?: string | null;
   messageCache?: ThreadMessageCache;
   onOpenChange: (open: boolean) => void;
@@ -100,7 +104,6 @@ interface SessionSearchResult {
 
 const EMPTY_TITLE_OVERRIDES: Record<string, string> = {};
 const EMPTY_STRING_LIST: readonly string[] = [];
-const EMPTY_AUTOMATIONS: ReadonlyMap<string, number> = new Map();
 const noSubscription = () => () => {};
 const noRevision = () => 0;
 
@@ -121,15 +124,15 @@ export function SessionSearchDialog({
   runningChatIds = EMPTY_STRING_LIST,
   updatedChatIds = EMPTY_STRING_LIST,
   recoveryChatIds = EMPTY_STRING_LIST,
-  automationCountsByKey = EMPTY_AUTOMATIONS,
+  automationCountsByKey,
   defaultWorkspacePath = null,
   messageCache,
   onOpenChange,
   onSelect,
 }: SessionSearchDialogProps) {
   const { t, i18n } = useTranslation();
-  const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
   const inputRef = useRef<HTMLInputElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -151,7 +154,7 @@ export function SessionSearchDialog({
   const recoverySet = useMemo(() => new Set(recoveryChatIds), [recoveryChatIds]);
 
   const enrichedSessions = useMemo(() => {
-    const generalLabel = t("chat.groups.all", { defaultValue: "Topics" });
+    const generalLabel = t("chat.groups.all");
     return sessions.map((session) => {
       const title = titleOverrides[session.key]?.trim()
         || session.title?.trim()
@@ -186,7 +189,7 @@ export function SessionSearchDialog({
         project,
         attention,
         archived: archivedSet.has(session.key),
-        automationCount: automationCountsByKey.get(session.key) ?? 0,
+        automationCount: automationCountsByKey?.get(session.key) ?? 0,
         updatedMs,
         text,
       };
@@ -211,6 +214,7 @@ export function SessionSearchDialog({
     const results: SessionSearchResult[] = [];
     for (const entry of enrichedSessions) {
       if (parsed.status === "live" && entry.attention === "idle") continue;
+      if (parsed.status === "running" && entry.attention !== "running") continue;
       if (parsed.status === "active" && entry.archived) continue;
       if (parsed.status === "archived" && !entry.archived) continue;
       if (parsed.projects.length > 0) {
@@ -263,7 +267,6 @@ export function SessionSearchDialog({
     if (!open) return;
     setQuery("");
     setHighlightedIndex(0);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
 
   useEffect(() => {
@@ -300,6 +303,7 @@ export function SessionSearchDialog({
 
   const handleSelect = (key: string) => {
     if (searchPending) return;
+    returnFocus.current = null; // Navigation owns focus after a selection.
     onOpenChange(false);
     onSelect(key);
   };
@@ -310,18 +314,14 @@ export function SessionSearchDialog({
 
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "ArrowDown") {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setHighlightedIndex((index) =>
-        itemCount === 0 ? 0 : (index + 1) % itemCount,
-      );
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setHighlightedIndex((index) =>
-        itemCount === 0 ? 0 : (index - 1 + itemCount) % itemCount,
-      );
+      const focusedRow = itemRefs.current.indexOf(event.target as HTMLButtonElement);
+      const index = focusedRow >= 0 ? focusedRow : highlightedIndex;
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      // Once navigating by arrow, keep Enter and typing with the search field.
+      inputRef.current?.focus({ preventScroll: true });
+      setHighlightedIndex(itemCount === 0 ? 0 : (index + step + itemCount) % itemCount);
       return;
     }
     if (event.key === "Enter" && event.target === inputRef.current) {
@@ -347,6 +347,15 @@ export function SessionSearchDialog({
         placement="top"
         showCloseButton={false}
         overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          inputRef.current?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+        }}
         onKeyDown={handleDialogKeyDown}
         className={cn(
           "session-search-dialog flex max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 overflow-hidden border border-border/55 p-0 shadow-[0_24px_70px_-12px_rgba(15,23,42,0.22)] dark:border-white/[0.09] dark:shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]",
@@ -375,7 +384,7 @@ export function SessionSearchDialog({
             <button
               type="button"
               tabIndex={-1}
-              aria-label={isZh ? "清除搜索" : "Clear search"}
+              aria-label={t("common.clearSearch")}
               onClick={() => {
                 setQuery("");
                 restoreInputFocus();
@@ -428,6 +437,7 @@ export function SessionSearchDialog({
                         }}
                         type="button"
                         disabled={searchPending}
+                        onFocus={() => setHighlightedIndex(index)}
                         onMouseEnter={() => setHighlightedIndex(index)}
                         onClick={() => handleSelect(session.key)}
                         aria-current={active ? "page" : undefined}
@@ -457,7 +467,7 @@ export function SessionSearchDialog({
                             ) : null}
                             {result.archived ? (
                               <span className="shrink-0 text-caption text-muted-foreground/60">
-                                {isZh ? "已归档" : "Archived"}
+                                {t("chat.groups.archived")}
                               </span>
                             ) : null}
                           </div>
@@ -465,7 +475,7 @@ export function SessionSearchDialog({
                           <div className="shrink-0">
                             {active ? (
                               <span className="rounded-full bg-foreground/[0.07] px-2 py-0.5 text-ui-label text-muted-foreground dark:bg-white/[0.10]">
-                                {isZh ? "当前打开" : "Viewing"}
+                                {t("chat.activity.viewing")}
                               </span>
                             ) : (
                               <span className="text-caption tabular-nums text-muted-foreground/70">

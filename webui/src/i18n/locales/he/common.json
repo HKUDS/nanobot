@@ -1904,6 +1904,14 @@
     "actions": "פעולות עבור הנושא {{title}}",
     "newInProject": "פתיחת נושא חדש בפרויקט {{project}}",
     "activity": {
+      "waiting": "בהמתנה",
+      "viewing": "מוצג כעת",
+      "runningCount": "בהפעלה: {{count}}",
+      "waitingCount": "בהמתנה: {{count}}",
+      "readyCount": "תוצאות מוכנות: {{count}}",
+      "linkedAutomations_one": "אוטומציות מקושרות: {{count}}",
+      "linkedAutomations_two": "{{count}} אוטומציות מקושרות",
+      "linkedAutomations_other": "{{count}} אוטומציות מקושרות",
       "running": "הסוכן עובד",
       "complete": "הסוכן סיים",
       "updated": "פעילות חדשה",
@@ -1935,6 +1943,25 @@
       "earlier": "מוקדם יותר",
       "archived": "ארכיון"
     }
+  },
+  "missionControl": {
+    "selectStale": "בחירת שיחות ללא פעילות במשך 7 ימים",
+    "stale": "ללא פעילות במשך 7 ימים",
+    "activeSessions": "שיחות פעילות",
+    "liveSessions": "בפעילות כעת",
+    "groups": "קבוצות",
+    "noActiveSessions": "אין שיחות פעילות",
+    "filterArchived": "סינון שיחות בארכיון",
+    "restoreAll": "שחזור הכול",
+    "noArchivedSessions": "אין שיחות בארכיון",
+    "restoreNamed": "שחזור: {{title}}",
+    "addToGroup": "הוספה לקבוצה",
+    "selectNamed": "בחירה: {{title}}",
+    "archiveNamed": "העברה לארכיון: {{title}}",
+    "removeFromGroup": "הסרה מהקבוצה",
+    "removeFromGroupNamed": "הסרה מהקבוצה: {{title}}",
+    "group": "קיבוץ",
+    "groupNamed": "קיבוץ: {{title}}"
   },
   "archiveConfirm": {
     "title": "להעביר את הנושא לארכיון?",
@@ -2627,6 +2654,10 @@
     "copied": "הועתק"
   },
   "workbench": {
+    "paneCount_one": "חלוניות: {{count}}",
+    "paneCount_two": "{{count}} חלוניות",
+    "paneCount_other": "{{count}} חלוניות",
+    "splitNamed": "תצוגה מפוצלת: {{title}}",
     "aria": "סביבת עבודה",
     "panes": "חלוניות",
     "tabAria": "קבוצה: {{title}}",
@@ -2678,6 +2709,17 @@
     "excludeSessionAria": "השארת {{title}} מחוץ למחיקה"
   },
   "common": {
+    "all": "הכול",
+    "moreActions": "עוד פעולות",
+    "back": "חזרה",
+    "clearFilter": "ניקוי המסנן",
+    "clearSearch": "ניקוי החיפוש",
+    "noMatches": "לא נמצאו התאמות",
+    "clear": "ניקוי",
+    "selectAll": "בחירת הכול",
+    "clearSelection": "ניקוי הבחירה",
+    "viewAll": "הצגת הכול",
+    "more": "עוד",
     "retry": "ניסיון חוזר",
     "dismiss": "סגירה",
     "close": "סגירה",
@@ -2718,6 +2760,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "דף הבית",
+      "lightMode": "מעבר למצב בהיר",
+      "darkMode": "מעבר למצב כהה",
+      "breadcrumb": "נתיב ניווט",
+      "switchView": "החלפת תצוגה",
+      "switchProject": "החלפת פרויקט",
+      "switchSession": "החלפת שיחה",
+      "archiveSession": "העברה לארכיון"
+    },
     "dialog": {
       "manual": "הדבקת נתיב",
       "absolutePathRequired": "הזינו נתיב מוחלט לתיקייה במחשב הזה."

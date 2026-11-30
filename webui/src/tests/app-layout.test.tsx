@@ -1055,10 +1055,10 @@ describe("App layout", () => {
     };
     const switcher = openQuickSwitcher();
     expect(within(switcher).getByRole("menuitem", {
-      name: /first private message/,
+      name: "first private message",
     })).toBeInTheDocument();
     expect(within(switcher).getByRole("menuitem", {
-      name: /second private message/,
+      name: "second private message",
     })).toBeInTheDocument();
 
     // Native capture delays the update callback, so React can run the route
@@ -1077,7 +1077,7 @@ describe("App layout", () => {
     Object.defineProperty(document, "startViewTransition", { configurable: true, value: capture });
     try {
       fireEvent.click(within(switcher).getByRole("menuitem", {
-        name: /first private message/,
+        name: "first private message",
       }));
       expect(capture).toHaveBeenCalledTimes(1);
       expect(window.location.hash).toBe(secondHash);
@@ -1089,11 +1089,11 @@ describe("App layout", () => {
 
       const reopenSwitcher = openQuickSwitcher();
       if (pendingCapture) {
-        fireEvent.click(within(reopenSwitcher).getByRole("menuitem", { name: /second private message/ }));
+        fireEvent.click(within(reopenSwitcher).getByRole("menuitem", { name: "second private message" }));
         expect(window.location.hash).toBe(firstHash);
         expect(captures).toHaveLength(1);
       }
-      fireEvent.click(within(openQuickSwitcher()).getByRole("button", {
+      fireEvent.click(within(openQuickSwitcher()).getByRole("menuitem", {
         name: "Close temporary chat: first private message",
       }));
       await completeCaptures();
@@ -1101,10 +1101,10 @@ describe("App layout", () => {
       expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
       const afterCloseSwitcher = openQuickSwitcher();
       expect(within(afterCloseSwitcher).queryByRole("menuitem", {
-        name: /first private message/,
+        name: "first private message",
       })).not.toBeInTheDocument();
       expect(within(afterCloseSwitcher).getByRole("menuitem", {
-        name: /second private message/,
+        name: "second private message",
       })).toBeInTheDocument();
       expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
 
@@ -1260,7 +1260,7 @@ describe("App layout", () => {
     await screen.findByRole("button", { name: "Workspace access mode: Full Access" });
     const drawer = openDrawer();
     const projectSection = within(drawer).getByRole("region", { name: "selected-project" });
-    fireEvent.click(within(projectSection).getByRole("button", { name: "New in selected-project" }));
+    fireEvent.click(within(projectSection).getByRole("button", { name: "Start a new topic in selected-project" }));
     await waitFor(() => expect(window.location.hash).toBe("#/new"));
     expect(await screen.findByRole("button", { name: "Switch directory" })).toHaveTextContent("selected-project");
     fireEvent.change(screen.getByLabelText("Message input"), {
@@ -3100,7 +3100,7 @@ describe("App layout", () => {
       .not.toBeInTheDocument();
   });
 
-  it("does not show an updated dot later when the active session finishes", async () => {
+  it("keeps results unread in overview until their chat is visible again", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -3142,11 +3142,10 @@ describe("App layout", () => {
     });
     expect(within(open).queryByRole("img", { name: "Agent running" }))
       .not.toBeInTheDocument();
-    expect(within(open).queryByRole("img", { name: "New activity" }))
-      .not.toBeInTheDocument();
+    expect(within(open).getByRole("img", { name: "New activity" })).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(getDrawerButton(open, "Other chat"));
+      fireEvent.click(getDrawerButton(open, "Active work"));
     });
     expect(within(openDrawer()).queryByRole("img", { name: "New activity" }))
       .not.toBeInTheDocument();
@@ -3961,7 +3960,14 @@ describe("App layout", () => {
     });
     Object.defineProperty(document, "startViewTransition", { configurable: true, value: capture });
     try {
-      fireEvent.click(within(getTopBar()).getAllByRole("button", { name: "child topic" }).at(-1)!);
+      if (mobile) {
+        fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));
+        const search = await screen.findByRole("dialog", { name: "Search" });
+        fireEvent.click(within(search).getByRole("button", { name: /child topic/ }));
+      } else {
+        const breadcrumb = within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" });
+        fireEvent.click(within(breadcrumb).getByRole("button", { name: "child topic" }));
+      }
       await waitFor(() => expect(screen.getByTestId("workbench-pane-websocket:child")).toHaveAttribute("data-active", "true"));
       expect(capture).toHaveBeenCalledTimes(mobile ? 1 : 0);
       fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import userEvent from "@testing-library/user-event";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -208,6 +209,30 @@ describe("SessionSearchDialog", () => {
     expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
   });
 
+  it("returns focus on Escape and selects the next result when arrowing from a tabbed row", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    function SearchApp() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <button onClick={() => setOpen(true)}>Find sessions</button>
+        <SessionSearchDialog open={open} sessions={[session(1), session(2)]} activeKey={null}
+          loading={false} onOpenChange={setOpen} onSelect={onSelect} />
+      </>;
+    }
+    render(<SearchApp />);
+    const trigger = screen.getByRole("button", { name: "Find sessions" });
+    await user.click(trigger);
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.tab();
+    expect(screen.getByRole("button", { name: /Chat 1/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
+  });
+
   it("keeps keyboard navigation scrollable through long result lists", () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
@@ -262,6 +287,8 @@ describe("SessionSearchDialog", () => {
         loading={false}
         archivedKeys={["websocket:chat-3"]}
         runningChatIds={["chat-2"]}
+        updatedChatIds={["chat-1"]}
+        recoveryChatIds={["chat-3"]}
         onOpenChange={() => {}}
         onSelect={onSelect}
       />,
@@ -286,6 +313,10 @@ describe("SessionSearchDialog", () => {
     expect(screen.getByText("Chat 3")).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "in:beta is:live" } });
+    expect(screen.getByText("Chat 2")).toBeInTheDocument();
+    expect(screen.getByText("Chat 3")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "is:running" } });
+    expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
     expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();
 

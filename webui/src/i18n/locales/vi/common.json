@@ -1902,6 +1902,13 @@
     "actions": "Tác vụ cho chủ đề {{title}}",
     "newInProject": "Bắt đầu chủ đề mới trong {{project}}",
     "activity": {
+      "waiting": "Chờ xác nhận",
+      "viewing": "Đang xem",
+      "runningCount": "Đang chạy: {{count}}",
+      "waitingCount": "Đang chờ: {{count}}",
+      "readyCount": "Có kết quả mới: {{count}}",
+      "linkedAutomations_one": "{{count}} tác vụ tự động được liên kết",
+      "linkedAutomations_other": "{{count}} tác vụ tự động được liên kết",
       "running": "Tác nhân đang chạy",
       "complete": "Tác nhân đã hoàn tất",
       "updated": "Hoạt động mới",
@@ -1933,6 +1940,25 @@
       "earlier": "Trước đó",
       "archived": "Đã lưu trữ"
     }
+  },
+  "missionControl": {
+    "selectStale": "Chọn phiên không hoạt động trong 7 ngày",
+    "stale": "Không hoạt động 7 ngày",
+    "activeSessions": "Phiên đang mở",
+    "liveSessions": "Đang hoạt động",
+    "groups": "Nhóm",
+    "noActiveSessions": "Không có phiên đang hoạt động",
+    "filterArchived": "Lọc phiên đã lưu trữ",
+    "restoreAll": "Khôi phục tất cả",
+    "noArchivedSessions": "Không có phiên đã lưu trữ",
+    "restoreNamed": "Khôi phục: {{title}}",
+    "addToGroup": "Thêm vào nhóm",
+    "selectNamed": "Chọn: {{title}}",
+    "archiveNamed": "Lưu trữ: {{title}}",
+    "removeFromGroup": "Gỡ khỏi nhóm",
+    "removeFromGroupNamed": "Gỡ khỏi nhóm: {{title}}",
+    "group": "Tạo nhóm",
+    "groupNamed": "Tạo nhóm: {{title}}"
   },
   "archiveConfirm": {
     "title": "Lưu trữ chủ đề này?",
@@ -2621,6 +2647,9 @@
     "copied": "Đã sao chép"
   },
   "workbench": {
+    "paneCount_one": "{{count}} khung",
+    "paneCount_other": "{{count}} khung",
+    "splitNamed": "Chia khung: {{title}}",
     "aria": "Bàn làm việc",
     "panes": "Khung",
     "tabAria": "Nhóm: {{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này"
   },
   "common": {
+    "all": "Tất cả",
+    "moreActions": "Thao tác khác",
+    "back": "Quay lại",
+    "clearFilter": "Xóa bộ lọc",
+    "clearSearch": "Xóa tìm kiếm",
+    "noMatches": "Không có kết quả phù hợp",
+    "clear": "Xóa",
+    "selectAll": "Chọn tất cả",
+    "clearSelection": "Bỏ chọn",
+    "viewAll": "Xem tất cả",
+    "more": "Thêm",
     "retry": "Thử lại",
     "dismiss": "Đóng",
     "close": "Đóng",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "Trang chủ",
+      "lightMode": "Chuyển sang chế độ sáng",
+      "darkMode": "Chuyển sang chế độ tối",
+      "breadcrumb": "Đường dẫn điều hướng",
+      "switchView": "Chuyển chế độ xem",
+      "switchProject": "Chuyển dự án",
+      "switchSession": "Chuyển phiên",
+      "archiveSession": "Lưu trữ phiên"
+    },
     "dialog": {
       "manual": "Dán đường dẫn",
       "absolutePathRequired": "Nhập đường dẫn thư mục tuyệt đối trên máy này."

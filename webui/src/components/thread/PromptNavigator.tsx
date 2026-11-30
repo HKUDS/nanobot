@@ -34,7 +34,6 @@ export function PromptNavigator({
   hideTrigger = false,
 }: PromptNavigatorProps) {
   const { i18n, t } = useTranslation();
-  const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
   const prompts = useMemo(() => suppliedPrompts ?? userPromptAnchors(messages), [suppliedPrompts, messages]);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -152,7 +151,7 @@ export function PromptNavigator({
                 <button
                   type="button"
                   tabIndex={-1}
-                  aria-label={isZh ? "清除搜索" : "Clear search"}
+                  aria-label={t("common.clearSearch")}
                   onClick={() => {
                     setQuery("");
                     setListTop(0);

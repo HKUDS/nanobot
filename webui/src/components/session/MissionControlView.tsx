@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -23,11 +23,11 @@ import type { SidebarDeleteItem } from "@/components/ChatList";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import {
   AutomationProtectedBadge,
-  LiveElapsedBadge,
+  RunningSessionElapsed,
+  SessionAge,
   SessionStatusDot,
   SplitGroupBadge,
   SubtlePinMark,
-  useLiveClock,
 } from "@/components/session/SessionVisuals";
 import {
   DropdownMenu,
@@ -40,7 +40,6 @@ import { HoverHint } from "@/components/ui/hover-hint";
 import { MAX_WORKBENCH_PANES } from "@/components/workbench/workbench-model";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import {
-  formatCompactRelativeTime,
   type DecoupledWorkbenchGroup,
   type EnrichedSession,
   type ProjectWorkspaceGroup,
@@ -53,7 +52,14 @@ import "./session-zen.css";
 
 export type MissionControlTab = "open" | "done";
 
+function canArchiveSession(item: EnrichedSession) {
+  return !item.archived && item.session.projectLocked !== false && item.attention !== "running" && item.attention !== "recovery";
+}
+
+type Selection = Map<string, "manual" | "stale">;
+
 export interface MissionControlViewProps {
+  refreshAutomationCounts: () => Promise<ReadonlyMap<string, number> | null>;
   intelligence: SessionIntelligenceSnapshot;
   temporarySessions?: ChatSummary[];
   loading?: boolean;
@@ -81,6 +87,7 @@ export interface MissionControlViewProps {
 
 export function MissionControlView({
   intelligence,
+  refreshAutomationCounts,
   temporarySessions = [],
   loading = false,
   activeKey,
@@ -105,20 +112,17 @@ export function MissionControlView({
   onDissolveTab,
 }: MissionControlViewProps) {
   const { t, i18n } = useTranslation();
-  const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
   const [tab, setTab] = useState<MissionControlTab>(initialTab);
   const [localProjectFilter, setLocalProjectFilter] = useState<string | null>(selectedProjectId);
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [selection, setSelection] = useState<Selection>(() => new Map());
   const [recentlyGroupedKeys, setRecentlyGroupedKeys] = useState<Set<string>>(() => new Set());
   const [recentlyUpdatedGroupKey, setRecentlyUpdatedGroupKey] = useState<string | null>(null);
   const [recentlyCreatedGroupKeys, setRecentlyCreatedGroupKeys] = useState<Set<string>>(() => new Set());
   const prevGroupKeysRef = useRef<Set<string> | null>(null);
   const groupFeedbackTimersRef = useRef<number[]>([]);
-  const hasSelection = selectedKeys.size > 0;
   const [doneFilter, setDoneFilter] = useState("");
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
   const [completingKeys, setCompletingKeys] = useState<Set<string>>(() => new Set());
-  const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const completionTimersRef = useRef<number[]>([]);
 
@@ -151,8 +155,6 @@ export function MissionControlView({
     }
   }, [projectFilter, selectedProject, setProjectFilter]);
 
-  const nowMs = useLiveClock(intelligence.running.length > 0, 1000);
-
   // Live items (recovery + running) get the quiet top grid ONLY in "All projects" view.
   // They are excluded from the project list below so NO session ever renders twice!
   const liveNowItems = useMemo(() => {
@@ -179,10 +181,10 @@ export function MissionControlView({
       .filter((group) => group.openSessions.length > 0);
   }, [intelligence.projects, liveNowKeySet, projectFilter]);
 
-  const filteredCleanup = useMemo(() => {
-    if (!projectFilter) return intelligence.cleanupCandidates;
-    return intelligence.cleanupCandidates.filter((item) => item.project.id === projectFilter);
-  }, [intelligence.cleanupCandidates, projectFilter]);
+  const staleKeys = useMemo(() => new Set(intelligence.cleanupCandidates
+    .filter((item) => item.cleanupReason === "stale" && (!projectFilter || item.project.id === projectFilter))
+    .map((item) => item.session.key)), [intelligence.cleanupCandidates, projectFilter]);
+  const selectStale = () => setSelection(new Map([...staleKeys].map((key) => [key, "stale"])));
 
   const filteredWorkbenchGroups = useMemo(() => {
     if (!projectFilter) return intelligence.workbenchGroups;
@@ -215,6 +217,16 @@ export function MissionControlView({
     [selectableSessions],
   );
 
+  const selectedKeys = useMemo(() => new Set([...selection]
+    .filter(([key, source]) => tab === "open" && selectableKeySet.has(key) && (source === "manual" || staleKeys.has(key)))
+    .map(([key]) => key)), [selection, tab, selectableKeySet, staleKeys]);
+  const hasSelection = selectedKeys.size > 0;
+  useEffect(() => {
+    if (selectedKeys.size !== selection.size) {
+      setSelection(new Map([...selection].filter(([key]) => selectedKeys.has(key))));
+    }
+  }, [selectedKeys, selection]);
+
   const joinableGroups = useMemo(
     () => intelligence.workbenchGroups.filter((group) => group.panes.length < MAX_WORKBENCH_PANES),
     [intelligence.workbenchGroups],
@@ -237,63 +249,18 @@ export function MissionControlView({
     [joinableGroups, onAttachPanesToTab, selectedKeysList],
   );
 
-  // Prune selection when items leave the visible list; clear selection on tab change or empty list.
-  useEffect(() => {
-    if (tab !== "open" || selectableSessions.length === 0) {
-      setSelectedKeys(new Set());
-      return;
-    }
-    setSelectedKeys((current) => {
-      if (current.size === 0) return current;
-      const next = new Set(Array.from(current).filter((key) => selectableKeySet.has(key)));
-      return next.size === current.size ? current : next;
-    });
-  }, [selectableKeySet, selectableSessions.length, tab]);
-
-  const navigableKeys = useMemo(
-    () => [
-      ...liveNowItems.map((item) => item.session.key),
-      ...visibleProjects.flatMap((group) => group.openSessions.map((item) => item.session.key)),
-    ],
-    [liveNowItems, visibleProjects],
-  );
-
-  useEffect(() => {
-    if (tab !== "open") {
-      setFocusedKey(null);
-      return;
-    }
-    setFocusedKey((current) => (current && navigableKeys.includes(current) ? current : null));
-  }, [navigableKeys, tab]);
-
-  useEffect(() => {
-    if (!focusedKey || !containerRef.current) return;
-    const rows = containerRef.current.querySelectorAll<HTMLElement>("[data-mission-session-row]");
-    for (const row of rows) {
-      if (row.getAttribute("data-mission-session-row") === focusedKey) {
-        if (typeof row.scrollIntoView === "function") {
-          const reducedMotion = typeof window !== "undefined"
-            && typeof window.matchMedia === "function"
-            && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-          row.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
-        }
-        break;
-      }
-    }
-  }, [focusedKey]);
+  const latest = useRef({ byKey: intelligence.byKey, selectedKeys, selection });
+  useLayoutEffect(() => {
+    latest.current = { byKey: intelligence.byKey, selectedKeys, selection };
+  }, [intelligence.byKey, selectedKeys, selection]);
 
   const completeSessionWithRitual = useCallback((key: string) => {
-    if (completingKeys.has(key)) return;
-    if (focusedKey === key) {
-      const idx = navigableKeys.indexOf(key);
-      if (idx !== -1) {
-        const nextKey = navigableKeys[idx + 1] ?? navigableKeys[idx - 1] ?? null;
-        setFocusedKey(nextKey === key ? null : nextKey);
-      }
-    }
+    const item = latest.current.byKey.get(key);
+    if (!item || !canArchiveSession(item) || completingKeys.has(key)) return;
     setCompletingKeys((current) => new Set(current).add(key));
     const timer = window.setTimeout(() => {
-      onArchiveMany([key], true);
+      const currentItem = latest.current.byKey.get(key);
+      if (currentItem && canArchiveSession(currentItem)) onArchiveMany([key], true);
       setCompletingKeys((current) => {
         const next = new Set(current);
         next.delete(key);
@@ -301,70 +268,47 @@ export function MissionControlView({
       });
     }, 180);
     completionTimersRef.current.push(timer);
-  }, [completingKeys, focusedKey, navigableKeys, onArchiveMany]);
+  }, [completingKeys, onArchiveMany]);
 
   useEffect(() => {
     if (tab !== "open" || renamingKey !== null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (hasAnyOverlayMounted()) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target
-        && (
-          target.tagName === "INPUT"
-          || target.tagName === "TEXTAREA"
-          || target.tagName === "SELECT"
-          || target.isContentEditable
-        )
-      ) {
-        return;
-      }
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || hasAnyOverlayMounted()) return;
+      const root = containerRef.current;
+      if (!root || root.closest('[inert], [aria-hidden="true"], [hidden]')) return;
+      const target = event.target instanceof HTMLElement ? event.target : document.activeElement;
+      const row = target instanceof HTMLButtonElement && root.contains(target) && target.dataset.missionSessionRow
+        ? target : null;
+      // Native controls, including other buttons in this row, retain their own Enter/arrow behavior.
+      if (!row && target !== document.body && target !== root) return;
       if (event.key === "Escape") {
-        if (hasSelection) {
-          event.preventDefault();
-          setSelectedKeys(new Set());
-          return;
-        }
-        if (focusedKey !== null) {
-          event.preventDefault();
-          setFocusedKey(null);
-        }
+        if (hasSelection) setSelection(new Map());
+        else if (row) row.blur();
+        else return;
+        event.preventDefault();
         return;
       }
-      if (navigableKeys.length === 0) return;
-
-      if (event.key === "ArrowDown" || event.key === "j") {
-        event.preventDefault();
-        setFocusedKey((current) => {
-          const idx = current ? navigableKeys.indexOf(current) : -1;
-          return navigableKeys[(idx + 1) % navigableKeys.length];
-        });
-      } else if (event.key === "ArrowUp" || event.key === "k") {
-        event.preventDefault();
-        setFocusedKey((current) => {
-          const idx = current ? navigableKeys.indexOf(current) : 0;
-          return navigableKeys[(idx - 1 + navigableKeys.length) % navigableKeys.length];
-        });
-      } else if (event.key === "Enter" && focusedKey && navigableKeys.includes(focusedKey)) {
-        event.preventDefault();
-        onSelectSession(focusedKey);
-      } else if (event.key === "e" && focusedKey && navigableKeys.includes(focusedKey)) {
-        const item = intelligence.byKey.get(focusedKey);
-        if (
-          item
-          && item.session.projectLocked !== false
-          && item.attention !== "running"
-          && item.attention !== "recovery"
-        ) {
-          event.preventDefault();
-          completeSessionWithRitual(focusedKey);
-        }
+      const down = event.key === "j" || event.key === "ArrowDown";
+      const up = event.key === "k" || event.key === "ArrowUp";
+      if (!up && !down && !(event.key === "e" && row)) return;
+      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
+      if (!rows.length) return;
+      const index = row ? rows.indexOf(row) : -1;
+      if (up || down) {
+        const next = down ? index + 1 : (index < 0 ? 0 : index) - 1;
+        rows[(next + rows.length) % rows.length].focus();
+      } else if (row) {
+        const key = row.dataset.missionSessionRow!;
+        const item = latest.current.byKey.get(key);
+        if (!item || !canArchiveSession(item)) return;
+        (rows[index + 1] ?? rows[index - 1])?.focus();
+        completeSessionWithRitual(key);
       }
+      event.preventDefault();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [completeSessionWithRitual, focusedKey, hasSelection, intelligence.byKey, navigableKeys, onSelectSession, renamingKey, tab]);
+  }, [completeSessionWithRitual, hasSelection, renamingKey, tab]);
 
   const projectTabs = useMemo(
     () => intelligence.projects.filter((group) => {
@@ -380,10 +324,10 @@ export function MissionControlView({
   };
 
   const toggleSelectKey = useCallback((key: string) => {
-    setSelectedKeys((current) => {
-      const next = new Set(current);
+    setSelection((current) => {
+      const next = new Map(current);
       if (next.has(key)) next.delete(key);
-      else next.add(key);
+      else next.set(key, "manual");
       return next;
     });
   }, []);
@@ -391,16 +335,34 @@ export function MissionControlView({
   const allSelectableSelected = selectableSessions.length > 0 && selectedKeys.size === selectableSessions.length;
   const selectedArchivableKeys = useMemo(
     () => selectableSessions
-      .filter((item) => selectedKeys.has(item.session.key) && item.session.projectLocked !== false)
+      .filter((item) => selectedKeys.has(item.session.key) && canArchiveSession(item))
       .map((item) => item.session.key),
     [selectableSessions, selectedKeys],
   );
-  const selectedDeleteItems = useMemo<SidebarDeleteItem[]>(
-    () => selectableSessions
-      .filter((item) => selectedKeys.has(item.session.key))
-      .map((item) => ({ key: item.session.key, label: item.title })),
-    [selectableSessions, selectedKeys],
-  );
+  const applyingBatch = useRef(false);
+  const applyBatch = async (action: "archive" | "delete") => {
+    if (applyingBatch.current) return;
+    applyingBatch.current = true;
+    try {
+      const smart = selectedKeysList.some((key) => selection.get(key) === "stale");
+      const counts = smart ? await refreshAutomationCounts() : null;
+      if (!containerRef.current) return;
+      const current = latest.current;
+      const items = selectedKeysList.flatMap((key) => {
+        const item = current.byKey.get(key);
+        if (!item || !current.selectedKeys.has(key) || current.selection.get(key) !== selection.get(key)) return [];
+        if (action === "archive" && !canArchiveSession(item)) return [];
+        if (selection.get(key) === "stale" && (item.cleanupReason !== "stale" || !counts || (counts.get(key) ?? 0) !== 0)) return [];
+        return [item];
+      });
+      if (!items.length) return;
+      if (action === "archive") onArchiveMany(items.map((item) => item.session.key), true);
+      else onRequestDeleteMany(items.map((item) => ({ key: item.session.key, label: item.title })));
+      setSelection(new Map());
+    } finally {
+      applyingBatch.current = false;
+    }
+  };
 
   const tabRailRef = useRef<HTMLDivElement | null>(null);
   const [tabRailFade, setTabRailFade] = useState<"none" | "left" | "right" | "both">("none");
@@ -551,7 +513,7 @@ export function MissionControlView({
           <div
             ref={tabRailRef}
             role="tablist"
-            aria-label={isZh ? "项目" : "Projects"}
+            aria-label={t("chat.groups.projects")}
             className={cn(
               "zen-no-scrollbar relative flex min-w-0 flex-1 items-center gap-4 overflow-x-auto text-[13.5px] leading-5 sm:gap-5",
               tabRailFade === "right" && "zen-scroll-fade-right pr-6",
@@ -574,7 +536,7 @@ export function MissionControlView({
                   : "text-muted-foreground/65 hover:text-foreground",
               )}
             >
-              {isZh ? "全部" : "All"}
+              {t("common.all")}
             </button>
             {projectTabs.map((group) => {
               const selected = projectFilter === group.project.id;
@@ -607,26 +569,20 @@ export function MissionControlView({
                 <button
                   type="button"
                   data-testid="mission-control-more-menu"
-                  aria-label={isZh ? "更多操作" : "More actions"}
+                  aria-label={t("common.moreActions")}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/65 transition-colors hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-40">
-                {tab === "open" && filteredCleanup.length > 0 ? (
+                {tab === "open" && staleKeys.size > 0 ? (
                   <DropdownMenuItem
                     data-testid="mission-control-select-stale-menu"
-                    onSelect={() => {
-                      setSelectedKeys(new Set(
-                        filteredCleanup
-                          .map((item) => item.session.key)
-                          .filter((key) => selectableKeySet.has(key)),
-                      ));
-                    }}
+                    onSelect={selectStale}
                   >
                     <ListChecks className="h-3.5 w-3.5" aria-hidden />
-                    {isZh ? "选中 7 天未活跃" : "Select stale 7d"}
+                    {t("missionControl.selectStale")}
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem
@@ -636,12 +592,12 @@ export function MissionControlView({
                   {tab === "done" ? (
                     <>
                       <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-                      {isZh ? "当前会话" : "Active"}
+                      {t("missionControl.activeSessions")}
                     </>
                   ) : (
                     <>
                       <Archive className="h-3.5 w-3.5" aria-hidden />
-                      {isZh ? "已归档" : "Archived"}
+                      {t("chat.groups.archived")}
                     </>
                   )}
                 </DropdownMenuItem>
@@ -654,10 +610,10 @@ export function MissionControlView({
           <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-9 sm:gap-10", hasSelection && "pb-16")}>
             {/* Running / Waiting — same serene flat editorial list as projects */}
             {liveNowItems.length > 0 ? (
-              <section aria-label={isZh ? "进行中" : "Active"} className="space-y-1">
+              <section aria-label={t("missionControl.liveSessions")} className="space-y-1">
                 <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
                   <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
-                    {isZh ? "进行中" : "Active"}
+                    {t("missionControl.liveSessions")}
                   </h2>
                 </div>
                 <ul>
@@ -666,9 +622,6 @@ export function MissionControlView({
                       key={item.session.key}
                       item={item}
                       showProject={projectFilter === null}
-                      isFocused={item.session.key === focusedKey}
-                      isZh={isZh}
-                      nowMs={nowMs}
                       locale={i18n.resolvedLanguage}
                       onOpen={() => onSelectSession(item.session.key)}
                     />
@@ -679,10 +632,10 @@ export function MissionControlView({
 
             {/* Split Workspace Groups — same serene flat editorial list as projects (desktop only) */}
             {filteredWorkbenchGroups.length > 0 ? (
-              <section aria-label={isZh ? "分组" : "Groups"} className="hidden space-y-1 md:block">
+              <section aria-label={t("missionControl.groups")} className="hidden space-y-1 md:block">
                 <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
                   <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
-                    {isZh ? "分组" : "Groups"}
+                    {t("missionControl.groups")}
                   </h2>
                 </div>
                 <ul>
@@ -690,7 +643,6 @@ export function MissionControlView({
                     <GroupSessionRow
                       key={group.tabKey}
                       group={group}
-                      isZh={isZh}
                       isNewlyCreated={recentlyCreatedGroupKeys.has(group.tabKey)}
                       isRecentlyUpdated={recentlyUpdatedGroupKey === group.tabKey}
                       onOpen={() => onSelectWorkbenchGroup(group.tabKey)}
@@ -706,17 +658,17 @@ export function MissionControlView({
             {/* Temporary Chats (ephemeral, unpersisted) */}
             {temporarySessions.length > 0 && projectFilter === null ? (
               <section
-                aria-label={t("chat.groups.temporary", { defaultValue: "Temporary chats" })}
+                aria-label={t("temporaryChat.sectionTitle")}
                 className="space-y-2"
               >
                 <div className="flex items-center gap-2 text-[12px] text-muted-foreground/75">
                   <span className="font-medium text-foreground/80">
-                    {t("chat.groups.temporary", { defaultValue: "Temporary chats" })}
+                    {t("temporaryChat.sectionTitle")}
                   </span>
                 </div>
                 <div className="divide-y divide-border/30 border-t border-border/35 dark:divide-white/[0.05] dark:border-white/[0.06]">
                   {temporarySessions.map((session) => {
-                    const label = session.title?.trim() || deriveTitle(session.preview, t("chat.temporaryChat", { defaultValue: "Temporary chat" }));
+                    const label = session.title?.trim() || deriveTitle(session.preview, t("temporaryChat.title"));
                     const isActive = session.key === activeKey;
                     return (
                       <div
@@ -728,6 +680,7 @@ export function MissionControlView({
                       >
                         <button
                           type="button"
+                          data-mission-session-row={session.key}
                           onClick={() => onSelectSession(session.key)}
                           className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                         >
@@ -739,7 +692,7 @@ export function MissionControlView({
                         {onCloseTemporaryChat ? (
                           <button
                             type="button"
-                            aria-label={t("chat.temporary.closeAction", { title: label, defaultValue: `Close temporary chat: ${label}` })}
+                            aria-label={t("temporaryChat.closeAction", { title: label })}
                             onClick={() => onCloseTemporaryChat(session.key)}
                             className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
                           >
@@ -757,13 +710,13 @@ export function MissionControlView({
             {loading && visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-24 text-center">
                 <p className="text-[13px] text-muted-foreground/75">
-                  {t("common.loading", { defaultValue: "Loading" })}
+                  {t("chat.loading")}
                 </p>
               </div>
             ) : visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
                 <p className="text-[14px] text-muted-foreground/80">
-                  {isZh ? "暂无会话" : "No active sessions"}
+                  {t("missionControl.noActiveSessions")}
                 </p>
                 <button
                   type="button"
@@ -773,7 +726,7 @@ export function MissionControlView({
                   <Plus className="h-3.5 w-3.5" aria-hidden />
                   <span>
                     {selectedProject && !selectedProject.project.isGeneral
-                      ? (isZh ? `在 ${selectedProject.project.name} 新建` : `New in ${selectedProject.project.name}`)
+                      ? t("chat.newInProject", { project: selectedProject.project.name })
                       : t("sidebar.newChat")}
                   </span>
                 </button>
@@ -785,10 +738,7 @@ export function MissionControlView({
                     key={group.project.id}
                     group={group}
                     isFilteredProject={projectFilter !== null}
-                    focusedKey={focusedKey}
                     completingKeys={completingKeys}
-                    nowMs={nowMs}
-                    isZh={isZh}
                     locale={i18n.resolvedLanguage}
                     renamingKey={renamingKey}
                     onBeginRename={beginInlineRename}
@@ -828,7 +778,7 @@ export function MissionControlView({
                   className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-                  <span>{isZh ? "返回" : "Back"}</span>
+                  <span>{t("common.back")}</span>
                 </button>
                 <div className="relative max-w-xs flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/55" aria-hidden />
@@ -841,13 +791,13 @@ export function MissionControlView({
                         setDoneFilter("");
                       }
                     }}
-                    placeholder={isZh ? "筛选已归档" : "Filter archived"}
+                    placeholder={t("missionControl.filterArchived")}
                     className="h-8 w-full rounded-lg border border-border/50 bg-foreground/[0.025] pl-8 pr-7 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/55 focus:border-foreground/30 focus:bg-background dark:border-white/[0.08] dark:bg-white/[0.03] dark:focus:border-white/25 dark:focus:bg-background"
                   />
                   {doneFilter ? (
                     <button
                       type="button"
-                      aria-label={isZh ? "清除筛选" : "Clear filter"}
+                      aria-label={t("common.clearFilter")}
                       onClick={() => setDoneFilter("")}
                       className="absolute right-1.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground/55 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
                     >
@@ -863,7 +813,7 @@ export function MissionControlView({
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted-foreground/70 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
                 >
                   <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
-                  <span>{isZh ? "全部恢复" : "Restore all"}</span>
+                  <span>{t("missionControl.restoreAll")}</span>
                 </button>
               ) : null}
             </div>
@@ -871,8 +821,8 @@ export function MissionControlView({
             {filteredArchived.length === 0 ? (
               <div className="py-16 text-center text-[13.5px] text-muted-foreground/70">
                 {doneFilter.trim()
-                  ? (isZh ? "没有匹配结果" : "No matches")
-                  : (isZh ? "暂无已归档" : "No archived sessions")}
+                  ? t("common.noMatches")
+                  : t("missionControl.noArchivedSessions")}
               </div>
             ) : (
               <ul className="space-y-0.5">
@@ -890,7 +840,7 @@ export function MissionControlView({
                         {item.title}
                       </span>
                       <span className="shrink-0 text-[12px] text-muted-foreground/50">{item.project.name}</span>
-                      {item.automationCount > 0 ? (
+                      {item.automationCount ? (
                         <span className="inline-flex shrink-0 self-center">
                           <AutomationProtectedBadge count={item.automationCount} />
                         </span>
@@ -899,17 +849,17 @@ export function MissionControlView({
 
                     <div className="relative flex shrink-0 items-center gap-1">
                       <span className="text-[12px] tabular-nums text-muted-foreground/55 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0">
-                        {formatCompactRelativeTime(item.updatedMs, i18n.resolvedLanguage, nowMs)}
+                        <SessionAge updatedMs={item.updatedMs} locale={i18n.resolvedLanguage} />
                       </span>
                       <div className="flex items-center gap-0.5 transition-all duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:translate-x-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:translate-x-0 media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:translate-x-0 media-hover:group-focus-within:opacity-100">
                         <button
                           type="button"
-                          aria-label={isZh ? `恢复：${item.title}` : `Restore: ${item.title}`}
+                          aria-label={t("missionControl.restoreNamed", { title: item.title })}
                           onClick={() => onArchiveMany([item.session.key], false)}
                           className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[12px] text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground media-hover:px-2"
                         >
                           <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
-                          <span className="hidden media-hover:inline">{isZh ? "恢复" : "Restore"}</span>
+                          <span className="hidden media-hover:inline">{t("chat.unarchive")}</span>
                         </button>
                         <button
                           type="button"
@@ -936,39 +886,33 @@ export function MissionControlView({
           className="fixed bottom-6 left-1/2 z-30 inline-flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
         >
           <span className="shrink-0 font-medium tabular-nums text-foreground">
-            {isZh ? `已选 ${selectedKeys.size} 项` : `${selectedKeys.size} selected`}
+            {t("chat.selectedCount", { count: selectedKeys.size })}
           </span>
 
           <button
             type="button"
             onClick={() => {
               if (allSelectableSelected) {
-                setSelectedKeys(new Set());
+                setSelection(new Map());
               } else {
-                setSelectedKeys(new Set(selectableSessions.map((item) => item.session.key)));
+                setSelection(new Map(selectableSessions.map((item) => [item.session.key, "manual"])));
               }
             }}
             className="h-8 shrink-0 rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
           >
             {allSelectableSelected
-              ? (isZh ? "清空" : "Clear")
-              : (isZh ? "全选" : "Select all")}
+              ? t("common.clear")
+              : t("common.selectAll")}
           </button>
 
-          {filteredCleanup.length > 0 ? (
+          {staleKeys.size > 0 ? (
             <button
               type="button"
               data-testid="mission-control-select-stale"
-              onClick={() => {
-                setSelectedKeys(new Set(
-                  filteredCleanup
-                    .map((item) => item.session.key)
-                    .filter((key) => selectableKeySet.has(key)),
-                ));
-              }}
+              onClick={selectStale}
               className="hidden h-8 shrink-0 rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
             >
-              {isZh ? "7 天未活跃" : "Stale 7d"}
+              {t("missionControl.stale")}
             </button>
           ) : null}
 
@@ -977,7 +921,7 @@ export function MissionControlView({
               type="button"
               onClick={() => {
                 createGroupWithFeedback(selectedKeysList);
-                setSelectedKeys(new Set());
+                setSelection(new Map());
               }}
               className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
             >
@@ -994,7 +938,7 @@ export function MissionControlView({
                   className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
                 >
                   <Columns2 className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
-                  <span>{isZh ? "加入分组" : "Add to group"}</span>
+                  <span>{t("missionControl.addToGroup")}</span>
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="center" side="top" className="w-48">
@@ -1003,7 +947,7 @@ export function MissionControlView({
                     key={group.tabKey}
                     onSelect={() => {
                       attachPanesWithFeedback(group.tabKey, selectedKeysList);
-                      setSelectedKeys(new Set());
+                      setSelection(new Map());
                     }}
                   >
                     <span className="min-w-0 flex-1 truncate">{group.title}</span>
@@ -1016,23 +960,16 @@ export function MissionControlView({
           <button
             type="button"
             disabled={selectedArchivableKeys.length === 0}
-            onClick={() => {
-              onArchiveMany(selectedArchivableKeys, true);
-              setSelectedKeys(new Set());
-            }}
+            onClick={() => void applyBatch("archive")}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
           >
             <Archive className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
-            <span>{isZh ? "归档" : "Archive"}</span>
+            <span>{t("chat.archive")}</span>
           </button>
 
           <button
             type="button"
-            disabled={selectedDeleteItems.length === 0}
-            onClick={() => {
-              onRequestDeleteMany(selectedDeleteItems);
-              setSelectedKeys(new Set());
-            }}
+            onClick={() => void applyBatch("delete")}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
           >
             <Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
@@ -1041,8 +978,8 @@ export function MissionControlView({
 
           <button
             type="button"
-            aria-label={isZh ? "取消选择" : "Clear selection"}
-            onClick={() => setSelectedKeys(new Set())}
+            aria-label={t("common.clearSelection")}
+            onClick={() => setSelection(new Map())}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
           >
             <X className="h-3.5 w-3.5" aria-hidden />
@@ -1057,30 +994,22 @@ export function MissionControlView({
 function LiveSessionRow({
   item,
   showProject,
-  isFocused,
-  isZh,
-  nowMs,
   locale,
   onOpen,
 }: {
   item: EnrichedSession;
   showProject: boolean;
-  isFocused: boolean;
-  isZh: boolean;
-  nowMs: number;
   locale?: string;
   onOpen: () => void;
 }) {
-  const relativeTime = formatCompactRelativeTime(item.updatedMs, locale, nowMs);
+  const { t } = useTranslation();
   return (
-    <li data-mission-session-row={item.session.key}>
+    <li>
       <button
+        data-mission-session-row={item.session.key}
         type="button"
         onClick={onOpen}
-        className={cn(
-          "group -mx-3 flex h-11 w-[calc(100%+1.5rem)] items-center justify-between gap-4 rounded-xl px-3 text-left transition-colors duration-150 hover:bg-foreground/[0.032] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/20 dark:hover:bg-white/[0.035]",
-          isFocused && "bg-foreground/[0.045] ring-1 ring-inset ring-foreground/15 dark:bg-white/[0.06] dark:ring-white/15",
-        )}
+        className="group -mx-3 flex h-11 w-[calc(100%+1.5rem)] items-center justify-between gap-4 rounded-xl px-3 text-left transition-colors duration-150 hover:bg-foreground/[0.032] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/20 dark:hover:bg-white/[0.035]"
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
@@ -1098,11 +1027,11 @@ function LiveSessionRow({
           </span>
         </div>
         {item.attention === "running" ? (
-          <LiveElapsedBadge startedAtSec={item.session.runStartedAt} nowMs={nowMs} />
+          <RunningSessionElapsed startedAtSec={item.session.runStartedAt} />
         ) : (
           <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums text-amber-600/90 dark:text-amber-400/90">
-            <span className="font-medium">{isZh ? "待确认" : "Waiting"}</span>
-            {relativeTime ? <span className="opacity-75">{relativeTime}</span> : null}
+            <span className="font-medium">{t("chat.activity.waiting")}</span>
+            {item.updatedMs ? <span className="opacity-75"><SessionAge updatedMs={item.updatedMs} locale={locale} /></span> : null}
           </span>
         )}
       </button>
@@ -1113,7 +1042,6 @@ function LiveSessionRow({
 /** Flat editorial single-line row for split workspace groups, aligned 1:1 with project rows. */
 function GroupSessionRow({
   group,
-  isZh,
   isNewlyCreated,
   isRecentlyUpdated,
   onOpen,
@@ -1122,7 +1050,6 @@ function GroupSessionRow({
   onDissolve,
 }: {
   group: DecoupledWorkbenchGroup;
-  isZh: boolean;
   isNewlyCreated: boolean;
   isRecentlyUpdated: boolean;
   onOpen: () => void;
@@ -1131,7 +1058,7 @@ function GroupSessionRow({
   onDissolve?: () => void;
 }) {
   const { t } = useTranslation();
-  const paneCountLabel = isZh ? `${group.panes.length} 窗格` : `${group.panes.length} ${group.panes.length === 1 ? "pane" : "panes"}`;
+  const paneCountLabel = t("workbench.paneCount", { count: group.panes.length });
   return (
     <li>
       <div
@@ -1188,7 +1115,7 @@ function GroupSessionRow({
                         >
                           <span className="min-w-0 flex-1 truncate">{pane.title}</span>
                           <span className="shrink-0 text-[11px] text-muted-foreground">
-                            {isZh ? "移出" : "Remove"}
+                            {t("workbench.detachPane")}
                           </span>
                         </DropdownMenuItem>
                       ))}
@@ -1218,10 +1145,7 @@ function GroupSessionRow({
 function ProjectSection({
   group,
   isFilteredProject,
-  focusedKey,
   completingKeys,
-  nowMs,
-  isZh,
   locale,
   renamingKey,
   onBeginRename,
@@ -1245,10 +1169,7 @@ function ProjectSection({
 }: {
   group: ProjectWorkspaceGroup;
   isFilteredProject: boolean;
-  focusedKey: string | null;
   completingKeys: ReadonlySet<string>;
-  nowMs: number;
-  isZh: boolean;
   locale?: string;
   renamingKey: string | null;
   onBeginRename: (item: EnrichedSession) => void;
@@ -1298,7 +1219,7 @@ function ProjectSection({
         >
           <button
             type="button"
-            aria-label={isZh ? `在 ${project.name} 新建` : `New in ${project.name}`}
+            aria-label={t("chat.newInProject", { project: project.name })}
             onClick={() => {
               if (!project.isGeneral && project.path) {
                 onNewChatInProject(project.path, project.name);
@@ -1323,7 +1244,7 @@ function ProjectSection({
             <DropdownMenuContent align="end" className="w-40">
               <DropdownMenuItem onSelect={onOpenArchived}>
                 <Archive className="h-3.5 w-3.5" aria-hidden />
-                {isZh ? "已归档" : "Archived"}
+                {t("chat.groups.archived")}
               </DropdownMenuItem>
               {!project.isGeneral && project.key ? (
                 <>
@@ -1342,10 +1263,9 @@ function ProjectSection({
       {/* Pure Single-Line Rows — left circle directly toggles selection */}
       <ul>
         {visibleSessions.map((item) => {
-          const isFocused = item.session.key === focusedKey;
           const isRenaming = renamingKey === item.session.key;
           const completing = completingKeys.has(item.session.key);
-          const canArchive = item.session.projectLocked !== false;
+          const canArchive = canArchiveSession(item);
           const isLive = item.attention === "running" || item.attention === "recovery";
           const isSelected = selectedKeys.has(item.session.key);
           const isRecentlyGrouped = recentlyGroupedKeys.has(item.session.key);
@@ -1356,7 +1276,7 @@ function ProjectSection({
               type="button"
               onClick={() => onToggleSelect(item.session.key)}
               aria-pressed={isSelected}
-              aria-label={isZh ? `选择：${item.title}` : `Select: ${item.title}`}
+              aria-label={t("missionControl.selectNamed", { title: item.title })}
               className="group/check relative inline-flex h-4 w-4 shrink-0 items-center justify-center before:absolute before:-inset-2 before:content-[''] focus-visible:outline-none"
             >
               <span
@@ -1382,11 +1302,9 @@ function ProjectSection({
           return (
             <li key={item.session.key}>
               <div
-                data-mission-session-row={item.session.key}
                 className={cn(
                   "group relative -mx-3 flex h-11 items-center gap-3 rounded-xl px-3 transition-all duration-150 hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]",
                   isSelected && "bg-foreground/[0.038]",
-                  isFocused && "bg-foreground/[0.04] ring-1 ring-foreground/20 dark:bg-white/[0.05] dark:ring-white/20",
                   isRecentlyGrouped && "zen-row-grouped",
                   completing && "zen-completing",
                 )}
@@ -1419,6 +1337,7 @@ function ProjectSection({
                     />
                   ) : (
                     <button
+                      data-mission-session-row={item.session.key}
                       type="button"
                       onClick={(event) => {
                         if (hasSelection || event.metaKey || event.ctrlKey) {
@@ -1433,7 +1352,7 @@ function ProjectSection({
                         event.preventDefault();
                         onBeginRename(item);
                       }}
-                      className="flex w-full min-w-0 items-center gap-2 text-left focus-visible:outline-none"
+                      className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
                     >
                       <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
                         {item.title}
@@ -1450,18 +1369,18 @@ function ProjectSection({
                   <div className="relative flex h-7 shrink-0 items-center gap-1">
                     <span className="text-[12px] tabular-nums text-muted-foreground/50 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0 media-hover:group-has-[[data-state=open]]:opacity-0">
                       {item.attention === "running" ? (
-                        <LiveElapsedBadge startedAtSec={item.session.runStartedAt} nowMs={nowMs} />
+                        <RunningSessionElapsed startedAtSec={item.session.runStartedAt} />
                       ) : (
-                        formatCompactRelativeTime(item.updatedMs, locale, nowMs)
+                        <SessionAge updatedMs={item.updatedMs} locale={locale} />
                       )}
                     </span>
 
                     <div className="flex items-center gap-0.5 transition-all duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:translate-x-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:translate-x-0 media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:translate-x-0 media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:translate-x-0 media-hover:group-has-[[data-state=open]]:opacity-100">
-                      {canArchive && !isLive ? (
-                        <HoverHint content={isZh ? "归档" : "Archive"} side="top">
+                      {canArchive ? (
+                        <HoverHint content={t("chat.archive")} side="top">
                           <button
                             type="button"
-                            aria-label={isZh ? `归档：${item.title}` : `Archive: ${item.title}`}
+                            aria-label={t("missionControl.archiveNamed", { title: item.title })}
                             onClick={() => onCompleteSession(item.session.key)}
                             className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
                           >
@@ -1480,10 +1399,10 @@ function ProjectSection({
                         </button>
                       </HoverHint>
                       {item.workbenchTabKey && onDetachPaneFromTab ? (
-                        <HoverHint content={isZh ? "移出分组" : "Remove from group"} side="top">
+                        <HoverHint content={t("missionControl.removeFromGroup")} side="top">
                           <button
                             type="button"
-                            aria-label={isZh ? `移出分组：${item.title}` : `Remove from group: ${item.title}`}
+                            aria-label={t("missionControl.removeFromGroupNamed", { title: item.title })}
                             onClick={() => onDetachPaneFromTab(item.workbenchTabKey!, item.session.key)}
                             className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
                           >
@@ -1492,11 +1411,11 @@ function ProjectSection({
                         </HoverHint>
                       ) : onCreateTab && !item.workbenchTabKey ? (
                         <DropdownMenu modal={false}>
-                          <HoverHint content={isZh ? "分组" : "Group"} side="top">
+                          <HoverHint content={t("missionControl.group")} side="top">
                             <DropdownMenuTrigger asChild>
                               <button
                                 type="button"
-                                aria-label={`${isZh ? "分组" : "Group"}: ${item.title}`}
+                                aria-label={t("missionControl.groupNamed", { title: item.title })}
                                 className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
                               >
                                 <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
@@ -1574,9 +1493,7 @@ function ProjectSection({
             onClick={() => setVisibleLimit((limit) => limit + 40)}
             className="inline-flex h-8 items-center rounded-lg px-2 text-[12px] text-muted-foreground/75 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
           >
-            {isZh
-              ? `显示更多（剩余 ${remainingCount}）`
-              : `Show ${Math.min(40, remainingCount)} more`}
+            {t("chat.showMore", { count: Math.min(40, remainingCount) })}
           </button>
         </div>
       ) : null}

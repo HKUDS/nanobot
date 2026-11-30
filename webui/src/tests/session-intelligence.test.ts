@@ -76,6 +76,16 @@ describe("session-intelligence", () => {
     expect(protectedByPin).toBeNull();
   });
 
+  it("requires a known zero count and a full seven days for stale selection", () => {
+    const params = {
+      archived: false, pinned: false, attention: "idle" as const, automationCount: 0,
+      createdMs: NOW - 9 * 86_400_000, updatedMs: NOW - 7 * 86_400_000, nowMs: NOW,
+    };
+    expect(classifyCleanupReason({ ...params, automationCount: null })).toBeNull();
+    expect(classifyCleanupReason({ ...params, updatedMs: params.updatedMs + 1 })).toBeNull();
+    expect(classifyCleanupReason(params)).toBe("stale");
+  });
+
   it("rolls up cross-project live status and keeps workbench panes in their native projects", () => {
     const sessions: ChatSummary[] = [
       makeSession({
@@ -162,8 +172,8 @@ describe("session-intelligence", () => {
     expect(formatElapsedDuration((NOW - 45_000) / 1000, NOW)).toBe("45s");
     expect(formatElapsedDuration((NOW - 185_000) / 1000, NOW)).toBe("3m 05s");
     expect(formatElapsedDuration((NOW - 5_400_000) / 1000, NOW)).toBe("1h 30m");
-    expect(formatCompactRelativeTime(NOW - 30_000, "zh-CN", NOW)).toBe("刚刚");
-    expect(formatCompactRelativeTime(NOW - 12 * 60_000, "en", NOW)).toBe("12m");
+    expect(formatCompactRelativeTime(NOW - 30_000, "en", NOW)).toBe("now");
+    expect(formatCompactRelativeTime(NOW - 364 * 86_400_000, "en", NOW)).toBe("12mo ago");
     expect(formatCompactRelativeTime(NOW - 3 * 86_400_000, "zh-CN", NOW)).toBe("3天前");
   });
 });

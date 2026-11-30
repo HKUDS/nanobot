@@ -234,7 +234,7 @@ for (const variant of ["hero", "thread"]) {
     await expect(input).toHaveAttribute("placeholder", fullHint);
 
     await container.evaluate(node => { node.style.maxWidth = "340px"; });
-    await expect(input).toHaveAttribute("placeholder", "Type a message…");
+    await expect(input).toHaveAttribute("placeholder", "Type a message");
     await expect(input).toHaveAttribute("aria-description", fullHint);
     await expect.poll(() => input.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 
@@ -242,13 +242,13 @@ for (const variant of ["hero", "thread"]) {
     await container.evaluate(node => { node.style.maxWidth = "600px"; });
     await expect(input).toHaveAttribute("placeholder", fullHint);
     await container.evaluate(node => { node.style.setProperty("--text-reading-size", "28px"); });
-    await expect(input).toHaveAttribute("placeholder", "Type a message…");
+    await expect(input).toHaveAttribute("placeholder", "Type a message");
     await container.evaluate(node => { node.style.maxWidth = "900px"; });
     await expect(input).toHaveAttribute("placeholder", fullHint);
     await expect(input).toHaveValue("Keep this draft");
 
     await page.goto(`/browser/fixture.html?case=composer-action&composerVariant=${variant}&opening`);
     await page.locator("main").evaluate(node => { node.style.maxWidth = "340px"; });
-    await expect(input).toHaveAttribute("placeholder", "Opening a new topic…");
+    await expect(input).toHaveAttribute("placeholder", "Opening a new topic");
   });
 }

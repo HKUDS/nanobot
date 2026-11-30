@@ -1902,6 +1902,13 @@
     "actions": "「{{title}}」的話題操作",
     "newInProject": "在 {{project}} 中開始新話題",
     "activity": {
+      "waiting": "待確認",
+      "viewing": "目前檢視中",
+      "runningCount": "{{count}} 個執行中",
+      "waitingCount": "{{count}} 個待確認",
+      "readyCount": "{{count}} 個有新結果",
+      "linkedAutomations_one": "已連結 {{count}} 個排程任務",
+      "linkedAutomations_other": "已連結 {{count}} 個排程任務",
       "running": "智能體正在執行",
       "complete": "智能體已完成",
       "updated": "有新內容",
@@ -1933,6 +1940,25 @@
       "earlier": "更早",
       "archived": "已封存"
     }
+  },
+  "missionControl": {
+    "selectStale": "選取 7 天未活動的對話",
+    "stale": "7 天未活動",
+    "activeSessions": "目前對話",
+    "liveSessions": "進行中",
+    "groups": "群組",
+    "noActiveSessions": "沒有未封存的對話",
+    "filterArchived": "篩選已封存的對話",
+    "restoreAll": "全部還原",
+    "noArchivedSessions": "沒有已封存的對話",
+    "restoreNamed": "還原：{{title}}",
+    "addToGroup": "加入群組",
+    "selectNamed": "選取：{{title}}",
+    "archiveNamed": "封存：{{title}}",
+    "removeFromGroup": "移出群組",
+    "removeFromGroupNamed": "移出群組：{{title}}",
+    "group": "分組",
+    "groupNamed": "分組：{{title}}"
   },
   "archiveConfirm": {
     "title": "封存此話題？",
@@ -2621,6 +2647,9 @@
     "copied": "已複製"
   },
   "workbench": {
+    "paneCount_one": "{{count}} 個窗格",
+    "paneCount_other": "{{count}} 個窗格",
+    "splitNamed": "分割畫面：{{title}}",
     "aria": "工作臺",
     "panes": "窗格",
     "tabAria": "群組：{{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "從本次刪除中移除「{{title}}」"
   },
   "common": {
+    "all": "全部",
+    "moreActions": "更多操作",
+    "back": "返回",
+    "clearFilter": "清除篩選",
+    "clearSearch": "清除搜尋",
+    "noMatches": "沒有符合的結果",
+    "clear": "清除",
+    "selectAll": "全選",
+    "clearSelection": "取消選取",
+    "viewAll": "查看全部",
+    "more": "更多",
     "retry": "重試",
     "dismiss": "關閉",
     "close": "關閉",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "首頁",
+      "lightMode": "切換為淺色模式",
+      "darkMode": "切換為深色模式",
+      "breadcrumb": "導覽路徑",
+      "switchView": "切換檢視",
+      "switchProject": "切換專案",
+      "switchSession": "切換對話",
+      "archiveSession": "封存對話"
+    },
     "dialog": {
       "manual": "貼上路徑",
       "absolutePathRequired": "請輸入這台機器上的絕對資料夾路徑。"

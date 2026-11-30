@@ -1902,6 +1902,13 @@
     "actions": "{{title}} 주제 작업",
     "newInProject": "{{project}}에서 새 주제 시작",
     "activity": {
+      "waiting": "확인 대기 중",
+      "viewing": "보는 중",
+      "runningCount": "실행 중 {{count}}개",
+      "waitingCount": "확인 대기 {{count}}개",
+      "readyCount": "새 결과 {{count}}개",
+      "linkedAutomations_one": "연결된 자동화 {{count}}개",
+      "linkedAutomations_other": "연결된 자동화 {{count}}개",
       "running": "에이전트 실행 중",
       "complete": "에이전트 완료",
       "updated": "새 활동",
@@ -1933,6 +1940,25 @@
       "earlier": "이전",
       "archived": "보관됨"
     }
+  },
+  "missionControl": {
+    "selectStale": "7일 동안 활동이 없는 세션 선택",
+    "stale": "7일간 활동 없음",
+    "activeSessions": "활성 세션",
+    "liveSessions": "진행 중",
+    "groups": "그룹",
+    "noActiveSessions": "활성 세션이 없습니다",
+    "filterArchived": "보관된 세션 필터링",
+    "restoreAll": "모두 복원",
+    "noArchivedSessions": "보관된 세션이 없습니다",
+    "restoreNamed": "복원: {{title}}",
+    "addToGroup": "그룹에 추가",
+    "selectNamed": "선택: {{title}}",
+    "archiveNamed": "보관: {{title}}",
+    "removeFromGroup": "그룹에서 제거",
+    "removeFromGroupNamed": "그룹에서 제거: {{title}}",
+    "group": "그룹화",
+    "groupNamed": "그룹화: {{title}}"
   },
   "archiveConfirm": {
     "title": "이 주제를 보관할까요?",
@@ -2621,6 +2647,9 @@
     "copied": "복사됨"
   },
   "workbench": {
+    "paneCount_one": "창 {{count}}개",
+    "paneCount_other": "창 {{count}}개",
+    "splitNamed": "분할 보기: {{title}}",
     "aria": "작업대",
     "panes": "창",
     "tabAria": "그룹: {{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외"
   },
   "common": {
+    "all": "전체",
+    "moreActions": "추가 작업",
+    "back": "뒤로",
+    "clearFilter": "필터 지우기",
+    "clearSearch": "검색 지우기",
+    "noMatches": "일치하는 결과가 없습니다",
+    "clear": "지우기",
+    "selectAll": "모두 선택",
+    "clearSelection": "선택 해제",
+    "viewAll": "모두 보기",
+    "more": "더 보기",
     "retry": "다시 시도",
     "dismiss": "닫기",
     "close": "닫기",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "홈",
+      "lightMode": "라이트 모드로 전환",
+      "darkMode": "다크 모드로 전환",
+      "breadcrumb": "탐색 경로",
+      "switchView": "보기 전환",
+      "switchProject": "프로젝트 전환",
+      "switchSession": "세션 전환",
+      "archiveSession": "세션 보관"
+    },
     "dialog": {
       "manual": "경로 붙여넣기",
       "absolutePathRequired": "이 머신의 절대 폴더 경로를 입력하세요."

@@ -44,7 +44,7 @@ export interface EnrichedSession {
   attention: SessionAttentionState;
   pinned: boolean;
   archived: boolean;
-  automationCount: number;
+  automationCount: number | null;
   updatedMs: number;
   createdMs: number;
   cleanupReason: CleanupReason | null;
@@ -82,12 +82,12 @@ export interface SessionIntelligenceOptions {
   recoveryChatIds: readonly string[];
   titleOverrides: Record<string, string>;
   projectNameOverrides: Record<string, string>;
-  automationCountsByKey: ReadonlyMap<string, number>;
+  automationCountsByKey: ReadonlyMap<string, number> | null;
   paneGroups: Readonly<Record<string, {
     tabKey: string;
     title: string;
     activePaneKey: string;
-    visible?: boolean;
+    visible: boolean;
     panes: ReadonlyArray<{ key: string }>;
   }>>;
   activeKey: string | null;
@@ -169,7 +169,7 @@ export function classifyCleanupReason(params: {
   archived: boolean;
   pinned: boolean;
   attention: SessionAttentionState;
-  automationCount: number;
+  automationCount: number | null;
   projectLocked?: boolean;
   createdMs: number;
   updatedMs: number;
@@ -189,7 +189,7 @@ export function classifyCleanupReason(params: {
     archived
     || pinned
     || attention !== "idle"
-    || automationCount > 0
+    || automationCount !== 0
     || projectLocked === false
   ) {
     return null;
@@ -245,8 +245,7 @@ export function buildSessionIntelligence(
   }> = [];
   const seenTabs = new Set<string>();
   for (const group of Object.values(options.paneGroups)) {
-    const visible = group.visible ?? group.panes.length > 1;
-    if (!visible || seenTabs.has(group.tabKey)) continue;
+    if (!group.visible || seenTabs.has(group.tabKey)) continue;
     seenTabs.add(group.tabKey);
     const paneKeys = group.panes.map((pane) => pane.key);
     visibleTabEntries.push({
@@ -276,7 +275,7 @@ export function buildSessionIntelligence(
           : "idle";
     const updatedMs = parseTimestampMs(session.updatedAt ?? session.createdAt);
     const createdMs = parseTimestampMs(session.createdAt ?? session.updatedAt);
-    const automationCount = options.automationCountsByKey.get(session.key) ?? 0;
+    const automationCount = options.automationCountsByKey === null ? null : options.automationCountsByKey.get(session.key) ?? 0;
     const cleanupReason = classifyCleanupReason({
       archived,
       pinned,
@@ -431,23 +430,26 @@ export function formatElapsedDuration(startedAtSec: number | null | undefined, n
   return `${seconds}s`;
 }
 
+const compactTimeFormatters = new Map<string | undefined, Intl.RelativeTimeFormat>();
+
 export function formatCompactRelativeTime(
   updatedMs: number,
   locale: string | undefined,
   nowMs = Date.now(),
 ): string {
   if (!updatedMs) return "";
-  const isZh = Boolean(locale?.toLowerCase().startsWith("zh"));
-  const deltaSec = Math.max(0, Math.floor((nowMs - updatedMs) / 1000));
-  if (deltaSec < 60) return isZh ? "刚刚" : "now";
-  const mins = Math.floor(deltaSec / 60);
-  if (mins < 60) return isZh ? `${mins}分钟前` : `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return isZh ? `${hours}小时前` : `${hours}h`;
+  let formatter = compactTimeFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "narrow" });
+    compactTimeFormatters.set(locale, formatter);
+  }
+  const minutes = Math.max(0, Math.floor((nowMs - updatedMs) / 60_000));
+  if (!minutes) return formatter.format(0, "second");
+  if (minutes < 60) return formatter.format(-minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return formatter.format(-hours, "hour");
   const days = Math.floor(hours / 24);
-  if (days < 30) return isZh ? `${days}天前` : `${days}d`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return isZh ? `${months}个月前` : `${months}mo`;
-  const years = Math.floor(days / 365);
-  return isZh ? `${years}年前` : `${years}y`;
+  if (days < 30) return formatter.format(-days, "day");
+  if (days < 365) return formatter.format(-Math.floor(days / 30), "month");
+  return formatter.format(-Math.floor(days / 365), "year");
 }

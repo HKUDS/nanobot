@@ -1902,6 +1902,13 @@
     "actions": "「{{title}}」のトピック操作",
     "newInProject": "「{{project}}」で新しいトピックを開始",
     "activity": {
+      "waiting": "確認待ち",
+      "viewing": "表示中",
+      "runningCount": "実行中 {{count}} 件",
+      "waitingCount": "確認待ち {{count}} 件",
+      "readyCount": "新しい結果 {{count}} 件",
+      "linkedAutomations_one": "関連する自動タスク {{count}} 件",
+      "linkedAutomations_other": "関連する自動タスク {{count}} 件",
       "running": "エージェント実行中",
       "complete": "エージェント完了",
       "updated": "新しいアクティビティ",
@@ -1933,6 +1940,25 @@
       "earlier": "以前",
       "archived": "アーカイブ済み"
     }
+  },
+  "missionControl": {
+    "selectStale": "7日間更新のないセッションを選択",
+    "stale": "7日間更新なし",
+    "activeSessions": "未アーカイブ",
+    "liveSessions": "進行中",
+    "groups": "グループ",
+    "noActiveSessions": "アクティブなセッションはありません",
+    "filterArchived": "アーカイブ済みのセッションを絞り込む",
+    "restoreAll": "すべて復元",
+    "noArchivedSessions": "アーカイブ済みのセッションはありません",
+    "restoreNamed": "復元：{{title}}",
+    "addToGroup": "グループに追加",
+    "selectNamed": "選択：{{title}}",
+    "archiveNamed": "アーカイブ：{{title}}",
+    "removeFromGroup": "グループから外す",
+    "removeFromGroupNamed": "グループから外す：{{title}}",
+    "group": "グループ化",
+    "groupNamed": "グループ化：{{title}}"
   },
   "archiveConfirm": {
     "title": "このトピックをアーカイブしますか？",
@@ -2621,6 +2647,9 @@
     "copied": "コピーしました"
   },
   "workbench": {
+    "paneCount_one": "{{count}} ペイン",
+    "paneCount_other": "{{count}} ペイン",
+    "splitNamed": "分割表示：{{title}}",
     "aria": "ワークベンチ",
     "panes": "ペイン",
     "tabAria": "グループ：{{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "「{{title}}」を削除対象から外す"
   },
   "common": {
+    "all": "すべて",
+    "moreActions": "その他の操作",
+    "back": "戻る",
+    "clearFilter": "絞り込みをクリア",
+    "clearSearch": "検索をクリア",
+    "noMatches": "一致する結果はありません",
+    "clear": "クリア",
+    "selectAll": "すべて選択",
+    "clearSelection": "選択を解除",
+    "viewAll": "すべて表示",
+    "more": "その他",
     "retry": "再試行",
     "dismiss": "閉じる",
     "close": "閉じる",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "ホーム",
+      "lightMode": "ライトモードに切り替える",
+      "darkMode": "ダークモードに切り替える",
+      "breadcrumb": "パンくずリスト",
+      "switchView": "表示を切り替える",
+      "switchProject": "プロジェクトを切り替える",
+      "switchSession": "セッションを切り替える",
+      "archiveSession": "セッションをアーカイブ"
+    },
     "dialog": {
       "manual": "パスを貼り付け",
       "absolutePathRequired": "このマシン上の絶対フォルダーパスを入力してください。"

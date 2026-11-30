@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useTranslation } from "react-i18next";
 import { composerUsageSnapshots, type ComposerUsageSnapshot } from "@/lib/model-request";
 
@@ -1373,14 +1374,22 @@ function ThreadShellContent({
     <>
       <h1 className="sr-only">{session ? title : t(temporary || temporaryChatEnabled ? "temporaryChat.title" : "sidebar.newChat")}</h1>
       <ThreadWelcomeMark />
+      {temporary || temporaryChatEnabled ? (
+        <div className="relative max-w-md px-5 text-center text-sm text-muted-foreground">
+          <p className="mb-1 font-medium text-foreground">{t("temporaryChat.title")}</p>
+          <p>{t("temporaryChat.retention")} {t("temporaryChat.expiration")}</p>
+          <p>{t("temporaryChat.externalEffects")}</p>
+        </div>
+      ) : null}
     </>
   );
   const sessionInfoAction = historyKey ? (
     <SessionInfoPopover client={client} sessionKey={historyKey} token={token} />
   ) : undefined;
+  const touchPromptSearch = useMediaQuery("(any-pointer: coarse)");
   const promptNavigatorAction = historyKey ? (
     <PromptNavigator
-      hideTrigger
+      hideTrigger={!touchPromptSearch}
       shortcutEnabled={composerActive}
       messages={displayMessages}
       prompts={promptNavigation.prompts}

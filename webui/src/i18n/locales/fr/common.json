@@ -1902,6 +1902,13 @@
     "actions": "Actions du sujet {{title}}",
     "newInProject": "Démarrer un nouveau sujet dans {{project}}",
     "activity": {
+      "waiting": "En attente",
+      "viewing": "En cours de consultation",
+      "runningCount": "En cours : {{count}}",
+      "waitingCount": "En attente : {{count}}",
+      "readyCount": "Résultats prêts : {{count}}",
+      "linkedAutomations_one": "{{count}} automatisation liée",
+      "linkedAutomations_other": "{{count}} automatisations liées",
       "running": "Agent en cours",
       "complete": "Agent terminé",
       "updated": "Nouvelle activité",
@@ -1933,6 +1940,25 @@
       "earlier": "Plus anciens",
       "archived": "Archivés"
     }
+  },
+  "missionControl": {
+    "selectStale": "Sélectionner les sessions inactives depuis 7 j",
+    "stale": "Inactives depuis 7 j",
+    "activeSessions": "Sessions actives",
+    "liveSessions": "En cours",
+    "groups": "Groupes",
+    "noActiveSessions": "Aucune session active",
+    "filterArchived": "Filtrer les sessions archivées",
+    "restoreAll": "Tout restaurer",
+    "noArchivedSessions": "Aucune session archivée",
+    "restoreNamed": "Restaurer : {{title}}",
+    "addToGroup": "Ajouter à un groupe",
+    "selectNamed": "Sélectionner : {{title}}",
+    "archiveNamed": "Archiver : {{title}}",
+    "removeFromGroup": "Retirer du groupe",
+    "removeFromGroupNamed": "Retirer du groupe : {{title}}",
+    "group": "Grouper",
+    "groupNamed": "Grouper : {{title}}"
   },
   "archiveConfirm": {
     "title": "Archiver ce sujet ?",
@@ -2621,6 +2647,9 @@
     "copied": "Copié"
   },
   "workbench": {
+    "paneCount_one": "{{count}} volet",
+    "paneCount_other": "{{count}} volets",
+    "splitNamed": "Vue fractionnée : {{title}}",
     "aria": "Espace de travail",
     "panes": "Volets",
     "tabAria": "Groupe : {{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "Retirer {{title}} de cette suppression"
   },
   "common": {
+    "all": "Tous",
+    "moreActions": "Plus d’actions",
+    "back": "Retour",
+    "clearFilter": "Effacer le filtre",
+    "clearSearch": "Effacer la recherche",
+    "noMatches": "Aucun résultat",
+    "clear": "Effacer",
+    "selectAll": "Tout sélectionner",
+    "clearSelection": "Effacer la sélection",
+    "viewAll": "Tout afficher",
+    "more": "Plus",
     "retry": "Réessayer",
     "dismiss": "Fermer",
     "close": "Fermer",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "Accueil",
+      "lightMode": "Passer en mode clair",
+      "darkMode": "Passer en mode sombre",
+      "breadcrumb": "Fil d’Ariane",
+      "switchView": "Changer de vue",
+      "switchProject": "Changer de projet",
+      "switchSession": "Changer de session",
+      "archiveSession": "Archiver la session"
+    },
     "dialog": {
       "manual": "Coller un chemin",
       "absolutePathRequired": "Saisissez un chemin absolu de dossier sur cette machine."

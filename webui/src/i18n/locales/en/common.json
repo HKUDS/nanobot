@@ -1902,6 +1902,13 @@
     "actions": "Topic actions for {{title}}",
     "newInProject": "Start a new topic in {{project}}",
     "activity": {
+      "waiting": "Waiting",
+      "viewing": "Viewing",
+      "runningCount": "{{count}} running",
+      "waitingCount": "{{count}} waiting",
+      "readyCount": "{{count}} ready",
+      "linkedAutomations_one": "{{count}} linked automation",
+      "linkedAutomations_other": "{{count}} linked automations",
       "running": "Agent running",
       "complete": "Agent finished",
       "updated": "New activity",
@@ -1933,6 +1940,25 @@
       "earlier": "Earlier",
       "archived": "Archived"
     }
+  },
+  "missionControl": {
+    "selectStale": "Select stale 7d",
+    "stale": "Stale 7d",
+    "activeSessions": "Active",
+    "liveSessions": "Active",
+    "groups": "Groups",
+    "noActiveSessions": "No active sessions",
+    "filterArchived": "Filter archived",
+    "restoreAll": "Restore all",
+    "noArchivedSessions": "No archived sessions",
+    "restoreNamed": "Restore: {{title}}",
+    "addToGroup": "Add to group",
+    "selectNamed": "Select: {{title}}",
+    "archiveNamed": "Archive: {{title}}",
+    "removeFromGroup": "Remove from group",
+    "removeFromGroupNamed": "Remove from group: {{title}}",
+    "group": "Group",
+    "groupNamed": "Group: {{title}}"
   },
   "archiveConfirm": {
     "title": "Archive this topic?",
@@ -2621,6 +2647,9 @@
     "copied": "Copied"
   },
   "workbench": {
+    "paneCount_one": "{{count}} pane",
+    "paneCount_other": "{{count}} panes",
+    "splitNamed": "Split: {{title}}",
     "aria": "Workbench",
     "panes": "Panes",
     "tabAria": "Group: {{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "Exclude {{title}} from deletion"
   },
   "common": {
+    "all": "All",
+    "moreActions": "More actions",
+    "back": "Back",
+    "clearFilter": "Clear filter",
+    "clearSearch": "Clear search",
+    "noMatches": "No matches",
+    "clear": "Clear",
+    "selectAll": "Select all",
+    "clearSelection": "Clear selection",
+    "viewAll": "View all",
+    "more": "More",
     "retry": "Retry",
     "dismiss": "Dismiss",
     "close": "Close",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "Home",
+      "lightMode": "Switch to light mode",
+      "darkMode": "Switch to dark mode",
+      "breadcrumb": "Breadcrumb",
+      "switchView": "Switch view",
+      "switchProject": "Switch project",
+      "switchSession": "Switch session",
+      "archiveSession": "Archive session"
+    },
     "dialog": {
       "manual": "Paste path",
       "absolutePathRequired": "Enter an absolute folder path on this machine."

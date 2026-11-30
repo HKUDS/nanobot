@@ -1902,6 +1902,13 @@
     "actions": "Aksi topik untuk {{title}}",
     "newInProject": "Mulai topik baru di {{project}}",
     "activity": {
+      "waiting": "Menunggu",
+      "viewing": "Sedang dilihat",
+      "runningCount": "Sedang berjalan: {{count}}",
+      "waitingCount": "Menunggu: {{count}}",
+      "readyCount": "Hasil siap: {{count}}",
+      "linkedAutomations_one": "{{count}} otomasi tertaut",
+      "linkedAutomations_other": "{{count}} otomasi tertaut",
       "running": "Agen sedang berjalan",
       "complete": "Agen selesai",
       "updated": "Aktivitas baru",
@@ -1933,6 +1940,25 @@
       "earlier": "Sebelumnya",
       "archived": "Diarsipkan"
     }
+  },
+  "missionControl": {
+    "selectStale": "Pilih sesi yang tidak aktif selama 7 hari",
+    "stale": "Tidak aktif 7 hari",
+    "activeSessions": "Aktif",
+    "liveSessions": "Sedang berlangsung",
+    "groups": "Grup",
+    "noActiveSessions": "Tidak ada sesi aktif",
+    "filterArchived": "Filter sesi yang diarsipkan",
+    "restoreAll": "Pulihkan semua",
+    "noArchivedSessions": "Tidak ada sesi yang diarsipkan",
+    "restoreNamed": "Pulihkan: {{title}}",
+    "addToGroup": "Tambahkan ke grup",
+    "selectNamed": "Pilih: {{title}}",
+    "archiveNamed": "Arsipkan: {{title}}",
+    "removeFromGroup": "Keluarkan dari grup",
+    "removeFromGroupNamed": "Keluarkan dari grup: {{title}}",
+    "group": "Kelompokkan",
+    "groupNamed": "Kelompokkan: {{title}}"
   },
   "archiveConfirm": {
     "title": "Arsipkan topik ini?",
@@ -2621,6 +2647,9 @@
     "copied": "Tersalin"
   },
   "workbench": {
+    "paneCount_one": "{{count}} panel",
+    "paneCount_other": "{{count}} panel",
+    "splitNamed": "Tampilan terbagi: {{title}}",
     "aria": "Ruang kerja",
     "panes": "Panel",
     "tabAria": "Grup: {{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini"
   },
   "common": {
+    "all": "Semua",
+    "moreActions": "Tindakan lainnya",
+    "back": "Kembali",
+    "clearFilter": "Hapus filter",
+    "clearSearch": "Hapus pencarian",
+    "noMatches": "Tidak ada hasil yang cocok",
+    "clear": "Kosongkan",
+    "selectAll": "Pilih semua",
+    "clearSelection": "Batalkan pilihan",
+    "viewAll": "Lihat semua",
+    "more": "Lainnya",
     "retry": "Coba lagi",
     "dismiss": "Tutup",
     "close": "Tutup",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "Beranda",
+      "lightMode": "Beralih ke mode terang",
+      "darkMode": "Beralih ke mode gelap",
+      "breadcrumb": "Jalur navigasi",
+      "switchView": "Ganti tampilan",
+      "switchProject": "Ganti proyek",
+      "switchSession": "Ganti sesi",
+      "archiveSession": "Arsipkan sesi"
+    },
     "dialog": {
       "manual": "Tempel path",
       "absolutePathRequired": "Masukkan path folder absolut di mesin ini."

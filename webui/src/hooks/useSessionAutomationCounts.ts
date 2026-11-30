@@ -1,52 +1,47 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { fetchAutomations } from "@/lib/api";
+import { usePageVisibility } from "@/hooks/usePageVisibility";
+import { AUTOMATION_BINDINGS_CHANGED, fetchSessionAutomationCounts } from "@/lib/api";
 
-const EMPTY_COUNTS: ReadonlyMap<string, number> = new Map();
+type Counts = ReadonlyMap<string, number> | null;
 
-/**
- * Lightweight, pure-frontend lookup of bound automations per session key.
- * Uses the existing `/api/automations` endpoint so sessions with active schedules
- * are visibly protected from accidental cleanup without backend changes.
- */
-export function useSessionAutomationCounts(
-  getToken: () => string,
-  sessionCount: number,
-  enabled = true,
-): ReadonlyMap<string, number> {
-  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(EMPTY_COUNTS);
-  const inFlightRef = useRef(false);
+export function useSessionAutomationCounts(getToken: () => string, enabled: boolean) {
+  const pageVisible = usePageVisibility();
+  const active = enabled && pageVisible;
+  const [counts, setCounts] = useState<Counts>(null);
+  const request = useRef<AbortController | null>(null);
+
+  const refresh = useCallback(async (): Promise<Counts> => {
+    request.current?.abort();
+    if (!active) return null;
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const next = await fetchSessionAutomationCounts(getToken(), controller.signal);
+      if (controller.signal.aborted) return null;
+      setCounts(next);
+      return next;
+    } catch {
+      if (!controller.signal.aborted) setCounts(null);
+      return null;
+    }
+  }, [active, getToken]);
 
   useEffect(() => {
-    if (!enabled || sessionCount === 0) return;
-    let cancelled = false;
-    const load = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
-      try {
-        const payload = await fetchAutomations(getToken());
-        if (cancelled) return;
-        const next = new Map<string, number>();
-        for (const job of payload.jobs ?? []) {
-          const sessionKey = job.origin?.session_key?.trim();
-          if (!sessionKey) continue;
-          next.set(sessionKey, (next.get(sessionKey) ?? 0) + 1);
-        }
-        setCounts(next);
-      } catch {
-        // Automations catalog is optional enrichment; never block session views.
-      } finally {
-        inFlightRef.current = false;
-      }
+    const invalidate = () => {
+      setCounts(null);
+      void refresh();
     };
-    const timer = window.setTimeout(() => {
-      void load();
-    }, 150);
+    invalidate();
+    if (!active) return;
+    window.addEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
+    window.addEventListener("focus", invalidate);
     return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      request.current?.abort();
+      window.removeEventListener(AUTOMATION_BINDINGS_CHANGED, invalidate);
+      window.removeEventListener("focus", invalidate);
     };
-  }, [enabled, getToken, sessionCount]);
+  }, [active, refresh]);
 
-  return counts;
+  return { counts: active ? counts : null, refresh };
 }

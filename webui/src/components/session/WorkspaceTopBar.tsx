@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowUpCircle,
   Check,
   MoreHorizontal,
   X,
@@ -16,6 +15,7 @@ import {
   SettingsIcon,
 } from "@/components/icons/product-icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
+import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostSwitcher } from "@/components/remote/HostSwitcher";
 import {
   LiveElapsedBadge,
@@ -37,11 +37,10 @@ import {
 import { HoverHint } from "@/components/ui/hover-hint";
 import {
   formatCompactRelativeTime,
-  type DecoupledWorkbenchGroup,
   type EnrichedSession,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
-import { deriveTitle } from "@/lib/format";
+import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { sidebarShortcutAria, sidebarShortcutLabel } from "@/lib/sidebar-shortcuts";
 import type { UpdateMethod } from "@/lib/api";
 import type { ChatSummary } from "@/lib/types";
@@ -72,13 +71,37 @@ function BreadcrumbChevron({ className }: { className?: string }) {
   );
 }
 
+function ActivityMenuItems({ items, onSelectSession }: {
+  items: EnrichedSession[];
+  onSelectSession: (key: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const nowMs = useLiveClock(items.some(item => item.attention === "running"));
+  return items.map(item => (
+    <DropdownMenuItem key={item.session.key} onSelect={() => onSelectSession(item.session.key)} className="justify-between gap-2">
+      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+      {item.attention === "running" ? (
+        <LiveElapsedBadge startedAtSec={item.session.runStartedAt} nowMs={nowMs} className="text-[11.5px]" />
+      ) : item.attention === "recovery" ? (
+        <span className="shrink-0 text-[11.5px] font-medium text-amber-600/90 dark:text-amber-400/90">
+          {t("chat.activity.waiting")}
+        </span>
+      ) : (
+        <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/60">
+          {formatCompactRelativeTime(item.updatedMs, i18n.resolvedLanguage, nowMs)}
+        </span>
+      )}
+    </DropdownMenuItem>
+  ));
+}
+
 export interface WorkspaceTopBarProps {
   view: ShellView;
   intelligence: SessionIntelligenceSnapshot;
   temporarySessions?: ChatSummary[];
   activeSession: EnrichedSession | null;
   activeTemporaryTitle: string | null;
-  activeWorkbenchGroup: DecoupledWorkbenchGroup | null;
+  visibleSessionKeys: ReadonlySet<string>;
   theme: "light" | "dark";
   hostChromeInset?: boolean;
   availableUpdate?: {
@@ -109,7 +132,7 @@ export function WorkspaceTopBar({
   temporarySessions = [],
   activeSession,
   activeTemporaryTitle,
-  activeWorkbenchGroup,
+  visibleSessionKeys,
   theme,
   hostChromeInset = false,
   availableUpdate,
@@ -128,46 +151,40 @@ export function WorkspaceTopBar({
   onThreadActionsHostChange,
   onGoalHostChange,
 }: WorkspaceTopBarProps) {
-  const { t, i18n } = useTranslation();
-  const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
+  const { t } = useTranslation();
   const apple = isApplePlatform();
   const [pulseOpen, setPulseOpen] = useState(false);
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const inChat = view === "chat";
-  const isSplitChat = inChat && Boolean(activeWorkbenchGroup && activeWorkbenchGroup.panes.length > 1);
+  const visiblePanes = Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);
+  const isSplitChat = inChat && visiblePanes.length > 1;
   const activeKey = activeSession?.session.key ?? null;
 
   const backgroundAttention = useMemo(() => {
     if (!inChat) return intelligence.attention;
-    const visibleKeys = new Set<string>();
-    if (activeKey) visibleKeys.add(activeKey);
-    if (activeWorkbenchGroup) {
-      for (const pane of activeWorkbenchGroup.panes) {
-        visibleKeys.add(pane.session.key);
-      }
-    }
-    return intelligence.attention.filter((item) => !visibleKeys.has(item.session.key));
-  }, [activeKey, activeWorkbenchGroup, inChat, intelligence.attention]);
+    return intelligence.attention.filter(item => !visibleSessionKeys.has(item.session.key));
+  }, [visibleSessionKeys, inChat, intelligence.attention]);
 
   const runningCount = backgroundAttention.filter((item) => item.attention === "running").length;
   const recoveryCount = backgroundAttention.filter((item) => item.attention === "recovery").length;
   const updatedCount = backgroundAttention.filter((item) => item.attention === "updated").length;
   const attentionCount = backgroundAttention.length;
-  const nowMs = useLiveClock(runningCount > 0 && pulseOpen, 1000);
 
   const canMarkActiveDone = Boolean(
-    view === "chat"
+    inChat
     && activeSession
     && !activeSession.archived
-    && activeSession.session.projectLocked !== false,
+    && activeSession.session.projectLocked !== false
+    && activeSession.attention !== "running"
+    && activeSession.attention !== "recovery",
   );
 
-  const homeHintLabel = isZh ? "主页" : "Home";
+  const homeHintLabel = t("workspace.navigation.home");
   const themeToggleLabel = theme === "dark"
-    ? (isZh ? "切换浅色模式" : "Switch to light mode")
-    : (isZh ? "切换深色模式" : "Switch to dark mode");
+    ? t("workspace.navigation.lightMode")
+    : t("workspace.navigation.darkMode");
 
   const currentProjectSessions = useMemo(() => {
     if (!activeSession) return intelligence.open;
@@ -175,7 +192,7 @@ export function WorkspaceTopBar({
     return match ? match.openSessions : intelligence.open;
   }, [activeSession, intelligence.open, intelligence.projects]);
 
-  const switcherContent = (
+  const switcherContent = switcherOpen && (
     <DropdownMenuContent
       align="start"
       sideOffset={8}
@@ -185,32 +202,23 @@ export function WorkspaceTopBar({
       {temporarySessions.length > 0 ? (
         <>
           {temporarySessions.map((session) => {
-            const label = session.title?.trim() || deriveTitle(session.preview, t("chat.temporaryChat", { defaultValue: "Temporary chat" }));
+            const label = deriveTemporaryChatTitle(session.preview, t("temporaryChat.title"));
             return (
-              <DropdownMenuItem
-                key={session.key}
-                onSelect={() => onSelectSession(session.key)}
-                className="justify-between gap-2"
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-2">
+              <div key={session.key} className="flex items-center gap-1">
+                <DropdownMenuItem onSelect={() => onSelectSession(session.key)} className="min-w-0 flex-1 gap-2">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/75" aria-hidden />
                   <span className="truncate">{label}</span>
-                </span>
+                </DropdownMenuItem>
                 {onCloseTemporaryChat ? (
-                  <button
-                    type="button"
-                    aria-label={t("chat.temporary.closeAction", { title: label, defaultValue: `Close temporary chat: ${label}` })}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onCloseTemporaryChat(session.key);
-                    }}
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground/55 hover:bg-foreground/[0.06] hover:text-foreground"
+                  <DropdownMenuItem
+                    aria-label={t("temporaryChat.closeAction", { title: label })}
+                    onSelect={() => onCloseTemporaryChat(session.key)}
+                    className="shrink-0 text-muted-foreground"
                   >
-                    <X className="h-3 w-3" aria-hidden />
-                  </button>
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </DropdownMenuItem>
                 ) : null}
-              </DropdownMenuItem>
+              </div>
             );
           })}
           {currentProjectSessions.length > 0 ? <DropdownMenuSeparator /> : null}
@@ -239,9 +247,9 @@ export function WorkspaceTopBar({
   // Calm single-line summary for the pulse whisper button
   const pulseSummary = (() => {
     const parts: string[] = [];
-    if (runningCount > 0) parts.push(isZh ? `${runningCount} 运行` : `${runningCount} running`);
-    if (recoveryCount > 0) parts.push(isZh ? `${recoveryCount} 待确认` : `${recoveryCount} waiting`);
-    if (updatedCount > 0) parts.push(isZh ? `${updatedCount} 新结果` : `${updatedCount} ready`);
+    if (runningCount > 0) parts.push(t("chat.activity.runningCount", { count: runningCount }));
+    if (recoveryCount > 0) parts.push(t("chat.activity.waitingCount", { count: recoveryCount }));
+    if (updatedCount > 0) parts.push(t("chat.activity.readyCount", { count: updatedCount }));
     return parts.join("  ");
   })();
 
@@ -253,13 +261,13 @@ export function WorkspaceTopBar({
         ? "updated"
         : "idle";
 
-  const projectsMenuContent = (
+  const projectsMenuContent = rootMenuOpen && inChat && (
     <DropdownMenuContent align="start" sideOffset={8} className="zen-no-scrollbar w-56">
       <DropdownMenuItem
         onSelect={() => onOpenOverview(null)}
         className="rounded-[9px] py-1.5 text-foreground/70 focus:text-foreground"
       >
-        <span className="truncate">{isZh ? "全部" : "All"}</span>
+        <span className="truncate">{t("common.all")}</span>
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       {intelligence.projects
@@ -322,13 +330,13 @@ export function WorkspaceTopBar({
     </DropdownMenuContent>
   );
 
-  const surfacesMenuContent = (
+  const surfacesMenuContent = rootMenuOpen && !inChat && (
     <DropdownMenuContent align="start" sideOffset={8} className="zen-no-scrollbar w-44">
       {(
         [
           { id: "overview" as const, label: homeHintLabel, onClick: () => onOpenOverview(null) },
           { id: "apps" as const, label: t("sidebar.apps"), onClick: onOpenApps },
-          { id: "automations" as const, label: t("sidebar.automations", { defaultValue: "Automations" }), onClick: onOpenAutomations },
+          { id: "automations" as const, label: t("sidebar.automations"), onClick: onOpenAutomations },
           { id: "settings" as const, label: t("sidebar.settings"), onClick: onOpenSettings },
         ]
       ).map((item) => {
@@ -367,11 +375,11 @@ export function WorkspaceTopBar({
       )}
     >
       {/* Center: Widescreen Goal Island portal slot (avoids taking vertical space in conversation shell) */}
-      <div
+      {inChat && <div
         ref={onGoalHostChange}
         data-testid="topbar-goal-slot"
         className="host-no-drag thread-header-container pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-10 md:block"
-      />
+      />}
 
       {/* Left: Cat Mark + Interactive Arrow Breadcrumb */}
       <div className="flex min-w-0 flex-1 items-center gap-0.5">
@@ -399,13 +407,13 @@ export function WorkspaceTopBar({
               <img
                 src="/brand/nanobot_mark.svg"
                 alt=""
-                className="h-[25px] w-[25px] select-none object-contain dark:opacity-0"
+                className="theme-art h-[25px] w-[25px] select-none object-contain dark:opacity-0"
                 draggable={false}
               />
               <img
                 src="/brand/nanobot_mark_night.svg"
                 alt=""
-                className="absolute inset-0 h-[25px] w-[25px] select-none object-contain opacity-0 dark:opacity-100"
+                className="theme-art absolute inset-0 h-[25px] w-[25px] select-none object-contain opacity-0 dark:opacity-100"
                 draggable={false}
               />
             </span>
@@ -431,14 +439,14 @@ export function WorkspaceTopBar({
         {/* Interactive breadcrumb for Settings / Apps / Automations */}
         {(view === "settings" || view === "apps" || view === "automations") ? (
           <nav
-            aria-label={isZh ? "导航路径" : "Breadcrumb"}
+            aria-label={t("workspace.navigation.breadcrumb")}
             className="flex min-w-0 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none"
           >
             <DropdownMenu modal={false} open={rootMenuOpen} onOpenChange={setRootMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  aria-label={isZh ? "切换页面" : "Switch view"}
+                  aria-label={t("workspace.navigation.switchView")}
                   className={breadcrumbArrowClass}
                 >
                   <span className={breadcrumbArrowWrapClass}>
@@ -453,7 +461,7 @@ export function WorkspaceTopBar({
                 ? t("sidebar.settings")
                 : view === "apps"
                   ? t("sidebar.apps")
-                  : t("sidebar.automations", { defaultValue: "Automations" })}
+                  : t("sidebar.automations")}
             </span>
           </nav>
         ) : null}
@@ -461,7 +469,7 @@ export function WorkspaceTopBar({
         {/* Interactive breadcrumb in Chat (desktop) */}
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <nav
-            aria-label={isZh ? "导航路径" : "Breadcrumb"}
+            aria-label={t("workspace.navigation.breadcrumb")}
             className="hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 overflow-hidden text-[13px] leading-none md:flex"
           >
             {activeSession ? (
@@ -470,7 +478,7 @@ export function WorkspaceTopBar({
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      aria-label={isZh ? "切换项目" : "Switch project"}
+                      aria-label={t("workspace.navigation.switchProject")}
                       className={breadcrumbArrowClass}
                     >
                       <span className={breadcrumbArrowWrapClass}>
@@ -494,7 +502,7 @@ export function WorkspaceTopBar({
                     <button
                       type="button"
                       data-testid="topbar-session-switcher"
-                      aria-label={isZh ? "切换会话" : "Switch session"}
+                      aria-label={t("workspace.navigation.switchSession")}
                       className={breadcrumbArrowClass}
                     >
                       <span className={breadcrumbArrowWrapClass}>
@@ -505,9 +513,9 @@ export function WorkspaceTopBar({
                   {switcherContent}
                 </DropdownMenu>
 
-                {activeWorkbenchGroup && activeWorkbenchGroup.panes.length > 1 ? (
+                {isSplitChat ? (
                   <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-0.5">
-                    {activeWorkbenchGroup.panes.map((pane) => {
+                    {visiblePanes.map((pane) => {
                       const paneActive = pane.session.key === activeSession.session.key;
                       return (
                         <span key={pane.session.key} className="inline-flex min-w-0 shrink items-center">
@@ -547,7 +555,7 @@ export function WorkspaceTopBar({
                     <button
                       type="button"
                       data-testid="topbar-session-switcher"
-                      aria-label={isZh ? "切换会话" : "Switch session"}
+                      aria-label={t("workspace.navigation.switchSession")}
                       className={breadcrumbArrowClass}
                     >
                       <span className={breadcrumbArrowWrapClass}>
@@ -568,7 +576,7 @@ export function WorkspaceTopBar({
 
       {/* Right: Quiet background activity button (only for OTHER running/waiting sessions, static & non-distracting) */}
       <div className="flex h-7 shrink-0 items-center gap-0.5">
-        {view !== "overview" && attentionCount > 0 ? (
+        {view !== "overview" && view !== "remote" && attentionCount > 0 ? (
         <DropdownMenu modal={false} open={pulseOpen} onOpenChange={setPulseOpen}>
           <DropdownMenuTrigger asChild>
             <button
@@ -607,35 +615,10 @@ export function WorkspaceTopBar({
             sideOffset={8}
             className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]"
           >
-            {backgroundAttention.map((item) => {
-              return (
-                <DropdownMenuItem
-                  key={item.session.key}
-                  onSelect={() => onSelectSession(item.session.key)}
-                  className="justify-between gap-2"
-                >
-                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                  {item.attention === "running" ? (
-                    <LiveElapsedBadge
-                      startedAtSec={item.session.runStartedAt}
-                      nowMs={nowMs}
-                      className="text-[11.5px]"
-                    />
-                  ) : item.attention === "recovery" ? (
-                    <span className="shrink-0 text-[11.5px] font-medium text-amber-600/90 dark:text-amber-400/90">
-                      {isZh ? "待确认" : "Waiting"}
-                    </span>
-                  ) : (
-                    <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/60">
-                      {formatCompactRelativeTime(item.updatedMs, i18n.resolvedLanguage, nowMs)}
-                    </span>
-                  )}
-                </DropdownMenuItem>
-              );
-            })}
+            <ActivityMenuItems items={backgroundAttention} onSelectSession={onSelectSession} />
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onOpenOverview(null)}>
-              <span className="truncate">{isZh ? "查看全部" : "View all"}</span>
+              <span className="truncate">{t("common.viewAll")}</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -643,20 +626,20 @@ export function WorkspaceTopBar({
 
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
         <div className="flex h-7 shrink-0 items-center gap-0.5">
-          <div
+          {inChat && <div
             ref={onThreadActionsHostChange}
             data-testid="topbar-thread-actions"
             className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.05] [&_button:hover]:text-foreground [&_svg]:h-[15.5px] [&_svg]:w-[15.5px] [&_svg]:stroke-[1.75]"
-          />
+          />}
 
           {canMarkActiveDone && activeSession ? (
-            <HoverHint content={isZh ? "归档会话" : "Archive session"} side="bottom">
+            <HoverHint content={t("workspace.navigation.archiveSession")} side="bottom">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 data-testid="topbar-done-button"
-                aria-label={isZh ? "归档会话" : "Archive session"}
+                aria-label={t("workspace.navigation.archiveSession")}
                 onClick={() => onDoneSession(activeSession.session.key)}
                 className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground sm:inline-flex"
               >
@@ -727,27 +710,7 @@ export function WorkspaceTopBar({
           </HoverHint>
 
           {availableUpdate && onOpenUpdates ? (
-            <HoverHint
-              content={t("update.available", {
-                version: availableUpdate.version,
-                defaultValue: `Update ${availableUpdate.version}`,
-              })}
-              side="bottom"
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t("update.available", {
-                  version: availableUpdate.version,
-                  defaultValue: `Update ${availableUpdate.version}`,
-                })}
-                onClick={availableUpdate.onRequestUpdate ?? onOpenUpdates}
-                className="host-no-drag h-7 w-7 rounded-lg p-0 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
-              >
-                <ArrowUpCircle className="h-4 w-4" aria-hidden />
-              </Button>
-            </HoverHint>
+            <UpdateNotice {...availableUpdate} onOpen={onOpenUpdates} collapsed placement="topbar" />
           ) : null}
 
           <HostSwitcher
@@ -763,7 +726,7 @@ export function WorkspaceTopBar({
                 <button
                   type="button"
                   data-testid="topbar-mobile-menu"
-                  aria-label={isZh ? "更多" : "More"}
+                  aria-label={t("common.more")}
                   className="host-no-drag inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:data-[state=open]:bg-white/[0.10]"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
@@ -779,7 +742,7 @@ export function WorkspaceTopBar({
                     {canMarkActiveDone && activeSession ? (
                       <DropdownMenuItem onSelect={() => onDoneSession(activeSession.session.key)}>
                         <ArchiveIcon className="h-3.5 w-3.5" />
-                        {isZh ? "归档会话" : "Archive session"}
+                        {t("workspace.navigation.archiveSession")}
                       </DropdownMenuItem>
                     ) : null}
                     <DropdownMenuSeparator />
@@ -791,7 +754,7 @@ export function WorkspaceTopBar({
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onOpenAutomations}>
                   <AutomationsIcon className="h-3.5 w-3.5" />
-                  {t("sidebar.automations", { defaultValue: "Automations" })}
+                  {t("sidebar.automations")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onOpenSettings}>
                   <SettingsIcon className="h-3.5 w-3.5" />
@@ -843,7 +806,7 @@ export function WorkspaceTopBar({
               side="bottom"
               content={
                 <span className="flex items-center gap-3">
-                  <span>{t("sidebar.automations", { defaultValue: "Automations" })}</span>
+                  <span>{t("sidebar.automations")}</span>
                   <kbd className="font-sans text-muted-foreground">
                     {sidebarShortcutLabel("automations", apple)}
                   </kbd>
@@ -854,7 +817,7 @@ export function WorkspaceTopBar({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label={t("sidebar.automations", { defaultValue: "Automations" })}
+                aria-label={t("sidebar.automations")}
                 aria-keyshortcuts={sidebarShortcutAria("automations")}
                 aria-current={view === "automations" ? "page" : undefined}
                 onClick={onOpenAutomations}

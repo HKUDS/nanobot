@@ -139,7 +139,9 @@ async function selectTopic(name: string) {
     return;
   }
   const overview = ensureOverviewOpen();
-  fireEvent.click(findTopicButton(overview, name));
+  const rows = Array.from(overview.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
+  const row = rows.find(node => within(node).queryByText(name, { exact: true }));
+  fireEvent.click(row ?? findTopicButton(overview, name));
 }
 
 describe("temporary chat navigation", () => {
@@ -231,6 +233,22 @@ describe("temporary chat navigation", () => {
       expect(requests.filter((url) => url.includes("/webui-thread") || url === "/api/commands")).toEqual([]);
     },
   );
+
+  it("lets the user start a chat while the landing page is still loading", async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).split("?")[0] === "/api/sessions") await gate;
+      return original(...args);
+    }));
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("topbar-new-chat-button"));
+    await screen.findByLabelText("Message input");
+    await act(async () => { release(); });
+    expect(window.location.hash).toBe("#/new");
+    expect(screen.getByLabelText("Message input")).toBeInTheDocument();
+  });
 
   it("restores the return destination after refreshing a clean settings URL", async () => {
     const first = render(<App />);
