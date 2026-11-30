@@ -49,7 +49,7 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
                     changeDetailsOpen(false);
                   }
                 }}
-                className={cn("absolute inset-0 overflow-hidden rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", buttonId && "focus:outline focus:outline-2 focus:outline-ring")}>
+                className="absolute inset-0 overflow-hidden rounded-[inherit]">
                 {children}
               </button>
             </TooltipTrigger>
