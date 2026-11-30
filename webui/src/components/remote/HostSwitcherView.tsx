@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronUp, CircleAlert, Laptop, Loader2, Search, Server, Settings2, X } from "lucide-react";
+import { Check, ChevronUp, CircleAlert, Laptop, Search, Server, Settings2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -136,7 +137,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, portalCont
       if (rect) picker.open({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
     } : undefined}>
     <span className="relative flex shrink-0 items-center justify-center">
-      {waiting ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : failed ? <CircleAlert className="h-4 w-4" />
+      {waiting ? <LoadingRing className="h-4 w-4" /> : failed ? <CircleAlert className="h-4 w-4" />
         : remote ? <Server className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}
       {!waiting && !failed && <span aria-hidden className={cn("absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full ring-2 ring-sidebar", currentStatus === "open" ? "bg-emerald-500" : "bg-muted-foreground")} />}
     </span>

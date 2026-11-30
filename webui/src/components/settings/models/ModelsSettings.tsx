@@ -1,4 +1,5 @@
 import "./preset-name.css";
+import { LoadingRing } from "@/components/ui/loading-ring";
 
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
@@ -13,7 +14,6 @@ import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction 
 import {
   GripVertical,
   ListOrdered,
-  Loader2,
   Pencil,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -196,7 +196,7 @@ export function ModelPresetDeleteDialog({
             onClick={onConfirm}
           >
             {deleting ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : null}
             {deleting
               ? tx("settings.actions.deleting", "Deleting...")
@@ -546,7 +546,7 @@ export function ModelsSettings({
             className="rounded-full"
           >
             {selectedProviderSigningIn ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : null}
             {selectedProviderSigningIn
               ? tx("settings.oauth.signingIn", "Signing in...")
@@ -808,7 +808,7 @@ export function ModelsSettings({
                 onClick={onMigrate}
               >
                 {migrationSaving ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                 ) : null}
                 {migrationSaving
                   ? tx("settings.models.converting", "Converting...")
@@ -964,7 +964,7 @@ export function ModelsSettings({
             <span role="status" className="order-last w-full text-[12px] text-muted-foreground">
               <SettingsStatusMessage>
                 <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <LoadingRing className="h-3.5 w-3.5" />
                   {t("settings.actions.saving")}
                 </span>
               </SettingsStatusMessage>

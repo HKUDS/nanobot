@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Loader2, RotateCcw } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { AgentSettingsDraft } from "@/components/settings/models/ModelsSettings";
@@ -190,7 +191,7 @@ export function RuntimeSettings({
             }
           >
             {capabilitiesLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden />
+              <LoadingRing className="h-4 w-4 text-muted-foreground" />
             ) : langfuseFeature?.installed ? (
               <StatusPill tone={settings.observability?.configured ? "success" : "neutral"}>
                 {settings.observability?.configured
@@ -206,7 +207,7 @@ export function RuntimeSettings({
                 className="rounded-full"
               >
                 {capabilityAction === "enable:langfuse" ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                 ) : null}
                 {capabilityAction === "enable:langfuse"
                   ? tx("settings.capabilities.installing", "Installing required packages…")
@@ -260,7 +261,7 @@ export function RuntimeSettings({
                 className="rounded-full"
               >
                 {isRestarting ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                 ) : (
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                 )}

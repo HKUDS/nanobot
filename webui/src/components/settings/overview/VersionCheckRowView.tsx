@@ -1,5 +1,6 @@
 import { useId } from "react";
-import { Check, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, ExternalLink, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -51,9 +52,9 @@ export function VersionCheckRowView({
   return (
     <SettingsGroup>
       <SettingsRow title={<>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 leading-5">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 leading-5">
           <span className="shrink-0">{t("settings.about.version")}</span>
-          <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[13px] font-normal leading-5 tabular-nums text-muted-foreground">
+          <span className="inline-flex flex-wrap items-baseline gap-x-1.5 text-[13px] font-normal leading-5 tabular-nums text-muted-foreground">
             <span className="min-w-0 break-all">
               {currentVersion ? `v${currentVersion}` : "nanobot"}
               {currentCommit && <>
@@ -79,12 +80,13 @@ export function VersionCheckRowView({
           <p className="mt-1 text-[12px] font-normal leading-5 text-muted-foreground">{t("settings.about.updateInstructions")}</p>}
       </>}>
         <div className="settings-version-actions flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-          {(checking || (result && !available)) && <span role="status" aria-atomic="true" className={`min-w-0 text-[13px] leading-5 [overflow-wrap:anywhere] ${result?.type === "error" && !checking ? "text-destructive" : "text-muted-foreground"}`}>
-            {checking ? <span className="inline-flex items-center gap-1.5">
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
-              {t("settings.about.checking")}
-            </span> : result?.type === "up-to-date" ? <span className="inline-flex items-center gap-1">
-              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />{t("settings.about.upToDate")}
+          {(checking || (result && !available)) && <span role="status" aria-atomic="true" className={`inline-flex min-w-0 items-center text-[13px] leading-5 [overflow-wrap:anywhere] ${result?.type === "error" && !checking ? "text-destructive" : "text-muted-foreground"}`}>
+            {checking ? <span className="inline-flex items-center gap-1.5 leading-none">
+              <LoadingRing className="h-3.5 w-3.5 shrink-0" />
+              <span className="leading-5">{t("settings.about.checking")}</span>
+            </span> : result?.type === "up-to-date" ? <span className="inline-flex items-center gap-1 leading-none">
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="leading-5">{t("settings.about.upToDate")}</span>
             </span> : result?.type === "release-status" ? t(`updates.channel.${result.state}`)
               : result?.type === "error" ? result.message : null}
           </span>}

@@ -1,4 +1,5 @@
-import { AlertCircle, Check, Loader2 } from "lucide-react";
+import { AlertCircle, Check } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -34,7 +35,7 @@ export function PairRouteSettingsView({
     <div className="flex flex-wrap items-center justify-end gap-3">
       {saved && <p role="status" className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground"><Check aria-hidden className="h-3.5 w-3.5" />{t("remote.saved")}</p>}
       <Button className="remote-action" size="sm" disabled={busy || route === original || route === "saved"} aria-busy={busy} onClick={onSave}>
-        {busy && <Loader2 aria-hidden className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" />}{t(busy ? "remote.saving" : "remote.save")}
+        {busy && <LoadingRing className="mr-2 h-4 w-4" />}{t(busy ? "remote.saving" : "remote.save")}
       </Button>
     </div>
   </div>;

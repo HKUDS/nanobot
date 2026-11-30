@@ -132,7 +132,7 @@ describe("Settings overview and appearance", () => {
       initialSettings: { ...settingsPayload(), version: { current: "0.3.5", commit } },
     });
     expect(screen.getByText("v0.3.5")).toBeInTheDocument();
-    expect(screen.getByText("Checking...")).toBeVisible();
+    expect(screen.getByText("Checking")).toBeVisible();
     expect(document.querySelector('a[href*="/commit/"]')).toBeNull();
     const reportUrl = new URL(screen.getByRole("link", { name: "Report an issue" }).getAttribute("href")!);
     expect(reportUrl.searchParams.get("version")).toBe("0.3.5");

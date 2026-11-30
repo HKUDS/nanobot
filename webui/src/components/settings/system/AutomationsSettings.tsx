@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import type { FormEvent, ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
@@ -7,7 +8,6 @@ import {
   CircleAlert,
   Clipboard,
   ListFilter,
-  Loader2,
   MoreHorizontal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -336,7 +336,7 @@ export function AutomationsSettings({
                           </span>
                           {emphasizedStatus ? (
                             <span className={cn("inline-flex items-center gap-1.5 text-[12px]", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
-                              {status === "running" ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+                              {status === "running" ? <LoadingRing className="h-3.5 w-3.5" /> : null}
                               {status === "failed" ? <CircleAlert className="h-3.5 w-3.5" aria-hidden /> : null}
                               {tx(`settings.automations.status.${status}`, status === "paused" ? "Disabled" : status === "running" ? "Running" : "Failed")}
                             </span>
@@ -903,7 +903,7 @@ export function AutomationEditDialog({
                 {tx("settings.automations.cancel", "Cancel")}
               </Button>
               <Button type="submit" disabled={Boolean(validation) || saving}>
-                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
+                {saving ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
                 {tx("settings.automations.save", "Save")}
               </Button>
             </DialogFooter>
@@ -960,7 +960,7 @@ export function AutomationDeleteDialog({
             onClick={() => job && void onConfirm(job)}
             disabled={!job || deleting}
           >
-            {deleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
+            {deleting ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
             {tx("settings.automations.delete", "Delete")}
           </Button>
         </DialogFooter>

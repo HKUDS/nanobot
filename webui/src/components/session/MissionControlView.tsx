@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   Check,
   Columns2,
+  ListChecks,
   MoreHorizontal,
   PanelsTopLeft,
   Pencil,
@@ -18,13 +20,13 @@ import {
 import { useTranslation } from "react-i18next";
 
 import type { SidebarDeleteItem } from "@/components/ChatList";
+import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import {
   AutomationProtectedBadge,
   LiveElapsedBadge,
   SessionStatusDot,
   SplitGroupBadge,
   SubtlePinMark,
-  ZenDoneCircle,
   useLiveClock,
 } from "@/components/session/SessionVisuals";
 import {
@@ -35,6 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { MAX_WORKBENCH_PANES } from "@/components/workbench/workbench-model";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import {
   formatCompactRelativeTime,
@@ -43,18 +46,23 @@ import {
   type ProjectWorkspaceGroup,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
+import { deriveTitle } from "@/lib/format";
+import type { ChatSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import "./session-zen.css";
 
-export type MissionControlTab = "open" | "clean" | "done";
+export type MissionControlTab = "open" | "done";
 
 export interface MissionControlViewProps {
   intelligence: SessionIntelligenceSnapshot;
+  temporarySessions?: ChatSummary[];
+  loading?: boolean;
   activeKey: string | null;
   initialTab?: "open" | "done";
   selectedProjectId?: string | null;
   onSelectedProjectChange?: (projectId: string | null) => void;
   onSelectSession: (key: string) => void;
+  onCloseTemporaryChat?: (key: string) => void;
   onSelectWorkbenchGroup: (tabKey: string) => void;
   onNewChat: () => void;
   onNewChatInProject: (projectPath: string, projectName: string) => void;
@@ -65,16 +73,22 @@ export interface MissionControlViewProps {
   onRequestRenameProject: (projectKey: string, label: string) => void;
   onRequestRenameTab?: (tabKey: string, label: string) => void;
   onCreateTab?: (paneKey: string) => void;
+  onCreateGroup?: (paneKeys: string[]) => void;
+  onAttachPanesToTab?: (tabKey: string, paneKeys: string[]) => void;
+  onDetachPaneFromTab?: (tabKey: string, paneKey: string) => void;
   onDissolveTab?: (tabKey: string) => void;
 }
 
 export function MissionControlView({
   intelligence,
+  temporarySessions = [],
+  loading = false,
   activeKey,
   initialTab = "open",
   selectedProjectId = null,
   onSelectedProjectChange,
   onSelectSession,
+  onCloseTemporaryChat,
   onSelectWorkbenchGroup,
   onNewChat,
   onNewChatInProject,
@@ -85,16 +99,19 @@ export function MissionControlView({
   onRequestRenameProject,
   onRequestRenameTab,
   onCreateTab,
+  onCreateGroup,
+  onAttachPanesToTab,
+  onDetachPaneFromTab,
   onDissolveTab,
 }: MissionControlViewProps) {
   const { t, i18n } = useTranslation();
   const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
   const [tab, setTab] = useState<MissionControlTab>(initialTab);
   const [localProjectFilter, setLocalProjectFilter] = useState<string | null>(selectedProjectId);
-  const [selectedCleanupKeys, setSelectedCleanupKeys] = useState<Set<string>>(() => new Set());
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const hasSelection = selectedKeys.size > 0;
   const [doneFilter, setDoneFilter] = useState("");
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
   const [completingKeys, setCompletingKeys] = useState<Set<string>>(() => new Set());
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -184,14 +201,49 @@ export function MissionControlView({
     ));
   }, [doneFilter, projectScopedArchived]);
 
-  useEffect(() => {
-    setSelectedCleanupKeys(new Set(filteredCleanup.map((item) => item.session.key)));
-  }, [filteredCleanup]);
+  const selectableSessions = useMemo(
+    () => visibleProjects.flatMap((group) => group.openSessions),
+    [visibleProjects],
+  );
+  const selectableKeySet = useMemo(
+    () => new Set(selectableSessions.map((item) => item.session.key)),
+    [selectableSessions],
+  );
 
-  // Auto-return to Open if the user cleans out the last candidate while on Clean tab
+  const joinableGroups = useMemo(
+    () => intelligence.workbenchGroups.filter((group) => group.panes.length < MAX_WORKBENCH_PANES),
+    [intelligence.workbenchGroups],
+  );
+  const selectedKeysList = useMemo(
+    () => Array.from(selectedKeys),
+    [selectedKeys],
+  );
+  const selectedCanCreateGroup = Boolean(
+    onCreateGroup && selectedKeysList.length > 0 && selectedKeysList.length <= MAX_WORKBENCH_PANES,
+  );
+  const selectedJoinableGroups = useMemo(
+    () => (onAttachPanesToTab
+      ? joinableGroups.filter((group) => {
+          const existingKeys = new Set(group.panes.map((pane) => pane.session.key));
+          const additions = selectedKeysList.filter((key) => !existingKeys.has(key));
+          return additions.length > 0 && group.panes.length + additions.length <= MAX_WORKBENCH_PANES;
+        })
+      : []),
+    [joinableGroups, onAttachPanesToTab, selectedKeysList],
+  );
+
+  // Prune selection when items leave the visible list; clear selection on tab change or empty list.
   useEffect(() => {
-    if (tab === "clean" && filteredCleanup.length === 0) setTab("open");
-  }, [filteredCleanup.length, tab]);
+    if (tab !== "open" || selectableSessions.length === 0) {
+      setSelectedKeys(new Set());
+      return;
+    }
+    setSelectedKeys((current) => {
+      if (current.size === 0) return current;
+      const next = new Set(Array.from(current).filter((key) => selectableKeySet.has(key)));
+      return next.size === current.size ? current : next;
+    });
+  }, [selectableKeySet, selectableSessions.length, tab]);
 
   const navigableKeys = useMemo(
     () => [
@@ -264,6 +316,11 @@ export function MissionControlView({
         return;
       }
       if (event.key === "Escape") {
+        if (hasSelection) {
+          event.preventDefault();
+          setSelectedKeys(new Set());
+          return;
+        }
         if (focusedKey !== null) {
           event.preventDefault();
           setFocusedKey(null);
@@ -302,13 +359,12 @@ export function MissionControlView({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [completeSessionWithRitual, focusedKey, intelligence.byKey, navigableKeys, onSelectSession, renamingKey, tab]);
+  }, [completeSessionWithRitual, focusedKey, hasSelection, intelligence.byKey, navigableKeys, onSelectSession, renamingKey, tab]);
 
   const projectTabs = useMemo(
     () => intelligence.projects.filter((group) => {
       if (group.project.id === projectFilter) return true;
       if (tab === "done") return group.archivedSessions.length > 0;
-      if (tab === "clean") return group.cleanupCandidates.length > 0;
       return group.openSessions.length > 0;
     }),
     [intelligence.projects, projectFilter, tab],
@@ -316,26 +372,44 @@ export function MissionControlView({
 
   const beginInlineRename = (item: EnrichedSession) => {
     setRenamingKey(item.session.key);
-    setRenameDraft(item.title);
   };
 
-  const commitInlineRename = async (key: string) => {
-    const trimmed = renameDraft.trim();
-    setRenamingKey(null);
-    if (!trimmed) return;
-    await onRequestRename(key, trimmed).catch(() => {});
-  };
-
-  const toggleCleanupKey = (key: string) => {
-    setSelectedCleanupKeys((current) => {
+  const toggleSelectKey = useCallback((key: string) => {
+    setSelectedKeys((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
-  };
+  }, []);
 
-  const allCleanupSelected = filteredCleanup.length > 0 && selectedCleanupKeys.size === filteredCleanup.length;
+  const allSelectableSelected = selectableSessions.length > 0 && selectedKeys.size === selectableSessions.length;
+  const selectedArchivableKeys = useMemo(
+    () => selectableSessions
+      .filter((item) => selectedKeys.has(item.session.key) && item.session.projectLocked !== false)
+      .map((item) => item.session.key),
+    [selectableSessions, selectedKeys],
+  );
+  const selectedDeleteItems = useMemo<SidebarDeleteItem[]>(
+    () => selectableSessions
+      .filter((item) => selectedKeys.has(item.session.key))
+      .map((item) => ({ key: item.session.key, label: item.title })),
+    [selectableSessions, selectedKeys],
+  );
+
+  const tabRailRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const rail = tabRailRef.current;
+    if (!rail) return;
+    const onWheel = (event: WheelEvent) => {
+      if (rail.scrollWidth <= rail.clientWidth) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      rail.scrollLeft += event.deltaY;
+    };
+    rail.addEventListener("wheel", onWheel, { passive: false });
+    return () => rail.removeEventListener("wheel", onWheel);
+  }, []);
 
   const handleEmptyNewChat = () => {
     if (selectedProject && !selectedProject.project.isGeneral && selectedProject.project.path) {
@@ -349,12 +423,13 @@ export function MissionControlView({
     <div
       ref={containerRef}
       data-testid="mission-control-view"
-      className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background"
+      className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background [scrollbar-gutter:stable] sm:[scrollbar-gutter:stable_both-edges]"
     >
-      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-9 px-5 pb-16 pt-6 sm:gap-10 sm:px-10 sm:pt-11">
-        {/* Single Quiet Navigation Rail: Projects on left, Lifecycle on right — zero filler copy */}
-        <header className="flex flex-col gap-2.5 border-b border-border/40 pb-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:pb-0">
+      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-8 px-5 pb-16 sm:gap-9 sm:px-10">
+        {/* Single Quiet Navigation Row: Full-width Projects + compact overflow menu */}
+        <header className="sticky top-0 z-20 flex items-end justify-between gap-2 border-b border-border/40 bg-background pt-6 sm:pt-8">
           <div
+            ref={tabRailRef}
             role="tablist"
             aria-label={isZh ? "项目" : "Projects"}
             className="zen-no-scrollbar zen-scroll-fade-x flex min-w-0 flex-1 items-center gap-4 overflow-x-auto pr-7 text-[13.5px] leading-5 sm:gap-5 sm:pr-5"
@@ -365,7 +440,7 @@ export function MissionControlView({
               aria-selected={projectFilter === null}
               onClick={() => setProjectFilter(null)}
               className={cn(
-                "relative shrink-0 pb-1.5 transition-colors sm:pb-3",
+                "relative shrink-0 pb-2.5 transition-colors sm:pb-3",
                 projectFilter === null
                   ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:rounded-full after:bg-foreground"
                   : "text-muted-foreground/65 hover:text-foreground",
@@ -385,7 +460,7 @@ export function MissionControlView({
                   aria-selected={selected}
                   onClick={() => setProjectFilter(selected ? null : group.project.id)}
                   className={cn(
-                    "relative inline-flex shrink-0 items-center gap-1.5 pb-1.5 transition-colors sm:pb-3",
+                    "relative inline-flex shrink-0 items-center gap-1.5 pb-2.5 transition-colors sm:pb-3",
                     selected
                       ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:rounded-full after:bg-foreground"
                       : "text-muted-foreground/65 hover:text-foreground",
@@ -402,60 +477,57 @@ export function MissionControlView({
             })}
           </div>
 
-          <div
-            role="tablist"
-            aria-label={isZh ? "视图" : "View"}
-            className="flex shrink-0 items-center gap-4 text-[12.5px] leading-5 sm:pb-3"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "open"}
-              onClick={() => setTab("open")}
-              className={cn(
-                "transition-colors",
-                tab === "open" ? "font-medium text-foreground" : "text-muted-foreground/60 hover:text-foreground",
-              )}
-            >
-              {isZh ? "当前" : "Active"}
-            </button>
-
-            {filteredCleanup.length > 0 ? (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "clean"}
-                onClick={() => setTab(tab === "clean" ? "open" : "clean")}
-                className={cn(
-                  "inline-flex items-center gap-1 transition-colors",
-                  tab === "clean" ? "font-medium text-foreground" : "text-muted-foreground/60 hover:text-foreground",
-                )}
-              >
-                <span>{isZh ? "整理" : "Tidy"}</span>
-                <span className="tabular-nums opacity-65">{filteredCleanup.length}</span>
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "done"}
-              onClick={() => setTab("done")}
-              className={cn(
-                "inline-flex items-center gap-1 transition-colors",
-                tab === "done" ? "font-medium text-foreground" : "text-muted-foreground/60 hover:text-foreground",
-              )}
-            >
-              <span>{isZh ? "已归档" : "Archived"}</span>
-              {projectScopedArchived.length > 0 ? (
-                <span className="tabular-nums opacity-55">{projectScopedArchived.length}</span>
-              ) : null}
-            </button>
+          <div className="shrink-0 pb-2">
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="mission-control-more-menu"
+                  aria-label={isZh ? "更多操作" : "More actions"}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/65 transition-colors hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
+                >
+                  <MoreHorizontal className="h-4 w-4" aria-hidden />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                {tab === "open" && filteredCleanup.length > 0 ? (
+                  <DropdownMenuItem
+                    data-testid="mission-control-select-stale-menu"
+                    onSelect={() => {
+                      setSelectedKeys(new Set(
+                        filteredCleanup
+                          .map((item) => item.session.key)
+                          .filter((key) => selectableKeySet.has(key)),
+                      ));
+                    }}
+                  >
+                    <ListChecks className="h-3.5 w-3.5" aria-hidden />
+                    {isZh ? "选中 7 天未活跃" : "Select stale 7d"}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem
+                  data-testid="mission-control-archived-toggle"
+                  onSelect={() => setTab((current) => (current === "done" ? "open" : "done"))}
+                >
+                  {tab === "done" ? (
+                    <>
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                      {isZh ? "当前会话" : "Active"}
+                    </>
+                  ) : (
+                    <>
+                      <Archive className="h-3.5 w-3.5" aria-hidden />
+                      {isZh ? "已归档" : "Archived"}
+                    </>
+                  )}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
         {tab === "open" ? (
-          <div key="tab-open" className="zen-tab-enter flex flex-col gap-9 sm:gap-10">
+          <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-9 sm:gap-10", hasSelection && "pb-16")}>
             {/* Live Now — ultra-minimal 2-line tiles for actively running / waiting items ONLY */}
             {liveNowItems.length > 0 ? (
               <section aria-label={isZh ? "运行中" : "Running"} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -463,7 +535,6 @@ export function MissionControlView({
                   <LiveTile
                     key={item.session.key}
                     item={item}
-                    isActive={item.session.key === activeKey}
                     isFocused={item.session.key === focusedKey}
                     isZh={isZh}
                     nowMs={nowMs}
@@ -481,7 +552,9 @@ export function MissionControlView({
                   <SplitChip
                     key={group.tabKey}
                     group={group}
+                    isZh={isZh}
                     onOpen={() => onSelectWorkbenchGroup(group.tabKey)}
+                    onDetachPane={onDetachPaneFromTab ? (paneKey) => onDetachPaneFromTab(group.tabKey, paneKey) : undefined}
                     onRename={onRequestRenameTab ? () => onRequestRenameTab(group.tabKey, group.title) : undefined}
                     onDissolve={onDissolveTab ? () => onDissolveTab(group.tabKey) : undefined}
                   />
@@ -489,8 +562,64 @@ export function MissionControlView({
               </div>
             ) : null}
 
+            {/* Temporary Chats (ephemeral, unpersisted) */}
+            {temporarySessions.length > 0 && projectFilter === null ? (
+              <section
+                aria-label={t("chat.groups.temporary", { defaultValue: "Temporary chats" })}
+                className="space-y-2"
+              >
+                <div className="flex items-center gap-2 text-[12px] text-muted-foreground/75">
+                  <span className="font-medium text-foreground/80">
+                    {t("chat.groups.temporary", { defaultValue: "Temporary chats" })}
+                  </span>
+                </div>
+                <div className="divide-y divide-border/30 border-t border-border/35 dark:divide-white/[0.05] dark:border-white/[0.06]">
+                  {temporarySessions.map((session) => {
+                    const label = session.title?.trim() || deriveTitle(session.preview, t("chat.temporaryChat", { defaultValue: "Temporary chat" }));
+                    const isActive = session.key === activeKey;
+                    return (
+                      <div
+                        key={session.key}
+                        className={cn(
+                          "group/row flex items-center gap-2.5 py-2.5 transition-colors",
+                          isActive && "text-foreground",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectSession(session.key)}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/75" aria-hidden />
+                          <span className={cn("truncate text-[13.5px]", isActive ? "font-medium text-foreground" : "text-foreground/85 group-hover/row:text-foreground")}>
+                            {label}
+                          </span>
+                        </button>
+                        {onCloseTemporaryChat ? (
+                          <button
+                            type="button"
+                            aria-label={t("chat.temporary.closeAction", { title: label, defaultValue: `Close temporary chat: ${label}` })}
+                            onClick={() => onCloseTemporaryChat(session.key)}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
+
             {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
-            {visibleProjects.length === 0 && liveNowItems.length === 0 ? (
+            {loading && visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-24 text-center">
+                <p className="text-[13px] text-muted-foreground/75">
+                  {t("common.loading", { defaultValue: "Loading" })}
+                </p>
+              </div>
+            ) : visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
                 <p className="text-[14px] text-muted-foreground/80">
                   {isZh ? "暂无会话" : "No active sessions"}
@@ -515,164 +644,75 @@ export function MissionControlView({
                     key={group.project.id}
                     group={group}
                     isFilteredProject={projectFilter !== null}
-                    activeKey={activeKey}
                     focusedKey={focusedKey}
                     completingKeys={completingKeys}
                     nowMs={nowMs}
                     isZh={isZh}
                     locale={i18n.resolvedLanguage}
                     renamingKey={renamingKey}
-                    renameDraft={renameDraft}
-                    onRenameDraftChange={setRenameDraft}
                     onBeginRename={beginInlineRename}
-                    onCommitRename={commitInlineRename}
+                    onCommitRename={onRequestRename}
                     onCancelRename={() => setRenamingKey(null)}
+                    selectedKeys={selectedKeys}
+                    onToggleSelect={toggleSelectKey}
+                    onOpenArchived={() => {
+                      setProjectFilter(group.project.id);
+                      setTab("done");
+                    }}
                     onSelectSession={onSelectSession}
                     onNewChatInProject={onNewChatInProject}
                     onNewChat={onNewChat}
                     onTogglePin={onTogglePin}
                     onCompleteSession={completeSessionWithRitual}
-                    onOpenProjectTidy={(projectId) => {
-                      setProjectFilter(projectId);
-                      setTab("clean");
-                    }}
                     onRequestDeleteMany={onRequestDeleteMany}
                     onRequestRenameProject={onRequestRenameProject}
                     onCreateTab={onCreateTab}
+                    joinableGroups={joinableGroups}
+                    onAttachPaneToTab={onAttachPanesToTab ? (tabKey, paneKey) => onAttachPanesToTab(tabKey, [paneKey]) : undefined}
+                    onDetachPaneFromTab={onDetachPaneFromTab}
                   />
                 ))}
               </div>
             )}
           </div>
-        ) : tab === "clean" ? (
-          /* Minimal Tidy View — zero lecture copy */
-          <section key="tab-clean" aria-label={isZh ? "整理" : "Tidy"} className="zen-tab-enter space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 text-[12.5px]">
-                <span className="text-muted-foreground/75">
-                  {isZh ? `${filteredCleanup.length} 项待整理` : `${filteredCleanup.length} to tidy`}
-                </span>
-                {filteredCleanup.length > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (allCleanupSelected) {
-                        setSelectedCleanupKeys(new Set());
-                      } else {
-                        setSelectedCleanupKeys(new Set(filteredCleanup.map((item) => item.session.key)));
-                      }
-                    }}
-                    className="text-muted-foreground/55 transition-colors hover:text-foreground"
-                  >
-                    {allCleanupSelected
-                      ? (isZh ? "取消全选" : "Clear")
-                      : (isZh ? "全选" : "Select all")}
-                  </button>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                disabled={selectedCleanupKeys.size === 0}
-                onClick={() => {
-                  const selectedCount = selectedCleanupKeys.size;
-                  onArchiveMany(Array.from(selectedCleanupKeys), true);
-                  if (selectedCount >= filteredCleanup.length) {
-                    setTab("open");
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-[12.5px] font-medium text-background shadow-sm transition-all duration-150 hover:bg-foreground/90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-35"
-              >
-                <Archive className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
-                <span>
-                  {isZh
-                    ? `归档所选 (${selectedCleanupKeys.size})`
-                    : `Archive (${selectedCleanupKeys.size})`}
-                </span>
-              </button>
-            </div>
-
-            <ul className="space-y-0.5">
-              {filteredCleanup.map((item) => {
-                const checked = selectedCleanupKeys.has(item.session.key);
-                return (
-                  <li
-                    key={item.session.key}
-                    className="-mx-3 flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-colors hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleCleanupKey(item.session.key)}
-                      aria-pressed={checked}
-                      aria-label={item.title}
-                      className="group/check relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center before:absolute before:-inset-1.5 before:content-[''] focus-visible:outline-none"
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "inline-flex h-4 w-4 items-center justify-center rounded-[5px] border transition-all duration-150 group-active/check:scale-95 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
-                          checked
-                            ? "border-foreground bg-foreground text-background"
-                            : "border-foreground/25 bg-transparent text-transparent group-hover/check:border-foreground/50 dark:border-white/25 dark:group-hover/check:border-white/50",
-                        )}
-                      >
-                        <Check
-                          className={cn(
-                            "h-2.5 w-2.5 transition-transform duration-150",
-                            checked ? "scale-100" : "scale-75",
-                          )}
-                          strokeWidth={2.75}
-                        />
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectSession(item.session.key)}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-foreground/90">{item.title}</span>
-                      {item.cleanupReason === "quick_chat" ? (
-                        <span className="hidden shrink-0 rounded-md bg-foreground/[0.05] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground/75 dark:bg-white/[0.07] sm:inline">
-                          {isZh ? "短对话" : "Quick"}
-                        </span>
-                      ) : null}
-                      <span className="shrink-0 text-[12px] text-muted-foreground/55">{item.project.name}</span>
-                    </button>
-                    <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-muted-foreground/55">
-                      {formatCompactRelativeTime(item.updatedMs, i18n.resolvedLanguage, nowMs)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
         ) : (
           /* Serene Done View */
           <section key="tab-done" className="zen-tab-enter space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <div className="relative max-w-xs flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/55" aria-hidden />
-                <input
-                  value={doneFilter}
-                  onChange={(event) => setDoneFilter(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && doneFilter) {
-                      event.preventDefault();
-                      setDoneFilter("");
-                    }
-                  }}
-                  placeholder={isZh ? "筛选已归档…" : "Filter archived…"}
-                  className="h-8 w-full rounded-lg border border-border/50 bg-foreground/[0.025] pl-8 pr-7 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/55 focus:border-foreground/30 focus:bg-background dark:border-white/[0.08] dark:bg-white/[0.03] dark:focus:border-white/25 dark:focus:bg-background"
-                />
-                {doneFilter ? (
-                  <button
-                    type="button"
-                    aria-label={isZh ? "清除筛选" : "Clear filter"}
-                    onClick={() => setDoneFilter("")}
-                    className="absolute right-1.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground/55 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-                  >
-                    <X className="h-3 w-3" aria-hidden />
-                  </button>
-                ) : null}
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setTab("open")}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                  <span>{isZh ? "返回" : "Back"}</span>
+                </button>
+                <div className="relative max-w-xs flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/55" aria-hidden />
+                  <input
+                    value={doneFilter}
+                    onChange={(event) => setDoneFilter(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape" && doneFilter) {
+                        event.preventDefault();
+                        setDoneFilter("");
+                      }
+                    }}
+                    placeholder={isZh ? "筛选已归档" : "Filter archived"}
+                    className="h-8 w-full rounded-lg border border-border/50 bg-foreground/[0.025] pl-8 pr-7 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/55 focus:border-foreground/30 focus:bg-background dark:border-white/[0.08] dark:bg-white/[0.03] dark:focus:border-white/25 dark:focus:bg-background"
+                  />
+                  {doneFilter ? (
+                    <button
+                      type="button"
+                      aria-label={isZh ? "清除筛选" : "Clear filter"}
+                      onClick={() => setDoneFilter("")}
+                      className="absolute right-1.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground/55 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" aria-hidden />
+                    </button>
+                  ) : null}
+                </div>
               </div>
               {filteredArchived.length > 0 ? (
                 <button
@@ -702,13 +742,17 @@ export function MissionControlView({
                     <button
                       type="button"
                       onClick={() => onSelectSession(item.session.key)}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                      className="flex min-w-0 flex-1 items-baseline gap-2.5 text-left"
                     >
                       <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground/75 transition-colors group-hover:text-foreground">
                         {item.title}
                       </span>
                       <span className="shrink-0 text-[12px] text-muted-foreground/50">{item.project.name}</span>
-                      <AutomationProtectedBadge count={item.automationCount} />
+                      {item.automationCount > 0 ? (
+                        <span className="inline-flex shrink-0 self-center">
+                          <AutomationProtectedBadge count={item.automationCount} />
+                        </span>
+                      ) : null}
                     </button>
 
                     <div className="relative flex shrink-0 items-center gap-1">
@@ -742,6 +786,128 @@ export function MissionControlView({
           </section>
         )}
       </div>
+
+      {/* Floating Concentric Pill Bar for Batch Selection */}
+      {tab === "open" && hasSelection ? (
+        <div
+          data-testid="mission-control-batch-bar"
+          className="fixed bottom-6 left-1/2 z-30 inline-flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+        >
+          <span className="shrink-0 font-medium tabular-nums text-foreground">
+            {isZh ? `已选 ${selectedKeys.size} 项` : `${selectedKeys.size} selected`}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (allSelectableSelected) {
+                setSelectedKeys(new Set());
+              } else {
+                setSelectedKeys(new Set(selectableSessions.map((item) => item.session.key)));
+              }
+            }}
+            className="h-8 shrink-0 rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+          >
+            {allSelectableSelected
+              ? (isZh ? "清空" : "Clear")
+              : (isZh ? "全选" : "Select all")}
+          </button>
+
+          {filteredCleanup.length > 0 ? (
+            <button
+              type="button"
+              data-testid="mission-control-select-stale"
+              onClick={() => {
+                setSelectedKeys(new Set(
+                  filteredCleanup
+                    .map((item) => item.session.key)
+                    .filter((key) => selectableKeySet.has(key)),
+                ));
+              }}
+              className="hidden h-8 shrink-0 rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
+            >
+              {isZh ? "7 天未活跃" : "Stale 7d"}
+            </button>
+          ) : null}
+
+          {selectedCanCreateGroup ? (
+            <button
+              type="button"
+              onClick={() => {
+                onCreateGroup?.(selectedKeysList);
+                setSelectedKeys(new Set());
+              }}
+              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
+            >
+              <PanelsTopLeft className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+              <span>{t("workbench.createGroup")}</span>
+            </button>
+          ) : null}
+
+          {selectedJoinableGroups.length > 0 ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
+                >
+                  <Columns2 className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+                  <span>{isZh ? "加入分组" : "Add to group"}</span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="center" side="top" className="w-48">
+                {selectedJoinableGroups.map((group) => (
+                  <DropdownMenuItem
+                    key={group.tabKey}
+                    onSelect={() => {
+                      onAttachPanesToTab?.(group.tabKey, selectedKeysList);
+                      setSelectedKeys(new Set());
+                    }}
+                  >
+                    <Columns2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{group.title}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+
+          <button
+            type="button"
+            disabled={selectedArchivableKeys.length === 0}
+            onClick={() => {
+              onArchiveMany(selectedArchivableKeys, true);
+              setSelectedKeys(new Set());
+            }}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Archive className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+            <span>{isZh ? "归档" : "Archive"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={selectedDeleteItems.length === 0}
+            onClick={() => {
+              onRequestDeleteMany(selectedDeleteItems);
+              setSelectedKeys(new Set());
+            }}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+            <span>{t("chat.delete")}</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label={isZh ? "取消选择" : "Clear selection"}
+            onClick={() => setSelectedKeys(new Set())}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -749,7 +915,6 @@ export function MissionControlView({
 /** Ultra-clean 2-line monochrome live tile: dot + project + elapsed on line 1, crisp title on line 2. */
 function LiveTile({
   item,
-  isActive,
   isFocused,
   isZh,
   nowMs,
@@ -757,7 +922,6 @@ function LiveTile({
   onOpen,
 }: {
   item: EnrichedSession;
-  isActive: boolean;
   isFocused: boolean;
   isZh: boolean;
   nowMs: number;
@@ -772,7 +936,6 @@ function LiveTile({
       onClick={onOpen}
       className={cn(
         "group flex w-full flex-col gap-2 rounded-2xl border border-border/50 bg-foreground/[0.02] px-4 py-3.5 text-left transition-all duration-200 hover:border-border/80 hover:bg-foreground/[0.035] hover:shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] active:scale-[0.995] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20 dark:border-white/[0.07] dark:bg-white/[0.025] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.045] dark:hover:shadow-[0_4px_14px_-4px_rgba(0,0,0,0.4)]",
-        isActive && "border-foreground/20 ring-1 ring-foreground/15 dark:border-white/20 dark:ring-white/15",
         isFocused && "border-foreground/25 bg-foreground/[0.04] ring-1 ring-foreground/20 dark:border-white/25 dark:bg-white/[0.055] dark:ring-white/20",
       )}
     >
@@ -787,10 +950,7 @@ function LiveTile({
           <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-amber-600/90 dark:text-amber-400/90">
             <span className="font-medium">{isZh ? "待确认" : "Waiting"}</span>
             {relativeTime ? (
-              <>
-                <span aria-hidden className="opacity-45">·</span>
-                <span className="opacity-80">{relativeTime}</span>
-              </>
+              <span className="opacity-80">{relativeTime}</span>
             ) : null}
           </span>
         )}
@@ -804,12 +964,16 @@ function LiveTile({
 
 function SplitChip({
   group,
+  isZh,
   onOpen,
+  onDetachPane,
   onRename,
   onDissolve,
 }: {
   group: DecoupledWorkbenchGroup;
+  isZh: boolean;
   onOpen: () => void;
+  onDetachPane?: (paneKey: string) => void;
   onRename?: () => void;
   onDissolve?: () => void;
 }) {
@@ -825,8 +989,8 @@ function SplitChip({
         <span className="max-w-[12rem] truncate font-medium">{group.title}</span>
         <span className="text-[11px] tabular-nums text-muted-foreground/60">{group.panes.length}</span>
       </button>
-      {onRename || onDissolve ? (
-        <DropdownMenu>
+      {onDetachPane || onRename || onDissolve ? (
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -836,7 +1000,24 @@ function SplitChip({
               <MoreHorizontal className="h-3 w-3" aria-hidden />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-40">
+          <DropdownMenuContent align="end" className="w-56">
+            {onDetachPane && group.panes.length > 0 ? (
+              <>
+                {group.panes.map((pane) => (
+                  <DropdownMenuItem
+                    key={pane.session.key}
+                    onSelect={() => onDetachPane(pane.session.key)}
+                    className="justify-between gap-2"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{pane.title}</span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {isZh ? "移出" : "Remove"}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                {onRename || onDissolve ? <DropdownMenuSeparator /> : null}
+              </>
+            ) : null}
             {onRename ? (
               <DropdownMenuItem onSelect={onRename}>
                 <Pencil className="h-3.5 w-3.5" aria-hidden />
@@ -859,51 +1040,55 @@ function SplitChip({
 function ProjectSection({
   group,
   isFilteredProject,
-  activeKey,
   focusedKey,
   completingKeys,
   nowMs,
   isZh,
   locale,
   renamingKey,
-  renameDraft,
-  onRenameDraftChange,
   onBeginRename,
   onCommitRename,
   onCancelRename,
+  selectedKeys,
+  onToggleSelect,
+  onOpenArchived,
   onSelectSession,
   onNewChatInProject,
   onNewChat,
   onTogglePin,
   onCompleteSession,
-  onOpenProjectTidy,
   onRequestDeleteMany,
   onRequestRenameProject,
   onCreateTab,
+  joinableGroups,
+  onAttachPaneToTab,
+  onDetachPaneFromTab,
 }: {
   group: ProjectWorkspaceGroup;
   isFilteredProject: boolean;
-  activeKey: string | null;
   focusedKey: string | null;
   completingKeys: ReadonlySet<string>;
   nowMs: number;
   isZh: boolean;
   locale?: string;
   renamingKey: string | null;
-  renameDraft: string;
-  onRenameDraftChange: (value: string) => void;
   onBeginRename: (item: EnrichedSession) => void;
-  onCommitRename: (key: string) => Promise<void>;
+  onCommitRename: (key: string, title: string) => Promise<void>;
   onCancelRename: () => void;
+  selectedKeys: ReadonlySet<string>;
+  onToggleSelect: (key: string) => void;
+  onOpenArchived: () => void;
   onSelectSession: (key: string) => void;
   onNewChatInProject: (projectPath: string, projectName: string) => void;
   onNewChat: () => void;
   onTogglePin: (key: string) => void;
   onCompleteSession: (key: string) => void;
-  onOpenProjectTidy: (projectId: string) => void;
   onRequestDeleteMany: (items: SidebarDeleteItem[]) => void;
   onRequestRenameProject: (projectKey: string, label: string) => void;
   onCreateTab?: (paneKey: string) => void;
+  joinableGroups: DecoupledWorkbenchGroup[];
+  onAttachPaneToTab?: (tabKey: string, paneKey: string) => void;
+  onDetachPaneFromTab?: (tabKey: string, paneKey: string) => void;
 }) {
   const { t } = useTranslation();
   const { project } = group;
@@ -921,9 +1106,6 @@ function ProjectSection({
               {project.name}
             </h2>
           </HoverHint>
-          <span className="text-[11px] tabular-nums text-muted-foreground/40">
-            {group.openSessions.length}
-          </span>
         </div>
 
         <div
@@ -934,15 +1116,6 @@ function ProjectSection({
               : "opacity-55 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100",
           )}
         >
-          {group.cleanupCandidates.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => onOpenProjectTidy(project.id)}
-              className="px-1.5 text-[11.5px] text-muted-foreground/75 transition-colors hover:text-foreground"
-            >
-              {isZh ? `整理 (${group.cleanupCandidates.length})` : `Tidy (${group.cleanupCandidates.length})`}
-            </button>
-          ) : null}
           <button
             type="button"
             aria-label={isZh ? `在 ${project.name} 新建` : `New in ${project.name}`}
@@ -957,37 +1130,73 @@ function ProjectSection({
           >
             <Plus className="h-3.5 w-3.5" aria-hidden />
           </button>
-          {!project.isGeneral && project.key ? (
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={t("chat.actions", { title: project.name })}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.05] hover:text-foreground"
-                >
-                  <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
-                <DropdownMenuItem onSelect={() => onRequestRenameProject(project.key!, project.name)}>
-                  <Pencil className="h-3.5 w-3.5" aria-hidden />
-                  {t("chat.rename")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={t("chat.actions", { title: project.name })}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.05] hover:text-foreground"
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuItem onSelect={onOpenArchived}>
+                <Archive className="h-3.5 w-3.5" aria-hidden />
+                {isZh ? "已归档" : "Archived"}
+              </DropdownMenuItem>
+              {!project.isGeneral && project.key ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => onRequestRenameProject(project.key!, project.name)}>
+                    <Pencil className="h-3.5 w-3.5" aria-hidden />
+                    {t("chat.rename")}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
-      {/* Pure Single-Line Rows (Things 3 left-circle completion) */}
+      {/* Pure Single-Line Rows — left circle directly toggles selection */}
       <ul>
         {visibleSessions.map((item) => {
-          const isCurrent = item.session.key === activeKey;
           const isFocused = item.session.key === focusedKey;
           const isRenaming = renamingKey === item.session.key;
           const completing = completingKeys.has(item.session.key);
           const canArchive = item.session.projectLocked !== false;
           const isLive = item.attention === "running" || item.attention === "recovery";
+          const isSelected = selectedKeys.has(item.session.key);
+          const hasSelection = selectedKeys.size > 0;
+
+          const selectCircle = (
+            <button
+              type="button"
+              onClick={() => onToggleSelect(item.session.key)}
+              aria-pressed={isSelected}
+              aria-label={isZh ? `选择：${item.title}` : `Select: ${item.title}`}
+              className="group/check relative inline-flex h-4 w-4 shrink-0 -translate-y-[0.5px] items-center justify-center before:absolute before:-inset-2 before:content-[''] focus-visible:outline-none"
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "inline-flex h-4 w-4 items-center justify-center rounded-full border transition-all duration-150 group-active/check:scale-95 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
+                  isSelected
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-foreground/25 bg-transparent text-transparent group-hover/check:border-foreground/55 group-hover/check:bg-foreground/[0.04] group-hover/check:text-foreground/65 dark:border-white/25 dark:group-hover/check:border-white/55",
+                )}
+              >
+                <Check
+                  className={cn(
+                    "h-2.5 w-2.5 transition-transform duration-150",
+                    isSelected ? "scale-100" : "scale-75 group-hover/check:scale-100",
+                  )}
+                  strokeWidth={2.75}
+                />
+              </span>
+            </button>
+          );
 
           return (
             <li key={item.session.key}>
@@ -995,66 +1204,56 @@ function ProjectSection({
                 data-mission-session-row={item.session.key}
                 className={cn(
                   "group relative -mx-3 flex h-11 items-center gap-3 rounded-xl px-3 transition-all duration-150 hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]",
-                  isCurrent && "bg-foreground/[0.038]",
+                  isSelected && "bg-foreground/[0.038]",
                   isFocused && "bg-foreground/[0.04] ring-1 ring-foreground/20 dark:bg-white/[0.05] dark:ring-white/20",
                   completing && "zen-completing",
                 )}
               >
-                {/* Left slot: 18px box aligns SessionStatusDot and ZenDoneCircle on the exact same optical axis */}
-                <div className="flex w-[18px] shrink-0 items-center justify-center">
-                  {isLive ? (
-                    <SessionStatusDot state={item.attention} />
-                  ) : item.attention === "updated" && canArchive ? (
+                {/* Left slot: 16px box aligns SessionStatusDot and selection circle on the exact same optical axis */}
+                <div className="flex w-4 shrink-0 items-center justify-center">
+                  {isSelected || hasSelection ? (
+                    selectCircle
+                  ) : isLive || item.attention === "updated" ? (
                     <div className="relative flex items-center justify-center">
                       <span className="transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
-                        <SessionStatusDot state="updated" />
+                        <SessionStatusDot state={item.attention} />
                       </span>
                       <div className="pointer-events-none absolute opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                        <ZenDoneCircle
-                          completed={completing}
-                          label={isZh ? `归档：${item.title}` : `Archive: ${item.title}`}
-                          onClick={() => onCompleteSession(item.session.key)}
-                        />
+                        {selectCircle}
                       </div>
                     </div>
-                  ) : canArchive ? (
-                    <ZenDoneCircle
-                      completed={completing}
-                      label={isZh ? `归档：${item.title}` : `Archive: ${item.title}`}
-                      onClick={() => onCompleteSession(item.session.key)}
-                      className="border-foreground/25 group-hover:border-foreground/45 dark:border-white/25 dark:group-hover:border-white/45"
-                    />
                   ) : (
-                    <SessionStatusDot state="idle" />
+                    selectCircle
                   )}
                 </div>
 
                 {/* Single Clean Title Line */}
                 <div className="min-w-0 flex-1">
                   {isRenaming ? (
-                    <input
-                      value={renameDraft}
-                      autoFocus
-                      onChange={(event) => onRenameDraftChange(event.target.value)}
-                      onBlur={() => { void onCommitRename(item.session.key); }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          void onCommitRename(item.session.key);
-                        } else if (event.key === "Escape") {
-                          event.preventDefault();
-                          onCancelRename();
-                        }
-                      }}
-                      className="h-7 w-full max-w-md rounded-md border border-foreground/25 bg-background px-2 text-[14px] text-foreground outline-none transition-colors focus:border-foreground/50 dark:border-white/20 dark:focus:border-white/45"
+                    <SidebarTopicRename
+                      title={item.title}
+                      onSave={(title) => onCommitRename(item.session.key, title)}
+                      onClose={onCancelRename}
                     />
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onSelectSession(item.session.key)}
+                      onClick={(event) => {
+                        if (hasSelection || event.metaKey || event.ctrlKey) {
+                          event.preventDefault();
+                          onToggleSelect(item.session.key);
+                        } else {
+                          onSelectSession(item.session.key);
+                        }
+                      }}
+                      onDoubleClick={(event) => {
+                        if (hasSelection) return;
+                        event.preventDefault();
+                        onBeginRename(item);
+                      }}
                       className="flex w-full min-w-0 items-center gap-2 text-left focus-visible:outline-none"
                     >
-                      <span className="min-w-0 truncate text-[14px] font-normal text-foreground/90 group-hover:text-foreground">
+                      <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
                         {item.title}
                       </span>
                       {item.pinned ? <SubtlePinMark /> : null}
@@ -1064,7 +1263,7 @@ function ProjectSection({
                   )}
                 </div>
 
-                {/* Right: Quiet time -> smooth hover overflow menu (inline menu trigger on touch) */}
+                {/* Right: Quiet time -> smooth hover actions (Archive, Pin, overflow) */}
                 {!isRenaming ? (
                   <div className="relative flex h-7 shrink-0 items-center gap-1">
                     <span className="text-[12px] tabular-nums text-muted-foreground/50 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0 media-hover:group-has-[[data-state=open]]:opacity-0">
@@ -1076,6 +1275,18 @@ function ProjectSection({
                     </span>
 
                     <div className="flex items-center gap-0.5 transition-all duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:translate-x-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:translate-x-0 media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:translate-x-0 media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:translate-x-0 media-hover:group-has-[[data-state=open]]:opacity-100">
+                      {canArchive && !isLive ? (
+                        <HoverHint content={isZh ? "归档" : "Archive"} side="top">
+                          <button
+                            type="button"
+                            aria-label={isZh ? `归档：${item.title}` : `Archive: ${item.title}`}
+                            onClick={() => onCompleteSession(item.session.key)}
+                            className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
+                          >
+                            <Archive className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        </HoverHint>
+                      ) : null}
                       <HoverHint content={item.pinned ? t("chat.unpin") : t("chat.pin")} side="top">
                         <button
                           type="button"
@@ -1086,39 +1297,86 @@ function ProjectSection({
                           {item.pinned ? <PinOff className="h-3.5 w-3.5" aria-hidden /> : <Pin className="h-3.5 w-3.5" aria-hidden />}
                         </button>
                       </HoverHint>
+                      {item.workbenchTabKey && onDetachPaneFromTab ? (
+                        <HoverHint content={isZh ? "移出分组" : "Remove from group"} side="top">
+                          <button
+                            type="button"
+                            aria-label={isZh ? `移出分组：${item.title}` : `Remove from group: ${item.title}`}
+                            onClick={() => onDetachPaneFromTab(item.workbenchTabKey!, item.session.key)}
+                            className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
+                          >
+                            <Ungroup className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        </HoverHint>
+                      ) : onCreateTab && !item.workbenchTabKey ? (
+                        joinableGroups.length > 0 && onAttachPaneToTab ? (
+                          <DropdownMenu modal={false}>
+                            <HoverHint content={isZh ? "分组" : "Group"} side="top">
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  aria-label={`${t("workbench.createGroup")}: ${item.title}`}
+                                  className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
+                                >
+                                  <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
+                                </button>
+                              </DropdownMenuTrigger>
+                            </HoverHint>
+                            <DropdownMenuContent align="end" className="w-48">
+                              <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
+                                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                {t("workbench.createGroup")}
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              {joinableGroups.map((group) => (
+                                <DropdownMenuItem
+                                  key={group.tabKey}
+                                  onSelect={() => onAttachPaneToTab(group.tabKey, item.session.key)}
+                                >
+                                  <Columns2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                  <span className="min-w-0 flex-1 truncate">{group.title}</span>
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : (
+                          <HoverHint content={t("workbench.createGroup")} side="top">
+                            <button
+                              type="button"
+                              aria-label={`${t("workbench.createGroup")}: ${item.title}`}
+                              onClick={() => onCreateTab(item.session.key)}
+                              className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
+                            >
+                              <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                          </HoverHint>
+                        )
+                      ) : null}
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <button
                             type="button"
                             aria-label={t("chat.actions", { title: item.title })}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/50 hover:bg-foreground/[0.06] hover:text-foreground media-hover:text-muted-foreground/65"
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
                           >
                             <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-40">
-                          {canArchive && !isLive ? (
-                            <DropdownMenuItem onSelect={() => onCompleteSession(item.session.key)}>
-                              <Archive className="h-3.5 w-3.5" aria-hidden />
-                              {isZh ? "归档" : "Archive"}
-                            </DropdownMenuItem>
-                          ) : null}
-                          <DropdownMenuItem onSelect={() => onTogglePin(item.session.key)}>
-                            {item.pinned ? (
-                              <PinOff className="h-3.5 w-3.5" aria-hidden />
-                            ) : (
-                              <Pin className="h-3.5 w-3.5" aria-hidden />
-                            )}
-                            {item.pinned ? t("chat.unpin") : t("chat.pin")}
-                          </DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => onBeginRename(item)}>
-                            <Pencil className="h-3.5 w-3.5" aria-hidden />
                             {t("chat.rename")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => onTogglePin(item.session.key)}>
+                            {item.pinned ? t("chat.unpin") : t("chat.pin")}
                           </DropdownMenuItem>
                           {onCreateTab && !item.workbenchTabKey ? (
                             <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
-                              <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
                               {t("workbench.createGroup")}
+                            </DropdownMenuItem>
+                          ) : null}
+                          {canArchive ? (
+                            <DropdownMenuItem onSelect={() => onCompleteSession(item.session.key)}>
+                              {t("chat.archive")}
                             </DropdownMenuItem>
                           ) : null}
                           <DropdownMenuSeparator />
@@ -1126,7 +1384,6 @@ function ProjectSection({
                             tone="destructive"
                             onSelect={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
                             {t("chat.delete")}
                           </DropdownMenuItem>
                         </DropdownMenuContent>

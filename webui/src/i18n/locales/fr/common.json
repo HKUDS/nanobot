@@ -43,7 +43,7 @@
       "previewWarning": "Cette préversion peut contenir des erreurs.",
       "preview": "Préversion",
       "hint": "Essayez les nouveautés en avance.",
-      "saving": "Enregistrement…",
+      "saving": "Enregistrement",
       "saved": "Préférence de mise à jour enregistrée",
       "ahead": "Cette version est plus récente que celle du canal choisi. Aucune version antérieure ne sera installée.",
       "waiting_stable": "Les préversions sont désactivées. Conservez cette version en attendant une version stable plus récente.",
@@ -60,15 +60,15 @@
     "recoveryTitle": "Récupérer sur l’ordinateur de la passerelle",
     "recoveryDescription": "Exécutez cette commande dans un terminal sur l’ordinateur qui héberge nanobot. Elle affiche la mise à jour enregistrée avant de demander confirmation. Conservez la sauvegarde d’origine.",
     "confirm": "Mettre à jour nanobot ?",
-    "reviewingTitle": "Vérification de la mise à jour…",
-    "preparing": "Téléchargement…",
-    "installing": "Installation…",
-    "working": "Mise à jour de nanobot…",
-    "reconnecting": "Reconnexion…",
+    "reviewingTitle": "Vérification de la mise à jour",
+    "preparing": "Téléchargement",
+    "installing": "Installation",
+    "working": "Mise à jour de nanobot",
+    "reconnecting": "Reconnexion",
     "done": "Mise à jour terminée",
     "failed": "Mise à jour inachevée",
     "confirmDescription": "La mise à jour vers v{{version}} redémarrera nanobot sur {{host}}. Terminez les tâches en cours avant de continuer.",
-    "reviewing": "Vérification de l’installation et de la version…",
+    "reviewing": "Vérification de l’installation et de la version",
     "workingDescription": "Préparation et vérification des fichiers, puis sauvegarde et redémarrage de la passerelle sélectionnée.",
     "reconnectingDescription": "En attente de reconnexion à la passerelle mise à jour. Ne lancez pas une autre mise à jour.",
     "delayed": "La reconnexion prend du temps. La progression est enregistrée ; vous pouvez fermer et revérifier plus tard.",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "Tous les onglets utilisant cette connexion seront déconnectés. Le travail non enregistré peut être perdu.",
     "saved": "Enregistré",
     "pair": {
-      "waitingForLocal": "Connexion à nanobot sur cet ordinateur…",
+      "waitingForLocal": "Connexion à nanobot sur cet ordinateur",
       "expiringDevice": "L’autorisation expire le {{date}}.",
       "expiredDevice": "L’autorisation a expiré. Associez à nouveau ce serveur avant de vous reconnecter.",
       "introHint": "Exécutez une commande sur votre serveur pour accéder à nanobot depuis cet ordinateur.",
@@ -149,10 +149,10 @@
       "helpTitle": "Prérequis et aide",
       "validityHint": "Les commandes expirent après 10 minutes. Vérifiez les accès avant d’autoriser.",
       "linkDescription": "Exécutez la commande sur votre serveur, puis ouvrez le lien de retour.",
-      "preparing": "Préparation de la connexion…",
+      "preparing": "Préparation de la connexion",
       "linkRunHint": "Collez la commande dans le terminal cloud et autorisez cet ordinateur. Elle est valable 10 minutes.",
       "showCommand": "Voir la commande",
-      "checkingLink": "Vérification du lien…",
+      "checkingLink": "Vérification du lien",
       "returnTitle": "2. Revenir à nanobot",
       "returnHint": "Après autorisation, ouvrez le lien du terminal sur cet ordinateur. Les informations de connexion seront remplies automatiquement.",
       "pasteInstead": "Code de connexion",
@@ -209,13 +209,13 @@
       "keyHint": "Chemin de la clé SSH privée sur cet ordinateur, pas son contenu ni une clé API. La connexion SSH par mot de passe seul n’est pas encore prise en charge.",
       "locationHint": "Chemin et compte sur le serveur. Aucune installation ni modification des permissions.",
       "sshSettings": "Paramètres de connexion SSH",
-      "checking": "Connexion et recherche de nanobot…",
-      "opening": "Ouverture du nanobot existant…",
+      "checking": "Connexion et recherche de nanobot",
+      "opening": "Ouverture du nanobot existant",
       "openNanobot": "Ouvrir nanobot",
       "chooseFile": "Choisir un fichier : {{field}}",
-      "pickingFile": "Choisissez un fichier dans la fenêtre système…"
+      "pickingFile": "Choisissez un fichier dans la fenêtre système"
     },
-    "searchHosts": "Rechercher un hôte…",
+    "searchHosts": "Rechercher un hôte",
     "noMatchingHosts": "Aucun hôte correspondant",
     "commandHint": "Saisissez utilisateur@serveur ou choisissez un hôte SSH. Nous utiliserons vos réglages existants, puis chercherons nanobot.",
     "commandImported": "Options SSH renseignées. Vous pouvez les vérifier dans les options de connexion.",
@@ -225,7 +225,7 @@
     "connectionOptions": "Connection options",
     "editDescription": "Enregistrez la connexion, puis connectez-vous quand vous le souhaitez.",
     "save": "Save changes",
-    "saving": "Saving…",
+    "saving": "Saving",
     "connect": "Connect",
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
@@ -234,7 +234,7 @@
     "switchHost": "Switch host",
     "manageConnections": "Gérer les connexions",
     "ready": "Ready",
-    "preparing": "Connecting to {{name}}…",
+    "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
     "refreshHosts": "Refresh SSH hosts",
@@ -242,7 +242,7 @@
     "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
     "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
     "portPlaceholder": "From SSH config",
-    "loading": "Loading connections…",
+    "loading": "Loading connections",
     "retry": "Retry",
     "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
     "back": "Back",
@@ -268,8 +268,8 @@
     "identity_file": "Chemin de la clé privée",
     "config_path": "Chemin de configuration",
     "runtime_user": "Compte de service",
-    "connecting": "Connecting…",
-    "opening": "Opening your server…",
+    "connecting": "Connecting",
+    "opening": "Opening your server",
     "frameTitle": "nanobot on {{name}}",
     "offline": "Server connection lost",
     "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "Connexion à nanobot…",
-      "boot": "Chargement de nanobot…",
+      "connecting": "Connexion à nanobot",
+      "boot": "Chargement de nanobot",
       "failed": "Impossible de charger cette vue. Revenez en arrière ou rechargez la page pour réessayer."
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "Redémarrez nanobot pour appliquer les changements d’exécution.",
       "restartAction": "Redémarrer",
       "restart": "Redémarrer nanobot",
-      "restarting": "Redémarrage...",
+      "restarting": "Redémarrage",
       "restartEngine": "Redémarrer le moteur",
-      "restartingEngine": "Redémarrage du moteur..."
+      "restartingEngine": "Redémarrage du moteur"
     },
     "restart": {
       "completed": "Redémarrage terminé en {{seconds}} s."
@@ -415,7 +415,7 @@
       "title": "Associer un compte",
       "description": "Saisissez le code d’association reçu dans la discussion.",
       "code": "Code d’association",
-      "matched": "Correspondance {{channel}}. Connexion...",
+      "matched": "Correspondance {{channel}}. Connexion",
       "expiresInline": "Le code expire {{expires}}.",
       "queueCount": "{{count}} en attente",
       "noMatch": "Aucune demande en attente ne correspond à ce code."
@@ -472,7 +472,7 @@
       "off": "Sans isolation",
       "status": "Configuration enregistrée",
       "check": "Vérifier le bac à sable",
-      "checking": "Vérification…",
+      "checking": "Vérification",
       "scope": "Teste uniquement le lanceur enregistré avec des fichiers temporaires. Ce n’est pas un audit de sécurité complet. Redémarrez la passerelle pour appliquer les changements aux commandes.",
       "path": "Chemin du lanceur de confiance",
       "launcher": "lanceur de bac à sable",
@@ -500,7 +500,7 @@
         "unchecked": "Non vérifié",
         "unavailable": "Indisponible",
         "passed": "Test de base réussi",
-        "checking": "Vérification…"
+        "checking": "Vérification"
       },
       "help": {
         "disabled": "Activez les commandes pour utiliser un bac à sable.",
@@ -510,7 +510,7 @@
         "unsaved": "Enregistrez les changements, puis lancez la vérification.",
         "unavailable": "Le bac à sable ne peut pas démarrer. Aucune commande n’y sera exécutée.",
         "passed": "Le lanceur a démarré, l’écriture dans l’espace de travail temporaire a réussi et le fichier externe a été bloqué.",
-        "checking": "Test avec durée limitée en cours…"
+        "checking": "Test avec durée limitée en cours"
       },
       "reasons": {
         "launcher_missing": "La passerelle ne trouve pas {{launcher}}. S’il est installé, indiquez son chemin complet ci-dessous. Sinon, contactez le responsable du paquet ou l’administrateur.",
@@ -534,68 +534,242 @@
         "rangeError": "Saisissez un nombre entier de secondes entre 1 et {{max}}, ou choisissez Sans limite de temps."
       },
       "fields": {
-        "agents_defaults_timezone_mode": {"label": "Fuseau système", "help": "Désactivez pour choisir un fuseau horaire.\n\nDésactivez pour choisir le fuseau horaire manuellement."},
-        "agents_defaults_timezone": {"label": "Fuseau horaire", "help": "Les décalages UTC utilisent la date actuelle.\n\nChoisissez un fuseau horaire. Le décalage UTC correspond à la date actuelle."},
-        "agents_defaults_dream_enabled": {"label": "Consolidation de la mémoire", "help": "Organisez la mémoire automatiquement ; la désactivation conserve les souvenirs existants.\n\nOrganise les informations utiles des conversations. La mémoire existante reste disponible après désactivation."},
-        "gateway_heartbeat_enabled": {"label": "Vérification périodique", "help": "Vérifiez régulièrement les tâches dans HEARTBEAT.md.\n\nRecherche régulièrement des tâches dans HEARTBEAT.md."},
-        "gateway_heartbeat_interval_s": {"label": "Intervalle de vérification", "help": "Secondes entre les vérifications du heartbeat.\n\nLa passerelle programme les vérifications à son démarrage."},
-        "agents_defaults_max_tool_iterations": {"label": "Cycles d’outils", "help": "Nombre maximal de cycles d’outils par réponse.\n\nNombre maximal d’échanges entre le modèle et les outils par tour."},
-        "agents_defaults_max_concurrent_subagents": {"label": "Sous-agents simultanés", "help": "Nombre maximal de sous-agents exécutés en même temps.\n\nNombre maximal de sous-agents exécutés en parallèle."},
-        "agents_defaults_max_tool_result_chars": {"label": "Longueur du résultat", "help": "Limite de caractères par résultat d’outil envoyé au modèle.\n\nLimite la sortie des outils incluse dans le contexte du modèle."},
-        "agents_defaults_provider_retry_mode": {"label": "Réessayer en continu", "help": "Réessayez les erreurs récupérables ; désactivez pour les tentatives standard.\n\nRelance les requêtes après une erreur temporaire du modèle. Désactivez cette option pour limiter le nombre de tentatives."},
-        "agents_defaults_tool_hint_max_length": {"label": "Longueur du résumé", "help": "Limite de caractères des résumés d’activité des outils.\n\nLongueur maximale des brèves indications d’activité."},
-        "tools_max_session_messages_per_minute": {"label": "Fréquence des messages", "help": "Nombre maximal de messages d’outils vers une session par minute.\n\nLimite la fréquence des messages envoyés par les outils dans une conversation."},
-        "tools_exec_enable": {"label": "Outil shell", "help": "Autorisez l’agent à exécuter des commandes Shell.\n\nAutorise l’agent à exécuter des commandes shell."},
-        "tools_file_enable": {"label": "Outils de fichiers", "help": "Autorisez les outils intégrés de lecture et d’édition de fichiers.\n\nAutorise les outils intégrés de lecture et de modification de fichiers."},
-        "tools_web_enable": {"label": "Accès web", "help": "Autorisez la recherche et la lecture de pages web.\n\nAutorise la recherche et la récupération de pages web."},
-        "tools_cli_apps_enable": {"label": "Applications CLI", "help": "Autorisez l’installation, la gestion et l’exécution d’applications CLI.\n\nAutorise l’agent à gérer et à exécuter ces applications."},
-        "tools_my_enable": {"label": "Voir la configuration", "help": "Autorisez l’agent à consulter sa configuration.\n\nAutorise l’agent à consulter sa configuration."},
-        "tools_my_allow_set": {"label": "Modifier la configuration", "help": "Autorisez l’agent à modifier sa configuration.\n\nAutorise l’outil d’autogestion à modifier la configuration."},
-        "tools_exec_timeout": {"label": "Durée des commandes", "help": "Durée maximale par défaut des commandes shell.\n\nNi la sortie des commandes ni l’attente ne prolongent cette limite. Choisissez Sans limite de temps pour supprimer la limite de durée."},
-        "tools_exec_path_prepend": {"label": "Priorité PATH", "help": "Recherchez d’abord dans ces dossiers.\n\nDossiers à placer au début de PATH. Séparez-les par un point-virgule sous Windows ou par deux-points sous macOS et Linux."},
-        "tools_exec_path_append": {"label": "Ajouts au PATH", "help": "Recherchez dans ces dossiers en dernier.\n\nDossiers à placer à la fin de PATH. Séparez-les par un point-virgule sous Windows ou par deux-points sous macOS et Linux."},
-        "tools_exec_sandbox": {"label": "Bac à sable des commandes", "help": "Isolez les processus de commande ; nécessite une prise en charge système.\n\nUtilisez bwrap sous Linux ou Seatbelt sous macOS. Les contrôles de l’espace de travail seuls n’isolent pas les processus."},
-        "tools_exec_sandbox_ro_binds": {"label": "Chemins en lecture seule", "help": "Chemins supplémentaires en lecture seule, un par ligne.\n\nMontages supplémentaires en lecture seule, un par ligne."},
-        "tools_exec_sandbox_rw_binds": {"label": "Chemins accessibles en écriture", "help": "Chemins supplémentaires accessibles en écriture, un par ligne.\n\nMontages supplémentaires accessibles en écriture, un par ligne."},
-        "tools_exec_allowed_env_keys": {"label": "Variables d’environnement", "help": "Variables supplémentaires transmises aux commandes, un nom par ligne.\n\nVariables supplémentaires à transmettre aux commandes, une par ligne. Les variables nécessaires au fonctionnement restent disponibles."},
-        "tools_exec_allow_patterns": {"label": "Commandes autorisées", "help": "Exécutez seulement les commandes correspondant entièrement aux règles d’autorisation.\n\nUne expression régulière par ligne. Si cette liste est renseignée, chaque segment de commande doit correspondre entièrement à une règle. Les commandes autorisées échappent aux règles de blocage intégrées et personnalisées, mais restent soumises aux restrictions réseau et d’espace de travail."},
-        "tools_exec_deny_patterns": {"label": "Commandes bloquées", "help": "Bloquez les commandes correspondant à ces règles.\n\nExpressions régulières de blocage supplémentaires, une par ligne. Les règles d’autorisation explicites ont priorité sur ces règles et sur les protections intégrées."},
-        "network_proxy": {"label": "Proxy partagé", "help": "Adresse utilisée par les fonctions dont le proxy est activé. 127.0.0.1 désigne la machine qui exécute nanobot."},
-        "tools_web_use_proxy": {"label": "Utiliser le proxy", "help": "Utiliser le proxy partagé pour la recherche web et la lecture de pages."},
-        "tools_web_user_agent": {"label": "En-tête User-Agent", "help": "User-Agent des requêtes web ; laissez vide pour la valeur par défaut.\n\nEn-tête User-Agent personnalisé. Laissez vide pour utiliser la valeur par défaut."},
-        "tools_restrict_to_workspace": {"label": "Restriction de l’espace", "help": "Limites globales de l’espace ; les permissions WebUI sont réglées séparément.\n\nRègle globale des outils. Les autorisations de chaque conversation WebUI sont distinctes."},
-        "tools_ssrf_whitelist": {"label": "IP autorisées", "help": "IP ou plages CIDR autorisées, une par ligne.\n\nAdresses IP ou plages CIDR exemptées de la protection des requêtes sortantes, une par ligne."},
-        "tools_webui_allow_remote_package_install": {"label": "Installations à distance", "help": "Autorisez l’installation distante de paquets et de compétences ; réglez ceci sur l’hôte de la passerelle.\n\nAutorise l’installation de paquets et de compétences depuis une WebUI distante. Ce réglage doit être modifié sur la machine qui exécute la passerelle."},
-        "tools_cli_apps_install_timeout": {"label": "Délai d’installation", "help": "Nombre maximal de secondes pour installer une application CLI.\n\nDurée maximale d’installation d’une application en ligne de commande."},
-        "tools_cli_apps_run_timeout": {"label": "Délai d’exécution", "help": "Nombre maximal de secondes pour une commande CLI.\n\nDurée maximale d’exécution d’une commande d’application."},
-        "tools_cli_apps_catalog_ttl_seconds": {"label": "Durée du cache", "help": "Secondes de mise en cache de la liste d’applications CLI.\n\nDurée de conservation du catalogue des applications en cache."},
-        "gateway_host": {"label": "Adresse de la passerelle", "help": "Adresse de la passerelle ; configurez l’écoute WebUI séparément.\n\nAdresse d’écoute de la passerelle. L’adresse de WebSocket et de la WebUI se règle dans Canaux → WebSocket."},
-        "gateway_port": {"label": "Port de la passerelle", "help": "Port de la passerelle ; les arguments de lancement sont prioritaires.\n\nPort enregistré. Les arguments de ligne de commande ont priorité."},
-        "gateway_restart_mode": {"label": "Mode de redémarrage", "help": "Choisissez le redémarrage ; Automatique suit votre environnement.\n\nMode de redémarrage du processus. Le mode automatique dépend de l’environnement hôte."},
-        "tools_image_generation_save_dir": {"label": "Dossier de sauvegarde", "help": "Chemin relatif dans le dossier des médias ; les images existantes ne sont pas déplacées.\n\nChemin relatif sous le dossier multimédia de nanobot. Les images existantes ne sont pas déplacées."}
+        "agents_defaults_timezone_mode": {
+          "label": "Fuseau système",
+          "help": "Désactivez pour choisir un fuseau horaire.\n\nDésactivez pour choisir le fuseau horaire manuellement."
+        },
+        "agents_defaults_timezone": {
+          "label": "Fuseau horaire",
+          "help": "Les décalages UTC utilisent la date actuelle.\n\nChoisissez un fuseau horaire. Le décalage UTC correspond à la date actuelle."
+        },
+        "agents_defaults_dream_enabled": {
+          "label": "Consolidation de la mémoire",
+          "help": "Organisez la mémoire automatiquement ; la désactivation conserve les souvenirs existants.\n\nOrganise les informations utiles des conversations. La mémoire existante reste disponible après désactivation."
+        },
+        "gateway_heartbeat_enabled": {
+          "label": "Vérification périodique",
+          "help": "Vérifiez régulièrement les tâches dans HEARTBEAT.md.\n\nRecherche régulièrement des tâches dans HEARTBEAT.md."
+        },
+        "gateway_heartbeat_interval_s": {
+          "label": "Intervalle de vérification",
+          "help": "Secondes entre les vérifications du heartbeat.\n\nLa passerelle programme les vérifications à son démarrage."
+        },
+        "agents_defaults_max_tool_iterations": {
+          "label": "Cycles d’outils",
+          "help": "Nombre maximal de cycles d’outils par réponse.\n\nNombre maximal d’échanges entre le modèle et les outils par tour."
+        },
+        "agents_defaults_max_concurrent_subagents": {
+          "label": "Sous-agents simultanés",
+          "help": "Nombre maximal de sous-agents exécutés en même temps.\n\nNombre maximal de sous-agents exécutés en parallèle."
+        },
+        "agents_defaults_max_tool_result_chars": {
+          "label": "Longueur du résultat",
+          "help": "Limite de caractères par résultat d’outil envoyé au modèle.\n\nLimite la sortie des outils incluse dans le contexte du modèle."
+        },
+        "agents_defaults_provider_retry_mode": {
+          "label": "Réessayer en continu",
+          "help": "Réessayez les erreurs récupérables ; désactivez pour les tentatives standard.\n\nRelance les requêtes après une erreur temporaire du modèle. Désactivez cette option pour limiter le nombre de tentatives."
+        },
+        "agents_defaults_tool_hint_max_length": {
+          "label": "Longueur du résumé",
+          "help": "Limite de caractères des résumés d’activité des outils.\n\nLongueur maximale des brèves indications d’activité."
+        },
+        "tools_max_session_messages_per_minute": {
+          "label": "Fréquence des messages",
+          "help": "Nombre maximal de messages d’outils vers une session par minute.\n\nLimite la fréquence des messages envoyés par les outils dans une conversation."
+        },
+        "tools_exec_enable": {
+          "label": "Outil shell",
+          "help": "Autorisez l’agent à exécuter des commandes Shell.\n\nAutorise l’agent à exécuter des commandes shell."
+        },
+        "tools_file_enable": {
+          "label": "Outils de fichiers",
+          "help": "Autorisez les outils intégrés de lecture et d’édition de fichiers.\n\nAutorise les outils intégrés de lecture et de modification de fichiers."
+        },
+        "tools_web_enable": {
+          "label": "Accès web",
+          "help": "Autorisez la recherche et la lecture de pages web.\n\nAutorise la recherche et la récupération de pages web."
+        },
+        "tools_cli_apps_enable": {
+          "label": "Applications CLI",
+          "help": "Autorisez l’installation, la gestion et l’exécution d’applications CLI.\n\nAutorise l’agent à gérer et à exécuter ces applications."
+        },
+        "tools_my_enable": {
+          "label": "Voir la configuration",
+          "help": "Autorisez l’agent à consulter sa configuration.\n\nAutorise l’agent à consulter sa configuration."
+        },
+        "tools_my_allow_set": {
+          "label": "Modifier la configuration",
+          "help": "Autorisez l’agent à modifier sa configuration.\n\nAutorise l’outil d’autogestion à modifier la configuration."
+        },
+        "tools_exec_timeout": {
+          "label": "Durée des commandes",
+          "help": "Durée maximale par défaut des commandes shell.\n\nNi la sortie des commandes ni l’attente ne prolongent cette limite. Choisissez Sans limite de temps pour supprimer la limite de durée."
+        },
+        "tools_exec_path_prepend": {
+          "label": "Priorité PATH",
+          "help": "Recherchez d’abord dans ces dossiers.\n\nDossiers à placer au début de PATH. Séparez-les par un point-virgule sous Windows ou par deux-points sous macOS et Linux."
+        },
+        "tools_exec_path_append": {
+          "label": "Ajouts au PATH",
+          "help": "Recherchez dans ces dossiers en dernier.\n\nDossiers à placer à la fin de PATH. Séparez-les par un point-virgule sous Windows ou par deux-points sous macOS et Linux."
+        },
+        "tools_exec_sandbox": {
+          "label": "Bac à sable des commandes",
+          "help": "Isolez les processus de commande ; nécessite une prise en charge système.\n\nUtilisez bwrap sous Linux ou Seatbelt sous macOS. Les contrôles de l’espace de travail seuls n’isolent pas les processus."
+        },
+        "tools_exec_sandbox_ro_binds": {
+          "label": "Chemins en lecture seule",
+          "help": "Chemins supplémentaires en lecture seule, un par ligne.\n\nMontages supplémentaires en lecture seule, un par ligne."
+        },
+        "tools_exec_sandbox_rw_binds": {
+          "label": "Chemins accessibles en écriture",
+          "help": "Chemins supplémentaires accessibles en écriture, un par ligne.\n\nMontages supplémentaires accessibles en écriture, un par ligne."
+        },
+        "tools_exec_allowed_env_keys": {
+          "label": "Variables d’environnement",
+          "help": "Variables supplémentaires transmises aux commandes, un nom par ligne.\n\nVariables supplémentaires à transmettre aux commandes, une par ligne. Les variables nécessaires au fonctionnement restent disponibles."
+        },
+        "tools_exec_allow_patterns": {
+          "label": "Commandes autorisées",
+          "help": "Exécutez seulement les commandes correspondant entièrement aux règles d’autorisation.\n\nUne expression régulière par ligne. Si cette liste est renseignée, chaque segment de commande doit correspondre entièrement à une règle. Les commandes autorisées échappent aux règles de blocage intégrées et personnalisées, mais restent soumises aux restrictions réseau et d’espace de travail."
+        },
+        "tools_exec_deny_patterns": {
+          "label": "Commandes bloquées",
+          "help": "Bloquez les commandes correspondant à ces règles.\n\nExpressions régulières de blocage supplémentaires, une par ligne. Les règles d’autorisation explicites ont priorité sur ces règles et sur les protections intégrées."
+        },
+        "network_proxy": {
+          "label": "Proxy partagé",
+          "help": "Adresse utilisée par les fonctions dont le proxy est activé. 127.0.0.1 désigne la machine qui exécute nanobot."
+        },
+        "tools_web_use_proxy": {
+          "label": "Utiliser le proxy",
+          "help": "Utiliser le proxy partagé pour la recherche web et la lecture de pages."
+        },
+        "tools_web_user_agent": {
+          "label": "En-tête User-Agent",
+          "help": "User-Agent des requêtes web ; laissez vide pour la valeur par défaut.\n\nEn-tête User-Agent personnalisé. Laissez vide pour utiliser la valeur par défaut."
+        },
+        "tools_restrict_to_workspace": {
+          "label": "Restriction de l’espace",
+          "help": "Limites globales de l’espace ; les permissions WebUI sont réglées séparément.\n\nRègle globale des outils. Les autorisations de chaque conversation WebUI sont distinctes."
+        },
+        "tools_ssrf_whitelist": {
+          "label": "IP autorisées",
+          "help": "IP ou plages CIDR autorisées, une par ligne.\n\nAdresses IP ou plages CIDR exemptées de la protection des requêtes sortantes, une par ligne."
+        },
+        "tools_webui_allow_remote_package_install": {
+          "label": "Installations à distance",
+          "help": "Autorisez l’installation distante de paquets et de compétences ; réglez ceci sur l’hôte de la passerelle.\n\nAutorise l’installation de paquets et de compétences depuis une WebUI distante. Ce réglage doit être modifié sur la machine qui exécute la passerelle."
+        },
+        "tools_cli_apps_install_timeout": {
+          "label": "Délai d’installation",
+          "help": "Nombre maximal de secondes pour installer une application CLI.\n\nDurée maximale d’installation d’une application en ligne de commande."
+        },
+        "tools_cli_apps_run_timeout": {
+          "label": "Délai d’exécution",
+          "help": "Nombre maximal de secondes pour une commande CLI.\n\nDurée maximale d’exécution d’une commande d’application."
+        },
+        "tools_cli_apps_catalog_ttl_seconds": {
+          "label": "Durée du cache",
+          "help": "Secondes de mise en cache de la liste d’applications CLI.\n\nDurée de conservation du catalogue des applications en cache."
+        },
+        "gateway_host": {
+          "label": "Adresse de la passerelle",
+          "help": "Adresse de la passerelle ; configurez l’écoute WebUI séparément.\n\nAdresse d’écoute de la passerelle. L’adresse de WebSocket et de la WebUI se règle dans Canaux → WebSocket."
+        },
+        "gateway_port": {
+          "label": "Port de la passerelle",
+          "help": "Port de la passerelle ; les arguments de lancement sont prioritaires.\n\nPort enregistré. Les arguments de ligne de commande ont priorité."
+        },
+        "gateway_restart_mode": {
+          "label": "Mode de redémarrage",
+          "help": "Choisissez le redémarrage ; Automatique suit votre environnement.\n\nMode de redémarrage du processus. Le mode automatique dépend de l’environnement hôte."
+        },
+        "tools_image_generation_save_dir": {
+          "label": "Dossier de sauvegarde",
+          "help": "Chemin relatif dans le dossier des médias ; les images existantes ne sont pas déplacées.\n\nChemin relatif sous le dossier multimédia de nanobot. Les images existantes ne sont pas déplacées."
+        }
       },
       "groups": {
-        "chat": {"title": "Permissions WebUI", "help": "Réglez l’accès aux services locaux et les permissions de discussion par défaut.\n\nAccès aux services locaux et autorisations par défaut des conversations WebUI."},
-        "identity": {"title": "Fuseau horaire", "help": "Choisissez le fuseau des tâches planifiées."},
-        "memory": {"title": "Mémoire", "help": "Activez ou désactivez l’organisation automatique de la mémoire."},
-        "heartbeat": {"title": "Vérifications périodiques", "help": "Configurez la vérification régulière des tâches."},
-        "execution": {"title": "Limites d’exécution", "help": "Réglez les limites d’outils et les nouvelles tentatives."},
-        "sessions": {"title": "Conversations", "help": "Configurez les discussions partagées entre plateformes."},
-        "tools": {"title": "Outils intégrés", "help": "Choisissez les outils accessibles à l’agent."},
-        "shell": {"title": "Shell et bac à sable", "help": "Réglez les délais, l’environnement et les règles d’accès des commandes."},
-        "proxy": {"title": "Proxy partagé", "help": "Définissez une adresse pour les fonctions utilisant un proxy."},
-        "network": {"title": "Connexions web", "help": "Réglez l’utilisation du proxy et le User-Agent des requêtes web."},
-        "safety": {"title": "Permissions globales", "help": "Réglez les limites de l’espace, les exceptions réseau et les installations distantes.\n\nRestrictions de l’espace de travail, réseaux privés et installations à distance."},
-        "cli": {"title": "Limites CLI", "help": "Réglez les délais d’installation et d’exécution, et la durée du cache.\n\nDélais d’installation, d’exécution et de cache du catalogue."},
-        "gateway": {"title": "Passerelle", "help": "Réglez le déploiement et le redémarrage."},
-        "storage": {"title": "Stockage des images", "help": "Choisissez où enregistrer les images générées."},
-        "maintenance": {"title": "Organisation de la mémoire", "help": ""},
-        "web": {"title": "Accès web", "help": ""},
-        "applications": {"title": "Applications CLI", "help": ""}
+        "chat": {
+          "title": "Permissions WebUI",
+          "help": "Réglez l’accès aux services locaux et les permissions de discussion par défaut.\n\nAccès aux services locaux et autorisations par défaut des conversations WebUI."
+        },
+        "identity": {
+          "title": "Fuseau horaire",
+          "help": "Choisissez le fuseau des tâches planifiées."
+        },
+        "memory": {
+          "title": "Mémoire",
+          "help": "Activez ou désactivez l’organisation automatique de la mémoire."
+        },
+        "heartbeat": {
+          "title": "Vérifications périodiques",
+          "help": "Configurez la vérification régulière des tâches."
+        },
+        "execution": {
+          "title": "Limites d’exécution",
+          "help": "Réglez les limites d’outils et les nouvelles tentatives."
+        },
+        "sessions": {
+          "title": "Conversations",
+          "help": "Configurez les discussions partagées entre plateformes."
+        },
+        "tools": {
+          "title": "Outils intégrés",
+          "help": "Choisissez les outils accessibles à l’agent."
+        },
+        "shell": {
+          "title": "Shell et bac à sable",
+          "help": "Réglez les délais, l’environnement et les règles d’accès des commandes."
+        },
+        "proxy": {
+          "title": "Proxy partagé",
+          "help": "Définissez une adresse pour les fonctions utilisant un proxy."
+        },
+        "network": {
+          "title": "Connexions web",
+          "help": "Réglez l’utilisation du proxy et le User-Agent des requêtes web."
+        },
+        "safety": {
+          "title": "Permissions globales",
+          "help": "Réglez les limites de l’espace, les exceptions réseau et les installations distantes.\n\nRestrictions de l’espace de travail, réseaux privés et installations à distance."
+        },
+        "cli": {
+          "title": "Limites CLI",
+          "help": "Réglez les délais d’installation et d’exécution, et la durée du cache.\n\nDélais d’installation, d’exécution et de cache du catalogue."
+        },
+        "gateway": {
+          "title": "Passerelle",
+          "help": "Réglez le déploiement et le redémarrage."
+        },
+        "storage": {
+          "title": "Stockage des images",
+          "help": "Choisissez où enregistrer les images générées."
+        },
+        "maintenance": {
+          "title": "Organisation de la mémoire",
+          "help": ""
+        },
+        "web": {
+          "title": "Accès web",
+          "help": ""
+        },
+        "applications": {
+          "title": "Applications CLI",
+          "help": ""
+        }
       },
-      "save": "Enregistrer les modifications", "saving": "Enregistrement…", "discard": "Annuler les modifications", "saved": "Enregistré.",
-      "restart": "Redémarrer nanobot", "restartHelp": "Redémarrez pour appliquer les modifications. Les arguments de ligne de commande et variables d’environnement peuvent avoir priorité.",
-      "search": "Rechercher un paramètre avancé", "noResults": "Aucun paramètre correspondant.", "pending": "Modifications non enregistrées",
+      "save": "Enregistrer les modifications",
+      "saving": "Enregistrement",
+      "discard": "Annuler les modifications",
+      "saved": "Enregistré.",
+      "restart": "Redémarrer nanobot",
+      "restartHelp": "Redémarrez pour appliquer les modifications. Les arguments de ligne de commande et variables d’environnement peuvent avoir priorité.",
+      "search": "Rechercher un paramètre avancé",
+      "noResults": "Aucun paramètre correspondant.",
+      "pending": "Modifications non enregistrées",
       "idleCompaction": {
         "label": "Compression automatique après inactivité",
         "help": "Compresse automatiquement le contexte après le délai d’inactivité pour réduire l’utilisation de tokens dans les requêtes suivantes.",
@@ -603,9 +777,15 @@
         "minutes": "minutes",
         "numberError": "Saisissez un nombre entier de minutes supérieur ou égal à zéro."
       },
-      "numberError": "Saisissez un nombre valide dans la plage autorisée.", "activeModel": "Utiliser le modèle actif", "none": "Aucun",
-      "auto": "Automatique", "manual": "Manuel", "standard": "Standard", "persistent": "Continu",
-      "unavailable": "Mettez à jour la passerelle pour modifier ces paramètres.", "advancedOptions": "Options avancées"
+      "numberError": "Saisissez un nombre valide dans la plage autorisée.",
+      "activeModel": "Utiliser le modèle actif",
+      "none": "Aucun",
+      "auto": "Automatique",
+      "manual": "Manuel",
+      "standard": "Standard",
+      "persistent": "Continu",
+      "unavailable": "Mettez à jour la passerelle pour modifier ces paramètres.",
+      "advancedOptions": "Options avancées"
     },
     "backToChat": "Retour au chat",
     "sidebar": {
@@ -670,11 +850,11 @@
       "statusRevoked": "Autorisation révoquée",
       "statusUnavailable": "Indisponibles",
       "statusWorker": "Pas prêt",
-      "statusBusy": "Vérification…",
+      "statusBusy": "Vérification",
       "statusError": "Échec de l’envoi",
       "test": "Tester les notifications",
       "testBody": "Ceci est une notification de test.",
-      "waiting": "En attente du navigateur…",
+      "waiting": "En attente du navigateur",
       "insecure": "Ouvrez nanobot via HTTPS ou localhost pour utiliser les notifications.",
       "unsupported": "Ce navigateur ne prend pas en charge les notifications. Essayez-en un autre ; sur iPhone ou iPad, ouvrez nanobot depuis l’écran d’accueil.",
       "denied": "Les notifications sont bloquées. Autorisez-les dans les paramètres du navigateur pour ce site, puis activez-les ici.",
@@ -847,7 +1027,7 @@
       "needsSetup": "Configuration requise"
     },
     "status": {
-      "loading": "Chargement des réglages...",
+      "loading": "Chargement des réglages",
       "loadError": "Impossible de charger les réglages",
       "unsaved": "Modifications non enregistrées.",
       "upToDate": "À jour.",
@@ -869,14 +1049,14 @@
       "saveOrder": "Enregistrer l’ordre",
       "savePreset": "Enregistrer",
       "delete": "Supprimer",
-      "deleting": "Suppression...",
+      "deleting": "Suppression",
       "edit": "Modifier",
       "cancel": "Annuler",
       "dismiss": "Ignorer",
       "open": "Ouvrir",
       "export": "Exporter",
-      "opening": "Ouverture...",
-      "exporting": "Exportation..."
+      "opening": "Ouverture",
+      "exporting": "Exportation"
     },
     "byok": {
       "description": "Ajoutez les identifiants du fournisseur pour les préréglages.",
@@ -965,7 +1145,7 @@
     },
     "providers": {
       "manageProviders": "Gérer les fournisseurs",
-      "configureProvider": "Configurer {{provider}}…",
+      "configureProvider": "Configurer {{provider}}",
       "sharedProviderHelp": "Les modifications s’appliquent à tous les préréglages qui utilisent ce fournisseur.",
       "parameterCount": "{{count}} entrées",
       "useProviderSettings": "Utiliser les réglages du fournisseur",
@@ -1025,7 +1205,7 @@
       "providerInstallOnSave": "Les dépendances nécessaires seront installées lors de l’enregistrement de ce fournisseur.",
       "searchSupport": "Dépendances du service de recherche",
       "searchInstallOnSave": "Les dépendances d’Olostep seront installées lors de l’enregistrement.",
-      "installing": "Installation des dépendances…"
+      "installing": "Installation des dépendances"
     },
     "models": {
       "requestOverridesHint": "Laissez les champs vides pour utiliser les réglages du fournisseur. Changer de fournisseur efface ces valeurs.",
@@ -1065,7 +1245,7 @@
       "reasoningEffort": "Effort de raisonnement",
       "convertTitle": "Convertir les réglages",
       "convertHelp": "Convertissez les modèles principal et de secours en préréglages.",
-      "converting": "Conversion...",
+      "converting": "Conversion",
       "convertAction": "Convertir en préréglages",
       "dragToReorder": "Faire glisser pour réorganiser",
       "removeFromOrder": "Désactiver le préréglage",
@@ -1077,7 +1257,7 @@
       "deletePresetHelp": "Le préréglage « {{name}} » sera supprimé et retiré de l’ordre d’appel. Les identifiants du fournisseur seront conservés.",
       "searchModels": "Choisir le modèle",
       "useCustomModel": "Utiliser",
-      "loadingModels": "Chargement des modèles...",
+      "loadingModels": "Chargement des modèles",
       "searchCatalog": "Rechercher dans le catalogue du fournisseur pour choisir un modèle.",
       "availableCount": "Modèles disponibles : {{count}}",
       "noModelResults": "Aucun modèle correspondant.",
@@ -1114,7 +1294,7 @@
       "sourceCode": "Code source",
       "reportIssue": "Signaler un problème",
       "version": "Version et mises à jour",
-      "checking": "Recherche de mises à jour...",
+      "checking": "Recherche de mises à jour",
       "checkForUpdates": "Rechercher les mises à jour",
       "upToDate": "Vous êtes à jour",
       "updateAvailable": "Mise à jour disponible v{{version}}"
@@ -1154,7 +1334,7 @@
       "toolsFound_one": "{{count}} outil",
       "toolsFound_other": "{{count}} outils",
       "toolsFound": "{{count}} outils",
-      "loading": "Chargement des préréglages MCP...",
+      "loading": "Chargement des préréglages MCP",
       "empty": "Aucun préréglage MCP ne correspond à ce filtre.",
       "openDocs": "Ouvrir la documentation",
       "test": "Tester",
@@ -1175,15 +1355,15 @@
       "statusConfigured": "Configuré",
       "statusMissingCredentials": "Clé requise",
       "connectingAccount": "Connexion à {{name}}",
-      "connectingLabel": "Connexion…",
+      "connectingLabel": "Connexion",
       "continueSignIn": "Continuer la connexion",
-      "preparingSignIn": "Préparation d’une connexion sécurisée…",
+      "preparingSignIn": "Préparation d’une connexion sécurisée",
       "openSignInToContinue": "Ouvrez la page de connexion pour continuer.",
       "finishSignInInBrowser": "Terminez la connexion dans la fenêtre du navigateur.",
       "manualCallbackRequired": "Terminez la connexion, puis collez l’URL de rappel dans nanobot.",
       "manualCallbackHelp": "Après avoir autorisé l’accès, la page localhost ne se chargera pas. Copiez son URL complète depuis la barre d’adresse et collez-la ici.",
-      "finishingConnection": "Finalisation de la connexion…",
-      "activatingTools": "Activation des outils…",
+      "finishingConnection": "Finalisation de la connexion",
+      "activatingTools": "Activation des outils",
       "connected": "Connecté.",
       "connectionFailed": "Échec de la connexion.",
       "connectionCancelled": "Connexion annulée.",
@@ -1205,7 +1385,7 @@
       "endpointLabel": "URL",
       "toolPreview": "Outils",
       "noToolsAvailable": "Aucun outil disponible",
-      "loadingTools": "Chargement des outils…",
+      "loadingTools": "Chargement des outils",
       "searchTools": "Rechercher des outils",
       "searchToolsPlaceholder": "Rechercher des outils",
       "selectedCount": "{{count}} activés",
@@ -1239,8 +1419,11 @@
       }
     },
     "observability": {
-      "title": "Traces d’exécution", "configured": "Les identifiants de traçage sont disponibles pour nanobot.",
-      "environment": "Définissez LANGFUSE_SECRET_KEY et LANGFUSE_PUBLIC_KEY, puis redémarrez nanobot.", "allow": "Autoriser les traces Langfuse", "install": "Installer le module de traçage"
+      "title": "Traces d’exécution",
+      "configured": "Les identifiants de traçage sont disponibles pour nanobot.",
+      "environment": "Définissez LANGFUSE_SECRET_KEY et LANGFUSE_PUBLIC_KEY, puis redémarrez nanobot.",
+      "allow": "Autoriser les traces Langfuse",
+      "install": "Installer le module de traçage"
     },
     "legal": {
       "thirdPartyBrands": "Les noms, logos et marques de produits appartiennent à leurs propriétaires respectifs. Leur utilisation sert uniquement à l'identification et n'implique aucune approbation."
@@ -1262,7 +1445,7 @@
       "searchPlaceholder": "Rechercher des applications",
       "featured": "Outils",
       "mcpTools": "Outils MCP",
-      "loading": "Chargement des applications...",
+      "loading": "Chargement des applications",
       "empty": "Aucun outil ne correspond à votre recherche",
       "emptyApps": "Aucun outil disponible",
       "emptyIntegrations": "Aucun outil MCP disponible",
@@ -1284,7 +1467,7 @@
       "backToChannels": "Tous les canaux",
       "catalog": "Canaux",
       "help": "Aide",
-      "loading": "Chargement des canaux...",
+      "loading": "Chargement des canaux",
       "empty": "Aucun canal ne correspond à ce filtre.",
       "restartRequired": "Redémarrez nanobot pour appliquer le support de canal mis à jour.",
       "restartBeforeInstall": "Redémarrez nanobot avant d’installer un autre canal.",
@@ -1303,7 +1486,7 @@
       "connectionChecks": "Vérifications de connexion",
       "open": "Ouvrir",
       "checkedAndEnabled": "Vérifié et activé.",
-      "checking": "Vérification...",
+      "checking": "Vérification",
       "checkOnly": "Vérifier uniquement",
       "commandCopied": "Commande copiée.",
       "commandCopyFailed": "Impossible de copier la commande.",
@@ -1417,12 +1600,12 @@
         "failed": "Impossible de confirmer la modification. Le brouillon est conservé.",
         "retry": "Recharger les discussions",
         "confirm": "Confirmer",
-        "saving": "Modification…",
+        "saving": "Modification",
         "available": "Envoyez d’abord un message à nanobot dans la discussion cible. Seules les discussions connectées avec le même espace de travail et mode d’accès sont proposées."
       },
       "taskInfo": "Informations sur la tâche",
       "runDetails": {
-        "loading": "Chargement de la réponse…",
+        "loading": "Chargement de la réponse",
         "loadError": "Impossible de charger la réponse.",
         "retry": "Réessayer",
         "emptyOutput": "Aucune réponse n’a été générée.",
@@ -1477,7 +1660,7 @@
         "name": "Nom"
       },
       "queue": "File",
-      "loading": "Chargement des automatisations...",
+      "loading": "Chargement des automatisations",
       "noMatches": "Aucune automatisation ne correspond à cette vue.",
       "empty": "Aucune automatisation pour le moment.",
       "emptyHint": "Dites à nanobot quoi faire à intervalles réguliers.",
@@ -1585,11 +1768,11 @@
     "oauth": {
       "deviceCode": "Code de l’appareil",
       "deviceCodeHelp": "Copiez ce code et saisissez-le sur GitHub. Cette fenêtre se mettra à jour automatiquement après l’autorisation.",
-      "waitingForDeviceApproval": "En attente de l’autorisation GitHub…",
+      "waitingForDeviceApproval": "En attente de l’autorisation GitHub",
       "openGitHub": "Ouvrir GitHub",
       "authentication": "Connexion OAuth",
       "signIn": "Se connecter",
-      "signingIn": "Connexion...",
+      "signingIn": "Connexion",
       "signInAgain": "Se reconnecter",
       "signOut": "Se déconnecter",
       "signedInAs": "Connecté en tant que {{account}}",
@@ -1609,7 +1792,7 @@
       "callbackUrlPlaceholder": "Collez l’URL de callback complète ici",
       "openChatGPT": "Ouvrir ChatGPT",
       "pasteCallbackToContinue": "Collez l’URL de rappel pour continuer.",
-      "waitingForCallback": "En attente de la fin de la connexion…",
+      "waitingForCallback": "En attente de la fin de la connexion",
       "finishSignIn": "Terminer la connexion"
     },
     "skills": {
@@ -1625,7 +1808,7 @@
       "filterEnabled": "Activées",
       "filterDisabled": "Désactivées",
       "noMatching": "Aucune compétence correspondante.",
-      "loading": "Chargement des compétences…",
+      "loading": "Chargement des compétences",
       "catalogLoadFailed": "Impossible de charger les compétences.",
       "retry": "Réessayer",
       "statusDisabled": "Désactivée",
@@ -1686,7 +1869,7 @@
       "statusUnavailable": "Indisponible",
       "unavailableReason": "Manquant : {{reason}}",
       "openDetails": "Ouvrir les détails de {{name}}",
-      "loadingDetail": "Chargement des détails...",
+      "loadingDetail": "Chargement des détails",
       "loadFailed": "Impossible de charger les détails.",
       "descriptionTitle": "Détails",
       "source": "Source",
@@ -1711,7 +1894,7 @@
   "chat": {
     "fallbackTitle": "Sujet {{id}}",
     "forkTitle": "Branche : {{title}}",
-    "loading": "Chargement…",
+    "loading": "Chargement",
     "noSessions": "Aucune session pour le moment.",
     "showMore": "Afficher {{count}} de plus",
     "collapsed": "{{count}} sujets masqués",
@@ -1761,9 +1944,9 @@
   },
   "connection": {
     "idle": "Inactif",
-    "connecting": "Connexion…",
+    "connecting": "Connexion",
     "open": "Connecté",
-    "reconnecting": "Reconnexion…",
+    "reconnecting": "Reconnexion",
     "closed": "Déconnecté",
     "error": "Erreur de connexion"
   },
@@ -1822,7 +2005,7 @@
       "failed": "Échec de la compression du contexte",
       "succeeded": "Contexte compressé"
     },
-    "loadingConversation": "Chargement de la conversation…",
+    "loadingConversation": "Chargement de la conversation",
     "empty": {
       "quickActions": {
         "plan": {
@@ -1887,7 +2070,7 @@
     "sessionInfo": {
       "automations": "Automatisations",
       "count": "{{count}}",
-      "loading": "Chargement des automatisations...",
+      "loading": "Chargement des automatisations",
       "loadFailed": "Impossible de charger les automatisations.",
       "empty": "Aucune automatisation dans cette session pour le moment.",
       "openCalendar": "Tout voir dans le calendrier",
@@ -1910,8 +2093,8 @@
     },
     "composer": {
       "placeholder": "Tapez / pour voir les commandes, @ pour les conversations ou les applis, $ pour les compétences",
-      "placeholderCompact": "Votre message…",
-      "placeholderOpening": "Ouverture d’un nouveau sujet…",
+      "placeholderCompact": "Votre message",
+      "placeholderOpening": "Ouverture d’un nouveau sujet",
       "inputAria": "Champ de message",
       "goalStateStrip": "Objectif: {{label}}",
       "goalStateFallback": "Objectif",
@@ -1949,15 +2132,15 @@
       "reauthFallback": "Un modèle de secours a traité cette réponse.",
       "reauthSettings": "Ouvrir les paramètres du modèle",
       "context": {
-          "loaded": "Chargé",
-          "unloaded": "Non chargé",
-          "expand": "Agrandir le contexte",
-          "collapse": "Réduire le contexte",
-          "noFiles": "Aucun contexte enregistré pour le moment",
-          "estimatedNodeTokens": "Environ {{value}} tokens",
-          "openFile": "Ouvrir le fichier",
-          "history": "Historique du contexte",
-          "playHistory": "Lire l’historique du contexte",
+        "loaded": "Chargé",
+        "unloaded": "Non chargé",
+        "expand": "Agrandir le contexte",
+        "collapse": "Réduire le contexte",
+        "noFiles": "Aucun contexte enregistré pour le moment",
+        "estimatedNodeTokens": "Environ {{value}} tokens",
+        "openFile": "Ouvrir le fichier",
+        "history": "Historique du contexte",
+        "playHistory": "Lire l’historique du contexte",
         "tooltip": "Contexte {{percent}} %",
         "detailsLabel": "Ouvrir l’utilisation du contexte",
         "panelTitle": "Utilisation du contexte",
@@ -1977,7 +2160,7 @@
       "imageMode": {
         "label": "Génération d’image",
         "toggle": "Mode image",
-        "placeholder": "Décrire ou modifier une image…",
+        "placeholder": "Décrire ou modifier une image",
         "aspectAria": "Format de l’image",
         "aspectLabel": "Format de l’image",
         "aspect": {
@@ -1998,7 +2181,7 @@
       "voice": {
         "hint": "Sélectionnez pour dicter, ou maintenez pour enregistrer.",
         "stop": "Arrêter l'enregistrement",
-        "transcribing": "Transcription...",
+        "transcribing": "Transcription",
         "recordingStatus": "Enregistrement {{time}}"
       },
       "voiceErrors": {
@@ -2028,9 +2211,9 @@
           "stopRunning": "En cours"
         }
       },
-      "encoding": "Traitement…",
+      "encoding": "Traitement",
       "remove": "Retirer la pièce jointe",
-    "normalizedSizeHint": "{{orig}} → {{current}} (automatique)",
+      "normalizedSizeHint": "{{orig}} → {{current}} (automatique)",
       "textTooLarge": "Le texte du message est trop volumineux (maximum {{max}})",
       "imageRejected": {
         "unsupported_type": "Type de fichier non pris en charge",
@@ -2073,7 +2256,7 @@
     "scrollToBottom": "Faire défiler vers le bas",
     "loadEarlier": "Charger les messages précédents",
     "history": {
-      "loading": "Chargement des messages précédents…",
+      "loading": "Chargement des messages précédents",
       "exhausted": "Aucun message plus ancien",
       "retryLabel": "Échec du chargement. Réessayer"
     },
@@ -2101,7 +2284,7 @@
     "toolSummary": "{{count}} outil",
     "toolSummaryMany": "{{count}} outils",
     "reasoning": "Raisonnement",
-    "reasoningStreaming": "En réflexion…",
+    "reasoningStreaming": "En réflexion",
     "reasoningSummary": "Réflexion",
     "agentActivityToolsOnly": "{{tools}} appels d’outils",
     "imageAttachment": "Pièce jointe image",
@@ -2110,7 +2293,7 @@
     "downloadAttachment": "Télécharger {{name}}",
     "attachmentUnavailable": "Pièce jointe indisponible",
     "dataTable": "Tableau de données",
-    "fileEditPreparing": "Préparation de la modification du fichier…",
+    "fileEditPreparing": "Préparation de la modification du fichier",
     "openLink": "Ouvrir le lien : {{label}}",
     "openAttachment": "Ouvrir {{name}}",
     "skill": "Compétence : {{name}}",
@@ -2368,7 +2551,7 @@
     "completed": "Tâche terminée",
     "failed": "Échec de la récupération de la tâche",
     "failedHelp": "La tâche enregistrée n’a pas pu être restaurée en toute sécurité. Vérifiez-la avant de continuer.",
-    "resuming": "Restauration de la tâche interrompue…",
+    "resuming": "Restauration de la tâche interrompue",
     "review": "Vérifiez la tâche avant de continuer. Les outils ne seront pas relancés automatiquement.",
     "replyPreserved": "La réponse est enregistrée. Vous pouvez continuer.",
     "safeResume": "Reprise depuis le contexte de conversation enregistré.",
@@ -2415,7 +2598,7 @@
     "copied": "Copié",
     "failed": "Impossible de copier. Réessayez.",
     "unavailable": "Impossible de résoudre ce fichier. Vous pouvez copier la référence d’origine.",
-    "loading": "Résolution du fichier…",
+    "loading": "Résolution du fichier",
     "gatewayPath": "Les chemins désignent la machine de la passerelle."
   },
   "filePreview": {
@@ -2425,7 +2608,7 @@
     "aria": "Aperçu du fichier",
     "breadcrumb": "Chemin du fichier",
     "close": "Fermer l’aperçu du fichier",
-    "loading": "Chargement de l’aperçu...",
+    "loading": "Chargement de l’aperçu",
     "failed": "Impossible de prévisualiser ce fichier.",
     "routeMissing": "L’aperçu du fichier nécessite le dernier gateway. Redémarrez nanobot gateway puis réessayez.",
     "resize": "Redimensionner l’aperçu du fichier",
@@ -2541,7 +2724,7 @@
       "description": "Choisissez un dossier sur cet hôte, puis confirmez pour appliquer.",
       "shortcuts": "Emplacements enregistrés",
       "favoriteHint": "Cliquez sur l’étoile d’un dossier pour l’ajouter ici.",
-      "loading": "Chargement des dossiers…",
+      "loading": "Chargement des dossiers",
       "truncated": "500 dossiers affichés. Continuez à saisir le chemin pour réduire la liste.",
       "hidden": "Afficher les dossiers cachés",
       "select": "Confirmer",

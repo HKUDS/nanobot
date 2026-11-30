@@ -91,7 +91,7 @@ describe("Sidebar update entry", () => {
     const mounted = render(surface(false));
     expect(fetcher).not.toHaveBeenCalled();
     mounted.rerender(surface(true));
-    expect(screen.getByRole("status")).toHaveTextContent("Checking...");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking");
     expect(fetcher).toHaveBeenCalledOnce();
     mounted.rerender(surface(false));
     mounted.rerender(surface(true));
@@ -102,13 +102,13 @@ describe("Sidebar update entry", () => {
     mounted.rerender(surface(false));
     mounted.rerender(surface(true));
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("status")).toHaveTextContent("Checking...");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking");
     await act(async () => resolve(jsonResponse({ updateAvailable: null })));
     fetcher.mockRejectedValueOnce(new Error("Connection unavailable"));
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText("Connection unavailable")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Checking...");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking");
     expect(fetcher).toHaveBeenCalledTimes(4);
     await act(async () => resolve(jsonResponse(available())));
     expect(screen.getByRole("link", { name: "Installation guide" })).toBeVisible();

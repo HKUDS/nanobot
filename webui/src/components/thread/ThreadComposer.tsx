@@ -1,4 +1,5 @@
 import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
   ToolRunIcon,
@@ -38,7 +39,6 @@ import { INLINE_REFERENCE_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/compon
 import { SlashCommandText } from "@/components/SlashCommandText";
 import {
   CornerDownRight,
-  Loader2,
   Maximize2,
   Minimize2,
   Quote,
@@ -2521,7 +2521,7 @@ function AttachmentChip({
         {isThumbnail && image.previewUrl ? <img src={image.previewUrl} alt={image.file.name} loading="eager" draggable={false}
           className="h-full w-full object-cover" /> : <AttachmentTypeFace name={image.file.name} kind={image.kind} />}
         {image.status === "encoding" ? <span className="absolute inset-0 flex items-center justify-center bg-background/60" aria-label={labelEncoding}>
-          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
+          <LoadingRing className="h-4 w-4" />
         </span> : null}
       </AttachmentCard>
       {error ? <span className="break-words text-center text-[11px] leading-4 text-destructive">{error}</span> : null}

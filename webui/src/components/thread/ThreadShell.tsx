@@ -1376,6 +1376,7 @@ function ThreadShellContent({
   ) : undefined;
   const promptNavigatorAction = historyKey ? (
     <PromptNavigator
+      hideTrigger
       shortcutEnabled={composerActive}
       messages={displayMessages}
       prompts={promptNavigation.prompts}

@@ -44,7 +44,7 @@ describe("Installation-owned release channels", () => {
     fireEvent.change(screen.getByLabelText("Draft"), { target: { value: "Keep writing" } });
     fireEvent.click(selector);
     expect(selector).toBeDisabled();
-    expect(screen.getByText("Saving…")).toBeVisible();
+    expect(screen.getByText("Saving")).toBeVisible();
     fireEvent.click(screen.getByText("Subscribe stable"));
     expect(mutation).toHaveBeenCalledOnce();
     expect(mutation).toHaveBeenCalledWith("settings.nanobot.update.channel", { channel: "preview", revision: 0 }, expect.any(Number));
@@ -52,7 +52,7 @@ describe("Installation-owned release channels", () => {
     await waitFor(() => expect(selector).toBeEnabled());
     expect(selector).toHaveAttribute("aria-checked", "true");
     expect(selector).toBeVisible();
-    expect(screen.queryByText("Saving…")).toBeNull();
+    expect(screen.queryByText("Saving")).toBeNull();
     expect(screen.queryByText("Update preference saved")).toBeNull();
     expect(screen.getByText("Could not check this update channel.")).toBeVisible();
     expect(screen.queryByText("You're up to date")).toBeNull();
@@ -102,7 +102,7 @@ describe("Installation-owned release channels", () => {
     fireEvent.click(await screen.findByRole("switch", { name: "Receive preview updates" }));
     mounted.rerender(surface(false));
     mounted.rerender(surface(true));
-    expect(screen.getByText("Saving…")).toBeVisible();
+    expect(screen.getByText("Saving")).toBeVisible();
     expect(fetcher).toHaveBeenCalledOnce();
     await act(async () => resolveSave({ channel: "preview", revision: 1 }));
     expect(await screen.findByText("Channel check unavailable")).toBeVisible();

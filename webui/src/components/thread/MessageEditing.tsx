@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Loader2, X } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
@@ -196,7 +197,7 @@ function EditActionsRow({ sourceMissing }: { sourceMissing: boolean }) {
         <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={confirm}
           aria-label={resend} aria-describedby={feedbackId} aria-busy={pending || undefined} aria-keyshortcuts="Control+Enter Meta+Enter"
           disabled={sourceMissing || !confirm}>
-          {pending ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
+          {pending ? <LoadingRing className="h-4 w-4" /> : <Check className="h-4 w-4" aria-hidden />}
         </Button>
       </HoverHint>
       <HoverHint content={actionWithShortcut(t("common.cancel"), "Esc")} align="end">

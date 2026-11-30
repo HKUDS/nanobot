@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, CircleAlert, Clock, Loader2, RotateCcw, X } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, CircleAlert, Clock, RotateCcw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,7 @@ export function ChannelQrConnectFlowView({
     <div className="mt-3 space-y-3">
       {autoStart && busy && !connect ? (
         <div role="status" className="flex min-h-[228px] flex-col items-center justify-center gap-3 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden />
+          <LoadingRing className="h-5 w-5" />
           <span className="text-caption">{labels.connecting}</span>
         </div>
       ) : null}
@@ -122,7 +123,7 @@ export function ChannelQrConnectFlowView({
                 className="h-[184px] w-[184px]"
               />
             ) : (
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden />
+              <LoadingRing className="h-5 w-5 text-muted-foreground" />
             )}
           </div>
           {renderPending?.({ connect, busy, poll: onPoll })}
@@ -137,7 +138,7 @@ export function ChannelQrConnectFlowView({
                 className="h-[184px] w-[184px]"
               />
             ) : (
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden />
+              <LoadingRing className="h-5 w-5 text-muted-foreground" />
             )}
           </div> : null}
           <div className="flex min-w-0 flex-col justify-center">
@@ -149,7 +150,7 @@ export function ChannelQrConnectFlowView({
             ) : null}
             {renderPending?.({ connect, busy, poll: onPoll }) ?? (
               <div role="status" className="mt-3 flex items-center gap-2 text-caption text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                <LoadingRing className="h-3.5 w-3.5" />
                 {!showQrCode || qrDataUrl ? labels.waiting : labels.connecting}
               </div>
             )}
@@ -199,7 +200,7 @@ export function ChannelQrConnectFlowView({
           disabled={!canStart}
         >
           {busy ? (
-            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+            <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
           ) : succeeded ? (
             <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           ) : null}

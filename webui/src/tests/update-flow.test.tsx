@@ -418,7 +418,7 @@ describe("Real update consent and recovery", () => {
     await waitFor(() => expect(api.readUpdateReview).toHaveBeenCalledWith("gateway-a", id));
     expect(screen.queryByRole("button", { name: "Update & restart" })).toBeNull();
     expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
-    expect(screen.getByText("Checking the update…")).toBeVisible();
+    expect(screen.getByText("Checking the update")).toBeVisible();
     await act(async () => resolveReview(review));
     expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
@@ -478,15 +478,15 @@ describe("Real update consent and recovery", () => {
     await waitFor(() => expect(api.readUpdateJob).toHaveBeenCalledTimes(2));
     expect(api.executeUpdate).toHaveBeenCalledOnce();
     expect(api.createUpdateReview).toHaveBeenCalledOnce();
-    expect(screen.getByRole("heading", { name: "Checking..." })).toBeVisible();
-    expect(await screen.findByRole("heading", { name: "Updating nanobot…" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Checking" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Updating nanobot" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
   });
   it("does not report completion until the actual running version matches", async () => {
     sessionStorage.setItem("nanobot.pending-update.v1", id);
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: job("succeeded", "confirmed") });
     const mounted = render(view());
-    await screen.findByText("Reconnecting…");
+    await screen.findByText("Reconnecting");
     expect(screen.queryByText("Update complete")).toBeNull();
     mounted.unmount();
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: { ...job("succeeded", "confirmed"), running_version: "0.3.6" } });
@@ -505,7 +505,7 @@ describe("Real update consent and recovery", () => {
       connectionStatus = "reconnecting";
       rejectRead(new api.ApiError(401, "Unauthorized"));
     });
-    expect(screen.getByText("Reconnecting…")).toBeVisible();
+    expect(screen.getByText("Reconnecting")).toBeVisible();
     expect(screen.queryByText(/Could not read the saved update/)).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(api.readUpdateJob).toHaveBeenCalledTimes(1);
@@ -538,12 +538,12 @@ describe("Real update consent and recovery", () => {
     connectionStatus = "reconnecting";
     render(view());
     await act(async () => { await vi.advanceTimersByTimeAsync(123_000); });
-    expect(screen.getByText("Reconnecting…")).toBeVisible();
+    expect(screen.getByText("Reconnecting")).toBeVisible();
     connectionStatus = "open";
     vi.mocked(api.readUpdateJob).mockRejectedValue(new api.ApiError(403, "Forbidden"));
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     expect(screen.getByText(/Could not read the saved update/)).toBeVisible();
-    expect(screen.queryByText("Reconnecting…")).toBeNull();
+    expect(screen.queryByText("Reconnecting")).toBeNull();
     vi.mocked(api.readUpdateJob).mockResolvedValue({ job: {
       ...job("succeeded", "confirmed"), running_version: "0.3.6",
     } });
@@ -592,7 +592,7 @@ describe("Real update consent and recovery", () => {
     fireEvent.click(retry);
     fireEvent.click(retry);
     await act(async () => { await vi.advanceTimersByTimeAsync(599); });
-    expect(screen.getByRole("heading", { name: "Checking..." })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Checking" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
     expect(api.readUpdateJob).toHaveBeenCalledTimes(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });

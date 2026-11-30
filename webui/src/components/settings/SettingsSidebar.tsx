@@ -9,8 +9,9 @@ import {
   ModelsIcon,
 } from "@/components/icons/product-icons";
 import { useContext, useRef, useState } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { HostNavigationContext, HostSwitcher } from "@/components/remote/HostSwitcher";
-import { Bell, Check, ChevronDown, ChevronLeft, LogOut, Loader2, type LucideIcon } from "lucide-react";
+import { Bell, Check, ChevronDown, ChevronLeft, LogOut, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -100,8 +101,8 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
   return (
     <aside
       className={cn(
-        "flex w-full shrink-0 select-none flex-col bg-settings-surface px-3 pb-2 lg:w-48 lg:border-r lg:border-border/40 lg:px-3 lg:pb-4",
-        hostChromeInset ? "pt-10 lg:pt-10" : "pt-4 lg:pt-4",
+        "flex w-full shrink-0 select-none flex-col bg-settings-canvas px-3 pb-2 lg:sticky lg:top-0 lg:w-48 lg:px-0 lg:pb-10",
+        hostChromeInset ? "pt-10 lg:pt-[4.75rem]" : "pt-4 lg:pt-10",
       )}
     >
       {!hideBackButton ? (
@@ -155,7 +156,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
         </SidebarSelectionHighlight>
       </nav>
 
-      <div className="mt-auto grid gap-1 pt-4">
+      <div className="mt-4 grid gap-1 border-t border-border/35 pt-4 dark:border-white/[0.06]">
         {onRestart ? (
           <>
             {restartPending ? (
@@ -174,7 +175,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
                   ? "settings-restart-pending text-orange-600 hover:text-orange-700 dark:text-orange-400 dark:hover:text-orange-300"
                   : "text-sidebar-content hover:text-foreground")}
             >
-              {isRestarting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              {isRestarting ? <LoadingRing className="h-4 w-4" />
                 : <RestartIcon className="h-4 w-4" aria-hidden />}
               <span>{restartLabel}</span>
             </Button>
@@ -222,7 +223,7 @@ function MobileSettingsNavigation({
   const restartTone = restartPending && !isRestarting
     ? "text-orange-600 hover:text-orange-700 dark:text-orange-400 dark:hover:text-orange-300"
     : "text-muted-foreground hover:text-foreground";
-  const restartIcon = isRestarting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+  const restartIcon = isRestarting ? <LoadingRing className="h-4 w-4" />
     : <RestartIcon className="h-4 w-4" aria-hidden />;
   const restartAction = onRestart ? (
     <Button type="button" variant="ghost" disabled={isRestarting}
@@ -235,7 +236,7 @@ function MobileSettingsNavigation({
   ) : null;
 
   return (
-    <aside className={cn("shrink-0 border-b border-border/35 bg-settings-canvas dark:border-white/[0.06]",
+    <aside className={cn("shrink-0 bg-settings-canvas",
       hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
       <div className="grid h-11 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center px-3">

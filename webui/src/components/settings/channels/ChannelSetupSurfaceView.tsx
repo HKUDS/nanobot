@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from "react";
-import { Check, ChevronDown, Clipboard, Loader2 } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, ChevronDown, Clipboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ToggleButton } from "@/components/ui/toggle-button";
@@ -121,7 +122,7 @@ export function ChannelSetupSurfaceView({
           >
             {autoSaving ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                <LoadingRing className="h-3 w-3" />
                 {tx("settings.actions.saving", "Saving")}
               </>
             ) : autoSaveState === "saved" ? (

@@ -43,7 +43,7 @@
       "previewWarning": "これはプレビュー版です。不具合がある場合があります。",
       "preview": "プレビュー版",
       "hint": "新機能をいち早く体験。",
-      "saving": "保存中…",
+      "saving": "保存中",
       "saved": "更新設定を保存しました",
       "ahead": "現在のバージョンは選択したチャンネルより新しいため、旧バージョンはインストールしません。",
       "waiting_stable": "プレビュー更新を停止しました。新しい安定版が公開されるまで現在のバージョンを利用できます。",
@@ -60,15 +60,15 @@
     "recoveryTitle": "ゲートウェイのコンピュータで復旧",
     "recoveryDescription": "nanobot を実行しているコンピュータの端末で実行してください。保存済みの更新を表示し、修復前に確認します。元のバックアップを保持してください。",
     "confirm": "nanobot を更新しますか？",
-    "reviewingTitle": "更新を確認中…",
-    "preparing": "更新をダウンロード中…",
-    "installing": "更新をインストール中…",
-    "working": "nanobot を更新中…",
-    "reconnecting": "再接続中…",
+    "reviewingTitle": "更新を確認中",
+    "preparing": "更新をダウンロード中",
+    "installing": "更新をインストール中",
+    "working": "nanobot を更新中",
+    "reconnecting": "再接続中",
     "done": "更新完了",
     "failed": "更新が完了しませんでした",
     "confirmDescription": "v{{version}} に更新すると {{host}} の nanobot が再起動します。実行中のタスクを終了してから続けてください。",
-    "reviewing": "環境と対象バージョンを確認中…",
+    "reviewing": "環境と対象バージョンを確認中",
     "workingDescription": "ファイルを準備・検証し、バックアップ後に選択したゲートウェイを再起動します。",
     "reconnectingDescription": "更新したゲートウェイへの再接続を待っています。更新を重複して開始しないでください。",
     "delayed": "再接続に時間がかかっています。進行状況は保存済みです。閉じて後で確認できます。",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "この接続を使用しているすべてのタブが切断されます。未保存の内容が失われる可能性があります。",
     "saved": "保存済み",
     "pair": {
-      "waitingForLocal": "このコンピューターの nanobot に接続しています…",
+      "waitingForLocal": "このコンピューターの nanobot に接続しています",
       "expiringDevice": "認証は {{date}} に期限切れになります。",
       "expiredDevice": "認証の期限が切れました。再接続する前にペアリングし直してください。",
       "introHint": "サーバーでコマンドを実行すると、このパソコンから nanobot にアクセスできます。",
@@ -149,10 +149,10 @@
       "helpTitle": "利用条件とヘルプ",
       "validityHint": "コマンドは10分間有効です。承認前にアクセス権限を確認してください。",
       "linkDescription": "サーバーでコマンドを実行し、戻るリンクを開きます。",
-      "preparing": "接続を準備しています…",
+      "preparing": "接続を準備しています",
       "linkRunHint": "クラウド端末にコマンドを貼り付け、このコンピューターを承認してください。有効期限は10分です。",
       "showCommand": "コマンドを表示",
-      "checkingLink": "接続リンクを確認しています…",
+      "checkingLink": "接続リンクを確認しています",
       "returnTitle": "2. nanobot に戻る",
       "returnHint": "承認後、このコンピューターで端末のリンクを開くと、接続情報が自動入力されます。",
       "pasteInstead": "接続コード",
@@ -209,13 +209,13 @@
       "keyHint": "このコンピューター上の SSH 秘密鍵ファイルのパスです。鍵の内容や API キーではありません。パスワードのみの SSH ログインは未対応です。",
       "locationHint": "サーバー上のパスとアカウントです。インストールや権限変更は行いません。",
       "sshSettings": "SSH ログイン設定",
-      "checking": "ログインして nanobot を検索中…",
-      "opening": "既存の nanobot を開いています…",
+      "checking": "ログインして nanobot を検索中",
+      "opening": "既存の nanobot を開いています",
       "openNanobot": "nanobot を開く",
       "chooseFile": "ファイルを選択：{{field}}",
-      "pickingFile": "システムダイアログでファイルを選択してください…"
+      "pickingFile": "システムダイアログでファイルを選択してください"
     },
-    "searchHosts": "ホストを検索…",
+    "searchHosts": "ホストを検索",
     "noMatchingHosts": "一致するホストがありません",
     "commandHint": "ユーザー名@サーバーを入力するか SSH ホストを選択してください。既存の設定でログインし、nanobot を探します。",
     "commandImported": "SSH 設定を入力しました。「接続オプション」で確認できます。",
@@ -225,7 +225,7 @@
     "connectionOptions": "Connection options",
     "editDescription": "接続設定を保存し、準備ができたら接続します。",
     "save": "Save changes",
-    "saving": "Saving…",
+    "saving": "Saving",
     "connect": "Connect",
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
@@ -234,7 +234,7 @@
     "switchHost": "Switch host",
     "manageConnections": "接続を管理",
     "ready": "Ready",
-    "preparing": "Connecting to {{name}}…",
+    "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
     "refreshHosts": "Refresh SSH hosts",
@@ -242,7 +242,7 @@
     "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
     "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
     "portPlaceholder": "From SSH config",
-    "loading": "Loading connections…",
+    "loading": "Loading connections",
     "retry": "Retry",
     "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
     "back": "Back",
@@ -268,8 +268,8 @@
     "identity_file": "秘密鍵のパス",
     "config_path": "設定のパス",
     "runtime_user": "実行アカウント",
-    "connecting": "Connecting…",
-    "opening": "Opening your server…",
+    "connecting": "Connecting",
+    "opening": "Opening your server",
     "frameTitle": "nanobot on {{name}}",
     "offline": "Server connection lost",
     "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "nanobot に接続中…",
-      "boot": "nanobot を読み込み中…",
+      "connecting": "nanobot に接続中",
+      "boot": "nanobot を読み込み中",
       "failed": "この画面を読み込めませんでした。戻るか、ページを再読み込みしてお試しください。"
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "実行時の変更を適用するには nanobot を再起動します。",
       "restartAction": "再起動",
       "restart": "nanobot を再起動",
-      "restarting": "再起動中...",
+      "restarting": "再起動中",
       "restartEngine": "エンジンを再起動",
-      "restartingEngine": "エンジンを再起動中..."
+      "restartingEngine": "エンジンを再起動中"
     },
     "restart": {
       "completed": "{{seconds}} 秒で再起動が完了しました。"
@@ -415,7 +415,7 @@
       "title": "アカウント連携",
       "description": "チャットで受け取った連携コードを入力します。",
       "code": "ペアリングコード",
-      "matched": "{{channel}} と一致しました。接続中…",
+      "matched": "{{channel}} と一致しました。接続中",
       "expiresInline": "コードの有効期限: {{expires}}。",
       "queueCount": "{{count}} 件待機中",
       "noMatch": "このコードに一致する保留中のリクエストはありません。"
@@ -472,7 +472,7 @@
       "off": "隔離なし",
       "status": "保存済みの設定",
       "check": "サンドボックスを確認",
-      "checking": "確認中…",
+      "checking": "確認中",
       "scope": "一時ファイルのみで保存済みのランチャーを確認します。完全なセキュリティ監査ではありません。コマンドに設定を適用するにはゲートウェイを再起動してください。",
       "path": "信頼するランチャーのパス",
       "launcher": "サンドボックスランチャー",
@@ -500,7 +500,7 @@
         "unchecked": "未確認",
         "unavailable": "利用不可",
         "passed": "基本確認に成功",
-        "checking": "確認中…"
+        "checking": "確認中"
       },
       "help": {
         "disabled": "コマンドを有効にするとサンドボックスを使用できます。",
@@ -510,7 +510,7 @@
         "unsaved": "設定を保存してから確認してください。",
         "unavailable": "サンドボックスを起動できません。このサンドボックス内ではコマンドを実行しません。",
         "passed": "ランチャーの起動、一時作業領域への書き込み、外部テストファイルの遮断を確認しました。",
-        "checking": "時間制限付きのサンドボックステストを実行中…"
+        "checking": "時間制限付きのサンドボックステストを実行中"
       },
       "reasons": {
         "launcher_missing": "ゲートウェイで {{launcher}} が見つかりません。インストール済みなら下に完全なパスを入力してください。未導入の場合はパッケージ管理者にご相談ください。",
@@ -534,68 +534,242 @@
         "rangeError": "1 から {{max}} までの整数で秒数を入力するか、「時間制限なし」を選んでください。"
       },
       "fields": {
-        "agents_defaults_timezone_mode": {"label": "システムの時間帯", "help": "オフにすると時間帯を指定できます。\n\nオフにすると手動でタイムゾーンを選択できます。"},
-        "agents_defaults_timezone": {"label": "タイムゾーン", "help": "UTC オフセットは今日の日付に基づきます。\n\nタイムゾーンを選択します。UTC との時差は現在の日付に基づきます。"},
-        "agents_defaults_dream_enabled": {"label": "記憶の整理", "help": "メモリーを自動整理します。オフにしても既存のメモリーは使えます。\n\n会話の有用な情報を自動で整理します。オフにしても既存の記憶は使用できます。"},
-        "gateway_heartbeat_enabled": {"label": "定期チェック", "help": "HEARTBEAT.md のタスクを定期的に確認します。"},
-        "gateway_heartbeat_interval_s": {"label": "確認間隔", "help": "ハートビートの確認間隔（秒）です。\n\nゲートウェイの起動時に定期チェックを予約します。"},
-        "agents_defaults_max_tool_iterations": {"label": "ツールの回数", "help": "返信ごとのツール実行回数の上限です。\n\n1 ターンでモデルとツールがやり取りする回数の上限です。"},
-        "agents_defaults_max_concurrent_subagents": {"label": "同時サブエージェント", "help": "同時に実行するサブエージェントの上限です。\n\n同時に実行するサブエージェントの最大数です。"},
-        "agents_defaults_max_tool_result_chars": {"label": "結果の長さ", "help": "モデルに渡すツール結果ごとの文字数上限です。\n\nモデルのコンテキストに含めるツール出力を制限します。"},
-        "agents_defaults_provider_retry_mode": {"label": "再試行を継続", "help": "回復可能なエラーで再試行します。オフでは標準の再試行を使います。\n\nモデルへのリクエストが一時的なエラーで失敗した場合、成功するまで再試行します。オフにすると再試行回数を制限します。"},
-        "agents_defaults_tool_hint_max_length": {"label": "概要の長さ", "help": "ツールの実行概要に表示する文字数上限です。\n\nツールの動作を簡潔に表示する説明文の最大文字数です。"},
-        "tools_max_session_messages_per_minute": {"label": "メッセージ頻度", "help": "同じセッションにツールが送る毎分のメッセージ上限です。\n\nツールが会話にメッセージを送信する頻度を制限します。"},
-        "tools_exec_enable": {"label": "シェルツール", "help": "エージェントによる Shell コマンドの実行を許可します。\n\nエージェントによるシェルコマンドの実行を許可します。"},
-        "tools_file_enable": {"label": "ファイルツール", "help": "組み込みのファイル読み取り・編集ツールを許可します。"},
-        "tools_web_enable": {"label": "ウェブアクセス", "help": "ウェブ検索とページの読み取りを許可します。\n\nウェブ検索とページ取得を許可します。"},
-        "tools_cli_apps_enable": {"label": "CLI アプリ", "help": "CLI アプリのインストール・管理・実行を許可します。\n\nエージェントによる CLI アプリの管理と実行を許可します。"},
-        "tools_my_enable": {"label": "設定を確認", "help": "エージェントによる自身の設定の確認を許可します。\n\nエージェントが自身の設定を確認できるようにします。"},
-        "tools_my_allow_set": {"label": "設定を変更", "help": "エージェントによる自身の設定の変更を許可します。\n\n自己管理ツールによる設定の更新を許可します。"},
-        "tools_exec_timeout": {"label": "コマンドの実行時間", "help": "シェルコマンドの既定の実行時間上限です。\n\n出力や待機によって上限は延長されません。「時間制限なし」を選ぶと実行時間の上限がなくなります。"},
-        "tools_exec_path_prepend": {"label": "PATH の優先検索", "help": "これらのディレクトリを先に検索します。\n\nPATH の先頭に追加するディレクトリです。Windows ではセミコロン、macOS と Linux ではコロンで区切ります。"},
-        "tools_exec_path_append": {"label": "PATH の末尾追加", "help": "これらのディレクトリを最後に検索します。\n\nPATH の末尾に追加するディレクトリです。Windows ではセミコロン、macOS と Linux ではコロンで区切ります。"},
-        "tools_exec_sandbox": {"label": "コマンドサンドボックス", "help": "コマンドのプロセスを隔離します。システムの対応が必要です。\n\nLinux では bwrap、macOS では Seatbelt を使用します。ワークスペースの検査だけではプロセスは隔離されません。"},
-        "tools_exec_sandbox_ro_binds": {"label": "読み取り専用パス", "help": "追加の読み取り専用パスを1行に1つ指定します。\n\n読み取り専用で追加マウントするパス。1 行に 1 つ指定します。"},
-        "tools_exec_sandbox_rw_binds": {"label": "書き込み可能パス", "help": "追加の書き込み可能パスを1行に1つ指定します。\n\n書き込み可能で追加マウントするパス。1 行に 1 つ指定します。"},
-        "tools_exec_allowed_env_keys": {"label": "環境変数", "help": "コマンドに追加で渡す変数名を1行に1つ指定します。\n\nコマンドに渡す環境変数を追加します。1 行に 1 つ指定してください。動作に必要な基本の環境変数は引き続き渡されます。"},
-        "tools_exec_allow_patterns": {"label": "許可コマンド", "help": "許可ルールに完全一致するコマンドのみ実行します。\n\n1 行に 1 つ正規表現を指定します。設定すると、コマンドの各部分がいずれかのルールに完全一致する場合のみ実行できます。許可されたコマンドには組み込み・追加の禁止ルールを適用しませんが、ネットワークとワークスペースの制限は適用されます。"},
-        "tools_exec_deny_patterns": {"label": "禁止コマンド", "help": "これらのルールに一致するコマンドを禁止します。\n\n追加の禁止ルールを正規表現で 1 行に 1 つ指定します。明示的な許可ルールは、組み込み・追加の禁止ルールより優先されます。"},
-        "network_proxy": {"label": "共有プロキシ", "help": "プロキシを有効にした機能で共有するアドレスです。127.0.0.1 は nanobot を実行する端末を指します。"},
-        "tools_web_use_proxy": {"label": "プロキシを使う", "help": "ウェブ検索とページの読み取りに共有プロキシを使います。"},
-        "tools_web_user_agent": {"label": "User-Agent ヘッダー", "help": "ウェブ要求の User-Agent です。空欄では既定値を使います。\n\nカスタムの User-Agent ヘッダー。空欄の場合は既定値を使用します。"},
-        "tools_restrict_to_workspace": {"label": "ワークスペース制限", "help": "ワークスペースの全体制限です。WebUI のチャット権限は別に設定します。\n\nツール全体のアクセス方針です。WebUI の会話ごとの権限は別途設定します。"},
-        "tools_ssrf_whitelist": {"label": "許可 IP", "help": "許可する IP または CIDR を1行に1つ指定します。\n\n送信リクエストの保護から除外する IP/CIDR 範囲。1 行に 1 つ指定します。"},
-        "tools_webui_allow_remote_package_install": {"label": "リモートインストール", "help": "パッケージとスキルのリモートインストールを許可します。ゲートウェイ端末で設定します。\n\nリモートの WebUI から追加パッケージやスキルをインストールできるようにします。この設定はゲートウェイを実行しているマシン上で変更する必要があります。"},
-        "tools_cli_apps_install_timeout": {"label": "インストール制限時間", "help": "CLI アプリのインストールに待つ秒数の上限です。\n\nCLI アプリのインストール時間の上限です。"},
-        "tools_cli_apps_run_timeout": {"label": "実行の制限時間", "help": "CLI コマンドの実行秒数の上限です。\n\nCLI アプリのコマンド実行時間の上限です。"},
-        "tools_cli_apps_catalog_ttl_seconds": {"label": "キャッシュ期間", "help": "CLI アプリ一覧をキャッシュする秒数です。\n\nCLI アプリのカタログをキャッシュする期間です。"},
-        "gateway_host": {"label": "ゲートウェイアドレス", "help": "ゲートウェイのアドレスです。WebUI の待ち受けは別に設定します。\n\nゲートウェイの待ち受けアドレスです。WebSocket と WebUI のアドレスは「チャンネル → WebSocket」で設定します。"},
-        "gateway_port": {"label": "ゲートウェイのポート", "help": "ゲートウェイのポートです。起動引数が優先されます。\n\n保存するポート番号。コマンドライン引数が優先されます。"},
-        "gateway_restart_mode": {"label": "再起動モード", "help": "再起動方法を選びます。「自動」は環境に合わせます。\n\nプロセスの再起動方法。自動モードではホスト環境に応じて選択します。"},
-        "tools_image_generation_save_dir": {"label": "保存先", "help": "メディア内の相対パスです。既存の画像は移動しません。\n\nnanobot のメディアディレクトリ内の相対パス。既存の画像は移動しません。"}
+        "agents_defaults_timezone_mode": {
+          "label": "システムの時間帯",
+          "help": "オフにすると時間帯を指定できます。\n\nオフにすると手動でタイムゾーンを選択できます。"
+        },
+        "agents_defaults_timezone": {
+          "label": "タイムゾーン",
+          "help": "UTC オフセットは今日の日付に基づきます。\n\nタイムゾーンを選択します。UTC との時差は現在の日付に基づきます。"
+        },
+        "agents_defaults_dream_enabled": {
+          "label": "記憶の整理",
+          "help": "メモリーを自動整理します。オフにしても既存のメモリーは使えます。\n\n会話の有用な情報を自動で整理します。オフにしても既存の記憶は使用できます。"
+        },
+        "gateway_heartbeat_enabled": {
+          "label": "定期チェック",
+          "help": "HEARTBEAT.md のタスクを定期的に確認します。"
+        },
+        "gateway_heartbeat_interval_s": {
+          "label": "確認間隔",
+          "help": "ハートビートの確認間隔（秒）です。\n\nゲートウェイの起動時に定期チェックを予約します。"
+        },
+        "agents_defaults_max_tool_iterations": {
+          "label": "ツールの回数",
+          "help": "返信ごとのツール実行回数の上限です。\n\n1 ターンでモデルとツールがやり取りする回数の上限です。"
+        },
+        "agents_defaults_max_concurrent_subagents": {
+          "label": "同時サブエージェント",
+          "help": "同時に実行するサブエージェントの上限です。\n\n同時に実行するサブエージェントの最大数です。"
+        },
+        "agents_defaults_max_tool_result_chars": {
+          "label": "結果の長さ",
+          "help": "モデルに渡すツール結果ごとの文字数上限です。\n\nモデルのコンテキストに含めるツール出力を制限します。"
+        },
+        "agents_defaults_provider_retry_mode": {
+          "label": "再試行を継続",
+          "help": "回復可能なエラーで再試行します。オフでは標準の再試行を使います。\n\nモデルへのリクエストが一時的なエラーで失敗した場合、成功するまで再試行します。オフにすると再試行回数を制限します。"
+        },
+        "agents_defaults_tool_hint_max_length": {
+          "label": "概要の長さ",
+          "help": "ツールの実行概要に表示する文字数上限です。\n\nツールの動作を簡潔に表示する説明文の最大文字数です。"
+        },
+        "tools_max_session_messages_per_minute": {
+          "label": "メッセージ頻度",
+          "help": "同じセッションにツールが送る毎分のメッセージ上限です。\n\nツールが会話にメッセージを送信する頻度を制限します。"
+        },
+        "tools_exec_enable": {
+          "label": "シェルツール",
+          "help": "エージェントによる Shell コマンドの実行を許可します。\n\nエージェントによるシェルコマンドの実行を許可します。"
+        },
+        "tools_file_enable": {
+          "label": "ファイルツール",
+          "help": "組み込みのファイル読み取り・編集ツールを許可します。"
+        },
+        "tools_web_enable": {
+          "label": "ウェブアクセス",
+          "help": "ウェブ検索とページの読み取りを許可します。\n\nウェブ検索とページ取得を許可します。"
+        },
+        "tools_cli_apps_enable": {
+          "label": "CLI アプリ",
+          "help": "CLI アプリのインストール・管理・実行を許可します。\n\nエージェントによる CLI アプリの管理と実行を許可します。"
+        },
+        "tools_my_enable": {
+          "label": "設定を確認",
+          "help": "エージェントによる自身の設定の確認を許可します。\n\nエージェントが自身の設定を確認できるようにします。"
+        },
+        "tools_my_allow_set": {
+          "label": "設定を変更",
+          "help": "エージェントによる自身の設定の変更を許可します。\n\n自己管理ツールによる設定の更新を許可します。"
+        },
+        "tools_exec_timeout": {
+          "label": "コマンドの実行時間",
+          "help": "シェルコマンドの既定の実行時間上限です。\n\n出力や待機によって上限は延長されません。「時間制限なし」を選ぶと実行時間の上限がなくなります。"
+        },
+        "tools_exec_path_prepend": {
+          "label": "PATH の優先検索",
+          "help": "これらのディレクトリを先に検索します。\n\nPATH の先頭に追加するディレクトリです。Windows ではセミコロン、macOS と Linux ではコロンで区切ります。"
+        },
+        "tools_exec_path_append": {
+          "label": "PATH の末尾追加",
+          "help": "これらのディレクトリを最後に検索します。\n\nPATH の末尾に追加するディレクトリです。Windows ではセミコロン、macOS と Linux ではコロンで区切ります。"
+        },
+        "tools_exec_sandbox": {
+          "label": "コマンドサンドボックス",
+          "help": "コマンドのプロセスを隔離します。システムの対応が必要です。\n\nLinux では bwrap、macOS では Seatbelt を使用します。ワークスペースの検査だけではプロセスは隔離されません。"
+        },
+        "tools_exec_sandbox_ro_binds": {
+          "label": "読み取り専用パス",
+          "help": "追加の読み取り専用パスを1行に1つ指定します。\n\n読み取り専用で追加マウントするパス。1 行に 1 つ指定します。"
+        },
+        "tools_exec_sandbox_rw_binds": {
+          "label": "書き込み可能パス",
+          "help": "追加の書き込み可能パスを1行に1つ指定します。\n\n書き込み可能で追加マウントするパス。1 行に 1 つ指定します。"
+        },
+        "tools_exec_allowed_env_keys": {
+          "label": "環境変数",
+          "help": "コマンドに追加で渡す変数名を1行に1つ指定します。\n\nコマンドに渡す環境変数を追加します。1 行に 1 つ指定してください。動作に必要な基本の環境変数は引き続き渡されます。"
+        },
+        "tools_exec_allow_patterns": {
+          "label": "許可コマンド",
+          "help": "許可ルールに完全一致するコマンドのみ実行します。\n\n1 行に 1 つ正規表現を指定します。設定すると、コマンドの各部分がいずれかのルールに完全一致する場合のみ実行できます。許可されたコマンドには組み込み・追加の禁止ルールを適用しませんが、ネットワークとワークスペースの制限は適用されます。"
+        },
+        "tools_exec_deny_patterns": {
+          "label": "禁止コマンド",
+          "help": "これらのルールに一致するコマンドを禁止します。\n\n追加の禁止ルールを正規表現で 1 行に 1 つ指定します。明示的な許可ルールは、組み込み・追加の禁止ルールより優先されます。"
+        },
+        "network_proxy": {
+          "label": "共有プロキシ",
+          "help": "プロキシを有効にした機能で共有するアドレスです。127.0.0.1 は nanobot を実行する端末を指します。"
+        },
+        "tools_web_use_proxy": {
+          "label": "プロキシを使う",
+          "help": "ウェブ検索とページの読み取りに共有プロキシを使います。"
+        },
+        "tools_web_user_agent": {
+          "label": "User-Agent ヘッダー",
+          "help": "ウェブ要求の User-Agent です。空欄では既定値を使います。\n\nカスタムの User-Agent ヘッダー。空欄の場合は既定値を使用します。"
+        },
+        "tools_restrict_to_workspace": {
+          "label": "ワークスペース制限",
+          "help": "ワークスペースの全体制限です。WebUI のチャット権限は別に設定します。\n\nツール全体のアクセス方針です。WebUI の会話ごとの権限は別途設定します。"
+        },
+        "tools_ssrf_whitelist": {
+          "label": "許可 IP",
+          "help": "許可する IP または CIDR を1行に1つ指定します。\n\n送信リクエストの保護から除外する IP/CIDR 範囲。1 行に 1 つ指定します。"
+        },
+        "tools_webui_allow_remote_package_install": {
+          "label": "リモートインストール",
+          "help": "パッケージとスキルのリモートインストールを許可します。ゲートウェイ端末で設定します。\n\nリモートの WebUI から追加パッケージやスキルをインストールできるようにします。この設定はゲートウェイを実行しているマシン上で変更する必要があります。"
+        },
+        "tools_cli_apps_install_timeout": {
+          "label": "インストール制限時間",
+          "help": "CLI アプリのインストールに待つ秒数の上限です。\n\nCLI アプリのインストール時間の上限です。"
+        },
+        "tools_cli_apps_run_timeout": {
+          "label": "実行の制限時間",
+          "help": "CLI コマンドの実行秒数の上限です。\n\nCLI アプリのコマンド実行時間の上限です。"
+        },
+        "tools_cli_apps_catalog_ttl_seconds": {
+          "label": "キャッシュ期間",
+          "help": "CLI アプリ一覧をキャッシュする秒数です。\n\nCLI アプリのカタログをキャッシュする期間です。"
+        },
+        "gateway_host": {
+          "label": "ゲートウェイアドレス",
+          "help": "ゲートウェイのアドレスです。WebUI の待ち受けは別に設定します。\n\nゲートウェイの待ち受けアドレスです。WebSocket と WebUI のアドレスは「チャンネル → WebSocket」で設定します。"
+        },
+        "gateway_port": {
+          "label": "ゲートウェイのポート",
+          "help": "ゲートウェイのポートです。起動引数が優先されます。\n\n保存するポート番号。コマンドライン引数が優先されます。"
+        },
+        "gateway_restart_mode": {
+          "label": "再起動モード",
+          "help": "再起動方法を選びます。「自動」は環境に合わせます。\n\nプロセスの再起動方法。自動モードではホスト環境に応じて選択します。"
+        },
+        "tools_image_generation_save_dir": {
+          "label": "保存先",
+          "help": "メディア内の相対パスです。既存の画像は移動しません。\n\nnanobot のメディアディレクトリ内の相対パス。既存の画像は移動しません。"
+        }
       },
       "groups": {
-        "chat": {"title": "WebUI 権限", "help": "本機のサービスへのアクセスとチャットの既定権限を設定します。\n\nローカルサービスへのアクセスとチャットの既定の権限。"},
-        "identity": {"title": "タイムゾーン", "help": "予約タスクの時間帯を選びます。"},
-        "memory": {"title": "記憶", "help": "メモリーの自動整理をオン・オフします。"},
-        "heartbeat": {"title": "定期チェックのスケジュール", "help": "タスクの定期確認を設定します。"},
-        "execution": {"title": "実行の制限", "help": "ツールの上限と要求の再試行を設定します。"},
-        "sessions": {"title": "会話", "help": "複数プラットフォーム間のチャット共有を設定します。"},
-        "tools": {"title": "組み込みツール", "help": "エージェントが使えるツールを選びます。"},
-        "shell": {"title": "シェルとサンドボックス", "help": "コマンドの制限時間、環境、アクセスルールを設定します。"},
-        "proxy": {"title": "共有プロキシ", "help": "プロキシを使う機能の共有アドレスを設定します。"},
-        "network": {"title": "ウェブ接続", "help": "ウェブリクエストのプロキシ使用と User-Agent を設定します。"},
-        "safety": {"title": "全体の権限", "help": "ワークスペース制限、ネットワーク例外、リモートインストールを設定します。\n\nワークスペース制限、プライベートネットワーク、リモートインストール。"},
-        "cli": {"title": "CLI 制限", "help": "インストール・実行の制限時間と一覧のキャッシュ期間を設定します。\n\nインストール、実行、カタログキャッシュの時間制限。"},
-        "gateway": {"title": "ゲートウェイ", "help": "配置と再起動の方法を設定します。"},
-        "storage": {"title": "画像の保存", "help": "生成した画像の保存先を選びます。"},
-        "maintenance": {"title": "メモリー整理", "help": ""},
-        "web": {"title": "ウェブアクセス", "help": ""},
-        "applications": {"title": "CLI アプリ", "help": ""}
+        "chat": {
+          "title": "WebUI 権限",
+          "help": "本機のサービスへのアクセスとチャットの既定権限を設定します。\n\nローカルサービスへのアクセスとチャットの既定の権限。"
+        },
+        "identity": {
+          "title": "タイムゾーン",
+          "help": "予約タスクの時間帯を選びます。"
+        },
+        "memory": {
+          "title": "記憶",
+          "help": "メモリーの自動整理をオン・オフします。"
+        },
+        "heartbeat": {
+          "title": "定期チェックのスケジュール",
+          "help": "タスクの定期確認を設定します。"
+        },
+        "execution": {
+          "title": "実行の制限",
+          "help": "ツールの上限と要求の再試行を設定します。"
+        },
+        "sessions": {
+          "title": "会話",
+          "help": "複数プラットフォーム間のチャット共有を設定します。"
+        },
+        "tools": {
+          "title": "組み込みツール",
+          "help": "エージェントが使えるツールを選びます。"
+        },
+        "shell": {
+          "title": "シェルとサンドボックス",
+          "help": "コマンドの制限時間、環境、アクセスルールを設定します。"
+        },
+        "proxy": {
+          "title": "共有プロキシ",
+          "help": "プロキシを使う機能の共有アドレスを設定します。"
+        },
+        "network": {
+          "title": "ウェブ接続",
+          "help": "ウェブリクエストのプロキシ使用と User-Agent を設定します。"
+        },
+        "safety": {
+          "title": "全体の権限",
+          "help": "ワークスペース制限、ネットワーク例外、リモートインストールを設定します。\n\nワークスペース制限、プライベートネットワーク、リモートインストール。"
+        },
+        "cli": {
+          "title": "CLI 制限",
+          "help": "インストール・実行の制限時間と一覧のキャッシュ期間を設定します。\n\nインストール、実行、カタログキャッシュの時間制限。"
+        },
+        "gateway": {
+          "title": "ゲートウェイ",
+          "help": "配置と再起動の方法を設定します。"
+        },
+        "storage": {
+          "title": "画像の保存",
+          "help": "生成した画像の保存先を選びます。"
+        },
+        "maintenance": {
+          "title": "メモリー整理",
+          "help": ""
+        },
+        "web": {
+          "title": "ウェブアクセス",
+          "help": ""
+        },
+        "applications": {
+          "title": "CLI アプリ",
+          "help": ""
+        }
       },
-      "save": "変更を保存", "saving": "保存中…", "discard": "変更を破棄", "saved": "保存しました。",
-      "restart": "nanobot を再起動", "restartHelp": "再起動すると反映されます。コマンドライン引数や環境変数の設定が優先される場合があります。",
-      "search": "詳細設定を検索", "noResults": "一致する設定はありません。", "pending": "未保存の変更",
+      "save": "変更を保存",
+      "saving": "保存中",
+      "discard": "変更を破棄",
+      "saved": "保存しました。",
+      "restart": "nanobot を再起動",
+      "restartHelp": "再起動すると反映されます。コマンドライン引数や環境変数の設定が優先される場合があります。",
+      "search": "詳細設定を検索",
+      "noResults": "一致する設定はありません。",
+      "pending": "未保存の変更",
       "idleCompaction": {
         "label": "未使用時の自動圧縮",
         "help": "未使用時間が上限に達するとコンテキストを自動圧縮し、次回以降のトークン使用量を減らします。",
@@ -603,9 +777,15 @@
         "minutes": "分",
         "numberError": "分数を0以上の整数で入力してください。"
       },
-      "numberError": "許可された範囲内の有効な数値を入力してください。", "activeModel": "現在のモデルを使用", "none": "なし",
-      "auto": "自動", "manual": "手動", "standard": "標準", "persistent": "継続",
-      "unavailable": "これらの設定を編集するにはゲートウェイを更新してください。", "advancedOptions": "詳細オプション"
+      "numberError": "許可された範囲内の有効な数値を入力してください。",
+      "activeModel": "現在のモデルを使用",
+      "none": "なし",
+      "auto": "自動",
+      "manual": "手動",
+      "standard": "標準",
+      "persistent": "継続",
+      "unavailable": "これらの設定を編集するにはゲートウェイを更新してください。",
+      "advancedOptions": "詳細オプション"
     },
     "backToChat": "チャットに戻る",
     "sidebar": {
@@ -670,11 +850,11 @@
       "statusRevoked": "許可が取り消されました",
       "statusUnavailable": "利用不可",
       "statusWorker": "準備未完了",
-      "statusBusy": "確認中…",
+      "statusBusy": "確認中",
       "statusError": "送信失敗",
       "test": "通知をテスト",
       "testBody": "これはテスト通知です。",
-      "waiting": "ブラウザーの応答を待っています…",
+      "waiting": "ブラウザーの応答を待っています",
       "insecure": "通知を使うには、HTTPS または localhost で nanobot を開いてください。",
       "unsupported": "このブラウザーは通知に非対応です。別のブラウザーをお試しください。iPhone や iPad ではホーム画面から nanobot を開いてください。",
       "denied": "通知がブロックされています。このブラウザーのサイト設定で通知を許可してから、ここでオンにしてください。",
@@ -847,7 +1027,7 @@
       "needsSetup": "設定が必要"
     },
     "status": {
-      "loading": "設定を読み込んでいます...",
+      "loading": "設定を読み込んでいます",
       "loadError": "設定を読み込めませんでした",
       "unsaved": "未保存の変更があります。",
       "upToDate": "最新です。",
@@ -869,14 +1049,14 @@
       "saveOrder": "順序を保存",
       "savePreset": "保存",
       "delete": "削除",
-      "deleting": "削除中...",
+      "deleting": "削除中",
       "edit": "編集",
       "cancel": "キャンセル",
       "dismiss": "閉じる",
       "open": "開く",
       "export": "書き出す",
-      "opening": "開いています...",
-      "exporting": "書き出しています..."
+      "opening": "開いています",
+      "exporting": "書き出しています"
     },
     "byok": {
       "description": "モデルのプリセット用にプロバイダーの認証情報を追加します。",
@@ -965,7 +1145,7 @@
     },
     "providers": {
       "manageProviders": "プロバイダーを管理",
-      "configureProvider": "{{provider}} を設定…",
+      "configureProvider": "{{provider}} を設定",
       "sharedProviderHelp": "変更はこのプロバイダーを使用するすべてのプリセットに適用されます。",
       "parameterCount": "{{count}} 項目",
       "useProviderSettings": "プロバイダー設定を使用",
@@ -1025,7 +1205,7 @@
       "providerInstallOnSave": "このプロバイダーを保存すると、必要なパッケージが自動的にインストールされます。",
       "searchSupport": "検索サービスの依存パッケージ",
       "searchInstallOnSave": "保存時に Olostep に必要なパッケージを自動的にインストールします。",
-      "installing": "必要なパッケージをインストール中…"
+      "installing": "必要なパッケージをインストール中"
     },
     "models": {
       "requestOverridesHint": "空欄はプロバイダー設定を使用します。プロバイダーを変更すると、ここに入力した値は消去されます。",
@@ -1065,7 +1245,7 @@
       "reasoningEffort": "推論の強度",
       "convertTitle": "設定を変換",
       "convertHelp": "主モデルと予備モデルをプリセットに変換します。",
-      "converting": "変換中...",
+      "converting": "変換中",
       "convertAction": "プリセットに変換",
       "dragToReorder": "ドラッグして並べ替え",
       "removeFromOrder": "プリセットを無効化",
@@ -1077,7 +1257,7 @@
       "deletePresetHelp": "プリセット「{{name}}」を削除し、呼び出し順序からも除外します。プロバイダーの認証情報は保持されます。",
       "searchModels": "モデルを選択",
       "useCustomModel": "使用",
-      "loadingModels": "モデルを読み込んでいます...",
+      "loadingModels": "モデルを読み込んでいます",
       "searchCatalog": "プロバイダーのカタログからモデルを選択します。",
       "availableCount": "利用可能なモデル：{{count}}",
       "noModelResults": "一致するモデルはありません。",
@@ -1114,7 +1294,7 @@
       "sourceCode": "ソースコード",
       "reportIssue": "問題を報告",
       "version": "バージョンと更新",
-      "checking": "確認中...",
+      "checking": "確認中",
       "checkForUpdates": "アップデートを確認",
       "upToDate": "最新の状態です",
       "updateAvailable": "アップデートがあります v{{version}}"
@@ -1154,7 +1334,7 @@
       "toolsFound_one": "ツール {{count}} 件",
       "toolsFound_other": "ツール {{count}} 件",
       "toolsFound": "{{count}} 個のツール",
-      "loading": "MCP プリセットを読み込み中...",
+      "loading": "MCP プリセットを読み込み中",
       "empty": "この条件に一致する MCP プリセットはありません。",
       "openDocs": "ドキュメントを開く",
       "test": "テスト",
@@ -1175,15 +1355,15 @@
       "statusConfigured": "設定済み",
       "statusMissingCredentials": "キーが必要",
       "connectingAccount": "{{name}} に接続しています",
-      "connectingLabel": "接続中…",
+      "connectingLabel": "接続中",
       "continueSignIn": "サインインを続ける",
-      "preparingSignIn": "安全なサインインを準備しています…",
+      "preparingSignIn": "安全なサインインを準備しています",
       "openSignInToContinue": "サインインページを開いて続行してください。",
       "finishSignInInBrowser": "ブラウザウィンドウでサインインを完了してください。",
       "manualCallbackRequired": "サインインを完了し、コールバック URL を nanobot に貼り付けてください。",
       "manualCallbackHelp": "アクセスを承認すると localhost ページは開きません。アドレスバーから完全な URL をコピーして、ここに貼り付けてください。",
-      "finishingConnection": "接続を完了しています…",
-      "activatingTools": "ツールを有効にしています…",
+      "finishingConnection": "接続を完了しています",
+      "activatingTools": "ツールを有効にしています",
       "connected": "接続しました。",
       "connectionFailed": "接続に失敗しました。",
       "connectionCancelled": "接続をキャンセルしました。",
@@ -1205,7 +1385,7 @@
       "endpointLabel": "エンドポイント",
       "toolPreview": "ツール",
       "noToolsAvailable": "利用可能なツールはありません",
-      "loadingTools": "ツールを読み込み中…",
+      "loadingTools": "ツールを読み込み中",
       "searchTools": "ツールを検索",
       "searchToolsPlaceholder": "ツールを検索",
       "selectedCount": "{{count}} 件有効",
@@ -1239,8 +1419,11 @@
       }
     },
     "observability": {
-      "title": "実行の追跡", "configured": "nanobot がトレース認証情報を利用できます。",
-      "environment": "LANGFUSE_SECRET_KEY と LANGFUSE_PUBLIC_KEY を設定して nanobot を再起動してください。", "allow": "Langfuse による追跡を許可", "install": "追跡用パッケージをインストール"
+      "title": "実行の追跡",
+      "configured": "nanobot がトレース認証情報を利用できます。",
+      "environment": "LANGFUSE_SECRET_KEY と LANGFUSE_PUBLIC_KEY を設定して nanobot を再起動してください。",
+      "allow": "Langfuse による追跡を許可",
+      "install": "追跡用パッケージをインストール"
     },
     "legal": {
       "thirdPartyBrands": "製品名、ロゴ、ブランドはそれぞれの所有者に帰属します。使用は識別のみを目的とし、承認を意味するものではありません。"
@@ -1262,7 +1445,7 @@
       "searchPlaceholder": "アプリを検索",
       "featured": "ツール",
       "mcpTools": "MCP ツール",
-      "loading": "アプリを読み込み中...",
+      "loading": "アプリを読み込み中",
       "empty": "検索条件に一致するツールはありません",
       "emptyApps": "利用できるツールはありません",
       "emptyIntegrations": "利用できる MCP ツールはありません",
@@ -1284,7 +1467,7 @@
       "backToChannels": "すべてのチャンネル",
       "catalog": "チャンネル",
       "help": "ヘルプ",
-      "loading": "チャンネルを読み込み中...",
+      "loading": "チャンネルを読み込み中",
       "empty": "一致するチャンネルはありません。",
       "restartRequired": "更新したチャンネルサポートを反映するには nanobot を再起動してください。",
       "restartBeforeInstall": "別のチャンネルをインストールするには、nanobot を再起動してください。",
@@ -1303,7 +1486,7 @@
       "connectionChecks": "接続チェック",
       "open": "開く",
       "checkedAndEnabled": "確認して有効化しました。",
-      "checking": "確認中...",
+      "checking": "確認中",
       "checkOnly": "確認のみ",
       "commandCopied": "コマンドをコピーしました。",
       "commandCopyFailed": "コマンドをコピーできませんでした。",
@@ -1417,12 +1600,12 @@
         "failed": "変更を確認できませんでした。下書きは保存されています。",
         "retry": "チャットを再読込",
         "confirm": "変更を確定",
-        "saving": "変更中…",
+        "saving": "変更中",
         "available": "先に対象のチャットで nanobot にメッセージを送ってください。同じ作業場所と権限で接続中のチャットのみ表示されます。"
       },
       "taskInfo": "タスク情報",
       "runDetails": {
-        "loading": "応答を読み込み中…",
+        "loading": "応答を読み込み中",
         "loadError": "応答を読み込めませんでした。",
         "retry": "再試行",
         "emptyOutput": "応答は生成されませんでした。",
@@ -1477,7 +1660,7 @@
         "name": "名前"
       },
       "queue": "キュー",
-      "loading": "自動タスクを読み込み中...",
+      "loading": "自動タスクを読み込み中",
       "noMatches": "この表示に一致する自動タスクはありません。",
       "empty": "自動タスクはまだありません。",
       "emptyHint": "nanobot に定期的にしたいことを伝えます。",
@@ -1585,11 +1768,11 @@
     "oauth": {
       "deviceCode": "デバイスコード",
       "deviceCodeHelp": "このコードをコピーして GitHub で入力し、認証してください。完了すると、この画面は自動的に更新されます。",
-      "waitingForDeviceApproval": "GitHub の認証を待っています…",
+      "waitingForDeviceApproval": "GitHub の認証を待っています",
       "openGitHub": "GitHub を開く",
       "authentication": "OAuth ログイン",
       "signIn": "サインイン",
-      "signingIn": "サインイン中...",
+      "signingIn": "サインイン中",
       "signInAgain": "再度サインイン",
       "signOut": "サインアウト",
       "signedInAs": "{{account}} としてサインイン済み",
@@ -1609,7 +1792,7 @@
       "callbackUrlPlaceholder": "完全なコールバック URL をここに貼り付け",
       "openChatGPT": "ChatGPT を開く",
       "pasteCallbackToContinue": "続行するにはコールバック URL を貼り付けてください。",
-      "waitingForCallback": "サインインの完了を待機中…",
+      "waitingForCallback": "サインインの完了を待機中",
       "finishSignIn": "サインインを完了"
     },
     "skills": {
@@ -1625,7 +1808,7 @@
       "filterEnabled": "有効",
       "filterDisabled": "無効",
       "noMatching": "一致するスキルがありません。",
-      "loading": "スキルを読み込み中…",
+      "loading": "スキルを読み込み中",
       "catalogLoadFailed": "スキルを読み込めませんでした。",
       "retry": "再試行",
       "statusDisabled": "無効",
@@ -1686,7 +1869,7 @@
       "statusUnavailable": "利用不可",
       "unavailableReason": "不足: {{reason}}",
       "openDetails": "{{name}} の詳細を開く",
-      "loadingDetail": "スキル詳細を読み込み中...",
+      "loadingDetail": "スキル詳細を読み込み中",
       "loadFailed": "スキル詳細を読み込めませんでした。",
       "descriptionTitle": "詳しい説明",
       "source": "ソース",
@@ -1711,7 +1894,7 @@
   "chat": {
     "fallbackTitle": "トピック {{id}}",
     "forkTitle": "分岐：{{title}}",
-    "loading": "読み込み中…",
+    "loading": "読み込み中",
     "noSessions": "まだセッションがありません。",
     "showMore": "さらに {{count}} 件表示",
     "collapsed": "{{count}} 件のトピックを折りたたみ中",
@@ -1761,9 +1944,9 @@
   },
   "connection": {
     "idle": "待機中",
-    "connecting": "接続中…",
+    "connecting": "接続中",
     "open": "接続済み",
-    "reconnecting": "再接続中…",
+    "reconnecting": "再接続中",
     "closed": "切断済み",
     "error": "接続エラー"
   },
@@ -1822,7 +2005,7 @@
       "failed": "コンテキストの圧縮に失敗しました",
       "succeeded": "コンテキストを圧縮しました"
     },
-    "loadingConversation": "会話を読み込み中…",
+    "loadingConversation": "会話を読み込み中",
     "empty": {
       "quickActions": {
         "plan": {
@@ -1887,7 +2070,7 @@
     "sessionInfo": {
       "automations": "自動タスク",
       "count": "{{count}}",
-      "loading": "自動タスクを読み込み中...",
+      "loading": "自動タスクを読み込み中",
       "loadFailed": "自動タスクを読み込めませんでした。",
       "empty": "このセッションにはまだ自動タスクがありません。",
       "openCalendar": "カレンダーですべて表示",
@@ -1910,8 +2093,8 @@
     },
     "composer": {
       "placeholder": "/ でコマンド、@ で会話やアプリ、$ でスキルを選択",
-      "placeholderCompact": "メッセージを入力…",
-      "placeholderOpening": "新しいトピックを開いています…",
+      "placeholderCompact": "メッセージを入力",
+      "placeholderOpening": "新しいトピックを開いています",
       "inputAria": "メッセージ入力欄",
       "goalStateStrip": "目標: {{label}}",
       "goalStateFallback": "目標",
@@ -1949,15 +2132,15 @@
       "reauthFallback": "今回の応答には代替モデルを使用しました。",
       "reauthSettings": "モデル設定を開く",
       "context": {
-          "loaded": "読み込み済み",
-          "unloaded": "未読み込み",
-          "expand": "コンテキストを拡大",
-          "collapse": "コンテキストを縮小",
-          "noFiles": "コンテキストはまだ記録されていません",
-          "estimatedNodeTokens": "約 {{value}} トークン",
-          "openFile": "ファイルを開く",
-          "history": "コンテキスト履歴",
-          "playHistory": "コンテキストの変化を再生",
+        "loaded": "読み込み済み",
+        "unloaded": "未読み込み",
+        "expand": "コンテキストを拡大",
+        "collapse": "コンテキストを縮小",
+        "noFiles": "コンテキストはまだ記録されていません",
+        "estimatedNodeTokens": "約 {{value}} トークン",
+        "openFile": "ファイルを開く",
+        "history": "コンテキスト履歴",
+        "playHistory": "コンテキストの変化を再生",
         "tooltip": "コンテキスト {{percent}}%",
         "detailsLabel": "コンテキスト使用量を開く",
         "panelTitle": "コンテキスト使用量",
@@ -1977,7 +2160,7 @@
       "imageMode": {
         "label": "画像生成",
         "toggle": "画像モード",
-        "placeholder": "画像を説明または編集…",
+        "placeholder": "画像を説明または編集",
         "aspectAria": "画像のアスペクト比",
         "aspectLabel": "画像の比率",
         "aspect": {
@@ -1998,7 +2181,7 @@
       "voice": {
         "hint": "選択して音声入力、長押しで録音します。",
         "stop": "録音を停止",
-        "transcribing": "文字起こし中...",
+        "transcribing": "文字起こし中",
         "recordingStatus": "録音中 {{time}}"
       },
       "voiceErrors": {
@@ -2028,7 +2211,7 @@
           "stopRunning": "実行中"
         }
       },
-      "encoding": "処理中…",
+      "encoding": "処理中",
       "remove": "添付を削除",
       "normalizedSizeHint": "{{orig}} → {{current}}（自動圧縮）",
       "textTooLarge": "メッセージ本文が大きすぎます（最大 {{max}}）",
@@ -2073,7 +2256,7 @@
     "scrollToBottom": "一番下へスクロール",
     "loadEarlier": "以前のメッセージを読み込む",
     "history": {
-      "loading": "以前のメッセージを読み込み中…",
+      "loading": "以前のメッセージを読み込み中",
       "exhausted": "これより前のメッセージはありません",
       "retryLabel": "読み込みに失敗しました。再試行"
     },
@@ -2101,7 +2284,7 @@
     "toolSummary": "{{count}} 個のツール",
     "toolSummaryMany": "{{count}} 個のツール",
     "reasoning": "思考",
-    "reasoningStreaming": "思考中…",
+    "reasoningStreaming": "思考中",
     "reasoningSummary": "思考",
     "agentActivityToolsOnly": "ツール呼び出し {{tools}} 回",
     "imageAttachment": "画像の添付",
@@ -2110,7 +2293,7 @@
     "downloadAttachment": "{{name}} をダウンロード",
     "attachmentUnavailable": "添付ファイルを利用できません",
     "dataTable": "データテーブル",
-    "fileEditPreparing": "ファイル編集を準備中…",
+    "fileEditPreparing": "ファイル編集を準備中",
     "openLink": "リンクを開く: {{label}}",
     "openAttachment": "開く: {{name}}",
     "skill": "スキル: {{name}}",
@@ -2368,7 +2551,7 @@
     "completed": "タスクが完了しました",
     "failed": "タスクの復元に失敗しました",
     "failedHelp": "保存されたタスクを安全に復元できませんでした。続行前に確認してください。",
-    "resuming": "中断されたタスクを復元しています…",
+    "resuming": "中断されたタスクを復元しています",
     "review": "続行する前にタスクを確認してください。ツールは自動的に再実行されません。",
     "replyPreserved": "返信は保存されています。生成を続けられます。",
     "safeResume": "保存された会話コンテキストから続行しています。",
@@ -2415,7 +2598,7 @@
     "copied": "コピーしました",
     "failed": "コピーできませんでした。再試行してください。",
     "unavailable": "ファイルを解決できません。元の参照をコピーできます。",
-    "loading": "ファイルを確認中…",
+    "loading": "ファイルを確認中",
     "gatewayPath": "パスはゲートウェイのマシンを指します。"
   },
   "filePreview": {
@@ -2425,7 +2608,7 @@
     "aria": "ファイルプレビュー",
     "breadcrumb": "ファイルパス",
     "close": "ファイルプレビューを閉じる",
-    "loading": "プレビューを読み込み中...",
+    "loading": "プレビューを読み込み中",
     "failed": "このファイルをプレビューできませんでした。",
     "routeMissing": "ファイルプレビューには最新の gateway が必要です。nanobot gateway を再起動してから再試行してください。",
     "resize": "ファイルプレビューの幅を変更",
@@ -2541,7 +2724,7 @@
       "description": "現在のホストのフォルダーを選び、確定して適用します。",
       "shortcuts": "保存した場所",
       "favoriteHint": "フォルダの星をクリックして追加します。",
-      "loading": "フォルダーを読み込み中…",
+      "loading": "フォルダーを読み込み中",
       "truncated": "500 個のフォルダーを表示しています。パスの入力を続けて絞り込んでください。",
       "hidden": "隠しフォルダー表示",
       "select": "確認",

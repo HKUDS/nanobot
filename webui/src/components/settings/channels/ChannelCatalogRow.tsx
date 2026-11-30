@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Download, Loader2, RotateCcw } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Download, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { ChannelFeatureAction } from "@/channel-plugins/types";
@@ -127,7 +128,7 @@ export function ChannelCatalogRow({
                   onAction("enable", feature.name, { installOnly: true, confirmed: true });
                 }}>
                 {installing
-                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ? <LoadingRing className="h-3.5 w-3.5" />
                   : <Download className="h-3.5 w-3.5" aria-hidden />}
                 <span className="sr-only">{tx("settings.channels.install", "Install")}</span>
               </Button>
@@ -142,7 +143,7 @@ export function ChannelCatalogRow({
               disabled={isRestarting || anyActionBusy || !onRestart}
               onClick={onRestart}>
               {isRestarting
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ? <LoadingRing className="h-3.5 w-3.5" />
                 : <RotateCcw className="h-3.5 w-3.5" aria-hidden />}
             </Button>
           </HoverHint>

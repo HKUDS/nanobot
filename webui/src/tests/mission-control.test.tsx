@@ -1,8 +1,13 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ActiveSessionDrawer } from "@/components/session/ActiveSessionDrawer";
+vi.mock("@/components/remote/HostSwitcher", () => ({
+  HostSwitcher: () => <button type="button" aria-label="Switch host">Host</button>,
+}));
+
 import { MissionControlView } from "@/components/session/MissionControlView";
+import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
 import { buildSessionIntelligence } from "@/lib/session-intelligence";
 import type { ChatSummary } from "@/lib/types";
 
@@ -75,12 +80,13 @@ function buildFixture() {
   });
 }
 
-describe("MissionControlView & ActiveSessionDrawer", () => {
+describe("MissionControlView & WorkspaceTopBar", () => {
   afterEach(() => {
     cleanup();
   });
 
-  it("surfaces running & ready-to-review attention cards, smart cleanup archive, and separate Done tab", () => {
+  it("surfaces running & ready-to-review attention cards, smart cleanup archive, and separate Done tab", async () => {
+    const user = userEvent.setup();
     const intelligence = buildFixture();
     const onArchiveMany = vi.fn();
     const onSelectSession = vi.fn();
@@ -106,17 +112,20 @@ describe("MissionControlView & ActiveSessionDrawer", () => {
     // Done session is isolated from the Open workspace view
     expect(screen.queryByText("Old finished task")).not.toBeInTheDocument();
 
-    // Open Tidy tab and archive the stale candidate
-    fireEvent.click(screen.getByRole("tab", { name: /Tidy|整理/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Archive \(1\)|归档所选 \(1\)/ }));
+    // Quick-select stale candidate from overflow menu and archive it via floating pill
+    await user.click(screen.getByTestId("mission-control-more-menu"));
+    await user.click(screen.getByTestId("mission-control-select-stale-menu"));
+    await user.click(screen.getByRole("button", { name: /^(Archive|归档)$/ }));
     expect(onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
 
-    // Switching to Archived tab reveals archived sessions with restore action
-    fireEvent.click(screen.getByRole("tab", { name: /Archived|已归档/ }));
+    // Switching to Archived reveals archived sessions
+    await user.click(screen.getByTestId("mission-control-more-menu"));
+    await user.click(screen.getByTestId("mission-control-archived-toggle"));
     expect(screen.getByText("Old finished task")).toBeInTheDocument();
   });
 
-  it("scopes Archived counts to the selected project and keeps the selected project tab visible across Active and Archived", () => {
+  it("scopes Archived counts to the selected project and keeps the selected project tab visible across Active and Archived", async () => {
+    const user = userEvent.setup();
     const sessions: ChatSummary[] = [
       {
         key: "websocket:alpha-open",
@@ -174,15 +183,16 @@ describe("MissionControlView & ActiveSessionDrawer", () => {
       />,
     );
 
-    // Globally Archived shows count 1
-    expect(screen.getByRole("tab", { name: /Archived|已归档/ })).toHaveTextContent("1");
+    // Globally Archived shows beta's archived thread
+    await user.click(screen.getByTestId("mission-control-more-menu"));
+    await user.click(screen.getByTestId("mission-control-archived-toggle"));
+    expect(screen.getByText("Beta archived thread")).toBeInTheDocument();
 
-    // Filtering to alpha (0 archived) removes the stale global count from Archived tab
-    fireEvent.click(screen.getByRole("tab", { name: "alpha" }));
-    expect(screen.getByRole("tab", { name: /Archived|已归档/ })).not.toHaveTextContent("1");
-
-    // Switching to Archived keeps the selected alpha tab visible and active
-    fireEvent.click(screen.getByRole("tab", { name: /Archived|已归档/ }));
+    // Filtering to alpha keeps the selected alpha tab visible and scopes Archived to alpha
+    await user.click(screen.getByRole("button", { name: /^(Back|返回)$/ }));
+    await user.click(screen.getByRole("tab", { name: "alpha" }));
+    await user.click(screen.getByTestId("mission-control-more-menu"));
+    await user.click(screen.getByTestId("mission-control-archived-toggle"));
     expect(screen.getByRole("tab", { name: "alpha" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("Beta archived thread")).not.toBeInTheDocument();
   });
@@ -244,7 +254,8 @@ describe("MissionControlView & ActiveSessionDrawer", () => {
     }
   });
 
-  it("opens project-scoped Tidy review instead of archiving immediately when clicking project header Tidy", () => {
+  it("supports on-demand batch selection with optional stale quick-select and bulk archive", async () => {
+    const user = userEvent.setup();
     const intelligence = buildFixture();
     const onArchiveMany = vi.fn();
 
@@ -264,39 +275,76 @@ describe("MissionControlView & ActiveSessionDrawer", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Tidy \(1\)|整理 \(1\)/ }));
-    expect(onArchiveMany).not.toHaveBeenCalled();
-    expect(screen.getByRole("tab", { name: /Tidy|整理/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "infra" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: /Tidy|整理/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^(Select: One-off DNS lookup|选择：One-off DNS lookup)$/ }));
+    const batchBar = screen.getByTestId("mission-control-batch-bar");
+    expect(within(batchBar).getByText(/1 selected|已选 1 项/)).toBeInTheDocument();
+    await user.click(within(batchBar).getByRole("button", { name: /^(Archive|归档)$/ }));
+    expect(onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
   });
 
-  it("keeps live running and unread rollup badges visible on collapsed project headers in ActiveSessionDrawer", () => {
+  it("supports creating a group from multi-selected sessions right in Overview", async () => {
+    const user = userEvent.setup();
     const intelligence = buildFixture();
-    const infraId = intelligence.projects[0].project.id;
+    const onCreateGroup = vi.fn();
 
     render(
-      <ActiveSessionDrawer
-        open
-        pinned={false}
+      <MissionControlView
         intelligence={intelligence}
-        temporarySessions={[]}
         activeKey={null}
-        collapsedGroups={{ [infraId]: true }}
-        onClose={() => {}}
-        onTogglePinDrawer={() => {}}
         onSelectSession={() => {}}
-        onToggleGroup={() => {}}
+        onSelectWorkbenchGroup={() => {}}
         onNewChat={() => {}}
         onNewChatInProject={() => {}}
-        onTogglePinSession={() => {}}
-        onArchiveSession={() => {}}
-        onRequestRename={async () => {}}
+        onTogglePin={() => {}}
+        onArchiveMany={() => {}}
         onRequestDeleteMany={() => {}}
-        onOpenOverviewDone={() => {}}
+        onRequestRename={async () => {}}
+        onRequestRenameProject={() => {}}
+        onCreateGroup={onCreateGroup}
       />,
     );
 
-    expect(screen.getByTestId(`drawer-project-running-${infraId}`)).toHaveTextContent("1");
-    expect(screen.getByTestId(`drawer-project-updated-${infraId}`)).toHaveTextContent("1");
+    await user.click(screen.getByRole("button", { name: /^(Select: Fix arm64 cache|选择：Fix arm64 cache)$/ }));
+    await user.click(screen.getByRole("button", { name: /^(Select: One-off DNS lookup|选择：One-off DNS lookup)$/ }));
+    const batchBar = screen.getByTestId("mission-control-batch-bar");
+    await user.click(within(batchBar).getByRole("button", { name: /Create group|创建分组/ }));
+    expect(onCreateGroup).toHaveBeenCalledWith([
+      "websocket:alpha-ready",
+      "websocket:alpha-stale",
+    ]);
+  });
+
+  it("switches sessions quickly from the WorkspaceTopBar breadcrumb quick-switcher", () => {
+    const intelligence = buildFixture();
+    const onSelectSession = vi.fn();
+    const activeSession = intelligence.open[0] ?? null;
+    const otherSession = intelligence.open[1]!;
+
+    render(
+      <WorkspaceTopBar
+        view="chat"
+        intelligence={intelligence}
+        activeSession={activeSession}
+        activeTemporaryTitle={null}
+        activeWorkbenchGroup={null}
+        theme="light"
+        onOpenOverview={() => {}}
+        onSelectSession={onSelectSession}
+        onNewChat={() => {}}
+        onDoneSession={() => {}}
+        onOpenSearch={() => {}}
+        onOpenApps={() => {}}
+        onOpenAutomations={() => {}}
+        onOpenSettings={() => {}}
+        onToggleTheme={() => {}}
+      />,
+    );
+
+    fireEvent.pointerDown(screen.getByTestId("topbar-session-switcher"), { button: 0 });
+    const popover = screen.getByTestId("topbar-session-switcher-popover");
+    fireEvent.click(within(popover).getByRole("menuitem", { name: new RegExp(otherSession.title) }));
+    expect(onSelectSession).toHaveBeenCalledWith(otherSession.session.key);
   });
 });

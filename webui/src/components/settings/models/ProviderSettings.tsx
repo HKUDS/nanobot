@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import {
   ChevronDown,
@@ -8,7 +9,6 @@ import {
   EyeOff,
   ExternalLink,
   Globe2,
-  Loader2,
   Pencil,
   Plus,
   Zap,
@@ -229,7 +229,7 @@ export function ProviderOAuthLoginDialog({
             {expectsCallbackUrl && remoteBrowserAccess ? (
               <Clipboard className="h-3.5 w-3.5 shrink-0" aria-hidden />
             ) : (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+              <LoadingRing className="h-3.5 w-3.5 shrink-0" />
             )}
             <span>
               {isDeviceCode
@@ -765,7 +765,7 @@ export function ProvidersSettings({
                       className="rounded-full"
                     >
                       {oauthActionBusy ? (
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                        <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                       ) : null}
                       {oauthActionBusy
                         ? tx("settings.oauth.signingIn", "Signing in...")
@@ -797,7 +797,7 @@ export function ProvidersSettings({
                   {supportsOauthAdvancedSettings ? (
                     <Button size="sm" variant="outline" onClick={() => saveProvider(provider.name)}
                       disabled={saving || !oauthSettingsDirty} className="rounded-full">
-                      {oauthSettingsSaving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+                      {oauthSettingsSaving ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
                       {oauthSettingsSaving
                         ? t("settings.actions.saving")
                         : tx("settings.providers.saveProvider", "Save provider")}

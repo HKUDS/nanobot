@@ -80,17 +80,30 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function ensureDrawerOpen() {
-  const drawer = screen.getByTestId("active-session-drawer");
-  if (drawer.getAttribute("aria-hidden") === "true") {
-    fireEvent.click(screen.getByTestId("topbar-drawer-toggle"));
+function ensureOverviewOpen() {
+  if (!screen.queryByTestId("mission-control-view")) {
+    fireEvent.click(screen.getByTestId("topbar-overview-button"));
   }
-  return drawer;
+  return screen.getByTestId("mission-control-view");
 }
 
-function findDrawerButton(drawer: HTMLElement, name: string) {
-  return within(drawer).queryByRole("button", { name })
-    ?? within(drawer).getByRole("button", { name: new RegExp(`^${escapeRegExp(name)}(?:\\b|\\s|$)`) });
+function ensureSwitcherOpen() {
+  if (!screen.queryByTestId("topbar-session-switcher-popover")) {
+    fireEvent.pointerDown(screen.getByTestId("topbar-session-switcher"), { button: 0 });
+  }
+  return screen.getByTestId("topbar-session-switcher-popover");
+}
+
+function findTopicButton(container: HTMLElement, name: string) {
+  const exact = within(container).queryAllByRole("button", { name });
+  if (exact.length > 0) return exact[exact.length - 1];
+  const exactMenu = within(container).queryAllByRole("menuitem", { name });
+  if (exactMenu.length > 0) return exactMenu[exactMenu.length - 1];
+  const pattern = new RegExp(`^${escapeRegExp(name)}(?:\\b|\\s|$)`);
+  const prefixed = within(container).queryAllByRole("button", { name: pattern });
+  if (prefixed.length > 0) return prefixed[prefixed.length - 1];
+  const prefixedMenu = within(container).getAllByRole("menuitem", { name: pattern });
+  return prefixedMenu[prefixedMenu.length - 1];
 }
 
 async function startTemporaryChat(text: string) {
@@ -120,8 +133,13 @@ async function selectTopic(name: string) {
     fireEvent.click(screen.getByTestId("topbar-new-chat-button"));
     return;
   }
-  const drawer = ensureDrawerOpen();
-  fireEvent.click(findDrawerButton(drawer, name));
+  if (name.startsWith("Close temporary chat:") && screen.queryByTestId("topbar-session-switcher")) {
+    const popover = ensureSwitcherOpen();
+    fireEvent.click(findTopicButton(popover, name));
+    return;
+  }
+  const overview = ensureOverviewOpen();
+  fireEvent.click(findTopicButton(overview, name));
 }
 
 describe("temporary chat navigation", () => {
@@ -525,10 +543,10 @@ describe("temporary chat navigation", () => {
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Count from one to three");
     const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
-    const drawer = ensureDrawerOpen();
+    const popover = ensureSwitcherOpen();
     act(() => {
       TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one" });
-      fireEvent.click(findDrawerButton(drawer, "Regular topic"));
+      fireEvent.click(findTopicButton(popover, "Regular topic"));
     });
     await selectTopic("Count from one to three");
     await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
@@ -548,13 +566,13 @@ describe("temporary chat navigation", () => {
       act(() => TestSocket.current.open());
       const chatId = await startTemporaryChat("Count from one to three");
       const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
-      const drawer = ensureDrawerOpen();
+      const popover = ensureSwitcherOpen();
       act(() => {
         if (event !== "message") {
           TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one two three" });
         }
         TestSocket.current.receive({ event, chat_id: chatId, turn_id: turnId, text: "one two three" });
-        fireEvent.click(findDrawerButton(drawer, "Second pane"));
+        fireEvent.click(findTopicButton(popover, "Second pane"));
       });
       expect(screen.queryByTestId("workbench-pane-websocket:regular")).not.toBeInTheDocument();
       await selectTopic("Count from one to three");
