@@ -39,6 +39,7 @@ dependencies = [
     "loguru>=0.7.3,<1.0.0",
     "readability-lxml>=0.8.4,<1.0.0",
     "lxml-html-clean>=0.4.0,<1.0.0",
+    "lxml<6.2.1",
     "rich>=14.0.0,<15.0.0",
     "qrcode[pil]>=8.0",
     "pillow>=11.0,<13.0",
