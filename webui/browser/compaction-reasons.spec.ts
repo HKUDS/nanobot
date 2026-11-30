@@ -18,8 +18,7 @@ const samples = reasons.map((reason, index) => {
 });
 
 for (const { code } of supportedLocales) {
-  const lifecycle = code === "en";
-  test(`${lifecycle ? "compaction reasons survive live updates and session reentry" : "localized compaction history fits the thread"} in ${code}`, async ({ page }, info) => {
+  test(`only the latest localized compaction is shown live and on replay in ${code}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 390, height: 900 });
     const messages: typeof import("../src/i18n/locales/en/common.json") = JSON.parse(
       readFileSync(new URL(`../src/i18n/locales/${code}/common.json`, import.meta.url), "utf8"),
@@ -28,8 +27,7 @@ for (const { code } of supportedLocales) {
     await page.addInitScript((locale) => localStorage.setItem("nanobot.locale", locale), code);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    const history: ThreadProjectionEvent[] = [legacy,
-      ...(lifecycle ? [] : samples.flatMap(({ start, finish }) => [start, finish]))];
+    const history: ThreadProjectionEvent[] = [legacy];
     await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: {} }));
     await page.route("**/api/commands", (route) => route.fulfill({ json: { commands: [] } }));
     await page.route("**/api/sessions/*/webui-thread?*", (route) => route.fulfill({ json: {
@@ -51,39 +49,32 @@ for (const { code } of supportedLocales) {
     await page.goto("/browser/fixture.html?case=answer-order");
     await expect.poll(() => attached.has("answer-order")).toBe(true);
     const notices = page.locator("[data-context-compaction]");
-    if (lifecycle) {
-      await expect(notices).toHaveCount(1);
-      await expect(notices.first()).toHaveText(copy.succeeded);
-      await expect(notices.first()).not.toHaveAttribute("role", "status");
-      for (const [index, { reason, start, finish }] of samples.entries()) {
-        socket.send(JSON.stringify(start));
-        const notice = notices.nth(index + 1);
-        await expect(notices).toHaveCount(index + 2);
-        await expect(notice).toHaveText(copy.reasons[reason].started);
-        await expect(notice).toHaveAttribute("aria-busy", "true");
-        const handle = await notice.elementHandle();
-        socket.send(JSON.stringify(finish));
-        await expect(notice).toHaveText(copy.reasons[reason][finish.phase]);
-        await expect(notice).toHaveAttribute("aria-busy", "false");
-        expect(await notice.evaluate((node, original) => node === original, handle)).toBe(true);
-        await expect(notices).toHaveCount(index + 2);
-        history.push(start, finish);
-      }
-      const text = await notices.allTextContents();
-      await page.getByRole("button", { name: "Switch topic" }).click();
-      await expect(notices).toHaveCount(0);
-      await page.getByRole("button", { name: "Switch topic" }).click();
-      await expect(notices).toHaveText(text);
-      await page.reload();
-      await expect(notices).toHaveText(text);
+    await expect(notices).toHaveText([copy.succeeded]);
+    await expect(notices).not.toHaveAttribute("role", "status");
+    let latestText = copy.succeeded;
+    for (const { reason, start, finish } of samples) {
+      socket.send(JSON.stringify(start));
+      await expect(notices).toHaveText([copy.reasons[reason].started]);
+      await expect(notices).toHaveAttribute("aria-busy", "true");
+      const handle = await notices.elementHandle();
+      socket.send(JSON.stringify(finish));
+      latestText = copy.reasons[reason][finish.phase];
+      await expect(notices).toHaveText([latestText]);
+      await expect(notices).toHaveAttribute("aria-busy", "false");
+      expect(await notices.evaluate((node, original) => node === original, handle)).toBe(true);
+      history.push(start, finish);
     }
-    const text = [copy.succeeded, ...samples.map(({ reason, finish }) => copy.reasons[reason][finish.phase])];
-    await expect(notices).toHaveText(text);
+    await page.getByRole("button", { name: "Switch topic" }).click();
+    await expect(notices).toHaveCount(0);
+    await page.getByRole("button", { name: "Switch topic" }).click();
+    await expect(notices).toHaveText([latestText]);
+    await page.reload();
+    await expect(notices).toHaveText([latestText]);
     await expect(page.locator('[data-context-compaction][role="status"]')).toHaveCount(0);
     for (const theme of ["light", "dark"]) {
       await page.evaluate((value) => document.documentElement.classList.toggle("dark", value === "dark"), theme);
       expect(await page.locator("html").evaluate((node) => node.classList.contains("dark"))).toBe(theme === "dark");
-      await expect(notices).toHaveText(text);
+      await expect(notices).toHaveText([latestText]);
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         expect(await notices.evaluateAll((nodes) => nodes.every((node) => {
