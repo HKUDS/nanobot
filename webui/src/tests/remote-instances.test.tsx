@@ -468,7 +468,7 @@ describe("remote instance UX", () => {
     mocks.request.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     view(false, true);
     fireEvent.click(await screen.findByRole("button", { name: "Team server ubuntu@example.test" }));
-    expect(await screen.findByText("Connecting to Team server…")).toBeVisible();
+    expect(await screen.findByText("Connecting to Team server")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel switch" }));
     expect(screen.getByRole("button", { name: "Connect to remote nanobot" })).toBeEnabled();
     await act(async () => finish(connection));
@@ -478,7 +478,7 @@ describe("remote instance UX", () => {
   it("keeps SSH progress in the action and preserves a cancelable form", async () => {
     mocks.inspect.mockImplementation(() => new Promise(() => {}));
     await addAndInspect();
-    const action = await screen.findByRole("button", { name: "Signing in and looking for nanobot…" });
+    const action = await screen.findByRole("button", { name: "Signing in and looking for nanobot" });
     expect(action).toBeDisabled();
     expect(within(screen.getByRole("dialog")).getByRole("status").closest("button")).toBe(action);
     expect(screen.getByRole("textbox", { name: "SSH address" })).toHaveValue(profile.host);
@@ -577,7 +577,7 @@ describe("remote instance UX", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connection options" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose file: Private key path" }));
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
-    expect(screen.getByText("Choose a file in the system dialog…")).toBeVisible();
+    expect(screen.getByText("Choose a file in the system dialog")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Connect to remote nanobot" }));
     chooseExistingSSH();

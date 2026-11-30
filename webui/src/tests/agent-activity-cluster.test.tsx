@@ -2050,7 +2050,7 @@ describe("AgentActivityCluster", () => {
       />,
     );
 
-    expect(screen.getByText("Preparing file edit…")).toBeInTheDocument();
+    expect(screen.getByText("Preparing file edit")).toBeInTheDocument();
   });
 
   it("shows the reason when a file edit fails", () => {

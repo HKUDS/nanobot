@@ -252,10 +252,10 @@ describe("Settings system domains", () => {
   );
 
   it.each([
-    ["skills", "Loading skills…"],
-    ["apps", "Loading apps…"],
-    ["channels", "Loading channels…"],
-    ["automations", "Loading automations..."],
+    ["skills", "Loading skills"],
+    ["apps", "Loading apps"],
+    ["channels", "Loading channels"],
+    ["automations", "Loading automations"],
   ] as const)("keeps the %s loading surface mounted when the settings snapshot arrives", async (initialSection, label) => {
     let resolveSettings!: (value: Response) => void;
     const pendingSettings = new Promise<Response>((resolve) => { resolveSettings = resolve; });
@@ -383,7 +383,7 @@ describe("Settings system domains", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open details for pr-review" }));
     const detail = screen.getByRole("dialog");
     expect(within(detail).getByText("Review pull requests")).toBeVisible();
-    expect(within(detail).getByRole("status", { name: "Loading skill details..." })).toHaveAttribute("aria-busy", "true");
+    expect(within(detail).getByRole("status", { name: "Loading skill details" })).toHaveAttribute("aria-busy", "true");
     await act(async () => finish(jsonResponse({ ...skill, raw_markdown: "Review repository changes.", requirements: {
       bins: ["gh"], env: [], missing_bins: ["gh"], missing_env: [],
     } })));
@@ -394,7 +394,7 @@ describe("Settings system domains", () => {
     fireEvent.click(within(detail).getByRole("button", { name: "Check again" }));
     expect(within(detail).getByText("Skill instructions")).toBeVisible();
     expect(toggle).toBeDisabled();
-    expect(within(detail).queryByRole("status", { name: "Loading skill details..." })).not.toBeInTheDocument();
+    expect(within(detail).queryByRole("status", { name: "Loading skill details" })).not.toBeInTheDocument();
     await act(async () => fail(new Error("Read failed")));
     expect(within(detail).getByRole("alert")).toHaveTextContent("Could not load skill details.");
     expect(within(detail).getByText("Skill instructions")).toBeVisible();

@@ -70,7 +70,7 @@ describe("Settings providers", () => {
     await user.keyboard("{Enter}");
     const picker = screen.getByRole("combobox", { name: "OpenAI" });
     await user.click(picker);
-    await user.click(screen.getByRole("option", { name: "Configure OpenAI…" }));
+    await user.click(screen.getByRole("option", { name: "Configure OpenAI" }));
     fireEvent.change(screen.getByLabelText("API URL"), {
       target: { value: "https://gateway.example/v1" },
     });
@@ -83,7 +83,7 @@ describe("Settings providers", () => {
     expect(picker).toHaveFocus();
     expect(requestMutationMock).toHaveBeenCalledTimes(save ? 1 : 0);
     await user.click(picker);
-    await user.click(screen.getByRole("option", { name: "Configure OpenAI…" }));
+    await user.click(screen.getByRole("option", { name: "Configure OpenAI" }));
     expect(screen.getByLabelText("API URL")).toHaveValue(
       save ? "https://gateway.example/v1" : "https://api.openai.com/v1",
     );
@@ -105,7 +105,7 @@ describe("Settings providers", () => {
     await user.type(screen.getByRole("textbox", { name: "Preset name" }), "OAuth draft");
     const picker = screen.getByRole("combobox", { name: "OpenAI Codex" });
     await user.click(picker);
-    await user.click(screen.getByRole("option", { name: "Configure OpenAI Codex…" }));
+    await user.click(screen.getByRole("option", { name: "Configure OpenAI Codex" }));
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Close" }));
@@ -579,7 +579,7 @@ describe("Settings providers", () => {
         "Finish signing in using your browser. If nanobot does not connect automatically, copy the full URL from the localhost page’s address bar—even if the page cannot load—paste it below, then select “Finish sign-in”.",
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText("Waiting for sign-in to finish…")).toBeInTheDocument();
+    expect(within(dialog).getByText("Waiting for sign-in to finish")).toBeInTheDocument();
 
     expect(
       await screen.findByText("Signed in", {}, { timeout: 2500 }),

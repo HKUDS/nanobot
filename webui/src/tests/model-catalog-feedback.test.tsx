@@ -127,7 +127,7 @@ describe("OAuth catalog feedback", () => {
       expect(trigger).toHaveValue("offline");
       expect(trigger).not.toHaveAttribute("readonly");
       expect(screen.getByRole("option", { name: /Offline model/ })).toBeVisible();
-      expect(screen.queryByRole("status", { name: "Loading models..." })).not.toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Loading models" })).not.toBeInTheDocument();
     }
     await act(async () => { finish(jsonResponse(catalog("remote", null))); });
     expect(screen.getByRole("combobox")).toBeVisible();
@@ -149,7 +149,7 @@ describe("OAuth catalog feedback", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Authorization expired");
     view.rerender(<ModelIdPicker {...props} provider="xai_grok" />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole("status", { name: "Loading models..." })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading models" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("combobox")).toBeVisible();
   });
 

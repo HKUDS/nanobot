@@ -195,7 +195,7 @@ test("a compact mobile composer preserves its placeholder, focus, and sizing", a
     await page.evaluate(() => document.fonts.ready);
     const input = page.locator(".thread-composer-input textarea");
     const action = page.locator(".composer-primary-action");
-    await expect(input).toHaveAttribute("placeholder", "Votre message…");
+    await expect(input).toHaveAttribute("placeholder", "Votre message");
     await expect.poll(() => input.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     const placeholder = (await input.getAttribute("aria-description"))!;
     expect(placeholder).toContain("compétences");

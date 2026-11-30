@@ -446,7 +446,7 @@ describe("ThreadComposer — attachments", () => {
     });
 
     expect(screen.getByRole("img", { name: "slow.png" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Encoding…")).toBeInTheDocument();
+    expect(screen.getByLabelText("Encoding")).toBeInTheDocument();
     const textarea = screen.getByLabelText(/message input/i);
     fireEvent.change(textarea, { target: { value: "hello" } });
     fireEvent.keyDown(textarea, { key: "Enter" });

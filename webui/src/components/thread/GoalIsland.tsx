@@ -169,7 +169,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           {...escapeFocus.contentProps}
           className={
             isFooter
-              ? "goal-island-footer-panel w-[min(26rem,calc(100vw-24px))] max-h-[min(36dvh,18rem,var(--radix-popover-content-available-height))] overflow-hidden rounded-[16px] border border-border/70 bg-popover p-0 text-left text-popover-foreground shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:border-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.48)]"
+              ? "goal-island-footer-panel w-[min(26rem,calc(100vw-24px))] max-h-[min(25dvh,16rem,var(--radix-popover-content-available-height))] overflow-hidden rounded-[16px] bg-popover p-0 text-left text-popover-foreground ring-1 ring-inset ring-border/70 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:ring-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.48)]"
               : "goal-island-panel max-h-[min(25dvh,16rem,var(--radix-popover-content-available-height))] overflow-visible rounded-[20px] bg-transparent p-0 shadow-none dark:shadow-none"
           }
           motionClassName={isFooter ? undefined : ""}

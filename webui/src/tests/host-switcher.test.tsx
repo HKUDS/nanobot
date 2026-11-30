@@ -106,7 +106,7 @@ describe("host switcher", () => {
 
   it.each([6, 10, 20])("searches %i saved hosts, with management outside the scroll area", async (count) => {
     await openMenu(picker(count));
-    const input = screen.getByRole("textbox", { name: "Search hosts…" });
+    const input = screen.getByRole("textbox", { name: "Search hosts" });
     await waitFor(() => expect(input).toHaveFocus());
     const group = screen.getByRole("group", { name: "Switch host" });
     expect(within(group).getAllByRole("menuitem")).toHaveLength(count + 1);

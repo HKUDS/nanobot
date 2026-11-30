@@ -58,7 +58,7 @@ describe("session automation dialog loading", () => {
     expect(loaded).not.toHaveBeenCalled();
     fireEvent.click(row);
     const pending = await screen.findByRole("dialog", { name: "Morning check" });
-    expect(within(pending).getByRole("status", { name: "Loading automations..." })).toHaveAttribute("aria-busy", "true");
+    expect(within(pending).getByRole("status", { name: "Loading automations" })).toHaveAttribute("aria-busy", "true");
     await act(async () => { release?.(); await moduleLoad; });
     await screen.findByText("Check the project status");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);

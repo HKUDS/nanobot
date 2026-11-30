@@ -1,8 +1,8 @@
 export const floatingSurfaceElevationClassName =
-  "bg-popover text-popover-foreground border border-border/70 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.11),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:border-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.45)]";
+  "bg-popover text-popover-foreground ring-1 ring-inset ring-border/70 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.11),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:ring-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.45)]";
 
 export const floatingSurfaceVisualClassName =
-  `rounded-[14px] p-1.5 ${floatingSurfaceElevationClassName}`;
+  `rounded-floating p-1.5 ${floatingSurfaceElevationClassName}`;
 
 // A content-owned exit can keep the overlay mounted after its fade finishes.
 // Retain the transparent final frame until the modal's presence unmounts it.
@@ -29,7 +29,7 @@ export const floatingSurfaceMotionClassName =
   "motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none";
 
 export const floatingItemClassName =
-  "relative flex min-h-8 select-none items-center gap-2 rounded-[9px] px-2.5 py-1.5 text-[13px] text-foreground/75 outline-none transition-colors [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0";
+  "relative flex min-h-8 select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-[13px] text-foreground/75 outline-none transition-colors [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0";
 
 export const floatingItemFocusClassName =
   "focus:bg-foreground/[0.055] focus:text-foreground dark:focus:bg-white/[0.08]";

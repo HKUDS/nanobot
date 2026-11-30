@@ -313,7 +313,7 @@ describe("quick pairing", () => {
     act(() => { vi.advanceTimersByTime(199); });
     expect(button).toHaveTextContent("Copy command");
     act(() => { vi.advanceTimersByTime(1); });
-    expect(button).toHaveTextContent("Preparing your connection…");
+    expect(button).toHaveTextContent("Preparing your connection");
     expect(screen.getByRole("status").closest("button")).toBe(button);
     await act(async () => finish(request()));
     expect(button).toHaveTextContent("Copy command");
@@ -339,7 +339,7 @@ describe("quick pairing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review connection" }));
     act(() => { vi.advanceTimersByTime(200); });
     expect(screen.getByRole("textbox", { name: "Connection code" })).toHaveValue("nbpc1.unfinished");
-    expect(screen.getByRole("button", { name: "Checking the connection link…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Checking the connection link" })).toBeDisabled();
     chooseOtherWay("SSH connection");
     expect(ssh).toHaveBeenCalledOnce();
   });

@@ -10,7 +10,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     const dialog = page.getByRole("dialog", { name: "Search", exact: true });
     const input = dialog.getByRole("textbox", { name: "Search", exact: true });
     await input.fill("权限");
-    await expect(dialog.getByRole("button")).toHaveCount(1);
+    await expect(dialog.getByRole("button").filter({ hasText: /Topic/ })).toHaveCount(1);
     await expect(dialog.getByText("Topic 1", { exact: true })).toBeVisible();
     await expect(dialog.getByText("我们讨论权限与配对")).toBeVisible();
     const box = await dialog.boundingBox();
