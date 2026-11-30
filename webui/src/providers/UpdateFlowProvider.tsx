@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
 
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -302,7 +302,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
         <div aria-live="polite" aria-atomic="true" aria-busy={busy}>
           <img src="/brand/nanobot_mark.svg" alt="" draggable={false} className="mb-3 h-9 w-9 select-none" />
           <AlertDialogTitle ref={heading} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold leading-7 tracking-tight outline-none">
-            {busy && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />}
+            {busy && <LoadingRing className="h-4 w-4 shrink-0 text-muted-foreground" />}
             <span>{guide
               ? guide.reason === "restart" ? t("updates.guide.verifyTitle") : t("updates.guide.entry", { method: t(`updates.guide.methods.${guide.method}`) })
               : t(checkingStatus ? "settings.about.checking" : `updates.${title}`)}</span>

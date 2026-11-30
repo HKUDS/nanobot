@@ -26,10 +26,15 @@ function getNarrowViewportSnapshot() {
   return window.matchMedia(NARROW_MEDIA_QUERY).matches;
 }
 
-export function GoalIsland({ goal, cancelDisabled, onCancel }: {
+export function useNarrowGoalViewport(): boolean {
+  return useSyncExternalStore(subscribeNarrowViewport, getNarrowViewportSnapshot, () => false);
+}
+
+export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header" }: {
   goal: GoalStateWsPayload;
   cancelDisabled: boolean;
   onCancel: () => Promise<void>;
+  placement?: "header" | "footer";
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -119,14 +124,17 @@ export function GoalIsland({ goal, cancelDisabled, onCancel }: {
     };
   }, [scrollBody, status]);
 
+  const isFooter = placement === "footer";
+
   return (
-    <div className="goal-island-position">
+    <div className={isFooter ? "min-w-0 max-w-full" : "goal-island-position"}>
       <Popover open={open} onOpenChange={changeOpen}>
         <div
-          className="goal-island"
+          className={isFooter ? "min-w-0 max-w-full" : "goal-island"}
           data-goal-status={status}
+          data-goal-placement={placement}
           data-detail-mounted={!!scrollBody}
-          data-animate-enter={animateEnter || undefined}
+          data-animate-enter={!isFooter && animateEnter ? true : undefined}
           role="status"
           aria-label={status === "blocked" ? [t("thread.composer.goalBlocked"), recap].filter(Boolean).join(" · ") : t("thread.composer.goalStateStrip", { label })}
         >
@@ -134,33 +142,46 @@ export function GoalIsland({ goal, cancelDisabled, onCancel }: {
             <button
               ref={triggerRef}
               type="button"
-              className="goal-island-trigger"
+              className={
+                isFooter
+                  ? "inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg px-1.5 text-[12px] font-normal leading-none text-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none"
+                  : "goal-island-trigger"
+              }
               aria-label={t("thread.composer.goalStateExpandAria")}
               {...escapeFocus.triggerProps}
               onPointerEnter={() => { void preloadMarkdownText(); }}
               onFocus={() => { void preloadMarkdownText(); }}
             >
-              <span className="goal-island-surface" aria-hidden />
+              {!isFooter ? <span className="goal-island-surface" aria-hidden /> : null}
               {status === "blocked"
-                ? <CircleAlert className="goal-island-status-icon" strokeWidth={2.2} aria-hidden="true" />
-                : <LoadingRing className="h-3 w-3 shrink-0 text-muted-foreground" />}
-              {collapsedLabel ? <span className={status === "blocked" ? "goal-island-label goal-island-reason min-w-0 truncate" : "goal-island-label min-w-0 truncate"}>{collapsedLabel}</span> : null}
+                ? <CircleAlert className="goal-island-status-icon h-3.5 w-3.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+                : <LoadingRing className={isFooter ? "h-3.5 w-3.5 shrink-0 text-muted-foreground" : "h-3 w-3 shrink-0 text-muted-foreground"} />}
+              {collapsedLabel ? (
+                <span className={status === "blocked" ? "goal-island-label goal-island-reason min-w-0 truncate" : "goal-island-label min-w-0 truncate"}>
+                  {collapsedLabel}
+                </span>
+              ) : null}
             </button>
           </PopoverTrigger>
         </div>
         <PopoverContent
-          ref={setPanelNode}
+          ref={isFooter ? undefined : setPanelNode}
           {...escapeFocus.contentProps}
-          className="goal-island-panel max-h-[min(25dvh,16rem,var(--radix-popover-content-available-height))] overflow-visible rounded-[20px] bg-transparent p-0 shadow-none dark:shadow-none"
-          motionClassName=""
+          className={
+            isFooter
+              ? "goal-island-footer-panel w-[min(26rem,calc(100vw-24px))] max-h-[min(25dvh,16rem,var(--radix-popover-content-available-height))] overflow-hidden rounded-[16px] bg-popover p-0 text-left text-popover-foreground ring-1 ring-inset ring-border/70 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.14),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:ring-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.48)]"
+              : "goal-island-panel max-h-[min(25dvh,16rem,var(--radix-popover-content-available-height))] overflow-visible rounded-[20px] bg-transparent p-0 shadow-none dark:shadow-none"
+          }
+          motionClassName={isFooter ? undefined : ""}
           data-goal-status={status}
-          data-narrow={narrow || undefined}
-          side="bottom"
-          sideOffset={narrow ? 10 : -32}
-          collisionPadding={{ top: 8, bottom: 12, left: 24, right: 24 }}
+          data-narrow={!isFooter && narrow ? true : undefined}
+          side={isFooter ? "top" : "bottom"}
+          align={isFooter ? "start" : "center"}
+          sideOffset={isFooter ? 10 : narrow ? 10 : -28}
+          collisionPadding={isFooter ? { top: 12, bottom: 12, left: 12, right: 12 } : { top: 8, bottom: 12, left: 24, right: 24 }}
           aria-label={t("thread.composer.goalStateSheetTitle")}
         >
-          <div className="goal-island-surface" aria-hidden />
+          {!isFooter ? <div className="goal-island-surface" aria-hidden /> : null}
           <div className="goal-island-panel-content">
             <div className="goal-island-summary">
               <div className="markdown-content min-w-0 flex-1">

@@ -43,7 +43,7 @@
       "previewWarning": "這是預覽版，可能存在問題。",
       "preview": "預覽版",
       "hint": "提前體驗新功能。",
-      "saving": "正在儲存…",
+      "saving": "正在儲存",
       "saved": "更新偏好已儲存",
       "ahead": "目前版本領先於所選頻道，不會安裝較舊版本。",
       "waiting_stable": "已退出預覽更新。保留目前版本，等待更新的正式版。",
@@ -60,15 +60,15 @@
     "recoveryTitle": "在閘道電腦上復原",
     "recoveryDescription": "在執行 nanobot 的電腦上開啟終端機並執行此命令。它會先顯示原更新記錄，再詢問是否復原。請保留原備份。",
     "confirm": "現在更新 nanobot？",
-    "reviewingTitle": "正在檢查更新…",
-    "preparing": "正在下載更新…",
-    "installing": "正在安裝更新…",
-    "working": "正在更新 nanobot…",
-    "reconnecting": "正在重新連線…",
+    "reviewingTitle": "正在檢查更新",
+    "preparing": "正在下載更新",
+    "installing": "正在安裝更新",
+    "working": "正在更新 nanobot",
+    "reconnecting": "正在重新連線",
     "done": "更新完成",
     "failed": "更新未完成",
     "confirmDescription": "更新至 v{{version}} 後將重新啟動 {{host}} 上的 nanobot。請先結束正在執行的工作。",
-    "reviewing": "正在檢查環境與目標版本…",
+    "reviewing": "正在檢查環境與目標版本",
     "workingDescription": "正在準備並驗證檔案，隨後備份並重新啟動所選閘道。",
     "reconnectingDescription": "正在等待更新後的閘道重新連線，請勿重複發起更新。",
     "delayed": "重新連線時間較長。進度已儲存，你可以關閉此視窗，稍後再檢查。",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "也會中斷正在使用此連線的分頁，未儲存的內容可能遺失。",
     "saved": "已儲存",
     "pair": {
-      "waitingForLocal": "正在連線到本機 nanobot…",
+      "waitingForLocal": "正在連線到本機 nanobot",
       "expiringDevice": "授權將於 {{date}} 到期。",
       "expiredDevice": "授權已到期，重新連線前請再次配對。",
       "introHint": "在伺服器上執行一條指令，即可從這台電腦存取 nanobot。",
@@ -149,10 +149,10 @@
       "helpTitle": "使用條件與說明",
       "validityHint": "指令 10 分鐘內有效。授權前，請確認存取權限。",
       "linkDescription": "在伺服器執行命令，點選返回連結",
-      "preparing": "正在準備連線…",
+      "preparing": "正在準備連線",
       "linkRunHint": "將命令貼到雲端伺服器終端，依提示授權這台電腦。命令有效期為 10 分鐘。",
       "showCommand": "檢視命令",
-      "checkingLink": "正在核對連線連結…",
+      "checkingLink": "正在核對連線連結",
       "returnTitle": "2. 返回 nanobot",
       "returnHint": "授權後，在這台電腦上開啟終端提供的連結，連線資訊會自動填入。",
       "pasteInstead": "連線碼",
@@ -209,13 +209,13 @@
       "keyHint": "填寫這台電腦上的 SSH 私密金鑰檔案路徑，不是金鑰內容或模型 API Key。暫不支援僅用 SSH 密碼登入。",
       "locationHint": "這裡填寫伺服器上的路徑和帳戶。不會安裝程式或修改權限。",
       "sshSettings": "SSH 登入設定",
-      "checking": "正在登入並尋找 nanobot…",
-      "opening": "正在開啟既有的 nanobot…",
+      "checking": "正在登入並尋找 nanobot",
+      "opening": "正在開啟既有的 nanobot",
       "openNanobot": "開啟 nanobot",
       "chooseFile": "選擇檔案：{{field}}",
-      "pickingFile": "請在系統視窗中選擇檔案…"
+      "pickingFile": "請在系統視窗中選擇檔案"
     },
-    "searchHosts": "搜尋主機…",
+    "searchHosts": "搜尋主機",
     "noMatchingHosts": "沒有符合的主機",
     "commandHint": "填寫 使用者名稱@伺服器，或選擇既有 SSH 主機。我們會先登入伺服器，再尋找 nanobot。",
     "commandImported": "已填入 SSH 設定，可在「連線選項」中查看。",
@@ -225,7 +225,7 @@
     "connectionOptions": "連線選項",
     "editDescription": "儲存連線設定，不立即切換伺服器",
     "save": "儲存變更",
-    "saving": "正在儲存…",
+    "saving": "正在儲存",
     "connect": "連線",
     "localShort": "本地",
     "disconnectTitle": "中斷與 {{name}} 的連線？",
@@ -234,7 +234,7 @@
     "switchHost": "切换主机",
     "manageConnections": "管理連線",
     "ready": "已就绪",
-    "preparing": "正在连接 {{name}}…",
+    "preparing": "正在连接 {{name}}",
     "cancelSwitch": "取消切换",
     "sshHosts": "From your SSH config",
     "refreshHosts": "Refresh SSH hosts",
@@ -242,7 +242,7 @@
     "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
     "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
     "portPlaceholder": "沿用 SSH 設定",
-    "loading": "正在讀取連線…",
+    "loading": "正在讀取連線",
     "retry": "重試",
     "unavailable": "請從本機執行的 nanobot 開啟此頁面，才能透過 SSH 連線伺服器。",
     "back": "Back",
@@ -268,8 +268,8 @@
     "identity_file": "私鑰路徑",
     "config_path": "配置路徑",
     "runtime_user": "執行賬號",
-    "connecting": "Connecting…",
-    "opening": "Opening your server…",
+    "connecting": "Connecting",
+    "opening": "Opening your server",
     "frameTitle": "nanobot on {{name}}",
     "offline": "Server connection lost",
     "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "正在連線到 nanobot…",
-      "boot": "正在載入 nanobot…",
+      "connecting": "正在連線到 nanobot",
+      "boot": "正在載入 nanobot",
       "failed": "無法載入此頁面。請返回，或重新整理頁面再試。"
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "重新啟動 nanobot 以套用執行階段變更。",
       "restartAction": "重新啟動",
       "restart": "重新啟動 nanobot",
-      "restarting": "正在重新啟動…",
+      "restarting": "正在重新啟動",
       "restartEngine": "重新啟動引擎",
-      "restartingEngine": "正在重新啟動引擎…"
+      "restartingEngine": "正在重新啟動引擎"
     },
     "restart": {
       "completed": "重新啟動已完成，耗時 {{seconds}} 秒。"
@@ -415,7 +415,7 @@
       "title": "賬號配對",
       "description": "輸入聊天平臺收到的配對碼",
       "code": "配對碼",
-      "matched": "已找到 {{channel}} 的配對請求，正在連線…",
+      "matched": "已找到 {{channel}} 的配對請求，正在連線",
       "expiresInline": "配對碼將於 {{expires}} 到期。",
       "queueCount": "{{count}} 個待處理",
       "noMatch": "沒有待處理請求符合此配對碼。"
@@ -472,7 +472,7 @@
       "off": "不隔離",
       "status": "已儲存設定",
       "check": "檢測沙箱",
-      "checking": "檢測中…",
+      "checking": "檢測中",
       "scope": "僅使用暫存檔檢測已儲存的啟動器，不代表完整安全稽核。儲存後須重新啟動閘道，命令執行才會使用新設定。",
       "path": "可信啟動器路徑",
       "launcher": "沙箱啟動器",
@@ -500,7 +500,7 @@
         "unchecked": "尚未檢測",
         "unavailable": "無法使用",
         "passed": "基本檢測通過",
-        "checking": "檢測中…"
+        "checking": "檢測中"
       },
       "help": {
         "disabled": "啟用命令執行後可使用沙箱。",
@@ -510,7 +510,7 @@
         "unsaved": "請先儲存設定，再檢測沙箱。",
         "unavailable": "沙箱無法啟動，命令不會在此沙箱中執行。",
         "passed": "啟動器可執行、暫存工作區可寫入，外部測試檔案存取已被阻止。",
-        "checking": "正在進行有時間限制的沙箱測試…"
+        "checking": "正在進行有時間限制的沙箱測試"
       },
       "reasons": {
         "launcher_missing": "閘道未找到 {{launcher}}。已安裝請在下方填寫完整路徑；未安裝請聯絡安裝套件維護者或管理員。",
@@ -534,68 +534,242 @@
         "rangeError": "請輸入 1 到 {{max}} 之間的整數秒，或選擇「不限時」。"
       },
       "fields": {
-        "agents_defaults_timezone_mode": {"label": "系統時區", "help": "關閉後可手動指定時區"},
-        "agents_defaults_timezone": {"label": "時區", "help": "UTC 偏移按當前日期顯示"},
-        "agents_defaults_dream_enabled": {"label": "記憶整理", "help": "自動整理記憶；關閉後仍可用已有記憶\n\n自動整理對話中的有用資訊。關閉後停止整理，已有記憶仍可使用。"},
-        "gateway_heartbeat_enabled": {"label": "定期檢查", "help": "定期檢查 HEARTBEAT.md 任務\n\n定期檢查 HEARTBEAT.md 中的任務。"},
-        "gateway_heartbeat_interval_s": {"label": "檢查間隔", "help": "心跳任務的檢查間隔，單位秒"},
-        "agents_defaults_max_tool_iterations": {"label": "互動上限", "help": "每次回覆最多與工具互動多少輪\n\n每次回覆中，模型與工具最多可以互動多少輪。"},
-        "agents_defaults_max_concurrent_subagents": {"label": "併發上限", "help": "同時執行任務的子智慧體數量上限"},
-        "agents_defaults_max_tool_result_chars": {"label": "結果長度", "help": "每條工具結果傳給模型的字元上限\n\n限制每條工具結果傳入模型的長度，按字元計數。"},
-        "agents_defaults_provider_retry_mode": {"label": "持續重試", "help": "可恢復錯誤持續重試；關閉用標準策略\n\n遇到可恢復的請求錯誤時持續重試。關閉後使用標準重試策略。"},
-        "agents_defaults_tool_hint_max_length": {"label": "提示長度", "help": "工具執行提示的字元數上限\n\n工具執行時顯示的簡短提示最多包含多少個字元。"},
-        "tools_max_session_messages_per_minute": {"label": "訊息頻率", "help": "工具每分鐘向同一會話發訊息的上限"},
-        "tools_exec_enable": {"label": "Shell 工具", "help": "允許智慧體執行 Shell 命令"},
-        "tools_file_enable": {"label": "檔案工具", "help": "允許使用內建檔案讀取和編輯工具"},
-        "tools_web_enable": {"label": "網頁訪問", "help": "允許搜尋網頁和讀取網頁內容"},
-        "tools_cli_apps_enable": {"label": "CLI 應用", "help": "允許安裝、管理和執行 CLI 應用"},
-        "tools_my_enable": {"label": "檢視配置", "help": "允許智慧體檢視自身配置"},
-        "tools_my_allow_set": {"label": "修改配置", "help": "允許智慧體修改自身配置"},
-        "tools_exec_timeout": {"label": "執行上限", "help": "Shell 命令的預設執行上限\n\n命令輸出或繼續等待都不會延長此上限。選擇「不限時」可取消執行時限。"},
-        "tools_exec_path_prepend": {"label": "優先目錄", "help": "優先查詢命令的目錄\n\n新增到 PATH 開頭。多個目錄在 Windows 上用分號分隔，在 Linux 和 macOS 上用冒號分隔。"},
-        "tools_exec_path_append": {"label": "追加目錄", "help": "最後查詢命令的目錄\n\n新增到 PATH 末尾。多個目錄在 Windows 上用分號分隔，在 Linux 和 macOS 上用冒號分隔。"},
-        "tools_exec_sandbox": {"label": "命令沙箱", "help": "隔離命令程序，需系統支援\n\nLinux 使用 bwrap，macOS 使用 Seatbelt。工作區路徑限制本身不提供程序隔離。"},
-        "tools_exec_sandbox_ro_binds": {"label": "只讀路徑", "help": "額外只讀路徑，每行一項"},
-        "tools_exec_sandbox_rw_binds": {"label": "可寫路徑", "help": "額外可寫路徑，每行一項"},
-        "tools_exec_allowed_env_keys": {"label": "環境變數", "help": "額外傳給命令的變數名，每行一個\n\n除必需變數外，還要從主機傳遞給命令的環境變數名稱，每行一個。"},
-        "tools_exec_allow_patterns": {"label": "允許命令", "help": "只允許完整匹配規則的命令\n\n每行一個正規表示式。填寫後，只允許每段命令都完整匹配規則的命令執行，且優先於內建和自定義拒絕規則；工作區和網路限制仍生效。"},
-        "tools_exec_deny_patterns": {"label": "禁止命令", "help": "阻止匹配規則的命令\n\n每行一個正規表示式，與內建拒絕規則一同檢查。完整匹配允許規則的命令會跳過這些檢查。"},
-        "network_proxy": {"label": "共用代理", "help": "啟用「使用代理」的功能共用此位址。127.0.0.1 指執行 nanobot 的裝置。"},
-        "tools_web_use_proxy": {"label": "使用代理", "help": "網頁搜尋與讀取使用共用代理。"},
-        "tools_web_user_agent": {"label": "User-Agent", "help": "網頁請求標識，留空使用預設值\n\n網頁請求使用的 User-Agent 標識，留空使用預設值。"},
-        "tools_restrict_to_workspace": {"label": "目錄限制", "help": "全域性目錄限制，WebUI 許可權另設\n\n設定全域性工作區訪問限制；WebUI 中每個對話的許可權單獨設定。"},
-        "tools_ssrf_whitelist": {"label": "允許 IP", "help": "允許訪問的 IP 或 CIDR，每行一項\n\n允許網頁等出站請求訪問這些受限地址。每行填寫一個 IP 地址或 CIDR 網段。"},
-        "tools_webui_allow_remote_package_install": {"label": "遠端安裝", "help": "包和技能可遠端安裝，僅閘道器裝置可設\n\n允許從其他裝置上的 WebUI 安裝可選軟體包和技能。此開關只能在執行閘道器的裝置上修改。"},
-        "tools_cli_apps_install_timeout": {"label": "安裝超時", "help": "CLI 應用安裝的最長等待秒數"},
-        "tools_cli_apps_run_timeout": {"label": "執行超時", "help": "CLI 命令執行的最長秒數"},
-        "tools_cli_apps_catalog_ttl_seconds": {"label": "快取時長", "help": "CLI 應用列表的快取有效秒數"},
-        "gateway_host": {"label": "閘道器地址", "help": "閘道器地址，WebUI 監聽地址另設\n\n閘道器使用的地址。WebUI 的監聽地址需在聊天平臺的 WebSocket 設定中單獨配置。"},
-        "gateway_port": {"label": "閘道連接埠", "help": "閘道器埠，啟動引數優先\n\n閘道器使用的埠。啟動時指定的命令列引數優先於此設定。"},
-        "gateway_restart_mode": {"label": "重新啟動方式", "help": "選擇重啟方式，自動按環境決定\n\n選擇閘道器的重啟方式。“自動”會根據執行環境選擇。"},
-        "tools_image_generation_save_dir": {"label": "儲存目錄", "help": "媒體目錄內相對路徑，不遷移已有圖片\n\nnanobot 媒體目錄內的子目錄。請使用相對路徑，已有圖片不會遷移。"}
+        "agents_defaults_timezone_mode": {
+          "label": "系統時區",
+          "help": "關閉後可手動指定時區"
+        },
+        "agents_defaults_timezone": {
+          "label": "時區",
+          "help": "UTC 偏移按當前日期顯示"
+        },
+        "agents_defaults_dream_enabled": {
+          "label": "記憶整理",
+          "help": "自動整理記憶；關閉後仍可用已有記憶\n\n自動整理對話中的有用資訊。關閉後停止整理，已有記憶仍可使用。"
+        },
+        "gateway_heartbeat_enabled": {
+          "label": "定期檢查",
+          "help": "定期檢查 HEARTBEAT.md 任務\n\n定期檢查 HEARTBEAT.md 中的任務。"
+        },
+        "gateway_heartbeat_interval_s": {
+          "label": "檢查間隔",
+          "help": "心跳任務的檢查間隔，單位秒"
+        },
+        "agents_defaults_max_tool_iterations": {
+          "label": "互動上限",
+          "help": "每次回覆最多與工具互動多少輪\n\n每次回覆中，模型與工具最多可以互動多少輪。"
+        },
+        "agents_defaults_max_concurrent_subagents": {
+          "label": "併發上限",
+          "help": "同時執行任務的子智慧體數量上限"
+        },
+        "agents_defaults_max_tool_result_chars": {
+          "label": "結果長度",
+          "help": "每條工具結果傳給模型的字元上限\n\n限制每條工具結果傳入模型的長度，按字元計數。"
+        },
+        "agents_defaults_provider_retry_mode": {
+          "label": "持續重試",
+          "help": "可恢復錯誤持續重試；關閉用標準策略\n\n遇到可恢復的請求錯誤時持續重試。關閉後使用標準重試策略。"
+        },
+        "agents_defaults_tool_hint_max_length": {
+          "label": "提示長度",
+          "help": "工具執行提示的字元數上限\n\n工具執行時顯示的簡短提示最多包含多少個字元。"
+        },
+        "tools_max_session_messages_per_minute": {
+          "label": "訊息頻率",
+          "help": "工具每分鐘向同一會話發訊息的上限"
+        },
+        "tools_exec_enable": {
+          "label": "Shell 工具",
+          "help": "允許智慧體執行 Shell 命令"
+        },
+        "tools_file_enable": {
+          "label": "檔案工具",
+          "help": "允許使用內建檔案讀取和編輯工具"
+        },
+        "tools_web_enable": {
+          "label": "網頁訪問",
+          "help": "允許搜尋網頁和讀取網頁內容"
+        },
+        "tools_cli_apps_enable": {
+          "label": "CLI 應用",
+          "help": "允許安裝、管理和執行 CLI 應用"
+        },
+        "tools_my_enable": {
+          "label": "檢視配置",
+          "help": "允許智慧體檢視自身配置"
+        },
+        "tools_my_allow_set": {
+          "label": "修改配置",
+          "help": "允許智慧體修改自身配置"
+        },
+        "tools_exec_timeout": {
+          "label": "執行上限",
+          "help": "Shell 命令的預設執行上限\n\n命令輸出或繼續等待都不會延長此上限。選擇「不限時」可取消執行時限。"
+        },
+        "tools_exec_path_prepend": {
+          "label": "優先目錄",
+          "help": "優先查詢命令的目錄\n\n新增到 PATH 開頭。多個目錄在 Windows 上用分號分隔，在 Linux 和 macOS 上用冒號分隔。"
+        },
+        "tools_exec_path_append": {
+          "label": "追加目錄",
+          "help": "最後查詢命令的目錄\n\n新增到 PATH 末尾。多個目錄在 Windows 上用分號分隔，在 Linux 和 macOS 上用冒號分隔。"
+        },
+        "tools_exec_sandbox": {
+          "label": "命令沙箱",
+          "help": "隔離命令程序，需系統支援\n\nLinux 使用 bwrap，macOS 使用 Seatbelt。工作區路徑限制本身不提供程序隔離。"
+        },
+        "tools_exec_sandbox_ro_binds": {
+          "label": "只讀路徑",
+          "help": "額外只讀路徑，每行一項"
+        },
+        "tools_exec_sandbox_rw_binds": {
+          "label": "可寫路徑",
+          "help": "額外可寫路徑，每行一項"
+        },
+        "tools_exec_allowed_env_keys": {
+          "label": "環境變數",
+          "help": "額外傳給命令的變數名，每行一個\n\n除必需變數外，還要從主機傳遞給命令的環境變數名稱，每行一個。"
+        },
+        "tools_exec_allow_patterns": {
+          "label": "允許命令",
+          "help": "只允許完整匹配規則的命令\n\n每行一個正規表示式。填寫後，只允許每段命令都完整匹配規則的命令執行，且優先於內建和自定義拒絕規則；工作區和網路限制仍生效。"
+        },
+        "tools_exec_deny_patterns": {
+          "label": "禁止命令",
+          "help": "阻止匹配規則的命令\n\n每行一個正規表示式，與內建拒絕規則一同檢查。完整匹配允許規則的命令會跳過這些檢查。"
+        },
+        "network_proxy": {
+          "label": "共用代理",
+          "help": "啟用「使用代理」的功能共用此位址。127.0.0.1 指執行 nanobot 的裝置。"
+        },
+        "tools_web_use_proxy": {
+          "label": "使用代理",
+          "help": "網頁搜尋與讀取使用共用代理。"
+        },
+        "tools_web_user_agent": {
+          "label": "User-Agent",
+          "help": "網頁請求標識，留空使用預設值\n\n網頁請求使用的 User-Agent 標識，留空使用預設值。"
+        },
+        "tools_restrict_to_workspace": {
+          "label": "目錄限制",
+          "help": "全域性目錄限制，WebUI 許可權另設\n\n設定全域性工作區訪問限制；WebUI 中每個對話的許可權單獨設定。"
+        },
+        "tools_ssrf_whitelist": {
+          "label": "允許 IP",
+          "help": "允許訪問的 IP 或 CIDR，每行一項\n\n允許網頁等出站請求訪問這些受限地址。每行填寫一個 IP 地址或 CIDR 網段。"
+        },
+        "tools_webui_allow_remote_package_install": {
+          "label": "遠端安裝",
+          "help": "包和技能可遠端安裝，僅閘道器裝置可設\n\n允許從其他裝置上的 WebUI 安裝可選軟體包和技能。此開關只能在執行閘道器的裝置上修改。"
+        },
+        "tools_cli_apps_install_timeout": {
+          "label": "安裝超時",
+          "help": "CLI 應用安裝的最長等待秒數"
+        },
+        "tools_cli_apps_run_timeout": {
+          "label": "執行超時",
+          "help": "CLI 命令執行的最長秒數"
+        },
+        "tools_cli_apps_catalog_ttl_seconds": {
+          "label": "快取時長",
+          "help": "CLI 應用列表的快取有效秒數"
+        },
+        "gateway_host": {
+          "label": "閘道器地址",
+          "help": "閘道器地址，WebUI 監聽地址另設\n\n閘道器使用的地址。WebUI 的監聽地址需在聊天平臺的 WebSocket 設定中單獨配置。"
+        },
+        "gateway_port": {
+          "label": "閘道連接埠",
+          "help": "閘道器埠，啟動引數優先\n\n閘道器使用的埠。啟動時指定的命令列引數優先於此設定。"
+        },
+        "gateway_restart_mode": {
+          "label": "重新啟動方式",
+          "help": "選擇重啟方式，自動按環境決定\n\n選擇閘道器的重啟方式。“自動”會根據執行環境選擇。"
+        },
+        "tools_image_generation_save_dir": {
+          "label": "儲存目錄",
+          "help": "媒體目錄內相對路徑，不遷移已有圖片\n\nnanobot 媒體目錄內的子目錄。請使用相對路徑，已有圖片不會遷移。"
+        }
       },
       "groups": {
-        "chat": {"title": "WebUI 許可權", "help": "設定對話的本機服務訪問和預設許可權\n\nWebUI 會話的本地服務訪問和預設許可權。"},
-        "identity": {"title": "時區", "help": "選擇計劃任務使用的時區"},
-        "memory": {"title": "記憶", "help": "開啟或關閉自動記憶整理"},
-        "heartbeat": {"title": "定期檢查排程", "help": "設定定期任務檢查"},
-        "execution": {"title": "執行限制", "help": "設定工具上限和請求重試方式"},
-        "sessions": {"title": "對話", "help": "設定跨平臺對話共享"},
-        "tools": {"title": "內建工具", "help": "選擇智慧體可以使用的工具"},
-        "shell": {"title": "Shell 與沙箱", "help": "設定命令超時、環境和訪問規則"},
-        "proxy": {"title": "共用代理", "help": "為使用代理的功能設定共用位址。"},
-        "network": {"title": "網頁連線", "help": "設定網頁請求的代理開關與 User-Agent。"},
-        "safety": {"title": "全域性許可權", "help": "設定目錄限制、網路例外和遠端安裝\n\n設定工作區訪問限制、網路訪問例外和遠端安裝許可權。"},
-        "cli": {"title": "CLI 限制", "help": "設定安裝、執行超時和列表快取\n\n設定安裝和執行超時，以及應用列表的快取時長。"},
-        "gateway": {"title": "閘道器", "help": "設定部署和重啟方式"},
-        "storage": {"title": "圖片儲存", "help": "選擇生成圖片的儲存位置"},
-        "maintenance": {"title": "記憶整理", "help": ""},
-        "web": {"title": "網路存取", "help": ""},
-        "applications": {"title": "CLI 應用", "help": ""}
+        "chat": {
+          "title": "WebUI 許可權",
+          "help": "設定對話的本機服務訪問和預設許可權\n\nWebUI 會話的本地服務訪問和預設許可權。"
+        },
+        "identity": {
+          "title": "時區",
+          "help": "選擇計劃任務使用的時區"
+        },
+        "memory": {
+          "title": "記憶",
+          "help": "開啟或關閉自動記憶整理"
+        },
+        "heartbeat": {
+          "title": "定期檢查排程",
+          "help": "設定定期任務檢查"
+        },
+        "execution": {
+          "title": "執行限制",
+          "help": "設定工具上限和請求重試方式"
+        },
+        "sessions": {
+          "title": "對話",
+          "help": "設定跨平臺對話共享"
+        },
+        "tools": {
+          "title": "內建工具",
+          "help": "選擇智慧體可以使用的工具"
+        },
+        "shell": {
+          "title": "Shell 與沙箱",
+          "help": "設定命令超時、環境和訪問規則"
+        },
+        "proxy": {
+          "title": "共用代理",
+          "help": "為使用代理的功能設定共用位址。"
+        },
+        "network": {
+          "title": "網頁連線",
+          "help": "設定網頁請求的代理開關與 User-Agent。"
+        },
+        "safety": {
+          "title": "全域性許可權",
+          "help": "設定目錄限制、網路例外和遠端安裝\n\n設定工作區訪問限制、網路訪問例外和遠端安裝許可權。"
+        },
+        "cli": {
+          "title": "CLI 限制",
+          "help": "設定安裝、執行超時和列表快取\n\n設定安裝和執行超時，以及應用列表的快取時長。"
+        },
+        "gateway": {
+          "title": "閘道器",
+          "help": "設定部署和重啟方式"
+        },
+        "storage": {
+          "title": "圖片儲存",
+          "help": "選擇生成圖片的儲存位置"
+        },
+        "maintenance": {
+          "title": "記憶整理",
+          "help": ""
+        },
+        "web": {
+          "title": "網路存取",
+          "help": ""
+        },
+        "applications": {
+          "title": "CLI 應用",
+          "help": ""
+        }
       },
-      "save": "儲存變更", "saving": "儲存中…", "discard": "捨棄變更", "saved": "已儲存。",
-      "restart": "重新啟動 nanobot", "restartHelp": "重新啟動後生效；命令列與環境變數的設定可能優先。",
-      "search": "搜尋進階設定", "noResults": "找不到相符設定。", "pending": "尚未儲存的變更",
+      "save": "儲存變更",
+      "saving": "儲存中",
+      "discard": "捨棄變更",
+      "saved": "已儲存。",
+      "restart": "重新啟動 nanobot",
+      "restartHelp": "重新啟動後生效；命令列與環境變數的設定可能優先。",
+      "search": "搜尋進階設定",
+      "noResults": "找不到相符設定。",
+      "pending": "尚未儲存的變更",
       "idleCompaction": {
         "label": "閒置自動壓縮",
         "help": "閒置逾時後壓縮上下文，減少後續用量。",
@@ -603,9 +777,15 @@
         "minutes": "分鐘",
         "numberError": "請輸入非負整數分鐘數。"
       },
-      "numberError": "請輸入允許範圍內的有效數字。", "activeModel": "使用目前模型", "none": "無",
-      "auto": "自動", "manual": "手動", "standard": "標準", "persistent": "持續",
-      "unavailable": "更新閘道後可編輯這些設定。", "advancedOptions": "進階選項"
+      "numberError": "請輸入允許範圍內的有效數字。",
+      "activeModel": "使用目前模型",
+      "none": "無",
+      "auto": "自動",
+      "manual": "手動",
+      "standard": "標準",
+      "persistent": "持續",
+      "unavailable": "更新閘道後可編輯這些設定。",
+      "advancedOptions": "進階選項"
     },
     "backToChat": "返回聊天",
     "sidebar": {
@@ -670,11 +850,11 @@
       "statusRevoked": "權限已撤銷",
       "statusUnavailable": "無法使用",
       "statusWorker": "尚未就緒",
-      "statusBusy": "檢查中…",
+      "statusBusy": "檢查中",
       "statusError": "傳送失敗",
       "test": "測試通知",
       "testBody": "這是一則測試通知。",
-      "waiting": "等待瀏覽器回應…",
+      "waiting": "等待瀏覽器回應",
       "insecure": "請透過 HTTPS 或 localhost 開啟 nanobot，再啟用通知。",
       "unsupported": "此瀏覽器不支援通知，請更換瀏覽器。iPhone 或 iPad 請從主畫面開啟 nanobot。",
       "denied": "通知已被瀏覽器封鎖。請先在瀏覽器的網站設定中允許通知，再於此處開啟。",
@@ -847,7 +1027,7 @@
       "needsSetup": "需要設定"
     },
     "status": {
-      "loading": "正在載入設定…",
+      "loading": "正在載入設定",
       "loadError": "無法載入設定",
       "unsaved": "有未儲存的變更。",
       "upToDate": "已是最新。",
@@ -869,14 +1049,14 @@
       "saveOrder": "儲存順序",
       "savePreset": "儲存",
       "delete": "刪除",
-      "deleting": "正在刪除…",
+      "deleting": "正在刪除",
       "edit": "編輯",
       "cancel": "取消",
       "dismiss": "關閉",
       "open": "開啟",
       "export": "匯出",
-      "opening": "正在開啟…",
-      "exporting": "正在匯出…"
+      "opening": "正在開啟",
+      "exporting": "正在匯出"
     },
     "byok": {
       "description": "配置提供商金鑰，供模型預設使用",
@@ -965,7 +1145,7 @@
     },
     "providers": {
       "manageProviders": "管理提供商",
-      "configureProvider": "設定 {{provider}}…",
+      "configureProvider": "設定 {{provider}}",
       "sharedProviderHelp": "變更會影響使用此提供商的所有預設。",
       "parameterCount": "{{count}} 項",
       "useProviderSettings": "使用供應商設定",
@@ -1025,7 +1205,7 @@
       "providerInstallOnSave": "儲存時會自動安裝此供應商所需的套件。",
       "searchSupport": "搜尋功能相依套件",
       "searchInstallOnSave": "儲存時會自動安裝 Olostep 所需的套件。",
-      "installing": "正在安裝所需套件…"
+      "installing": "正在安裝所需套件"
     },
     "models": {
       "requestOverridesHint": "留空時使用供應商設定。更換供應商會清空這裡填寫的值。",
@@ -1065,7 +1245,7 @@
       "reasoningEffort": "推理強度",
       "convertTitle": "轉換設定",
       "convertHelp": "將主模型和備用模型轉為預設",
-      "converting": "正在轉換…",
+      "converting": "正在轉換",
       "convertAction": "轉為預設",
       "dragToReorder": "拖曳調整順序",
       "removeFromOrder": "停用預設",
@@ -1077,7 +1257,7 @@
       "deletePresetHelp": "刪除預設「{{name}}」，並將它從備用模型清單移除。供應商憑證會保留。",
       "searchModels": "選擇模型",
       "useCustomModel": "使用",
-      "loadingModels": "正在載入模型…",
+      "loadingModels": "正在載入模型",
       "searchCatalog": "搜尋此供應商的模型清單。",
       "availableCount": "可用模型：{{count}} 個",
       "noModelResults": "沒有符合的模型。",
@@ -1114,7 +1294,7 @@
       "sourceCode": "程式碼儲存庫",
       "reportIssue": "問題回報",
       "version": "版本與更新",
-      "checking": "正在檢查…",
+      "checking": "正在檢查",
       "checkForUpdates": "檢查更新",
       "upToDate": "已是最新版本",
       "updateAvailable": "已有 v{{version}} 版更新"
@@ -1154,7 +1334,7 @@
       "toolsFound_one": "{{count}} 個工具",
       "toolsFound_other": "{{count}} 個工具",
       "toolsFound": "{{count}} 個工具",
-      "loading": "正在載入 MCP 預設…",
+      "loading": "正在載入 MCP 預設",
       "empty": "沒有符合此篩選條件的 MCP 預設。",
       "openDocs": "開啟說明文件",
       "test": "測試",
@@ -1175,15 +1355,15 @@
       "statusConfigured": "已設定",
       "statusMissingCredentials": "需要金鑰",
       "connectingAccount": "正在連接 {{name}}",
-      "connectingLabel": "正在連線…",
+      "connectingLabel": "正在連線",
       "continueSignIn": "繼續登入",
-      "preparingSignIn": "正在準備安全登入…",
+      "preparingSignIn": "正在準備安全登入",
       "openSignInToContinue": "開啟登入頁面以繼續。",
       "finishSignInInBrowser": "請在瀏覽器視窗中完成登入。",
       "manualCallbackRequired": "完成登入後，將回呼 URL 貼到 nanobot。",
       "manualCallbackHelp": "授權後，localhost 頁面將無法開啟。請複製網址列中的完整 URL 並貼到這裡。",
-      "finishingConnection": "正在完成連線…",
-      "activatingTools": "正在啟用工具…",
+      "finishingConnection": "正在完成連線",
+      "activatingTools": "正在啟用工具",
       "connected": "已連線。",
       "connectionFailed": "連線失敗。",
       "connectionCancelled": "已取消連線。",
@@ -1205,7 +1385,7 @@
       "endpointLabel": "端點",
       "toolPreview": "工具",
       "noToolsAvailable": "沒有可用工具",
-      "loadingTools": "正在載入工具…",
+      "loadingTools": "正在載入工具",
       "searchTools": "搜尋工具",
       "searchToolsPlaceholder": "搜尋工具",
       "selectedCount": "已啟用 {{count}} 個",
@@ -1239,8 +1419,11 @@
       }
     },
     "observability": {
-      "title": "執行追蹤", "configured": "nanobot 已偵測到追蹤憑證。",
-      "environment": "設定 LANGFUSE_SECRET_KEY 和 LANGFUSE_PUBLIC_KEY 後重新啟動 nanobot。", "allow": "允許 Langfuse 追蹤", "install": "安裝追蹤套件"
+      "title": "執行追蹤",
+      "configured": "nanobot 已偵測到追蹤憑證。",
+      "environment": "設定 LANGFUSE_SECRET_KEY 和 LANGFUSE_PUBLIC_KEY 後重新啟動 nanobot。",
+      "allow": "允許 Langfuse 追蹤",
+      "install": "安裝追蹤套件"
     },
     "legal": {
       "thirdPartyBrands": "產品名稱、Logo 與品牌均為各自擁有者的財產。僅供識別之用，不代表任何形式的背書。"
@@ -1262,7 +1445,7 @@
       "searchPlaceholder": "搜尋工具",
       "featured": "工具",
       "mcpTools": "MCP 工具",
-      "loading": "正在載入應用程式…",
+      "loading": "正在載入應用程式",
       "empty": "沒有符合搜尋條件的工具",
       "emptyApps": "沒有可用的工具",
       "emptyIntegrations": "沒有可用的 MCP 工具",
@@ -1283,7 +1466,7 @@
       "searchPlaceholder": "搜尋通訊管道",
       "backToChannels": "所有通訊管道",
       "catalog": "通訊管道",
-      "loading": "正在載入通訊管道…",
+      "loading": "正在載入通訊管道",
       "empty": "沒有符合條件的通訊管道。",
       "restartRequired": "重新啟動 nanobot 以套用更新後的通訊管道支援。",
       "restartBeforeInstall": "重新啟動 nanobot 後即可繼續安裝。",
@@ -1302,7 +1485,7 @@
       "connectionChecks": "連線檢查",
       "open": "開啟",
       "checkedAndEnabled": "已檢查並啟用。",
-      "checking": "正在檢查...",
+      "checking": "正在檢查",
       "help": "說明",
       "checkOnly": "檢測",
       "commandCopied": "指令已複製。",
@@ -1417,12 +1600,12 @@
         "failed": "無法確認更換成功，草稿已保留。",
         "retry": "重新載入聊天",
         "confirm": "確認並更換",
-        "saving": "正在更換…",
+        "saving": "正在更換",
         "available": "先在目標聊天傳一則訊息給 nanobot。這裡只列出已連線、工作目錄和權限相同的聊天。"
       },
       "taskInfo": "任務資訊",
       "runDetails": {
-        "loading": "正在載入回覆…",
+        "loading": "正在載入回覆",
         "loadError": "回覆載入失敗。",
         "retry": "重試",
         "emptyOutput": "本次執行未產生回覆。",
@@ -1477,7 +1660,7 @@
         "name": "名稱"
       },
       "queue": "任務佇列",
-      "loading": "正在載入自動任務…",
+      "loading": "正在載入自動任務",
       "noMatches": "目前沒有符合條件的自動任務。",
       "empty": "尚無自動任務。",
       "emptyHint": "告訴 nanobot 想定期做什麼",
@@ -1585,11 +1768,11 @@
     "oauth": {
       "deviceCode": "裝置碼",
       "deviceCodeHelp": "複製此裝置碼，前往 GitHub 輸入並授權。完成後此視窗會自動更新。",
-      "waitingForDeviceApproval": "等待 GitHub 授權…",
+      "waitingForDeviceApproval": "等待 GitHub 授權",
       "openGitHub": "前往 GitHub",
       "authentication": "OAuth 登入",
       "signIn": "登入",
-      "signingIn": "登入中…",
+      "signingIn": "登入中",
       "signInAgain": "重新登入",
       "signOut": "登出",
       "signedInAs": "已使用 {{account}} 登入",
@@ -1609,7 +1792,7 @@
       "callbackUrlPlaceholder": "在此貼上完整的回呼連結",
       "openChatGPT": "開啟 ChatGPT",
       "pasteCallbackToContinue": "貼上回呼 URL 以繼續。",
-      "waitingForCallback": "等待完成登入…",
+      "waitingForCallback": "等待完成登入",
       "finishSignIn": "完成登入"
     },
     "skills": {
@@ -1625,7 +1808,7 @@
       "filterEnabled": "已啟用",
       "filterDisabled": "已停用",
       "noMatching": "沒有相符的技能。",
-      "loading": "正在載入技能…",
+      "loading": "正在載入技能",
       "catalogLoadFailed": "無法載入技能。",
       "retry": "重試",
       "statusDisabled": "已停用",
@@ -1686,7 +1869,7 @@
       "statusUnavailable": "不可用",
       "unavailableReason": "缺少：{{reason}}",
       "openDetails": "開啟 {{name}} 的詳細資料",
-      "loadingDetail": "正在載入技能詳細資料…",
+      "loadingDetail": "正在載入技能詳細資料",
       "loadFailed": "無法載入技能詳細資料。",
       "descriptionTitle": "詳細說明",
       "source": "來源",
@@ -1711,7 +1894,7 @@
   "chat": {
     "fallbackTitle": "話題 {{id}}",
     "forkTitle": "分支：{{title}}",
-    "loading": "載入中…",
+    "loading": "載入中",
     "noSessions": "目前還沒有話題。",
     "showMore": "再顯示 {{count}} 個",
     "collapsed": "已隱藏 {{count}} 個話題",
@@ -1719,6 +1902,13 @@
     "actions": "「{{title}}」的話題操作",
     "newInProject": "在 {{project}} 中開始新話題",
     "activity": {
+      "waiting": "待確認",
+      "viewing": "目前檢視中",
+      "runningCount": "{{count}} 個執行中",
+      "waitingCount": "{{count}} 個待確認",
+      "readyCount": "{{count}} 個有新結果",
+      "linkedAutomations_one": "已連結 {{count}} 個排程任務",
+      "linkedAutomations_other": "已連結 {{count}} 個排程任務",
       "running": "智能體正在執行",
       "complete": "智能體已完成",
       "updated": "有新內容",
@@ -1751,6 +1941,25 @@
       "archived": "已封存"
     }
   },
+  "missionControl": {
+    "selectStale": "選取 7 天未活動的對話",
+    "stale": "7 天未活動",
+    "activeSessions": "目前對話",
+    "liveSessions": "進行中",
+    "groups": "群組",
+    "noActiveSessions": "沒有未封存的對話",
+    "filterArchived": "篩選已封存的對話",
+    "restoreAll": "全部還原",
+    "noArchivedSessions": "沒有已封存的對話",
+    "restoreNamed": "還原：{{title}}",
+    "addToGroup": "加入群組",
+    "selectNamed": "選取：{{title}}",
+    "archiveNamed": "封存：{{title}}",
+    "removeFromGroup": "移出群組",
+    "removeFromGroupNamed": "移出群組：{{title}}",
+    "group": "分組",
+    "groupNamed": "分組：{{title}}"
+  },
   "archiveConfirm": {
     "title": "封存此話題？",
     "titleMany": "封存 {{count}} 個話題？",
@@ -1761,9 +1970,9 @@
   },
   "connection": {
     "idle": "閒置",
-    "connecting": "連線中…",
+    "connecting": "連線中",
     "open": "已連線",
-    "reconnecting": "重新連線中…",
+    "reconnecting": "重新連線中",
     "closed": "已中斷連線",
     "error": "連線錯誤"
   },
@@ -1822,7 +2031,7 @@
       "failed": "上下文壓縮失敗",
       "succeeded": "上下文已壓縮"
     },
-    "loadingConversation": "正在載入話題…",
+    "loadingConversation": "正在載入話題",
     "empty": {
       "quickActions": {
         "plan": {
@@ -1887,7 +2096,7 @@
     "sessionInfo": {
       "automations": "自動任務",
       "count": "{{count}}",
-      "loading": "正在載入自動任務…",
+      "loading": "正在載入自動任務",
       "loadFailed": "無法載入自動任務。",
       "empty": "這個對話目前沒有自動任務。",
       "openCalendar": "在日曆中查看全部",
@@ -1910,8 +2119,8 @@
     },
     "composer": {
       "placeholder": "輸入 / 查看命令，@ 引用對話或應用程式，$ 選擇技能",
-      "placeholderCompact": "輸入訊息…",
-      "placeholderOpening": "正在開啟新話題…",
+      "placeholderCompact": "輸入訊息",
+      "placeholderOpening": "正在開啟新話題",
       "inputAria": "訊息輸入框",
       "goalStateStrip": "目標：{{label}}",
       "goalStateFallback": "目標",
@@ -1949,15 +2158,15 @@
       "reauthFallback": "本次已由備用模型繼續回覆。",
       "reauthSettings": "開啟模型設定",
       "context": {
-          "loaded": "已載入",
-          "unloaded": "未載入",
-          "expand": "展開上下文面板",
-          "collapse": "收合上下文面板",
-          "noFiles": "暫無上下文紀錄",
-          "estimatedNodeTokens": "約 {{value}} tokens",
-          "openFile": "開啟檔案",
-          "history": "上下文歷史",
-          "playHistory": "播放上下文演變",
+        "loaded": "已載入",
+        "unloaded": "未載入",
+        "expand": "展開上下文面板",
+        "collapse": "收合上下文面板",
+        "noFiles": "暫無上下文紀錄",
+        "estimatedNodeTokens": "約 {{value}} tokens",
+        "openFile": "開啟檔案",
+        "history": "上下文歷史",
+        "playHistory": "播放上下文演變",
         "tooltip": "上下文 {{percent}}%",
         "detailsLabel": "開啟上下文用量",
         "panelTitle": "上下文用量",
@@ -1977,7 +2186,7 @@
       "imageMode": {
         "label": "圖片生成",
         "toggle": "圖片模式",
-        "placeholder": "描述或編輯圖片…",
+        "placeholder": "描述或編輯圖片",
         "aspectAria": "圖片長寬比",
         "aspectLabel": "圖片長寬比",
         "aspect": {
@@ -1998,7 +2207,7 @@
       "voice": {
         "hint": "點選聽寫或長按錄音",
         "stop": "停止錄音",
-        "transcribing": "正在轉寫…",
+        "transcribing": "正在轉寫",
         "recordingStatus": "正在錄音 {{time}}"
       },
       "voiceErrors": {
@@ -2028,7 +2237,7 @@
           "stopRunning": "正在執行"
         }
       },
-      "encoding": "編碼中…",
+      "encoding": "編碼中",
       "remove": "移除附件",
       "normalizedSizeHint": "{{orig}} → {{current}}（已自動壓縮）",
       "textTooLarge": "訊息文字過大（最大 {{max}}）",
@@ -2073,7 +2282,7 @@
     "scrollToBottom": "捲動到底部",
     "loadEarlier": "載入更早訊息",
     "history": {
-      "loading": "正在載入更早的訊息…",
+      "loading": "正在載入更早的訊息",
       "exhausted": "沒有更早的訊息",
       "retryLabel": "載入失敗，重試"
     },
@@ -2101,7 +2310,7 @@
     "toolSummary": "{{count}} 個工具",
     "toolSummaryMany": "{{count}} 個工具",
     "reasoning": "思考過程",
-    "reasoningStreaming": "正在思考…",
+    "reasoningStreaming": "正在思考",
     "reasoningSummary": "思考",
     "agentActivityToolsOnly": "{{tools}} 次工具呼叫",
     "imageAttachment": "圖片附件",
@@ -2110,7 +2319,7 @@
     "downloadAttachment": "下載 {{name}}",
     "attachmentUnavailable": "附件無法使用",
     "dataTable": "資料表",
-    "fileEditPreparing": "準備編輯檔案…",
+    "fileEditPreparing": "準備編輯檔案",
     "openLink": "開啟連結：{{label}}",
     "openAttachment": "開啟 {{name}}",
     "skill": "技能：{{name}}",
@@ -2368,7 +2577,7 @@
     "completed": "任務已完成",
     "failed": "任務復原失敗",
     "failedHelp": "無法安全復原已儲存的任務，繼續前請先檢查。",
-    "resuming": "正在復原中斷的任務…",
+    "resuming": "正在復原中斷的任務",
     "review": "繼續前請檢查任務。工具不會自動重播。",
     "replyPreserved": "回覆已保留，可繼續生成。",
     "safeResume": "正在從已儲存的對話上下文繼續。",
@@ -2415,7 +2624,7 @@
     "copied": "已複製",
     "failed": "複製失敗，請重試。",
     "unavailable": "無法解析此檔案，可複製原始參照。",
-    "loading": "正在解析檔案…",
+    "loading": "正在解析檔案",
     "gatewayPath": "路徑指向閘道所在的電腦。"
   },
   "filePreview": {
@@ -2425,7 +2634,7 @@
     "aria": "檔案預覽",
     "breadcrumb": "檔案路徑",
     "close": "關閉檔案預覽",
-    "loading": "正在載入預覽…",
+    "loading": "正在載入預覽",
     "failed": "無法預覽這個檔案。",
     "routeMissing": "檔案預覽需要最新版本的閘道。請重新啟動 nanobot 閘道後再試一次。",
     "resize": "調整檔案預覽寬度",
@@ -2438,6 +2647,9 @@
     "copied": "已複製"
   },
   "workbench": {
+    "paneCount_one": "{{count}} 個窗格",
+    "paneCount_other": "{{count}} 個窗格",
+    "splitNamed": "分割畫面：{{title}}",
     "aria": "工作臺",
     "panes": "窗格",
     "tabAria": "群組：{{title}}",
@@ -2489,6 +2701,17 @@
     "excludeSessionAria": "從本次刪除中移除「{{title}}」"
   },
   "common": {
+    "all": "全部",
+    "moreActions": "更多操作",
+    "back": "返回",
+    "clearFilter": "清除篩選",
+    "clearSearch": "清除搜尋",
+    "noMatches": "沒有符合的結果",
+    "clear": "清除",
+    "selectAll": "全選",
+    "clearSelection": "取消選取",
+    "viewAll": "查看全部",
+    "more": "更多",
     "retry": "重試",
     "dismiss": "關閉",
     "close": "關閉",
@@ -2529,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "首頁",
+      "lightMode": "切換為淺色模式",
+      "darkMode": "切換為深色模式",
+      "breadcrumb": "導覽路徑",
+      "switchView": "切換檢視",
+      "switchProject": "切換專案",
+      "switchSession": "切換對話",
+      "archiveSession": "封存對話"
+    },
     "dialog": {
       "manual": "貼上路徑",
       "absolutePathRequired": "請輸入這台機器上的絕對資料夾路徑。"
@@ -2541,7 +2774,7 @@
       "description": "選擇當前主機已有資料夾，確認後生效",
       "shortcuts": "快捷位置",
       "favoriteHint": "點擊資料夾旁的星號收藏。",
-      "loading": "正在載入資料夾…",
+      "loading": "正在載入資料夾",
       "truncated": "已顯示 500 個資料夾，繼續輸入路徑以縮小範圍。",
       "hidden": "顯示隱藏",
       "select": "確認",

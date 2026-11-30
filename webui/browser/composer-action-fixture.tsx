@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { MessageBubble } from "@/components/MessageBubble";
 import { ComposerDraftStore } from "@/lib/composer-draft";
@@ -12,6 +13,7 @@ export function installMissingMicrophonePreview() {
 }
 
 export function ComposerActionFixture({ parameters }: { parameters: URLSearchParams }) {
+  const { t } = useTranslation();
   const [running, setRunning] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
   const [message, setMessage] = useState<UIMessage>();
@@ -21,7 +23,7 @@ export function ComposerActionFixture({ parameters }: { parameters: URLSearchPar
     {message && <MessageBubble message={message} />}
     <ThreadComposer
       variant={parameters.get("composerVariant") === "thread" ? "thread" : "hero"}
-      placeholder={parameters.has("opening") ? "Opening a new topic…" : undefined}
+      placeholder={parameters.has("opening") ? t("thread.composer.placeholderOpening") : undefined}
       modelLabel="Preview"
       isStreaming={running}
       onTranscribeAudio={async () => "Voice draft"}

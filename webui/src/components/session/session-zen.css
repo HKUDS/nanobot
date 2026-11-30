@@ -1,0 +1,225 @@
+/* Calm, tactile motion primitives for Mission Control & Active Drawer. */
+
+@keyframes zen-breathe {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.38);
+  }
+}
+
+.zen-breathe-halo {
+  animation: zen-breathe 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zen-breathe-halo {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+/* Smooth accordion disclosure for project groups & cleanup list. */
+.zen-disclosure {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease-out;
+}
+
+.zen-disclosure[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.zen-disclosure > .zen-disclosure-inner {
+  overflow: hidden;
+}
+
+/* Floating drawer enter/exit slide + backdrop fade. */
+.zen-drawer-backdrop {
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.zen-drawer-panel {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease-out;
+  will-change: transform;
+}
+
+/* Row completion ritual: gentle settle before archiving. */
+.zen-completing {
+  opacity: 0.35;
+  transform: translateX(6px);
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Tactile completion circle pop. */
+@keyframes zen-done-pop {
+  0% {
+    transform: scale(0.88);
+  }
+  55% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.zen-done-pop {
+  animation: zen-done-pop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Soft view transition between Open / Tidy / Done. */
+@keyframes zen-tab-enter {
+  from {
+    opacity: 0.65;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.zen-tab-enter {
+  animation: zen-tab-enter 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Fallback surface entrance when View Transitions are unavailable or after lazy chunk mount. */
+/* Calm in-page Settings section switch (only triggered when changing sections inside Settings). */
+@keyframes zen-settings-section-in {
+  from {
+    opacity: 0.35;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.zen-settings-section-enter[data-animate-section="true"] {
+  animation: zen-settings-section-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Clean hidden scrollbar for horizontal project tab rails and floating menus. */
+.zen-no-scrollbar {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.zen-no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Dynamic edge fades so overflowing horizontal tab rails never hard-clip mid-glyph. */
+.zen-scroll-fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
+}
+.zen-scroll-fade-left {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 100%);
+}
+.zen-scroll-fade-both {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+}
+
+/* Monochrome tactile feedback when a session joins or creates a workspace group. */
+@keyframes zen-group-receive {
+  0% {
+    background-color: hsl(var(--foreground) / 0.085);
+    transform: scale(1.008);
+  }
+  40% {
+    background-color: hsl(var(--foreground) / 0.055);
+    transform: scale(1);
+  }
+  100% {
+    background-color: transparent;
+    transform: scale(1);
+  }
+}
+
+.zen-group-receive {
+  animation: zen-group-receive 760ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes zen-group-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px);
+    background-color: hsl(var(--foreground) / 0.08);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(0);
+    background-color: hsl(var(--foreground) / 0.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    background-color: transparent;
+  }
+}
+
+.zen-group-enter {
+  animation: zen-group-enter 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes zen-count-bump {
+  0% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.zen-count-bump {
+  display: inline-block;
+  animation: zen-count-bump 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes zen-row-grouped {
+  0% {
+    background-color: hsl(var(--foreground) / 0.075);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.zen-row-grouped {
+  animation: zen-row-grouped 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zen-disclosure,
+  .zen-drawer-backdrop,
+  .zen-drawer-panel,
+  .zen-completing {
+    transition: none;
+  }
+
+  .zen-done-pop,
+  .zen-tab-enter,
+  .zen-settings-section-enter,
+  .zen-group-receive,
+  .zen-group-enter,
+  .zen-count-bump,
+  .zen-row-grouped {
+    animation: none;
+  }
+}

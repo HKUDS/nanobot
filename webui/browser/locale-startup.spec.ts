@@ -12,7 +12,7 @@ test("startup follows the browser without saving an automatic preference", async
   try {
     await page.goto("/", { waitUntil: "commit" });
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await expect(page.locator("[data-boot-copy]")).toHaveText("正在加载 nanobot…");
+    await expect(page.locator("[data-boot-copy]")).toHaveText("正在加载 nanobot");
     release();
     await expect(page.locator("[data-boot-copy]")).toHaveCount(0);
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTheme } from "@/hooks/useTheme";
 import { ChatList } from "@/components/ChatList";
 import type { ChatSummary } from "@/lib/types";
 
@@ -14,6 +15,7 @@ const sessions: ChatSummary[] = ["Review history", "Locate messages", "Refine me
 }));
 
 export function SidebarActivityFixture() {
+  const { toggle } = useTheme();
   const [count, setCount] = useState(new URLSearchParams(location.search).has("all") ? sessions.length : 1);
   const [visible, setVisible] = useState(true);
   const [activeKey, setActiveKey] = useState(sessions[0].key);
@@ -33,7 +35,7 @@ export function SidebarActivityFixture() {
       <button onClick={() => setCount((value) => Math.min(sessions.length, value + 1))}>Start next conversation</button>
       <button onClick={() => setCount(1)}>Reset conversations</button>
       <button onClick={() => setVisible((value) => !value)}>Toggle sidebar</button>
-      <button onClick={() => document.documentElement.classList.toggle("dark")}>Toggle theme</button>
+      <button onClick={toggle}>Toggle theme</button>
     </div>
   </main>;
 }

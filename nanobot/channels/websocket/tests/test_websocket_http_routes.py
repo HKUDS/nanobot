@@ -2888,9 +2888,13 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
     try:
         deny = await _http_get(f"{base_url}/api/webui/automations")
         assert deny.status_code == 401, deny.text
+        counts_url = f"{base_url}/api/webui/automations/counts"
+        assert (await _http_get(counts_url)).status_code == 401
 
         token = channel.gateway.tokens.issue_api_token(300)
         auth = {"Authorization": f"Bearer {token}"}
+        counts = await _http_get(counts_url, headers=auth)
+        assert counts.json() == {"counts": {"websocket:abc": 2}}
         resp = await _http_get(
             f"{base_url}/api/webui/automations",
             headers=auth,
@@ -3116,6 +3120,8 @@ async def test_webui_automations_route_manages_local_triggers(
         stored = trigger_store.get(trigger.id)
         assert stored is not None
         assert stored.enabled is False
+        counts = await _http_get(f"{base_url}/api/webui/automations/counts", headers=auth)
+        assert counts.json() == {"counts": {"websocket:abc": 1}}
 
         run = await _webui_mutate(
             channel,

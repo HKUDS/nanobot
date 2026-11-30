@@ -1498,7 +1498,7 @@ describe("ThreadViewport", () => {
     const scroller = getScroller(container);
     mockScrollGeometry(scroller, 1800, 600, 200);
     act(() => dispatchUserScroll(scroller));
-    expect(await screen.findByText("Loading earlier messages…")).toBeVisible();
+    expect(await screen.findByText("Loading earlier messages")).toBeVisible();
     expect(scroller.scrollTop).toBe(200);
     expect(onLoadOlder).not.toHaveBeenCalled();
 
@@ -1506,10 +1506,10 @@ describe("ThreadViewport", () => {
       scroller.scrollTop = 800;
       dispatchUserScroll(scroller);
     });
-    expect(screen.getByText("Loading earlier messages…")).toBeInTheDocument();
+    expect(screen.getByText("Loading earlier messages")).toBeInTheDocument();
     rerender(<ThreadViewport messages={messages} isStreaming={false}
       conversationKey="another" hasMoreBefore onLoadOlder={onLoadOlder} />);
-    expect(screen.queryByText("Loading earlier messages…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading earlier messages")).not.toBeInTheDocument();
   });
 
   it("reveals touch feedback, springs back on cancellation, and requests only on an armed release", async () => {
@@ -1537,7 +1537,7 @@ describe("ThreadViewport", () => {
     rerender(<ThreadViewport {...props} loadingOlder />);
     fireEvent.scroll(scroller);
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("Loading earlier messages…")).toBeInTheDocument();
+    expect(screen.getByText("Loading earlier messages")).toBeInTheDocument();
     rerender(<ThreadViewport {...props} loadingOlder />);
     expect(container.querySelector(".thread-history-slot")).toBeInTheDocument();
     const prepended = [
@@ -1550,7 +1550,7 @@ describe("ThreadViewport", () => {
     expect(container.querySelector(".thread-history-status")).toHaveAttribute("data-state", "ready");
     expect(container.querySelector(".thread-history-status")).toHaveClass("invisible");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.queryByText("Loading earlier messages…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading earlier messages")).not.toBeInTheDocument();
   });
 
   it("does not fetch on touch scroll alone or horizontal gestures and clears pull on session change", () => {

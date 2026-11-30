@@ -1,4 +1,5 @@
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,7 @@ export function AgentPluginDialog({
         </div>
         <div className="flex justify-end">
           <Button type="button" disabled={busy} onClick={() => { onOpenChange(false); onAction(action, plugin.name); }}>
-            {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+            {busy ? <LoadingRing className="mr-1.5 h-4 w-4" /> : null}
             {t(enabled ? "settings.nanobotFeatures.disable" : "settings.nanobotFeatures.enable")}
           </Button>
         </div>

@@ -27,6 +27,20 @@ async function select(page: Page, topic: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 }
 
+test.describe("touch message search", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("opens message navigation without a hardware keyboard", async ({ page }) => {
+    await installPreview(page);
+    await page.goto("/browser/fixture.html?case=session-transition");
+    await page.getByRole("button", { name: "Message navigation" }).tap();
+    const dialog = page.getByRole("dialog", { name: "My messages" });
+    await dialog.getByRole("textbox", { name: "Search messages" }).fill("Question for plain");
+    await dialog.getByRole("button", { name: /Jump to message: Question for plain/ }).tap();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
+  });
+});
+
 async function armGoalMotionFreeze(page: Page, state: "open" | "closed", time: number) {
   await page.evaluate(({ state, time }) => {
     document.addEventListener("animationstart", function pauseMotion(event) {
@@ -189,7 +203,11 @@ for (const width of [320, 390, 1440]) for (const dark of [false, true]) {
     await expect(page.getByTestId("subagent-task-dock")).toBeVisible();
     await page.getByRole("textbox").fill("Draft beside a running task");
     const beforeOpen = await page.locator(".thread-composer-surface").boundingBox();
-    const island = await page.locator(".goal-island").boundingBox();
+    const goalTrigger = page.getByRole("button", { name: "Show full goal" });
+    const footerGoal = width < 768;
+    const placement = page.locator(`[data-goal-placement="${footerGoal ? "footer" : "header"}"]`);
+    await expect(placement.getByRole("button", { name: "Show full goal" })).toBeVisible();
+    const island = await goalTrigger.boundingBox();
     const controls = await page.locator('[data-header-controls="end"]').boundingBox();
     expect(island!.y + island!.height < controls!.y || island!.y >= controls!.y + controls!.height || island!.x + island!.width <= controls!.x).toBe(true);
     await page.getByRole("button", { name: "Show full goal" }).click();
@@ -197,10 +215,14 @@ for (const width of [320, 390, 1440]) for (const dark of [false, true]) {
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("Verify session navigation with real components.");
     await dialog.evaluate(async el => { await Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)); });
-    expect(await dialog.locator(":scope > .goal-island-surface").evaluate(el => getComputedStyle(el, "::before").backdropFilter)).toContain("blur(20px)");
+    if (!footerGoal) {
+      expect(await dialog.locator(":scope > .goal-island-surface").evaluate(el => getComputedStyle(el, "::before").backdropFilter)).toContain("blur(20px)");
+    }
     const panel = await dialog.boundingBox();
-    expect(panel!.x).toBeGreaterThanOrEqual(24);
-    expect(panel!.x + panel!.width).toBeLessThanOrEqual(width - 24);
+    if (footerGoal) expect(panel!.y + panel!.height).toBeLessThanOrEqual(island!.y);
+    const inset = footerGoal ? 12 : 24;
+    expect(panel!.x).toBeGreaterThanOrEqual(inset);
+    expect(panel!.x + panel!.width).toBeLessThanOrEqual(width - inset);
     expect(panel!.y + panel!.height).toBeLessThan(844);
     expect(panel!.height).toBeLessThanOrEqual(844 / 4);
     const heading = dialog.getByRole("heading", { name: "Keep the composer stable" });
@@ -234,18 +256,21 @@ for (const width of [320, 390, 1440]) for (const dark of [false, true]) {
     await expect(page.getByRole("textbox")).toHaveValue("Draft beside a running task");
 
     await select(page, "blocked");
-    await expect(page.locator('.goal-island[data-goal-status="blocked"]')).toBeVisible();
+    await expect(placement).toHaveAttribute("data-goal-status", "blocked");
     await page.getByRole("button", { name: "Show full goal" }).click();
     await expect(dialog.locator(".goal-island-reason p")).toHaveText("Waiting for a workspace permission decision.");
     const reasonColor = await dialog.locator(".goal-island-reason p").evaluate(el => getComputedStyle(el).color);
     expect(await dialog.locator(".goal-island-status-icon").evaluate(el => getComputedStyle(el).color)).toBe(reasonColor);
-    await page.getByRole("textbox").click();
+    // The footer popover opens above its trigger, over the mobile text field.
+    if (footerGoal) await goalTrigger.click();
+    else await page.getByRole("textbox").click();
     await expect(dialog).not.toBeVisible();
 
     await page.emulateMedia({ reducedMotion: "reduce", contrast: "more" });
     await page.getByRole("button", { name: "Show full goal" }).click();
     await expect(dialog).toBeVisible();
-    expect(await dialog.locator(":scope > .goal-island-surface").evaluate(el => getComputedStyle(el, "::before").backdropFilter)).toBe("none");
+    const surface = footerGoal ? dialog : dialog.locator(":scope > .goal-island-surface");
+    expect(await surface.evaluate(el => getComputedStyle(el, "::before").backdropFilter)).toBe("none");
     await page.keyboard.press("Escape");
     await select(page, "plain");
     await expect(page.getByRole("textbox")).toHaveValue("Plain draft");
@@ -266,7 +291,7 @@ test("rapid navigation and cold history keep the latest target and its draft usa
     for (const name of ["goal", "tasks", "plain", "cold"]) buttons.find(button => button.textContent === name)!.click();
   });
   await expect(page.locator("main[data-session]")).toHaveAttribute("data-session", "cold");
-  await expect(page.getByRole("status", { name: "Loading conversation…" })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading conversation" })).toBeVisible();
   await page.getByRole("textbox").fill("Cold draft remains editable");
   release();
   await expect(page.getByText("Question for cold", { exact: true })).toBeVisible();
@@ -318,20 +343,22 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await installPreview(page);
     await page.goto("/browser/fixture.html?case=session-transition&workbench");
-    await expect(page.locator(".goal-island")).toHaveCount(1);
+    const placement = page.locator(`[data-goal-placement="${width < 768 ? "footer" : "header"}"]`);
+    await expect(placement).toHaveCount(1);
     await expect(page.getByTestId("active-pane-composer").getByRole("textbox")).toBeVisible();
     await page.getByRole("button", { name: "Show full goal" }).click();
     await expect(page.getByRole("dialog", { name: "Goal", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "blocked", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Goal", exact: true })).toHaveCount(0);
-    await expect(page.locator('.goal-island[data-goal-status="blocked"]')).toHaveCount(1);
+    await expect(placement).toHaveAttribute("data-goal-status", "blocked");
     await page.getByRole("button", { name: "Show full goal" }).click();
     await expect(page.getByRole("dialog", { name: "Goal", exact: true })).toContainText("Waiting for a workspace permission decision.");
     const panel = await page.getByRole("dialog", { name: "Goal", exact: true }).boundingBox();
     expect(panel!.x).toBeGreaterThanOrEqual(0);
     expect(panel!.x + panel!.width).toBeLessThanOrEqual(width);
     expect(panel!.height).toBeLessThanOrEqual(844 / 4);
-    await page.getByTestId("active-pane-composer").getByRole("textbox").click();
+    if (width < 768) await placement.getByRole("button", { name: "Show full goal" }).click();
+    else await page.getByTestId("active-pane-composer").getByRole("textbox").click();
     await expect(page.getByRole("dialog", { name: "Goal", exact: true })).toHaveCount(0);
   });
 }
@@ -347,6 +374,17 @@ for (const width of [390, 1440]) {
     await input.fill("Keep editing after closing the goal");
     const compact = await trigger.boundingBox();
     await trigger.click();
+    if (width < 768) {
+      // The mobile goal is a popover above the composer, not a morphing header notch.
+      const details = page.getByRole("dialog", { name: "Goal", exact: true });
+      await expect(details).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(details).toHaveCount(0);
+      expect(await trigger.boundingBox()).toEqual(compact);
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("Keep editing after closing the goal");
+      return;
+    }
     const panel = page.locator(".goal-island-panel");
     await panel.evaluate(async el => { await Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)); });
     const expanded = await panel.locator(":scope > .goal-island-surface").boundingBox();

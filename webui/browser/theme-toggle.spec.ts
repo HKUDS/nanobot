@@ -1,73 +1,75 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-for (const width of [1440, 390]) {
-  test.describe(`theme toggle at ${width}px`, () => {
-    test.use({ viewport: { width, height: 844 } });
+const themeActionName = /^Switch to (dark|light) mode$/;
 
-    test("morphs in place, ignores rapid reversals, and stays keyboard accessible", async ({ page }) => {
-      await page.addInitScript(() => {
-        localStorage.setItem("nanobot.locale", "en");
-        if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
-      });
-      await page.goto("/browser/fixture.html?case=theme-toggle");
-      const toggle = page.getByRole("button", { name: "Toggle theme from header", exact: true });
-      const icon = toggle.locator("svg");
-      await expect(icon).toHaveAttribute("data-theme", "light");
-      expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
-      const initialBox = await toggle.boundingBox();
-
-      const intermediate = await icon.evaluate(async node => {
-        const changed = new Promise<void>(resolve => {
-          const observer = new MutationObserver(() => {
-            if (node.getAttribute("data-theme") !== "dark") return;
-            observer.disconnect();
-            resolve();
-          });
-          observer.observe(node, { attributes: true, attributeFilter: ["data-theme"] });
-        });
-        node.closest<HTMLButtonElement>("button")!.click();
-        await changed;
-        // Sample in the commit microtask, before a protocol round-trip can outlive the morph.
-        const transitions = node.getAnimations({ subtree: true });
-        for (const transition of transitions) {
-          transition.pause();
-          transition.currentTime = 100;
-        }
-        const core = getComputedStyle(node.querySelector(":scope > circle")!);
-        const rays = getComputedStyle(node.querySelector(".theme-toggle-rays")!);
-        const result = { radius: parseFloat(core.r), opacity: parseFloat(rays.opacity), count: transitions.length };
-        for (const transition of transitions) transition.play();
-        return result;
-      });
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      expect(intermediate.count).toBeGreaterThan(0);
-      expect(intermediate.radius).toBeGreaterThan(5);
-      expect(intermediate.radius).toBeLessThan(8);
-      expect(intermediate.opacity).toBeGreaterThan(0);
-      expect(intermediate.opacity).toBeLessThan(1);
-      expect(await toggle.boundingBox()).toEqual(initialBox);
-
-      const toggleBox = (await toggle.boundingBox())!;
-      await page.mouse.click(toggleBox.x + toggleBox.width / 2, toggleBox.y + toggleBox.height / 2);
-      await expect(icon).toHaveAttribute("data-theme", "dark");
-      const input = page.getByRole("textbox");
-      await input.fill("Typing stays available during the theme change");
-      await expect(input).toHaveValue("Typing stays available during the theme change");
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      await expect(icon).toHaveAttribute("data-theme", "dark");
-      await toggle.focus();
-      await page.keyboard.press("Space");
-      await expect(icon).toHaveAttribute("data-theme", "light");
-      await expect(page.locator("html")).not.toHaveClass(/dark/);
-      await expect(toggle).toBeFocused();
-      await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      expect(await toggle.boundingBox()).toEqual(initialBox);
-      await page.reload();
-      await expect(icon).toHaveAttribute("data-theme", "light");
-      expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
-    });
-  });
+async function workspaceThemeAction(page: Page, width: number) {
+  if (width >= 640) return page.getByRole("button", { name: themeActionName });
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  return page.getByRole("menuitem", { name: themeActionName });
 }
+
+test("morphs in place, ignores rapid reversals, and stays keyboard accessible", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("nanobot.locale", "en");
+    if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
+  });
+  await page.goto("/browser/fixture.html?case=theme-toggle");
+  const toggle = page.getByRole("button", { name: themeActionName });
+  const icon = toggle.locator("svg");
+  await expect(icon).toHaveAttribute("data-theme", "light");
+  expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  const initialBox = await toggle.boundingBox();
+
+  const intermediate = await icon.evaluate(async node => {
+    const changed = new Promise<void>(resolve => {
+      const observer = new MutationObserver(() => {
+        if (node.getAttribute("data-theme") !== "dark") return;
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(node, { attributes: true, attributeFilter: ["data-theme"] });
+    });
+    node.closest<HTMLButtonElement>("button")!.click();
+    await changed;
+    // Sample in the commit microtask, before a protocol round-trip can outlive the morph.
+    const transitions = node.getAnimations({ subtree: true });
+    for (const transition of transitions) {
+      transition.pause();
+      transition.currentTime = 100;
+    }
+    const core = getComputedStyle(node.querySelector(":scope > circle")!);
+    const rays = getComputedStyle(node.querySelector(".theme-toggle-rays")!);
+    const result = { radius: parseFloat(core.r), opacity: parseFloat(rays.opacity), count: transitions.length };
+    for (const transition of transitions) transition.play();
+    return result;
+  });
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(intermediate.count).toBeGreaterThan(0);
+  expect(intermediate.radius).toBeGreaterThan(5);
+  expect(intermediate.radius).toBeLessThan(8);
+  expect(intermediate.opacity).toBeGreaterThan(0);
+  expect(intermediate.opacity).toBeLessThan(1);
+  expect(await toggle.boundingBox()).toEqual(initialBox);
+
+  const toggleBox = (await toggle.boundingBox())!;
+  await page.mouse.click(toggleBox.x + toggleBox.width / 2, toggleBox.y + toggleBox.height / 2);
+  await expect(icon).toHaveAttribute("data-theme", "dark");
+  const input = page.getByRole("textbox");
+  await input.fill("Typing stays available during the theme change");
+  await expect(input).toHaveValue("Typing stays available during the theme change");
+  await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+  await expect(icon).toHaveAttribute("data-theme", "dark");
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await expect(icon).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await expect(toggle).toBeFocused();
+  await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+  expect(await toggle.boundingBox()).toEqual(initialBox);
+  await page.reload();
+  await expect(icon).toHaveAttribute("data-theme", "light");
+  expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+});
 
 test("reduced motion keeps the canvas fade but switches the icon directly", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -76,7 +78,7 @@ test("reduced motion keeps the canvas fade but switches the icon directly", asyn
     localStorage.setItem("nanobot-webui.theme", "dark");
   });
   await page.goto("/browser/fixture.html?case=theme-toggle");
-  const toggle = page.getByRole("button", { name: "Toggle theme from header", exact: true });
+  const toggle = page.getByRole("button", { name: themeActionName });
   const icon = toggle.locator("svg");
   const core = icon.locator(":scope > circle");
   await expect(core).toHaveCSS("r", "5px");
@@ -124,20 +126,20 @@ for (const width of [1440, 390]) {
         localStorage.setItem("nanobot.locale", "en");
         localStorage.setItem("nanobot-webui.theme", theme);
       }, initial);
-      await page.goto("/browser/fixture.html?case=theme-toggle&chat&split");
+      await page.goto("/browser/fixture.html?case=theme-toggle&split");
       const input = page.getByRole("textbox");
       await input.fill("Keep this draft while changing theme");
       const inputBox = await input.boundingBox();
       await expect(page.locator("[data-user-text-bubble]").first()).toBeInViewport();
       const selectors = [
         ".thread-workspace", ".workbench-pane", ".thread-composer-surface",
-        "[data-testid='thread-header'] > div:last-child", "[data-user-message-body]",
+        "[data-user-message-body]",
         "blockquote", "[data-session-message] > div:last-child",
       ];
       const readPaint = () => page.evaluate((targets) => targets.map(selector =>
         getComputedStyle(document.querySelector(selector)!).backgroundColor), selectors);
       const before = await readPaint();
-      await page.getByRole("button", { name: "Toggle theme from header", exact: true }).click();
+      await (await workspaceThemeAction(page, width)).click();
       const middle = await page.evaluate(async (targets) => {
         await new Promise(requestAnimationFrame);
         const transitions = document.getAnimations().filter(animation => animation instanceof CSSTransition);
@@ -149,10 +151,8 @@ for (const width of [1440, 390]) {
         const result = {
           paint: targets.map(selector => style(selector).backgroundColor),
           footer: style(".workbench-composer-footer").backgroundColor,
-          sidebarFooter: style("nav > div:last-child").backgroundColor,
+          topBar: style("[data-workspace-topbar]").backgroundColor,
           gradient: style(".thread-history-status").getPropertyValue("--thread-history-background"),
-          highlight: style("[data-testid='chats-selection-highlight']").transitionProperty,
-          rowAction: style(".sidebar-action-trigger").transitionProperty,
         };
         for (const transition of transitions) transition.finish();
         return result;
@@ -164,10 +164,8 @@ for (const width of [1440, 390]) {
         expect(middle.paint[index], `${selector} must leave the old palette`).not.toBe(before[index]);
       }
       expect(middle.footer).toBe("rgba(0, 0, 0, 0)");
-      expect(middle.sidebarFooter).toBe("rgba(0, 0, 0, 0)");
+      expect(middle.topBar).toBe("rgba(0, 0, 0, 0)");
       expect(middle.gradient).toBe(middle.paint[0]);
-      expect(middle.highlight).toContain("background-color");
-      expect(middle.rowAction).toBe("opacity");
       await expect(input).toHaveValue("Keep this draft while changing theme");
       expect(await input.boundingBox()).toEqual(inputBox);
     });
@@ -182,8 +180,7 @@ for (const width of [1440, 390]) {
         localStorage.setItem("nanobot.locale", "en");
         if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", theme);
       }, initial);
-      await page.goto("/browser/fixture.html?case=theme-toggle&chat");
-      const toggle = page.getByRole("button", { name: "Toggle theme from header", exact: true });
+      await page.goto("/browser/fixture.html?case=theme-toggle");
       const input = page.getByRole("textbox");
       await input.fill("Crossfade keeps the draft and layout");
       const box = await input.boundingBox();
@@ -208,6 +205,7 @@ for (const width of [1440, 390]) {
         };
         return sample;
       });
+      const toggle = await workspaceThemeAction(page, width);
       await toggle.focus();
       await page.keyboard.press("Space");
       expect(await capture.evaluate(sample => sample.ready)).toBeNull();
@@ -230,7 +228,7 @@ for (const width of [1440, 390]) {
           oldBlend: oldTheme.mixBlendMode, newBlend: newTheme.mixBlendMode,
           isolation: getComputedStyle(root, "::view-transition-image-pair(root)").isolation,
           mask: newTheme.maskImage, clip: newTheme.clipPath,
-          artworkDuration: getComputedStyle(document.querySelector(".theme-art")!).transitionDuration,
+          artworkDuration: getComputedStyle(document.querySelector("[data-testid=topbar-overview-button] img")!).transitionDuration,
         };
       });
       expect(middle.durations).toEqual([200, 200]);
@@ -245,10 +243,10 @@ for (const width of [1440, 390]) {
       expect(middle.mask).toBe("none");
       expect(middle.clip).toBe("none");
       expect(middle.artworkDuration).toBe("0s");
-      await expect(toggle).toBeFocused();
+      await expect(width >= 640 ? toggle : page.getByRole("button", { name: "More", exact: true })).toBeFocused();
       expect(await input.boundingBox()).toEqual(box);
       await page.screenshot({ path: test.info().outputPath(`crossfade-${width}-${initial}-mid.png`), animations: "allow" });
-      await page.keyboard.press("Space");
+      if (width >= 640) await page.keyboard.press("Space");
       for (let step = 0; step < 20 && !await input.evaluate(node => node === document.activeElement); step++) {
         await page.keyboard.press("Tab");
       }
@@ -259,9 +257,9 @@ for (const width of [1440, 390]) {
         && animation.animationName.startsWith("theme-crossfade-")).forEach(animation => animation.finish()));
       await expect.poll(() => page.locator("html").getAttribute("data-theme-snapshot")).toBeNull();
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-      await expect(toggle.locator("svg")).toHaveAttribute("data-theme", initial === "light" ? "dark" : "light");
+      await expect(page.locator("html")).toHaveClass(initial === "light" ? /dark/ : /^(?!.*dark)/);
       await page.reload();
-      await expect(toggle.locator("svg")).toHaveAttribute("data-theme", initial === "light" ? "dark" : "light");
+      await expect((await workspaceThemeAction(page, width)).locator("svg")).toHaveAttribute("data-theme", initial === "light" ? "dark" : "light");
       expect(await page.evaluate(() => document.getAnimations().some(animation => animation instanceof CSSAnimation
         && animation.animationName.startsWith("theme-crossfade-")))).toBe(false);
     });
@@ -273,7 +271,7 @@ test("browsers without View Transitions keep a working palette fade", async ({ p
     localStorage.setItem("nanobot-webui.theme", "light");
     Object.defineProperty(document, "startViewTransition", { value: undefined });
   });
-  await page.goto("/browser/fixture.html?case=theme-toggle&chat");
+  await page.goto("/browser/fixture.html?case=theme-toggle");
   const pane = page.locator(".workbench-pane");
   const sampleHandle = await pane.evaluateHandle(node => {
     const sample: { before: string; midpoint: string | null; transitions: number; duration: number | null } = {
@@ -297,7 +295,7 @@ test("browsers without View Transitions keep a working palette fade", async ({ p
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return sample;
   });
-  await page.getByRole("button", { name: "Toggle theme from header", exact: true }).click();
+  await page.getByRole("button", { name: themeActionName }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   const sample = await sampleHandle.jsonValue();
   await sampleHandle.dispose();
@@ -325,8 +323,8 @@ test("a browser-skipped transition still applies the theme and releases the togg
       return transition;
     };
   });
-  await page.goto("/browser/fixture.html?case=theme-toggle&chat");
-  const toggle = page.getByRole("button", { name: "Toggle theme from header", exact: true });
+  await page.goto("/browser/fixture.html?case=theme-toggle");
+  const toggle = page.getByRole("button", { name: themeActionName });
   await toggle.click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await expect.poll(() => page.locator("html").getAttribute("data-theme-snapshot")).toBeNull();
@@ -341,7 +339,7 @@ test("selection highlights keep geometry easing and only fade paint with reduced
     localStorage.setItem("nanobot.locale", "en");
     localStorage.setItem("nanobot-webui.theme", "light");
   });
-  await page.goto("/browser/fixture.html?case=theme-toggle&chat");
+  await page.goto("/browser/fixture.html?case=sidebar-activity");
   const highlight = page.getByTestId("chats-selection-highlight");
   await expect(highlight).toHaveCSS("transition-property", "transform, width, height, background-color");
   await expect(highlight).toHaveCSS("transition-duration", "0.3s, 0.3s, 0.3s, 0s");
@@ -350,11 +348,13 @@ test("selection highlights keep geometry easing and only fade paint with reduced
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(highlight).toHaveCSS("transition-property", "none");
   const paint = await highlight.evaluate(node => {
-    document.querySelector<HTMLButtonElement>("button[aria-label='Toggle theme from header']")!.click();
+    Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Toggle theme")!.click();
+    const rowAction = getComputedStyle(document.querySelector(".sidebar-action-trigger")!).transitionProperty;
     const style = getComputedStyle(node);
-    return { property: style.transitionProperty, duration: style.transitionDuration };
+    return { property: style.transitionProperty, duration: style.transitionDuration, rowAction };
   });
   expect(paint).toEqual({
+    rowAction: "opacity",
     property: "background-color, border-color, box-shadow",
     duration: "0.28s, 0.28s, 0.28s",
   });

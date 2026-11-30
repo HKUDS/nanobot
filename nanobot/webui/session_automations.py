@@ -91,6 +91,24 @@ def session_automations_payload(
     }
 
 
+def session_automation_counts(
+    cron_service: _CronServiceLike | None,
+    local_trigger_store: _LocalTriggerStoreLike | None,
+) -> dict[str, int]:
+    """Count the same bindings as session_automation_jobs, without reading transcripts."""
+    counts: dict[str, int] = {}
+    if cron_service is not None:
+        for job in cron_service.list_jobs(include_disabled=True):
+            key = job.payload.session_key
+            if key and is_webui_session_key(key) and is_bound_cron_job(job):
+                counts[key] = counts.get(key, 0) + 1
+    if local_trigger_store is not None:
+        for trigger in local_trigger_store.list_triggers(include_disabled=True):
+            if is_webui_session_key(trigger.session_key):
+                counts[trigger.session_key] = counts.get(trigger.session_key, 0) + 1
+    return counts
+
+
 def all_automations_payload(
     cron_service: _CronServiceLike | None,
     *,

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Loader2, X } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
@@ -92,7 +93,7 @@ export function SidebarTopicRename({ title, onSave, onClose }: SidebarTopicRenam
           disabled={saving || !value.trim()}
           className="touch-target inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-sidebar-foreground disabled:opacity-40"
         >
-          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          {saving ? <LoadingRing className="h-3.5 w-3.5" />
             : <Check className="h-3.5 w-3.5" aria-hidden />}
         </button>
         <button

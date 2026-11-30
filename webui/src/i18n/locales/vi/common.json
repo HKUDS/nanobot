@@ -43,7 +43,7 @@
       "previewWarning": "Đây là bản xem trước và có thể có lỗi.",
       "preview": "Xem trước",
       "hint": "Trải nghiệm tính năng mới sớm.",
-      "saving": "Đang lưu…",
+      "saving": "Đang lưu",
       "saved": "Đã lưu tùy chọn cập nhật",
       "ahead": "Phiên bản này mới hơn kênh đã chọn. Sẽ không cài đặt phiên bản cũ hơn.",
       "waiting_stable": "Đã tắt cập nhật xem trước. Tiếp tục dùng phiên bản này cho đến khi có bản ổn định mới hơn.",
@@ -60,15 +60,15 @@
     "recoveryTitle": "Khôi phục trên máy tính gateway",
     "recoveryDescription": "Chạy lệnh này trong terminal trên máy tính đang chạy nanobot. Lệnh sẽ hiển thị bản cập nhật đã lưu trước khi yêu cầu xác nhận sửa chữa. Giữ lại bản sao lưu gốc.",
     "confirm": "Cập nhật nanobot ngay?",
-    "reviewingTitle": "Đang kiểm tra bản cập nhật…",
-    "preparing": "Đang tải bản cập nhật…",
-    "installing": "Đang cài bản cập nhật…",
-    "working": "Đang cập nhật nanobot…",
-    "reconnecting": "Đang kết nối lại…",
+    "reviewingTitle": "Đang kiểm tra bản cập nhật",
+    "preparing": "Đang tải bản cập nhật",
+    "installing": "Đang cài bản cập nhật",
+    "working": "Đang cập nhật nanobot",
+    "reconnecting": "Đang kết nối lại",
     "done": "Cập nhật hoàn tất",
     "failed": "Cập nhật chưa hoàn tất",
     "confirmDescription": "Cập nhật lên v{{version}} sẽ khởi động lại nanobot trên {{host}}. Hãy hoàn thành các tác vụ đang chạy trước khi tiếp tục.",
-    "reviewing": "Đang kiểm tra môi trường và phiên bản…",
+    "reviewing": "Đang kiểm tra môi trường và phiên bản",
     "workingDescription": "Đang chuẩn bị và xác minh tệp, sau đó sao lưu và khởi động lại gateway đã chọn.",
     "reconnectingDescription": "Đang chờ kết nối lại gateway đã cập nhật. Đừng bắt đầu cập nhật khác.",
     "delayed": "Kết nối lại mất nhiều thời gian. Tiến trình đã lưu; bạn có thể đóng và kiểm tra sau.",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "Tất cả thẻ đang dùng kết nối này sẽ bị ngắt. Nội dung chưa lưu có thể bị mất.",
     "saved": "Đã lưu",
     "pair": {
-      "waitingForLocal": "Đang kết nối với nanobot trên máy tính này…",
+      "waitingForLocal": "Đang kết nối với nanobot trên máy tính này",
       "expiringDevice": "Quyền truy cập hết hạn vào {{date}}.",
       "expiredDevice": "Quyền truy cập đã hết hạn. Hãy ghép nối lại máy chủ trước khi kết nối lại.",
       "introHint": "Chạy một lệnh trên máy chủ để truy cập nanobot từ máy tính này.",
@@ -149,10 +149,10 @@
       "helpTitle": "Yêu cầu và trợ giúp",
       "validityHint": "Lệnh hết hạn sau 10 phút. Kiểm tra quyền truy cập trước khi cấp quyền.",
       "linkDescription": "Chạy lệnh trên máy chủ rồi mở liên kết quay lại.",
-      "preparing": "Đang chuẩn bị kết nối…",
+      "preparing": "Đang chuẩn bị kết nối",
       "linkRunHint": "Dán lệnh vào terminal đám mây và cấp quyền cho máy tính này. Lệnh có hiệu lực trong 10 phút.",
       "showCommand": "Xem lệnh",
-      "checkingLink": "Đang kiểm tra liên kết…",
+      "checkingLink": "Đang kiểm tra liên kết",
       "returnTitle": "2. Quay lại nanobot",
       "returnHint": "Sau khi cấp quyền, mở liên kết trong terminal trên máy tính này. Thông tin kết nối sẽ được điền tự động.",
       "pasteInstead": "Mã kết nối",
@@ -209,13 +209,13 @@
       "keyHint": "Đường dẫn tệp khóa SSH riêng trên máy này, không phải nội dung khóa hay khóa API. Chưa hỗ trợ đăng nhập SSH chỉ bằng mật khẩu.",
       "locationHint": "Đường dẫn và tài khoản trên máy chủ. Không cài đặt hay thay đổi quyền.",
       "sshSettings": "Thiết lập đăng nhập SSH",
-      "checking": "Đang đăng nhập và tìm nanobot…",
-      "opening": "Đang mở nanobot hiện có…",
+      "checking": "Đang đăng nhập và tìm nanobot",
+      "opening": "Đang mở nanobot hiện có",
       "openNanobot": "Mở nanobot",
       "chooseFile": "Chọn tệp: {{field}}",
-      "pickingFile": "Chọn tệp trong hộp thoại hệ thống…"
+      "pickingFile": "Chọn tệp trong hộp thoại hệ thống"
     },
-    "searchHosts": "Tìm máy chủ…",
+    "searchHosts": "Tìm máy chủ",
     "noMatchingHosts": "Không có máy chủ phù hợp",
     "commandHint": "Nhập người_dùng@máy_chủ hoặc chọn máy SSH. Chúng tôi sẽ dùng thiết lập hiện có để đăng nhập, rồi tìm nanobot.",
     "commandImported": "Đã điền các tùy chọn SSH. Bạn có thể xem lại trong Tùy chọn kết nối.",
@@ -225,7 +225,7 @@
     "connectionOptions": "Connection options",
     "editDescription": "Lưu thiết lập kết nối, rồi kết nối khi sẵn sàng.",
     "save": "Save changes",
-    "saving": "Saving…",
+    "saving": "Saving",
     "connect": "Connect",
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
@@ -234,7 +234,7 @@
     "switchHost": "Switch host",
     "manageConnections": "Quản lý kết nối",
     "ready": "Ready",
-    "preparing": "Connecting to {{name}}…",
+    "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
     "refreshHosts": "Refresh SSH hosts",
@@ -242,7 +242,7 @@
     "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
     "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
     "portPlaceholder": "From SSH config",
-    "loading": "Loading connections…",
+    "loading": "Loading connections",
     "retry": "Retry",
     "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
     "back": "Back",
@@ -268,8 +268,8 @@
     "identity_file": "Đường dẫn khóa riêng",
     "config_path": "Đường dẫn cấu hình",
     "runtime_user": "Tài khoản chạy",
-    "connecting": "Connecting…",
-    "opening": "Opening your server…",
+    "connecting": "Connecting",
+    "opening": "Opening your server",
     "frameTitle": "nanobot on {{name}}",
     "offline": "Server connection lost",
     "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "Đang kết nối tới nanobot…",
-      "boot": "Đang tải nanobot…",
+      "connecting": "Đang kết nối tới nanobot",
+      "boot": "Đang tải nanobot",
       "failed": "Không thể tải giao diện này. Hãy quay lại hoặc tải lại trang để thử lại."
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "Khởi động lại nanobot để áp dụng thay đổi thời gian chạy.",
       "restartAction": "Khởi động lại",
       "restart": "Khởi động lại nanobot",
-      "restarting": "Đang khởi động lại...",
+      "restarting": "Đang khởi động lại",
       "restartEngine": "Khởi động lại bộ máy",
-      "restartingEngine": "Đang khởi động lại bộ máy..."
+      "restartingEngine": "Đang khởi động lại bộ máy"
     },
     "restart": {
       "completed": "Khởi động lại hoàn tất sau {{seconds}} giây."
@@ -415,7 +415,7 @@
       "title": "Ghép tài khoản",
       "description": "Nhập mã ghép nhận được trong cuộc trò chuyện.",
       "code": "Mã liên kết",
-      "matched": "Đã khớp với {{channel}}. Đang kết nối...",
+      "matched": "Đã khớp với {{channel}}. Đang kết nối",
       "expiresInline": "Mã hết hạn {{expires}}.",
       "queueCount": "{{count}} đang chờ",
       "noMatch": "Không có yêu cầu đang chờ nào khớp với mã này."
@@ -472,7 +472,7 @@
       "off": "Không cô lập",
       "status": "Cấu hình đã lưu",
       "check": "Kiểm tra sandbox",
-      "checking": "Đang kiểm tra…",
+      "checking": "Đang kiểm tra",
       "scope": "Chỉ kiểm tra trình khởi chạy đã lưu bằng tệp tạm. Đây không phải kiểm toán bảo mật đầy đủ. Khởi động lại gateway để áp dụng thay đổi cho lệnh.",
       "path": "Đường dẫn trình khởi chạy tin cậy",
       "launcher": "trình khởi chạy sandbox",
@@ -500,7 +500,7 @@
         "unchecked": "Chưa kiểm tra",
         "unavailable": "Không khả dụng",
         "passed": "Đạt kiểm tra cơ bản",
-        "checking": "Đang kiểm tra…"
+        "checking": "Đang kiểm tra"
       },
       "help": {
         "disabled": "Bật lệnh để dùng sandbox.",
@@ -510,7 +510,7 @@
         "unsaved": "Lưu thay đổi rồi kiểm tra sandbox.",
         "unavailable": "Không thể khởi chạy sandbox. Lệnh sẽ không chạy trong sandbox này.",
         "passed": "Trình khởi chạy hoạt động, vùng làm việc tạm ghi được và tệp thử bên ngoài bị chặn.",
-        "checking": "Đang chạy kiểm tra sandbox có giới hạn thời gian…"
+        "checking": "Đang chạy kiểm tra sandbox có giới hạn thời gian"
       },
       "reasons": {
         "launcher_missing": "Gateway không tìm thấy {{launcher}}. Nếu đã cài, hãy nhập đường dẫn đầy đủ bên dưới. Nếu chưa, hãy liên hệ người duy trì gói hoặc quản trị viên.",
@@ -534,68 +534,242 @@
         "rangeError": "Nhập số giây nguyên từ 1 đến {{max}}, hoặc chọn Không giới hạn thời gian."
       },
       "fields": {
-        "agents_defaults_timezone_mode": {"label": "Múi giờ hệ thống", "help": "Tắt để chọn múi giờ.\n\nTắt để chọn múi giờ thủ công."},
-        "agents_defaults_timezone": {"label": "Múi giờ", "help": "Độ lệch UTC theo ngày hiện tại.\n\nChọn múi giờ. Độ lệch UTC được tính theo ngày hiện tại."},
-        "agents_defaults_dream_enabled": {"label": "Sắp xếp bộ nhớ", "help": "Tự động sắp xếp bộ nhớ; tắt vẫn giữ bộ nhớ có sẵn.\n\nTự động sắp xếp thông tin hữu ích từ cuộc trò chuyện. Bộ nhớ hiện có vẫn được sử dụng khi tắt."},
-        "gateway_heartbeat_enabled": {"label": "Kiểm tra định kỳ", "help": "Kiểm tra tác vụ trong HEARTBEAT.md định kỳ.\n\nKiểm tra các tác vụ trong HEARTBEAT.md định kỳ."},
-        "gateway_heartbeat_interval_s": {"label": "Khoảng kiểm tra", "help": "Số giây giữa các lần kiểm tra heartbeat.\n\nGateway lên lịch kiểm tra định kỳ khi khởi động."},
-        "agents_defaults_max_tool_iterations": {"label": "Số lượt công cụ", "help": "Số lượt công cụ tối đa mỗi câu trả lời.\n\nSố lần trao đổi tối đa giữa mô hình và công cụ trong một lượt."},
-        "agents_defaults_max_concurrent_subagents": {"label": "Subagent đồng thời", "help": "Số subagent chạy đồng thời tối đa.\n\nSố tác nhân phụ tối đa chạy cùng lúc."},
-        "agents_defaults_max_tool_result_chars": {"label": "Độ dài kết quả", "help": "Giới hạn ký tự mỗi kết quả công cụ gửi đến mô hình.\n\nGiới hạn đầu ra công cụ được đưa vào ngữ cảnh mô hình."},
-        "agents_defaults_provider_retry_mode": {"label": "Tiếp tục thử lại", "help": "Thử lại khi lỗi có thể khắc phục; tắt để dùng cách thử lại tiêu chuẩn.\n\nTự động thử lại khi yêu cầu gửi đến mô hình gặp lỗi tạm thời. Tắt tùy chọn này để giới hạn số lần thử lại."},
-        "agents_defaults_tool_hint_max_length": {"label": "Độ dài tóm tắt", "help": "Giới hạn ký tự tóm tắt hoạt động công cụ.\n\nĐộ dài tối đa của gợi ý ngắn về hoạt động công cụ."},
-        "tools_max_session_messages_per_minute": {"label": "Tần suất tin nhắn", "help": "Số tin nhắn công cụ gửi đến một phiên mỗi phút tối đa.\n\nGiới hạn tần suất công cụ gửi tin nhắn vào cuộc trò chuyện."},
-        "tools_exec_enable": {"label": "Công cụ shell", "help": "Cho phép agent chạy lệnh Shell.\n\nCho phép tác nhân chạy lệnh shell."},
-        "tools_file_enable": {"label": "Công cụ tệp", "help": "Cho phép công cụ đọc và chỉnh sửa tệp tích hợp.\n\nCho phép dùng công cụ đọc và chỉnh sửa tệp tích hợp."},
-        "tools_web_enable": {"label": "Truy cập web", "help": "Cho phép tìm kiếm web và đọc trang.\n\nCho phép tìm kiếm và tải nội dung trang web."},
-        "tools_cli_apps_enable": {"label": "Ứng dụng CLI", "help": "Cho phép cài đặt, quản lý và chạy ứng dụng CLI.\n\nCho phép tác nhân quản lý và chạy ứng dụng dòng lệnh."},
-        "tools_my_enable": {"label": "Xem cấu hình", "help": "Cho phép agent xem cấu hình của mình.\n\nCho phép tác nhân xem cấu hình của mình."},
-        "tools_my_allow_set": {"label": "Sửa cấu hình", "help": "Cho phép agent thay đổi cấu hình của mình.\n\nCho phép công cụ tự quản lý cập nhật cấu hình."},
-        "tools_exec_timeout": {"label": "Thời gian chạy lệnh", "help": "Giới hạn thời gian chạy mặc định cho lệnh shell.\n\nĐầu ra và việc chờ đợi không kéo dài giới hạn này. Chọn Không giới hạn thời gian để bỏ giới hạn thời gian chạy."},
-        "tools_exec_path_prepend": {"label": "Ưu tiên PATH", "help": "Tìm trong các thư mục này trước.\n\nCác thư mục thêm vào đầu PATH. Phân cách bằng dấu chấm phẩy trên Windows hoặc dấu hai chấm trên macOS và Linux."},
-        "tools_exec_path_append": {"label": "Bổ sung PATH", "help": "Tìm trong các thư mục này sau cùng.\n\nCác thư mục thêm vào cuối PATH. Phân cách bằng dấu chấm phẩy trên Windows hoặc dấu hai chấm trên macOS và Linux."},
-        "tools_exec_sandbox": {"label": "Hộp cát lệnh", "help": "Cô lập tiến trình lệnh; cần hệ thống hỗ trợ.\n\nDùng bwrap trên Linux hoặc Seatbelt trên macOS. Chỉ kiểm tra không gian làm việc không thể cô lập tiến trình."},
-        "tools_exec_sandbox_ro_binds": {"label": "Đường dẫn chỉ đọc", "help": "Thêm đường dẫn chỉ đọc, mỗi dòng một mục.\n\nĐường dẫn gắn thêm ở chế độ chỉ đọc, mỗi dòng một đường dẫn."},
-        "tools_exec_sandbox_rw_binds": {"label": "Đường dẫn cho phép ghi", "help": "Thêm đường dẫn cho phép ghi, mỗi dòng một mục.\n\nĐường dẫn gắn thêm cho phép ghi, mỗi dòng một đường dẫn."},
-        "tools_exec_allowed_env_keys": {"label": "Biến môi trường", "help": "Thêm biến truyền cho lệnh, mỗi dòng một tên.\n\nCác biến môi trường bổ sung được truyền cho lệnh, mỗi dòng một tên. Các biến cơ bản cần cho hoạt động vẫn được truyền."},
-        "tools_exec_allow_patterns": {"label": "Lệnh được phép", "help": "Chỉ chạy lệnh khớp hoàn toàn với quy tắc cho phép.\n\nMỗi dòng một biểu thức chính quy. Khi có quy tắc, từng phần của lệnh phải khớp hoàn toàn với ít nhất một quy tắc. Lệnh được phép sẽ bỏ qua quy tắc chặn tích hợp và bổ sung, nhưng vẫn chịu giới hạn mạng và không gian làm việc."},
-        "tools_exec_deny_patterns": {"label": "Lệnh bị chặn", "help": "Chặn lệnh khớp với các quy tắc này.\n\nQuy tắc chặn bổ sung dưới dạng biểu thức chính quy, mỗi dòng một quy tắc. Quy tắc cho phép được ưu tiên hơn cả quy tắc chặn tích hợp và bổ sung."},
-        "network_proxy": {"label": "Proxy chung", "help": "Địa chỉ dùng cho các tính năng đã bật proxy. 127.0.0.1 là máy chạy nanobot."},
-        "tools_web_use_proxy": {"label": "Dùng proxy", "help": "Dùng proxy chung để tìm kiếm web và đọc trang."},
-        "tools_web_user_agent": {"label": "Header User-Agent", "help": "User-Agent cho yêu cầu web; để trống để dùng mặc định.\n\nHeader User-Agent tùy chỉnh cho yêu cầu web. Để trống để dùng giá trị mặc định."},
-        "tools_restrict_to_workspace": {"label": "Giới hạn vùng làm việc", "help": "Giới hạn vùng làm việc chung; quyền trò chuyện WebUI được đặt riêng.\n\nChính sách công cụ toàn cục. Quyền của từng cuộc trò chuyện WebUI được đặt riêng."},
-        "tools_ssrf_whitelist": {"label": "IP được phép", "help": "IP hoặc dải CIDR được phép, mỗi dòng một mục.\n\nIP hoặc dải CIDR được miễn bảo vệ yêu cầu ra ngoài, mỗi dòng một mục."},
-        "tools_webui_allow_remote_package_install": {"label": "Cài đặt từ xa", "help": "Cho phép cài gói và kỹ năng từ xa; đặt trên máy chạy gateway.\n\nCho phép cài gói và kỹ năng từ WebUI từ xa. Cài đặt này phải được thay đổi trên máy chạy gateway."},
-        "tools_cli_apps_install_timeout": {"label": "Thời hạn cài đặt", "help": "Số giây cài ứng dụng CLI tối đa.\n\nThời gian tối đa để cài ứng dụng CLI."},
-        "tools_cli_apps_run_timeout": {"label": "Thời hạn chạy", "help": "Số giây chạy lệnh CLI tối đa.\n\nThời gian chạy tối đa của lệnh ứng dụng CLI."},
-        "tools_cli_apps_catalog_ttl_seconds": {"label": "Thời gian cache", "help": "Số giây cache danh sách ứng dụng CLI.\n\nThời gian giữ danh mục ứng dụng CLI trong bộ nhớ đệm."},
-        "gateway_host": {"label": "Địa chỉ gateway", "help": "Địa chỉ gateway; đặt địa chỉ lắng nghe WebUI riêng.\n\nĐịa chỉ gateway dùng để nhận kết nối. Địa chỉ WebSocket và WebUI được cấu hình trong Kênh → WebSocket."},
-        "gateway_port": {"label": "Cổng gateway", "help": "Cổng gateway; tham số khởi chạy được ưu tiên.\n\nCổng được lưu. Tham số dòng lệnh được ưu tiên."},
-        "gateway_restart_mode": {"label": "Chế độ khởi động lại", "help": "Chọn cách khởi động lại; Tự động dựa theo môi trường.\n\nCách khởi động lại tiến trình. Chế độ tự động chọn theo môi trường máy chủ."},
-        "tools_image_generation_save_dir": {"label": "Thư mục lưu", "help": "Đường dẫn tương đối trong thư mục media; không chuyển ảnh có sẵn.\n\nĐường dẫn tương đối trong thư mục phương tiện của nanobot. Ảnh hiện có không bị di chuyển."}
+        "agents_defaults_timezone_mode": {
+          "label": "Múi giờ hệ thống",
+          "help": "Tắt để chọn múi giờ.\n\nTắt để chọn múi giờ thủ công."
+        },
+        "agents_defaults_timezone": {
+          "label": "Múi giờ",
+          "help": "Độ lệch UTC theo ngày hiện tại.\n\nChọn múi giờ. Độ lệch UTC được tính theo ngày hiện tại."
+        },
+        "agents_defaults_dream_enabled": {
+          "label": "Sắp xếp bộ nhớ",
+          "help": "Tự động sắp xếp bộ nhớ; tắt vẫn giữ bộ nhớ có sẵn.\n\nTự động sắp xếp thông tin hữu ích từ cuộc trò chuyện. Bộ nhớ hiện có vẫn được sử dụng khi tắt."
+        },
+        "gateway_heartbeat_enabled": {
+          "label": "Kiểm tra định kỳ",
+          "help": "Kiểm tra tác vụ trong HEARTBEAT.md định kỳ.\n\nKiểm tra các tác vụ trong HEARTBEAT.md định kỳ."
+        },
+        "gateway_heartbeat_interval_s": {
+          "label": "Khoảng kiểm tra",
+          "help": "Số giây giữa các lần kiểm tra heartbeat.\n\nGateway lên lịch kiểm tra định kỳ khi khởi động."
+        },
+        "agents_defaults_max_tool_iterations": {
+          "label": "Số lượt công cụ",
+          "help": "Số lượt công cụ tối đa mỗi câu trả lời.\n\nSố lần trao đổi tối đa giữa mô hình và công cụ trong một lượt."
+        },
+        "agents_defaults_max_concurrent_subagents": {
+          "label": "Subagent đồng thời",
+          "help": "Số subagent chạy đồng thời tối đa.\n\nSố tác nhân phụ tối đa chạy cùng lúc."
+        },
+        "agents_defaults_max_tool_result_chars": {
+          "label": "Độ dài kết quả",
+          "help": "Giới hạn ký tự mỗi kết quả công cụ gửi đến mô hình.\n\nGiới hạn đầu ra công cụ được đưa vào ngữ cảnh mô hình."
+        },
+        "agents_defaults_provider_retry_mode": {
+          "label": "Tiếp tục thử lại",
+          "help": "Thử lại khi lỗi có thể khắc phục; tắt để dùng cách thử lại tiêu chuẩn.\n\nTự động thử lại khi yêu cầu gửi đến mô hình gặp lỗi tạm thời. Tắt tùy chọn này để giới hạn số lần thử lại."
+        },
+        "agents_defaults_tool_hint_max_length": {
+          "label": "Độ dài tóm tắt",
+          "help": "Giới hạn ký tự tóm tắt hoạt động công cụ.\n\nĐộ dài tối đa của gợi ý ngắn về hoạt động công cụ."
+        },
+        "tools_max_session_messages_per_minute": {
+          "label": "Tần suất tin nhắn",
+          "help": "Số tin nhắn công cụ gửi đến một phiên mỗi phút tối đa.\n\nGiới hạn tần suất công cụ gửi tin nhắn vào cuộc trò chuyện."
+        },
+        "tools_exec_enable": {
+          "label": "Công cụ shell",
+          "help": "Cho phép agent chạy lệnh Shell.\n\nCho phép tác nhân chạy lệnh shell."
+        },
+        "tools_file_enable": {
+          "label": "Công cụ tệp",
+          "help": "Cho phép công cụ đọc và chỉnh sửa tệp tích hợp.\n\nCho phép dùng công cụ đọc và chỉnh sửa tệp tích hợp."
+        },
+        "tools_web_enable": {
+          "label": "Truy cập web",
+          "help": "Cho phép tìm kiếm web và đọc trang.\n\nCho phép tìm kiếm và tải nội dung trang web."
+        },
+        "tools_cli_apps_enable": {
+          "label": "Ứng dụng CLI",
+          "help": "Cho phép cài đặt, quản lý và chạy ứng dụng CLI.\n\nCho phép tác nhân quản lý và chạy ứng dụng dòng lệnh."
+        },
+        "tools_my_enable": {
+          "label": "Xem cấu hình",
+          "help": "Cho phép agent xem cấu hình của mình.\n\nCho phép tác nhân xem cấu hình của mình."
+        },
+        "tools_my_allow_set": {
+          "label": "Sửa cấu hình",
+          "help": "Cho phép agent thay đổi cấu hình của mình.\n\nCho phép công cụ tự quản lý cập nhật cấu hình."
+        },
+        "tools_exec_timeout": {
+          "label": "Thời gian chạy lệnh",
+          "help": "Giới hạn thời gian chạy mặc định cho lệnh shell.\n\nĐầu ra và việc chờ đợi không kéo dài giới hạn này. Chọn Không giới hạn thời gian để bỏ giới hạn thời gian chạy."
+        },
+        "tools_exec_path_prepend": {
+          "label": "Ưu tiên PATH",
+          "help": "Tìm trong các thư mục này trước.\n\nCác thư mục thêm vào đầu PATH. Phân cách bằng dấu chấm phẩy trên Windows hoặc dấu hai chấm trên macOS và Linux."
+        },
+        "tools_exec_path_append": {
+          "label": "Bổ sung PATH",
+          "help": "Tìm trong các thư mục này sau cùng.\n\nCác thư mục thêm vào cuối PATH. Phân cách bằng dấu chấm phẩy trên Windows hoặc dấu hai chấm trên macOS và Linux."
+        },
+        "tools_exec_sandbox": {
+          "label": "Hộp cát lệnh",
+          "help": "Cô lập tiến trình lệnh; cần hệ thống hỗ trợ.\n\nDùng bwrap trên Linux hoặc Seatbelt trên macOS. Chỉ kiểm tra không gian làm việc không thể cô lập tiến trình."
+        },
+        "tools_exec_sandbox_ro_binds": {
+          "label": "Đường dẫn chỉ đọc",
+          "help": "Thêm đường dẫn chỉ đọc, mỗi dòng một mục.\n\nĐường dẫn gắn thêm ở chế độ chỉ đọc, mỗi dòng một đường dẫn."
+        },
+        "tools_exec_sandbox_rw_binds": {
+          "label": "Đường dẫn cho phép ghi",
+          "help": "Thêm đường dẫn cho phép ghi, mỗi dòng một mục.\n\nĐường dẫn gắn thêm cho phép ghi, mỗi dòng một đường dẫn."
+        },
+        "tools_exec_allowed_env_keys": {
+          "label": "Biến môi trường",
+          "help": "Thêm biến truyền cho lệnh, mỗi dòng một tên.\n\nCác biến môi trường bổ sung được truyền cho lệnh, mỗi dòng một tên. Các biến cơ bản cần cho hoạt động vẫn được truyền."
+        },
+        "tools_exec_allow_patterns": {
+          "label": "Lệnh được phép",
+          "help": "Chỉ chạy lệnh khớp hoàn toàn với quy tắc cho phép.\n\nMỗi dòng một biểu thức chính quy. Khi có quy tắc, từng phần của lệnh phải khớp hoàn toàn với ít nhất một quy tắc. Lệnh được phép sẽ bỏ qua quy tắc chặn tích hợp và bổ sung, nhưng vẫn chịu giới hạn mạng và không gian làm việc."
+        },
+        "tools_exec_deny_patterns": {
+          "label": "Lệnh bị chặn",
+          "help": "Chặn lệnh khớp với các quy tắc này.\n\nQuy tắc chặn bổ sung dưới dạng biểu thức chính quy, mỗi dòng một quy tắc. Quy tắc cho phép được ưu tiên hơn cả quy tắc chặn tích hợp và bổ sung."
+        },
+        "network_proxy": {
+          "label": "Proxy chung",
+          "help": "Địa chỉ dùng cho các tính năng đã bật proxy. 127.0.0.1 là máy chạy nanobot."
+        },
+        "tools_web_use_proxy": {
+          "label": "Dùng proxy",
+          "help": "Dùng proxy chung để tìm kiếm web và đọc trang."
+        },
+        "tools_web_user_agent": {
+          "label": "Header User-Agent",
+          "help": "User-Agent cho yêu cầu web; để trống để dùng mặc định.\n\nHeader User-Agent tùy chỉnh cho yêu cầu web. Để trống để dùng giá trị mặc định."
+        },
+        "tools_restrict_to_workspace": {
+          "label": "Giới hạn vùng làm việc",
+          "help": "Giới hạn vùng làm việc chung; quyền trò chuyện WebUI được đặt riêng.\n\nChính sách công cụ toàn cục. Quyền của từng cuộc trò chuyện WebUI được đặt riêng."
+        },
+        "tools_ssrf_whitelist": {
+          "label": "IP được phép",
+          "help": "IP hoặc dải CIDR được phép, mỗi dòng một mục.\n\nIP hoặc dải CIDR được miễn bảo vệ yêu cầu ra ngoài, mỗi dòng một mục."
+        },
+        "tools_webui_allow_remote_package_install": {
+          "label": "Cài đặt từ xa",
+          "help": "Cho phép cài gói và kỹ năng từ xa; đặt trên máy chạy gateway.\n\nCho phép cài gói và kỹ năng từ WebUI từ xa. Cài đặt này phải được thay đổi trên máy chạy gateway."
+        },
+        "tools_cli_apps_install_timeout": {
+          "label": "Thời hạn cài đặt",
+          "help": "Số giây cài ứng dụng CLI tối đa.\n\nThời gian tối đa để cài ứng dụng CLI."
+        },
+        "tools_cli_apps_run_timeout": {
+          "label": "Thời hạn chạy",
+          "help": "Số giây chạy lệnh CLI tối đa.\n\nThời gian chạy tối đa của lệnh ứng dụng CLI."
+        },
+        "tools_cli_apps_catalog_ttl_seconds": {
+          "label": "Thời gian cache",
+          "help": "Số giây cache danh sách ứng dụng CLI.\n\nThời gian giữ danh mục ứng dụng CLI trong bộ nhớ đệm."
+        },
+        "gateway_host": {
+          "label": "Địa chỉ gateway",
+          "help": "Địa chỉ gateway; đặt địa chỉ lắng nghe WebUI riêng.\n\nĐịa chỉ gateway dùng để nhận kết nối. Địa chỉ WebSocket và WebUI được cấu hình trong Kênh → WebSocket."
+        },
+        "gateway_port": {
+          "label": "Cổng gateway",
+          "help": "Cổng gateway; tham số khởi chạy được ưu tiên.\n\nCổng được lưu. Tham số dòng lệnh được ưu tiên."
+        },
+        "gateway_restart_mode": {
+          "label": "Chế độ khởi động lại",
+          "help": "Chọn cách khởi động lại; Tự động dựa theo môi trường.\n\nCách khởi động lại tiến trình. Chế độ tự động chọn theo môi trường máy chủ."
+        },
+        "tools_image_generation_save_dir": {
+          "label": "Thư mục lưu",
+          "help": "Đường dẫn tương đối trong thư mục media; không chuyển ảnh có sẵn.\n\nĐường dẫn tương đối trong thư mục phương tiện của nanobot. Ảnh hiện có không bị di chuyển."
+        }
       },
       "groups": {
-        "chat": {"title": "Quyền WebUI", "help": "Đặt quyền truy cập dịch vụ cục bộ và quyền trò chuyện mặc định.\n\nTruy cập dịch vụ cục bộ và quyền trò chuyện mặc định."},
-        "identity": {"title": "Múi giờ", "help": "Chọn múi giờ cho tác vụ theo lịch."},
-        "memory": {"title": "Bộ nhớ", "help": "Bật hoặc tắt tự động sắp xếp bộ nhớ."},
-        "heartbeat": {"title": "Lịch kiểm tra định kỳ", "help": "Đặt kiểm tra tác vụ định kỳ."},
-        "execution": {"title": "Giới hạn chạy", "help": "Đặt giới hạn công cụ và thử lại yêu cầu."},
-        "sessions": {"title": "Cuộc trò chuyện", "help": "Đặt chia sẻ trò chuyện giữa các nền tảng."},
-        "tools": {"title": "Công cụ tích hợp", "help": "Chọn công cụ agent được phép dùng."},
-        "shell": {"title": "Shell và sandbox", "help": "Đặt thời hạn lệnh, môi trường và quy tắc truy cập."},
-        "proxy": {"title": "Proxy chung", "help": "Đặt một địa chỉ cho các tính năng dùng proxy."},
-        "network": {"title": "Kết nối web", "help": "Đặt tùy chọn proxy và User-Agent cho yêu cầu web."},
-        "safety": {"title": "Quyền chung", "help": "Đặt giới hạn vùng làm việc, ngoại lệ mạng và cài đặt từ xa.\n\nGiới hạn không gian làm việc, mạng riêng và cài đặt từ xa."},
-        "cli": {"title": "Giới hạn CLI", "help": "Đặt thời hạn cài đặt, chạy và thời gian cache danh sách.\n\nGiới hạn thời gian cài đặt, thực thi và lưu đệm danh mục."},
-        "gateway": {"title": "Gateway", "help": "Đặt cách triển khai và khởi động lại."},
-        "storage": {"title": "Lưu trữ ảnh", "help": "Chọn nơi lưu ảnh được tạo."},
-        "maintenance": {"title": "Sắp xếp bộ nhớ", "help": ""},
-        "web": {"title": "Truy cập web", "help": ""},
-        "applications": {"title": "Ứng dụng CLI", "help": ""}
+        "chat": {
+          "title": "Quyền WebUI",
+          "help": "Đặt quyền truy cập dịch vụ cục bộ và quyền trò chuyện mặc định.\n\nTruy cập dịch vụ cục bộ và quyền trò chuyện mặc định."
+        },
+        "identity": {
+          "title": "Múi giờ",
+          "help": "Chọn múi giờ cho tác vụ theo lịch."
+        },
+        "memory": {
+          "title": "Bộ nhớ",
+          "help": "Bật hoặc tắt tự động sắp xếp bộ nhớ."
+        },
+        "heartbeat": {
+          "title": "Lịch kiểm tra định kỳ",
+          "help": "Đặt kiểm tra tác vụ định kỳ."
+        },
+        "execution": {
+          "title": "Giới hạn chạy",
+          "help": "Đặt giới hạn công cụ và thử lại yêu cầu."
+        },
+        "sessions": {
+          "title": "Cuộc trò chuyện",
+          "help": "Đặt chia sẻ trò chuyện giữa các nền tảng."
+        },
+        "tools": {
+          "title": "Công cụ tích hợp",
+          "help": "Chọn công cụ agent được phép dùng."
+        },
+        "shell": {
+          "title": "Shell và sandbox",
+          "help": "Đặt thời hạn lệnh, môi trường và quy tắc truy cập."
+        },
+        "proxy": {
+          "title": "Proxy chung",
+          "help": "Đặt một địa chỉ cho các tính năng dùng proxy."
+        },
+        "network": {
+          "title": "Kết nối web",
+          "help": "Đặt tùy chọn proxy và User-Agent cho yêu cầu web."
+        },
+        "safety": {
+          "title": "Quyền chung",
+          "help": "Đặt giới hạn vùng làm việc, ngoại lệ mạng và cài đặt từ xa.\n\nGiới hạn không gian làm việc, mạng riêng và cài đặt từ xa."
+        },
+        "cli": {
+          "title": "Giới hạn CLI",
+          "help": "Đặt thời hạn cài đặt, chạy và thời gian cache danh sách.\n\nGiới hạn thời gian cài đặt, thực thi và lưu đệm danh mục."
+        },
+        "gateway": {
+          "title": "Gateway",
+          "help": "Đặt cách triển khai và khởi động lại."
+        },
+        "storage": {
+          "title": "Lưu trữ ảnh",
+          "help": "Chọn nơi lưu ảnh được tạo."
+        },
+        "maintenance": {
+          "title": "Sắp xếp bộ nhớ",
+          "help": ""
+        },
+        "web": {
+          "title": "Truy cập web",
+          "help": ""
+        },
+        "applications": {
+          "title": "Ứng dụng CLI",
+          "help": ""
+        }
       },
-      "save": "Lưu thay đổi", "saving": "Đang lưu…", "discard": "Hủy thay đổi", "saved": "Đã lưu.",
-      "restart": "Khởi động lại nanobot", "restartHelp": "Khởi động lại để áp dụng thay đổi. Tham số dòng lệnh và biến môi trường có thể được ưu tiên.",
-      "search": "Tìm cài đặt nâng cao", "noResults": "Không có cài đặt phù hợp.", "pending": "Thay đổi chưa lưu",
+      "save": "Lưu thay đổi",
+      "saving": "Đang lưu",
+      "discard": "Hủy thay đổi",
+      "saved": "Đã lưu.",
+      "restart": "Khởi động lại nanobot",
+      "restartHelp": "Khởi động lại để áp dụng thay đổi. Tham số dòng lệnh và biến môi trường có thể được ưu tiên.",
+      "search": "Tìm cài đặt nâng cao",
+      "noResults": "Không có cài đặt phù hợp.",
+      "pending": "Thay đổi chưa lưu",
       "idleCompaction": {
         "label": "Tự động nén khi không hoạt động",
         "help": "Tự động nén ngữ cảnh khi hết thời gian chờ để giảm lượng token dùng cho các yêu cầu tiếp theo.",
@@ -603,9 +777,15 @@
         "minutes": "phút",
         "numberError": "Nhập số phút là số nguyên không âm."
       },
-      "numberError": "Nhập số hợp lệ trong phạm vi cho phép.", "activeModel": "Dùng mô hình hiện tại", "none": "Không có",
-      "auto": "Tự động", "manual": "Thủ công", "standard": "Tiêu chuẩn", "persistent": "Liên tục",
-      "unavailable": "Cập nhật gateway để chỉnh sửa các cài đặt này.", "advancedOptions": "Tùy chọn nâng cao"
+      "numberError": "Nhập số hợp lệ trong phạm vi cho phép.",
+      "activeModel": "Dùng mô hình hiện tại",
+      "none": "Không có",
+      "auto": "Tự động",
+      "manual": "Thủ công",
+      "standard": "Tiêu chuẩn",
+      "persistent": "Liên tục",
+      "unavailable": "Cập nhật gateway để chỉnh sửa các cài đặt này.",
+      "advancedOptions": "Tùy chọn nâng cao"
     },
     "backToChat": "Quay lại chat",
     "sidebar": {
@@ -670,11 +850,11 @@
       "statusRevoked": "Quyền đã bị thu hồi",
       "statusUnavailable": "Không khả dụng",
       "statusWorker": "Chưa sẵn sàng",
-      "statusBusy": "Đang kiểm tra…",
+      "statusBusy": "Đang kiểm tra",
       "statusError": "Không thể gửi",
       "test": "Thử thông báo",
       "testBody": "Đây là thông báo thử.",
-      "waiting": "Đang chờ trình duyệt…",
+      "waiting": "Đang chờ trình duyệt",
       "insecure": "Mở nanobot qua HTTPS hoặc localhost để dùng thông báo.",
       "unsupported": "Trình duyệt này không hỗ trợ thông báo. Hãy thử trình duyệt khác; trên iPhone hoặc iPad, mở nanobot từ Màn hình chính.",
       "denied": "Thông báo đã bị chặn. Hãy cho phép thông báo trong cài đặt trang web của trình duyệt này, rồi bật tại đây.",
@@ -847,7 +1027,7 @@
       "needsSetup": "Cần thiết lập"
     },
     "status": {
-      "loading": "Đang tải cài đặt...",
+      "loading": "Đang tải cài đặt",
       "loadError": "Không thể tải cài đặt",
       "unsaved": "Có thay đổi chưa lưu.",
       "upToDate": "Đã cập nhật.",
@@ -869,14 +1049,14 @@
       "saveOrder": "Lưu thứ tự",
       "savePreset": "Lưu",
       "delete": "Xóa",
-      "deleting": "Đang xóa...",
+      "deleting": "Đang xóa",
       "edit": "Sửa",
       "cancel": "Hủy",
       "dismiss": "Bỏ qua",
       "open": "Mở",
       "export": "Xuất",
-      "opening": "Đang mở...",
-      "exporting": "Đang xuất..."
+      "opening": "Đang mở",
+      "exporting": "Đang xuất"
     },
     "byok": {
       "description": "Thêm thông tin xác thực nhà cung cấp cho bộ thiết lập mô hình.",
@@ -965,7 +1145,7 @@
     },
     "providers": {
       "manageProviders": "Quản lý nhà cung cấp",
-      "configureProvider": "Cấu hình {{provider}}…",
+      "configureProvider": "Cấu hình {{provider}}",
       "sharedProviderHelp": "Thay đổi sẽ ảnh hưởng đến tất cả cấu hình đặt trước sử dụng nhà cung cấp này.",
       "parameterCount": "{{count}} mục",
       "useProviderSettings": "Dùng thiết lập nhà cung cấp",
@@ -1025,7 +1205,7 @@
       "providerInstallOnSave": "Các gói cần thiết sẽ được cài tự động khi lưu nhà cung cấp này.",
       "searchSupport": "Gói cần thiết cho dịch vụ tìm kiếm",
       "searchInstallOnSave": "Các gói cần thiết cho Olostep sẽ được cài tự động khi lưu.",
-      "installing": "Đang cài các gói cần thiết…"
+      "installing": "Đang cài các gói cần thiết"
     },
     "models": {
       "requestOverridesHint": "Để trống để dùng thiết lập nhà cung cấp. Đổi nhà cung cấp sẽ xóa các giá trị này.",
@@ -1065,7 +1245,7 @@
       "reasoningEffort": "Mức suy luận",
       "convertTitle": "Chuyển thiết lập",
       "convertHelp": "Chuyển mô hình chính và dự phòng thành bộ thiết lập.",
-      "converting": "Đang chuyển đổi...",
+      "converting": "Đang chuyển đổi",
       "convertAction": "Chuyển thành bộ thiết lập",
       "dragToReorder": "Kéo để sắp xếp lại",
       "removeFromOrder": "Tắt cấu hình đặt trước",
@@ -1077,7 +1257,7 @@
       "deletePresetHelp": "Cấu hình đặt trước “{{name}}” sẽ bị xóa và loại khỏi thứ tự gọi. Thông tin xác thực của nhà cung cấp vẫn được giữ lại.",
       "searchModels": "Chọn mô hình",
       "useCustomModel": "Dùng",
-      "loadingModels": "Đang tải mô hình...",
+      "loadingModels": "Đang tải mô hình",
       "searchCatalog": "Tìm trong danh mục nhà cung cấp để chọn mô hình.",
       "availableCount": "Mô hình khả dụng: {{count}}",
       "noModelResults": "Không có mô hình phù hợp.",
@@ -1114,7 +1294,7 @@
       "sourceCode": "Mã nguồn",
       "reportIssue": "Báo cáo sự cố",
       "version": "Phiên bản & cập nhật",
-      "checking": "Đang kiểm tra...",
+      "checking": "Đang kiểm tra",
       "checkForUpdates": "Kiểm tra bản cập nhật",
       "upToDate": "Bạn đang dùng phiên bản mới nhất",
       "updateAvailable": "Có bản cập nhật v{{version}}"
@@ -1154,7 +1334,7 @@
       "toolsFound_one": "{{count}} công cụ",
       "toolsFound_other": "{{count}} công cụ",
       "toolsFound": "{{count}} công cụ",
-      "loading": "Đang tải cấu hình đặt trước MCP...",
+      "loading": "Đang tải cấu hình đặt trước MCP",
       "empty": "Không có cấu hình đặt trước MCP nào khớp bộ lọc này.",
       "openDocs": "Mở tài liệu",
       "test": "Kiểm tra",
@@ -1175,15 +1355,15 @@
       "statusConfigured": "Đã cấu hình",
       "statusMissingCredentials": "Cần khóa",
       "connectingAccount": "Đang kết nối {{name}}",
-      "connectingLabel": "Đang kết nối…",
+      "connectingLabel": "Đang kết nối",
       "continueSignIn": "Tiếp tục đăng nhập",
-      "preparingSignIn": "Đang chuẩn bị đăng nhập an toàn…",
+      "preparingSignIn": "Đang chuẩn bị đăng nhập an toàn",
       "openSignInToContinue": "Mở trang đăng nhập để tiếp tục.",
       "finishSignInInBrowser": "Hoàn tất đăng nhập trong cửa sổ trình duyệt.",
       "manualCallbackRequired": "Hoàn tất đăng nhập, rồi dán URL callback vào nanobot.",
       "manualCallbackHelp": "Sau khi phê duyệt quyền truy cập, trang localhost sẽ không tải được. Hãy sao chép URL đầy đủ từ thanh địa chỉ và dán vào đây.",
-      "finishingConnection": "Đang hoàn tất kết nối…",
-      "activatingTools": "Đang kích hoạt công cụ…",
+      "finishingConnection": "Đang hoàn tất kết nối",
+      "activatingTools": "Đang kích hoạt công cụ",
       "connected": "Đã kết nối.",
       "connectionFailed": "Kết nối thất bại.",
       "connectionCancelled": "Đã hủy kết nối.",
@@ -1205,7 +1385,7 @@
       "endpointLabel": "URL kết nối",
       "toolPreview": "Công cụ",
       "noToolsAvailable": "Không có công cụ khả dụng",
-      "loadingTools": "Đang tải công cụ…",
+      "loadingTools": "Đang tải công cụ",
       "searchTools": "Tìm công cụ",
       "searchToolsPlaceholder": "Tìm công cụ",
       "selectedCount": "Đã bật {{count}}",
@@ -1239,8 +1419,11 @@
       }
     },
     "observability": {
-      "title": "Theo dõi chạy", "configured": "nanobot đã có thông tin xác thực để ghi lại quá trình xử lý.",
-      "environment": "Đặt LANGFUSE_SECRET_KEY và LANGFUSE_PUBLIC_KEY rồi khởi động lại nanobot.", "allow": "Cho phép theo dõi bằng Langfuse", "install": "Cài gói hỗ trợ theo dõi"
+      "title": "Theo dõi chạy",
+      "configured": "nanobot đã có thông tin xác thực để ghi lại quá trình xử lý.",
+      "environment": "Đặt LANGFUSE_SECRET_KEY và LANGFUSE_PUBLIC_KEY rồi khởi động lại nanobot.",
+      "allow": "Cho phép theo dõi bằng Langfuse",
+      "install": "Cài gói hỗ trợ theo dõi"
     },
     "legal": {
       "thirdPartyBrands": "Tên sản phẩm, logo và thương hiệu thuộc về chủ sở hữu tương ứng. Việc sử dụng chỉ nhằm nhận diện và không ngụ ý được xác nhận."
@@ -1262,7 +1445,7 @@
       "searchPlaceholder": "Tìm ứng dụng",
       "featured": "Công cụ",
       "mcpTools": "Công cụ MCP",
-      "loading": "Đang tải ứng dụng...",
+      "loading": "Đang tải ứng dụng",
       "empty": "Không có công cụ phù hợp với tìm kiếm của bạn",
       "emptyApps": "Không có công cụ nào",
       "emptyIntegrations": "Không có công cụ MCP nào",
@@ -1284,7 +1467,7 @@
       "backToChannels": "Tất cả kênh",
       "catalog": "Kênh",
       "help": "Trợ giúp",
-      "loading": "Đang tải kênh...",
+      "loading": "Đang tải kênh",
       "empty": "Không có kênh nào phù hợp.",
       "restartRequired": "Khởi động lại nanobot để áp dụng hỗ trợ kênh đã cập nhật.",
       "restartBeforeInstall": "Khởi động lại nanobot trước khi cài đặt kênh khác.",
@@ -1303,7 +1486,7 @@
       "connectionChecks": "Kiểm tra kết nối",
       "open": "Mở",
       "checkedAndEnabled": "Đã kiểm tra và bật.",
-      "checking": "Đang kiểm tra...",
+      "checking": "Đang kiểm tra",
       "checkOnly": "Chỉ kiểm tra",
       "commandCopied": "Đã sao chép lệnh.",
       "commandCopyFailed": "Không thể sao chép lệnh.",
@@ -1417,12 +1600,12 @@
         "failed": "Chưa thể xác nhận thay đổi. Bản nháp được giữ lại.",
         "retry": "Tải lại cuộc trò chuyện",
         "confirm": "Xác nhận thay đổi",
-        "saving": "Đang đổi…",
+        "saving": "Đang đổi",
         "available": "Trước tiên hãy gửi tin nhắn cho nanobot trong cuộc trò chuyện đích. Chỉ hiển thị cuộc trò chuyện đã kết nối, có cùng không gian làm việc và chế độ truy cập."
       },
       "taskInfo": "Thông tin tác vụ",
       "runDetails": {
-        "loading": "Đang tải phản hồi…",
+        "loading": "Đang tải phản hồi",
         "loadError": "Không tải được phản hồi.",
         "retry": "Thử lại",
         "emptyOutput": "Lần chạy này không tạo phản hồi.",
@@ -1477,7 +1660,7 @@
         "name": "Tên"
       },
       "queue": "Hàng đợi",
-      "loading": "Đang tải tự động hóa...",
+      "loading": "Đang tải tự động hóa",
       "noMatches": "Không có tự động hóa phù hợp với chế độ xem này.",
       "empty": "Chưa có tự động hóa.",
       "emptyHint": "Cho nanobot biết việc cần làm theo lịch.",
@@ -1585,11 +1768,11 @@
     "oauth": {
       "deviceCode": "Mã thiết bị",
       "deviceCodeHelp": "Sao chép mã này và nhập trên GitHub. Cửa sổ này sẽ tự động cập nhật sau khi ủy quyền.",
-      "waitingForDeviceApproval": "Đang chờ ủy quyền GitHub…",
+      "waitingForDeviceApproval": "Đang chờ ủy quyền GitHub",
       "openGitHub": "Mở GitHub",
       "authentication": "Đăng nhập OAuth",
       "signIn": "Đăng nhập",
-      "signingIn": "Đang đăng nhập...",
+      "signingIn": "Đang đăng nhập",
       "signInAgain": "Đăng nhập lại",
       "signOut": "Đăng xuất",
       "signedInAs": "Đã đăng nhập bằng {{account}}",
@@ -1609,7 +1792,7 @@
       "callbackUrlPlaceholder": "Dán URL callback đầy đủ vào đây",
       "openChatGPT": "Mở ChatGPT",
       "pasteCallbackToContinue": "Dán URL callback để tiếp tục.",
-      "waitingForCallback": "Đang chờ hoàn tất đăng nhập…",
+      "waitingForCallback": "Đang chờ hoàn tất đăng nhập",
       "finishSignIn": "Hoàn tất đăng nhập"
     },
     "skills": {
@@ -1625,7 +1808,7 @@
       "filterEnabled": "Đã bật",
       "filterDisabled": "Đã tắt",
       "noMatching": "Không có kỹ năng phù hợp.",
-      "loading": "Đang tải kỹ năng…",
+      "loading": "Đang tải kỹ năng",
       "catalogLoadFailed": "Không thể tải kỹ năng.",
       "retry": "Thử lại",
       "statusDisabled": "Đã tắt",
@@ -1686,7 +1869,7 @@
       "statusUnavailable": "Không khả dụng",
       "unavailableReason": "Thiếu: {{reason}}",
       "openDetails": "Mở chi tiết {{name}}",
-      "loadingDetail": "Đang tải chi tiết kỹ năng...",
+      "loadingDetail": "Đang tải chi tiết kỹ năng",
       "loadFailed": "Không tải được chi tiết kỹ năng.",
       "descriptionTitle": "Chi tiết",
       "source": "Nguồn",
@@ -1711,7 +1894,7 @@
   "chat": {
     "fallbackTitle": "Chủ đề {{id}}",
     "forkTitle": "Nhánh: {{title}}",
-    "loading": "Đang tải…",
+    "loading": "Đang tải",
     "noSessions": "Chưa có phiên nào.",
     "showMore": "Hiển thị thêm {{count}}",
     "collapsed": "Đã thu gọn {{count}} chủ đề",
@@ -1719,6 +1902,13 @@
     "actions": "Tác vụ cho chủ đề {{title}}",
     "newInProject": "Bắt đầu chủ đề mới trong {{project}}",
     "activity": {
+      "waiting": "Chờ xác nhận",
+      "viewing": "Đang xem",
+      "runningCount": "Đang chạy: {{count}}",
+      "waitingCount": "Đang chờ: {{count}}",
+      "readyCount": "Có kết quả mới: {{count}}",
+      "linkedAutomations_one": "{{count}} tác vụ tự động được liên kết",
+      "linkedAutomations_other": "{{count}} tác vụ tự động được liên kết",
       "running": "Tác nhân đang chạy",
       "complete": "Tác nhân đã hoàn tất",
       "updated": "Hoạt động mới",
@@ -1751,6 +1941,25 @@
       "archived": "Đã lưu trữ"
     }
   },
+  "missionControl": {
+    "selectStale": "Chọn phiên không hoạt động trong 7 ngày",
+    "stale": "Không hoạt động 7 ngày",
+    "activeSessions": "Phiên đang mở",
+    "liveSessions": "Đang hoạt động",
+    "groups": "Nhóm",
+    "noActiveSessions": "Không có phiên đang hoạt động",
+    "filterArchived": "Lọc phiên đã lưu trữ",
+    "restoreAll": "Khôi phục tất cả",
+    "noArchivedSessions": "Không có phiên đã lưu trữ",
+    "restoreNamed": "Khôi phục: {{title}}",
+    "addToGroup": "Thêm vào nhóm",
+    "selectNamed": "Chọn: {{title}}",
+    "archiveNamed": "Lưu trữ: {{title}}",
+    "removeFromGroup": "Gỡ khỏi nhóm",
+    "removeFromGroupNamed": "Gỡ khỏi nhóm: {{title}}",
+    "group": "Tạo nhóm",
+    "groupNamed": "Tạo nhóm: {{title}}"
+  },
   "archiveConfirm": {
     "title": "Lưu trữ chủ đề này?",
     "titleMany": "Lưu trữ {{count}} chủ đề?",
@@ -1761,9 +1970,9 @@
   },
   "connection": {
     "idle": "Rảnh",
-    "connecting": "Đang kết nối…",
+    "connecting": "Đang kết nối",
     "open": "Đã kết nối",
-    "reconnecting": "Đang kết nối lại…",
+    "reconnecting": "Đang kết nối lại",
     "closed": "Đã ngắt kết nối",
     "error": "Lỗi kết nối"
   },
@@ -1822,7 +2031,7 @@
       "failed": "Nén ngữ cảnh không thành công",
       "succeeded": "Đã nén ngữ cảnh"
     },
-    "loadingConversation": "Đang tải cuộc trò chuyện…",
+    "loadingConversation": "Đang tải cuộc trò chuyện",
     "empty": {
       "quickActions": {
         "plan": {
@@ -1887,7 +2096,7 @@
     "sessionInfo": {
       "automations": "Tự động hóa",
       "count": "{{count}}",
-      "loading": "Đang tải tự động hóa...",
+      "loading": "Đang tải tự động hóa",
       "loadFailed": "Không thể tải tự động hóa.",
       "empty": "Phiên này chưa có tự động hóa.",
       "openCalendar": "Xem tất cả trong lịch",
@@ -1910,8 +2119,8 @@
     },
     "composer": {
       "placeholder": "Nhập / để xem lệnh, @ để chọn cuộc trò chuyện hoặc ứng dụng, $ để chọn kỹ năng",
-      "placeholderCompact": "Nhập tin nhắn…",
-      "placeholderOpening": "Đang mở chủ đề mới…",
+      "placeholderCompact": "Nhập tin nhắn",
+      "placeholderOpening": "Đang mở chủ đề mới",
       "inputAria": "Ô nhập tin nhắn",
       "goalStateStrip": "Mục tiêu: {{label}}",
       "goalStateFallback": "Mục tiêu",
@@ -1949,15 +2158,15 @@
       "reauthFallback": "Mô hình dự phòng đã xử lý phản hồi này.",
       "reauthSettings": "Mở cài đặt mô hình",
       "context": {
-          "loaded": "Đã tải",
-          "unloaded": "Chưa tải",
-          "expand": "Mở rộng ngữ cảnh",
-          "collapse": "Thu gọn ngữ cảnh",
-          "noFiles": "Chưa có ngữ cảnh được ghi nhận",
-          "estimatedNodeTokens": "Khoảng {{value}} token",
-          "openFile": "Mở tệp",
-          "history": "Lịch sử ngữ cảnh",
-          "playHistory": "Phát lịch sử ngữ cảnh",
+        "loaded": "Đã tải",
+        "unloaded": "Chưa tải",
+        "expand": "Mở rộng ngữ cảnh",
+        "collapse": "Thu gọn ngữ cảnh",
+        "noFiles": "Chưa có ngữ cảnh được ghi nhận",
+        "estimatedNodeTokens": "Khoảng {{value}} token",
+        "openFile": "Mở tệp",
+        "history": "Lịch sử ngữ cảnh",
+        "playHistory": "Phát lịch sử ngữ cảnh",
         "tooltip": "Ngữ cảnh {{percent}}%",
         "detailsLabel": "Mở mức sử dụng ngữ cảnh",
         "panelTitle": "Mức sử dụng ngữ cảnh",
@@ -1977,7 +2186,7 @@
       "imageMode": {
         "label": "Tạo ảnh",
         "toggle": "Chế độ ảnh",
-        "placeholder": "Mô tả hoặc chỉnh sửa ảnh…",
+        "placeholder": "Mô tả hoặc chỉnh sửa ảnh",
         "aspectAria": "Tỷ lệ khung hình ảnh",
         "aspectLabel": "Tỷ lệ ảnh",
         "aspect": {
@@ -1998,7 +2207,7 @@
       "voice": {
         "hint": "Chọn để đọc lời, hoặc giữ để ghi âm.",
         "stop": "Dừng ghi âm",
-        "transcribing": "Đang chép lời...",
+        "transcribing": "Đang chép lời",
         "recordingStatus": "Đang ghi {{time}}"
       },
       "voiceErrors": {
@@ -2028,7 +2237,7 @@
           "stopRunning": "Đang chạy"
         }
       },
-      "encoding": "Đang xử lý…",
+      "encoding": "Đang xử lý",
       "remove": "Xóa tệp đính kèm",
       "normalizedSizeHint": "{{orig}} → {{current}} (tự động)",
       "textTooLarge": "Nội dung tin nhắn quá lớn (tối đa {{max}})",
@@ -2073,7 +2282,7 @@
     "scrollToBottom": "Cuộn xuống cuối",
     "loadEarlier": "Tải tin nhắn trước đó",
     "history": {
-      "loading": "Đang tải tin nhắn trước đó…",
+      "loading": "Đang tải tin nhắn trước đó",
       "exhausted": "Không có tin nhắn trước đó",
       "retryLabel": "Tải thất bại. Thử lại"
     },
@@ -2101,7 +2310,7 @@
     "toolSummary": "{{count}} công cụ",
     "toolSummaryMany": "{{count}} công cụ",
     "reasoning": "Suy luận",
-    "reasoningStreaming": "Đang suy nghĩ…",
+    "reasoningStreaming": "Đang suy nghĩ",
     "reasoningSummary": "Suy nghĩ",
     "agentActivityToolsOnly": "{{tools}} lần gọi công cụ",
     "imageAttachment": "Tệp hình ảnh đính kèm",
@@ -2110,7 +2319,7 @@
     "downloadAttachment": "Tải xuống {{name}}",
     "attachmentUnavailable": "Tệp đính kèm không khả dụng",
     "dataTable": "Bảng dữ liệu",
-    "fileEditPreparing": "Đang chuẩn bị sửa tệp…",
+    "fileEditPreparing": "Đang chuẩn bị sửa tệp",
     "openLink": "Mở liên kết: {{label}}",
     "openAttachment": "Mở {{name}}",
     "skill": "Kỹ năng: {{name}}",
@@ -2140,8 +2349,8 @@
     "expandUserMessage": "Hiển thị thêm",
     "collapseUserMessage": "Thu gọn",
     "turnLatencyTitle": "Thời gian phản hồi (end-to-end)",
-      "fileEditViewDiff": "Xem thay đổi",
-      "fileEditViewLargeDiff": "Mở rộng thay đổi",
+    "fileEditViewDiff": "Xem thay đổi",
+    "fileEditViewLargeDiff": "Mở rộng thay đổi",
     "fileEditUnchangedLinesHidden": "Đã ẩn {{count}} dòng không đổi",
     "fileEditShowMoreLines": "Hiển thị thêm {{count}} dòng",
     "fileEditShowFewerLines": "Hiển thị ít dòng hơn",
@@ -2368,7 +2577,7 @@
     "completed": "Tác vụ đã hoàn tất",
     "failed": "Khôi phục tác vụ thất bại",
     "failedHelp": "Không thể khôi phục an toàn tác vụ đã lưu. Hãy xem lại trước khi tiếp tục.",
-    "resuming": "Đang khôi phục tác vụ bị gián đoạn…",
+    "resuming": "Đang khôi phục tác vụ bị gián đoạn",
     "review": "Hãy xem lại tác vụ trước khi tiếp tục. Công cụ sẽ không tự động chạy lại.",
     "replyPreserved": "Câu trả lời đã được lưu. Bạn có thể tiếp tục.",
     "safeResume": "Đang tiếp tục từ ngữ cảnh hội thoại đã lưu.",
@@ -2415,7 +2624,7 @@
     "copied": "Đã sao chép",
     "failed": "Không thể sao chép. Vui lòng thử lại.",
     "unavailable": "Không thể xác định tệp. Bạn có thể sao chép tham chiếu gốc.",
-    "loading": "Đang xác định tệp…",
+    "loading": "Đang xác định tệp",
     "gatewayPath": "Đường dẫn thuộc máy chạy gateway."
   },
   "filePreview": {
@@ -2425,7 +2634,7 @@
     "aria": "Xem trước tệp",
     "breadcrumb": "Đường dẫn tệp",
     "close": "Đóng xem trước tệp",
-    "loading": "Đang tải bản xem trước...",
+    "loading": "Đang tải bản xem trước",
     "failed": "Không thể xem trước tệp này.",
     "routeMissing": "Xem trước tệp cần gateway mới nhất. Hãy khởi động lại nanobot gateway rồi thử lại.",
     "resize": "Đổi kích thước bản xem trước tệp",
@@ -2438,6 +2647,9 @@
     "copied": "Đã sao chép"
   },
   "workbench": {
+    "paneCount_one": "{{count}} khung",
+    "paneCount_other": "{{count}} khung",
+    "splitNamed": "Chia khung: {{title}}",
     "aria": "Bàn làm việc",
     "panes": "Khung",
     "tabAria": "Nhóm: {{title}}",
@@ -2489,6 +2701,17 @@
     "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này"
   },
   "common": {
+    "all": "Tất cả",
+    "moreActions": "Thao tác khác",
+    "back": "Quay lại",
+    "clearFilter": "Xóa bộ lọc",
+    "clearSearch": "Xóa tìm kiếm",
+    "noMatches": "Không có kết quả phù hợp",
+    "clear": "Xóa",
+    "selectAll": "Chọn tất cả",
+    "clearSelection": "Bỏ chọn",
+    "viewAll": "Xem tất cả",
+    "more": "Thêm",
     "retry": "Thử lại",
     "dismiss": "Đóng",
     "close": "Đóng",
@@ -2529,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "Trang chủ",
+      "lightMode": "Chuyển sang chế độ sáng",
+      "darkMode": "Chuyển sang chế độ tối",
+      "breadcrumb": "Đường dẫn điều hướng",
+      "switchView": "Chuyển chế độ xem",
+      "switchProject": "Chuyển dự án",
+      "switchSession": "Chuyển phiên",
+      "archiveSession": "Lưu trữ phiên"
+    },
     "dialog": {
       "manual": "Dán đường dẫn",
       "absolutePathRequired": "Nhập đường dẫn thư mục tuyệt đối trên máy này."
@@ -2541,7 +2774,7 @@
       "description": "Chọn thư mục trên máy này rồi xác nhận để áp dụng.",
       "shortcuts": "Vị trí đã lưu",
       "favoriteHint": "Nhấn ngôi sao bên cạnh thư mục để thêm vào đây.",
-      "loading": "Đang tải thư mục…",
+      "loading": "Đang tải thư mục",
       "truncated": "Hiển thị 500 thư mục. Tiếp tục nhập đường dẫn để thu hẹp danh sách.",
       "hidden": "Hiện thư mục ẩn",
       "select": "Xác nhận",

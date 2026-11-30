@@ -43,7 +43,7 @@
       "previewWarning": "这是预览版，可能存在问题。",
       "preview": "预览版",
       "hint": "提前体验新功能。",
-      "saving": "正在保存…",
+      "saving": "正在保存",
       "saved": "更新偏好已保存",
       "ahead": "当前版本领先于所选频道，不会安装更旧的版本。",
       "waiting_stable": "已退出预览更新。保留当前版本，等待更新的正式版。",
@@ -60,15 +60,15 @@
     "recoveryTitle": "在网关电脑上恢复",
     "recoveryDescription": "在运行 nanobot 的电脑上打开终端并运行此命令。它会先显示原更新记录，再询问是否恢复。请保留原备份。",
     "confirm": "现在更新 nanobot？",
-    "reviewingTitle": "正在检查更新…",
-    "preparing": "正在下载更新…",
-    "installing": "正在安装更新…",
-    "working": "正在更新 nanobot…",
-    "reconnecting": "正在重新连接…",
+    "reviewingTitle": "正在检查更新",
+    "preparing": "正在下载更新",
+    "installing": "正在安装更新",
+    "working": "正在更新 nanobot",
+    "reconnecting": "正在重新连接",
     "done": "更新完成",
     "failed": "更新未完成",
     "confirmDescription": "更新至 v{{version}} 后将重启 {{host}} 上的 nanobot。请先结束正在运行的任务。",
-    "reviewing": "正在检查环境与目标版本…",
+    "reviewing": "正在检查环境与目标版本",
     "workingDescription": "正在准备并校验文件，随后备份并重启所选网关。",
     "reconnectingDescription": "正在等待更新后的网关重新连接，请勿重复发起更新。",
     "delayed": "重连时间较长。进度已保存，你可以关闭此窗口，稍后再检查。",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "也会断开正在使用此连接的标签页，未保存的内容可能丢失。",
     "saved": "已保存",
     "pair": {
-      "waitingForLocal": "正在连接本机 nanobot…",
+      "waitingForLocal": "正在连接本机 nanobot",
       "expiringDevice": "授权将于 {{date}} 到期。",
       "expiredDevice": "授权已到期，重新连接前请再次配对。",
       "introHint": "在服务器上运行一条命令，即可从这台电脑访问 nanobot。",
@@ -149,10 +149,10 @@
       "helpTitle": "使用条件与帮助",
       "validityHint": "命令 10 分钟内有效。授权前，请确认访问权限。",
       "linkDescription": "在服务器运行命令，点击返回链接",
-      "preparing": "正在准备连接…",
+      "preparing": "正在准备连接",
       "linkRunHint": "将命令粘贴到云服务器终端，按提示授权这台电脑。命令有效期为 10 分钟。",
       "showCommand": "查看命令",
-      "checkingLink": "正在核对连接链接…",
+      "checkingLink": "正在核对连接链接",
       "returnTitle": "2. 返回 nanobot",
       "returnHint": "授权后，在这台电脑上打开终端给出的链接，连接信息会自动填好。",
       "pasteInstead": "连接码",
@@ -209,13 +209,13 @@
       "keyHint": "填写这台电脑上的 SSH 私钥文件路径，不是密钥内容或模型 API Key。暂不支持仅用 SSH 密码登录。",
       "locationHint": "这里填写服务器上的路径和账户。不会安装程序或修改权限。",
       "sshSettings": "SSH 登录设置",
-      "checking": "正在登录并寻找 nanobot…",
-      "opening": "正在打开已有的 nanobot…",
+      "checking": "正在登录并寻找 nanobot",
+      "opening": "正在打开已有的 nanobot",
       "openNanobot": "打开 nanobot",
       "chooseFile": "选择文件：{{field}}",
-      "pickingFile": "请在系统窗口中选择文件…"
+      "pickingFile": "请在系统窗口中选择文件"
     },
-    "searchHosts": "搜索主机…",
+    "searchHosts": "搜索主机",
     "noMatchingHosts": "没有匹配的主机",
     "commandHint": "填写 用户名@服务器，或选择已有 SSH 主机。我们会先登录服务器，再寻找 nanobot。",
     "commandImported": "已填入 SSH 设置，可在「连接选项」中查看。",
@@ -225,7 +225,7 @@
     "connectionOptions": "连接选项",
     "editDescription": "保存连接设置，不立即切换服务器",
     "save": "保存修改",
-    "saving": "正在保存…",
+    "saving": "正在保存",
     "connect": "连接",
     "localShort": "本地",
     "disconnectTitle": "断开与 {{name}} 的连接？",
@@ -234,7 +234,7 @@
     "switchHost": "切换主机",
     "manageConnections": "管理连接",
     "ready": "已就绪",
-    "preparing": "正在连接 {{name}}…",
+    "preparing": "正在连接 {{name}}",
     "cancelSwitch": "取消切换",
     "sshHosts": "来自 SSH 配置",
     "refreshHosts": "刷新 SSH 主机",
@@ -242,7 +242,7 @@
     "partialHosts": "部分配置未能列出，你仍可手动输入主机别名或地址。",
     "discoveryError": "无法读取 SSH 主机，请重试或手动输入地址。",
     "portPlaceholder": "沿用 SSH 配置",
-    "loading": "正在读取连接…",
+    "loading": "正在读取连接",
     "retry": "重试",
     "unavailable": "请从本地运行的 nanobot 打开此页面，才能通过 SSH 连接服务器。",
     "back": "返回",
@@ -268,8 +268,8 @@
     "identity_file": "私钥路径",
     "config_path": "配置路径",
     "runtime_user": "运行账号",
-    "connecting": "正在连接…",
-    "opening": "正在打开服务器…",
+    "connecting": "正在连接",
+    "opening": "正在打开服务器",
     "frameTitle": "{{name}} 上的 nanobot",
     "offline": "与服务器的连接已断开",
     "noFallback": "当前仍在使用远程 nanobot，不会将操作转到本地 nanobot。",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "正在连接 nanobot…",
-      "boot": "正在加载 nanobot…",
+      "connecting": "正在连接 nanobot",
+      "boot": "正在加载 nanobot",
       "failed": "无法加载此页面。请返回，或刷新页面重试。"
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "重启 nanobot 以应用运行时更改。",
       "restartAction": "重启",
       "restart": "重启 nanobot",
-      "restarting": "正在重启...",
+      "restarting": "正在重启",
       "restartEngine": "重启引擎",
-      "restartingEngine": "正在重启引擎..."
+      "restartingEngine": "正在重启引擎"
     },
     "restart": {
       "completed": "重启已完成，用时 {{seconds}} 秒。"
@@ -415,7 +415,7 @@
       "title": "账号配对",
       "description": "输入聊天平台收到的配对码",
       "code": "配对码",
-      "matched": "已匹配 {{channel}}，正在连接…",
+      "matched": "已匹配 {{channel}}，正在连接",
       "expiresInline": "配对码将于 {{expires}} 过期。",
       "queueCount": "{{count}} 个待处理",
       "noMatch": "没有待处理请求与此配对码匹配。"
@@ -472,7 +472,7 @@
       "off": "不隔离",
       "status": "已保存配置",
       "check": "检测沙箱",
-      "checking": "检测中…",
+      "checking": "检测中",
       "scope": "仅使用临时文件检测已保存的启动器，不代表完整安全审计。保存后需重启网关，命令执行才会使用新配置。",
       "path": "可信启动器路径",
       "launcher": "沙箱启动器",
@@ -500,7 +500,7 @@
         "unchecked": "尚未检测",
         "unavailable": "不可用",
         "passed": "基础检测通过",
-        "checking": "检测中…"
+        "checking": "检测中"
       },
       "help": {
         "disabled": "启用命令执行后可使用沙箱。",
@@ -510,7 +510,7 @@
         "unsaved": "请先保存配置，再检测沙箱。",
         "unavailable": "沙箱无法启动，命令不会在此沙箱中执行。",
         "passed": "启动器可运行，临时工作区可写，外部测试文件访问已被阻止。",
-        "checking": "正在进行有时间限制的沙箱测试…"
+        "checking": "正在进行有时间限制的沙箱测试"
       },
       "reasons": {
         "launcher_missing": "网关未找到 {{launcher}}。已安装请在下方填写完整路径；未安装请联系安装包维护者或管理员。",
@@ -762,7 +762,7 @@
         }
       },
       "save": "保存修改",
-      "saving": "正在保存…",
+      "saving": "正在保存",
       "discard": "放弃修改",
       "saved": "已保存。",
       "restart": "重启 nanobot",
@@ -875,7 +875,7 @@
       "reasoningEffort": "推理强度",
       "convertTitle": "转换设置",
       "convertHelp": "将主模型和备用模型转为预设",
-      "converting": "正在转换...",
+      "converting": "正在转换",
       "convertAction": "转为预设",
       "dragToReorder": "拖动调整顺序",
       "removeFromOrder": "停用预设",
@@ -887,7 +887,7 @@
       "deletePresetHelp": "删除预设“{{name}}”，同时将它从备用模型列表中移除。提供商凭据会保留。",
       "searchModels": "选择模型",
       "useCustomModel": "使用",
-      "loadingModels": "正在加载模型...",
+      "loadingModels": "正在加载模型",
       "searchCatalog": "搜索此提供商的模型列表。",
       "noModelResults": "没有匹配的模型。",
       "unsupportedModelList": "手动输入模型 ID。",
@@ -908,11 +908,11 @@
       "statusRevoked": "权限已撤销",
       "statusUnavailable": "不可用",
       "statusWorker": "尚未就绪",
-      "statusBusy": "检查中…",
+      "statusBusy": "检查中",
       "statusError": "发送失败",
       "test": "测试通知",
       "testBody": "这是一条测试通知。",
-      "waiting": "等待浏览器响应…",
+      "waiting": "等待浏览器响应",
       "insecure": "请通过 HTTPS 或 localhost 打开 nanobot，再开启通知。",
       "unsupported": "此浏览器不支持通知，请更换浏览器。iPhone 或 iPad 请从主屏幕打开 nanobot。",
       "denied": "通知已被浏览器阻止。请先在浏览器站点设置中允许通知，再在此开启。",
@@ -1083,7 +1083,7 @@
       "sourceCode": "代码仓库",
       "reportIssue": "问题反馈",
       "version": "版本与更新",
-      "checking": "正在检查...",
+      "checking": "正在检查",
       "checkForUpdates": "检查更新",
       "upToDate": "已是最新版本",
       "updateAvailable": "发现新版本 v{{version}}"
@@ -1123,7 +1123,7 @@
       "toolsFound_one": "{{count}} 个工具",
       "toolsFound_other": "{{count}} 个工具",
       "toolsFound": "{{count}} 个工具",
-      "loading": "正在加载 MCP 预设...",
+      "loading": "正在加载 MCP 预设",
       "empty": "没有匹配的 MCP 预设。",
       "openDocs": "打开文档",
       "test": "测试",
@@ -1144,15 +1144,15 @@
       "statusConfigured": "已配置",
       "statusMissingCredentials": "需要密钥",
       "connectingAccount": "正在连接 {{name}}",
-      "connectingLabel": "正在连接…",
+      "connectingLabel": "正在连接",
       "continueSignIn": "继续登录",
-      "preparingSignIn": "正在准备安全登录…",
+      "preparingSignIn": "正在准备安全登录",
       "openSignInToContinue": "打开登录页面以继续。",
       "finishSignInInBrowser": "请在浏览器窗口中完成登录。",
       "manualCallbackRequired": "完成登录后，将回调 URL 粘贴到 nanobot。",
       "manualCallbackHelp": "授权后，localhost 页面将无法打开。请复制地址栏中的完整 URL 并粘贴到这里。",
-      "finishingConnection": "正在完成连接…",
-      "activatingTools": "正在启用工具…",
+      "finishingConnection": "正在完成连接",
+      "activatingTools": "正在启用工具",
       "connected": "已连接。",
       "connectionFailed": "连接失败。",
       "connectionCancelled": "已取消连接。",
@@ -1174,7 +1174,7 @@
       "endpointLabel": "连接地址",
       "toolPreview": "工具",
       "noToolsAvailable": "没有可用工具",
-      "loadingTools": "正在加载工具…",
+      "loadingTools": "正在加载工具",
       "searchTools": "搜索工具",
       "searchToolsPlaceholder": "搜索工具",
       "selectedCount": "已启用 {{count}} 个",
@@ -1238,7 +1238,7 @@
       "needsSetup": "需要设置"
     },
     "status": {
-      "loading": "正在加载设置...",
+      "loading": "正在加载设置",
       "loadError": "无法加载设置",
       "unsaved": "有未保存的更改。",
       "upToDate": "已是最新。",
@@ -1261,13 +1261,13 @@
       "savePreset": "保存",
       "edit": "编辑",
       "delete": "删除",
-      "deleting": "正在删除...",
+      "deleting": "正在删除",
       "cancel": "取消",
       "dismiss": "关闭",
       "open": "打开",
       "export": "导出",
-      "opening": "正在打开...",
-      "exporting": "正在导出..."
+      "opening": "正在打开",
+      "exporting": "正在导出"
     },
     "byok": {
       "description": "配置提供商密钥，供模型预设使用",
@@ -1356,7 +1356,7 @@
     },
     "providers": {
       "manageProviders": "管理提供商",
-      "configureProvider": "配置 {{provider}}…",
+      "configureProvider": "配置 {{provider}}",
       "sharedProviderHelp": "修改会影响使用此提供商的所有预设。",
       "parameterCount": "{{count}} 项",
       "useProviderSettings": "使用提供商设置",
@@ -1419,7 +1419,7 @@
       "providerInstallOnSave": "保存时会自动安装此提供商所需的软件包。",
       "searchSupport": "搜索服务支持包",
       "searchInstallOnSave": "保存时会自动安装 Olostep 所需的软件包。",
-      "installing": "正在安装所需软件包…"
+      "installing": "正在安装所需软件包"
     },
     "observability": {
       "title": "运行追踪",
@@ -1445,7 +1445,7 @@
       "searchPlaceholder": "搜索工具",
       "featured": "工具",
       "mcpTools": "MCP 工具",
-      "loading": "正在加载应用...",
+      "loading": "正在加载应用",
       "empty": "没有与搜索条件匹配的工具",
       "emptyApps": "暂无可用的工具",
       "emptyIntegrations": "暂无可用 MCP 工具",
@@ -1466,7 +1466,7 @@
       "searchPlaceholder": "搜索聊天平台",
       "backToChannels": "所有平台",
       "catalog": "聊天平台",
-      "loading": "正在加载聊天平台...",
+      "loading": "正在加载聊天平台",
       "empty": "没有匹配的聊天平台。",
       "restartRequired": "重启 nanobot 以应用更新后的聊天平台支持。",
       "restartBeforeInstall": "重启 nanobot 后可继续安装。",
@@ -1485,7 +1485,7 @@
       "connectionChecks": "连接检查",
       "open": "打开",
       "checkedAndEnabled": "已检查并启用。",
-      "checking": "正在检查...",
+      "checking": "正在检查",
       "help": "帮助",
       "checkOnly": "检测",
       "commandCopied": "命令已复制。",
@@ -1600,12 +1600,12 @@
         "failed": "未能确认更换成功，草稿已保留。",
         "retry": "重新加载聊天",
         "confirm": "确认并更换",
-        "saving": "正在更换…",
+        "saving": "正在更换",
         "available": "先在目标聊天给 nanobot 发一条消息。这里只列出已连接、工作目录和权限相同的聊天。"
       },
       "taskInfo": "任务信息",
       "runDetails": {
-        "loading": "正在加载回复…",
+        "loading": "正在加载回复",
         "loadError": "回复加载失败。",
         "retry": "重试",
         "emptyOutput": "本次运行未生成回复。",
@@ -1660,7 +1660,7 @@
         "name": "名称"
       },
       "queue": "任务队列",
-      "loading": "正在加载自动任务...",
+      "loading": "正在加载自动任务",
       "noMatches": "当前视图没有匹配的自动任务。",
       "empty": "暂无自动任务。",
       "emptyHint": "告诉 nanobot 想定期做什么",
@@ -1768,11 +1768,11 @@
     "oauth": {
       "deviceCode": "设备码",
       "deviceCodeHelp": "复制此设备码，前往 GitHub 输入并授权。完成后此窗口会自动更新。",
-      "waitingForDeviceApproval": "等待 GitHub 授权…",
+      "waitingForDeviceApproval": "等待 GitHub 授权",
       "openGitHub": "前往 GitHub",
       "authentication": "OAuth 登录",
       "signIn": "登录",
-      "signingIn": "登录中...",
+      "signingIn": "登录中",
       "signInAgain": "重新登录",
       "signOut": "注销",
       "signedInAs": "当前账户：{{account}}",
@@ -1792,7 +1792,7 @@
       "callbackUrlPlaceholder": "在此粘贴完整的回调链接",
       "openChatGPT": "打开 ChatGPT",
       "pasteCallbackToContinue": "粘贴回调 URL 以继续。",
-      "waitingForCallback": "等待完成登录…",
+      "waitingForCallback": "等待完成登录",
       "finishSignIn": "完成登录"
     },
     "skills": {
@@ -1808,7 +1808,7 @@
       "filterEnabled": "已启用",
       "filterDisabled": "已停用",
       "noMatching": "没有匹配的技能。",
-      "loading": "技能加载中…",
+      "loading": "技能加载中",
       "catalogLoadFailed": "无法加载技能。",
       "retry": "重试",
       "statusDisabled": "已停用",
@@ -1869,7 +1869,7 @@
       "statusUnavailable": "不可用",
       "unavailableReason": "缺少：{{reason}}",
       "openDetails": "查看 {{name}} 详情",
-      "loadingDetail": "正在加载技能详情...",
+      "loadingDetail": "正在加载技能详情",
       "loadFailed": "无法加载技能详情。",
       "descriptionTitle": "详细说明",
       "source": "来源",
@@ -1894,7 +1894,7 @@
   "chat": {
     "fallbackTitle": "话题 {{id}}",
     "forkTitle": "分叉：{{title}}",
-    "loading": "加载中…",
+    "loading": "加载中",
     "noSessions": "还没有话题。",
     "showMore": "再显示 {{count}} 个",
     "collapsed": "已折叠 {{count}} 个话题",
@@ -1902,6 +1902,13 @@
     "actions": "“{{title}}” 的话题操作",
     "newInProject": "在 {{project}} 中开始新话题",
     "activity": {
+      "waiting": "待确认",
+      "viewing": "当前打开",
+      "runningCount": "{{count}} 个运行中",
+      "waitingCount": "{{count}} 个待确认",
+      "readyCount": "{{count}} 个有新结果",
+      "linkedAutomations_one": "已关联 {{count}} 个定时任务",
+      "linkedAutomations_other": "已关联 {{count}} 个定时任务",
       "running": "智能体正在运行",
       "complete": "智能体已完成",
       "updated": "有新内容",
@@ -1934,6 +1941,25 @@
       "archived": "已归档"
     }
   },
+  "missionControl": {
+    "selectStale": "选中 7 天未活跃的会话",
+    "stale": "7 天未活跃",
+    "activeSessions": "当前会话",
+    "liveSessions": "进行中",
+    "groups": "分组",
+    "noActiveSessions": "暂无活跃会话",
+    "filterArchived": "筛选已归档会话",
+    "restoreAll": "全部恢复",
+    "noArchivedSessions": "暂无已归档会话",
+    "restoreNamed": "恢复：{{title}}",
+    "addToGroup": "加入分组",
+    "selectNamed": "选择：{{title}}",
+    "archiveNamed": "归档：{{title}}",
+    "removeFromGroup": "移出分组",
+    "removeFromGroupNamed": "移出分组：{{title}}",
+    "group": "分组",
+    "groupNamed": "分组：{{title}}"
+  },
   "archiveConfirm": {
     "title": "归档此话题？",
     "titleMany": "归档 {{count}} 个话题？",
@@ -1944,9 +1970,9 @@
   },
   "connection": {
     "idle": "空闲",
-    "connecting": "连接中…",
+    "connecting": "连接中",
     "open": "已连接",
-    "reconnecting": "重连中…",
+    "reconnecting": "重连中",
     "closed": "已断开",
     "error": "连接出错"
   },
@@ -2005,7 +2031,7 @@
       "failed": "上下文压缩失败",
       "succeeded": "上下文已压缩"
     },
-    "loadingConversation": "正在加载话题…",
+    "loadingConversation": "正在加载话题",
     "empty": {
       "quickActions": {
         "plan": {
@@ -2070,7 +2096,7 @@
     "sessionInfo": {
       "automations": "自动任务",
       "count": "{{count}}",
-      "loading": "正在加载自动任务...",
+      "loading": "正在加载自动任务",
       "loadFailed": "无法加载自动任务。",
       "empty": "这个会话暂时没有自动任务。",
       "openCalendar": "在日历中查看全部",
@@ -2093,8 +2119,8 @@
     },
     "composer": {
       "placeholder": "输入 / 查看命令，@ 引用会话或应用，$ 选择技能",
-      "placeholderCompact": "输入消息…",
-      "placeholderOpening": "正在打开新话题…",
+      "placeholderCompact": "输入消息",
+      "placeholderOpening": "正在打开新话题",
       "inputAria": "消息输入框",
       "goalStateStrip": "目标：{{label}}",
       "goalStateFallback": "目标",
@@ -2132,15 +2158,15 @@
       "reauthFallback": "本次已由备用模型继续回复。",
       "reauthSettings": "打开模型设置",
       "context": {
-          "loaded": "已加载",
-          "unloaded": "未加载",
-          "expand": "展开上下文面板",
-          "collapse": "收起上下文面板",
-          "noFiles": "暂无上下文记录",
-          "estimatedNodeTokens": "约 {{value}} tokens",
-          "openFile": "打开文件",
-          "history": "上下文历史",
-          "playHistory": "播放上下文演变",
+        "loaded": "已加载",
+        "unloaded": "未加载",
+        "expand": "展开上下文面板",
+        "collapse": "收起上下文面板",
+        "noFiles": "暂无上下文记录",
+        "estimatedNodeTokens": "约 {{value}} tokens",
+        "openFile": "打开文件",
+        "history": "上下文历史",
+        "playHistory": "播放上下文演变",
         "tooltip": "上下文 {{percent}}%",
         "detailsLabel": "打开上下文用量",
         "panelTitle": "上下文用量",
@@ -2160,7 +2186,7 @@
       "imageMode": {
         "label": "图片生成",
         "toggle": "图片模式",
-        "placeholder": "描述或编辑图片…",
+        "placeholder": "描述或编辑图片",
         "aspectAria": "图片画幅",
         "aspectLabel": "图片画幅",
         "aspect": {
@@ -2181,7 +2207,7 @@
       "voice": {
         "hint": "点击听写或长按录音",
         "stop": "停止录音",
-        "transcribing": "正在转写...",
+        "transcribing": "正在转写",
         "recordingStatus": "正在录音 {{time}}"
       },
       "voiceErrors": {
@@ -2226,7 +2252,7 @@
         "sessionBadge": "Nanobot 对话",
         "sessionDescription": "引用历史会话 @{{name}}"
       },
-      "encoding": "处理中…",
+      "encoding": "处理中",
       "remove": "移除附件",
       "normalizedSizeHint": "{{orig}} → {{current}}（已自动压缩）",
       "textTooLarge": "消息文本过大（最大 {{max}}）",
@@ -2256,7 +2282,7 @@
     "scrollToBottom": "滚动到底部",
     "loadEarlier": "加载更早消息",
     "history": {
-      "loading": "正在加载更早的消息…",
+      "loading": "正在加载更早的消息",
       "exhausted": "没有更早的消息",
       "retryLabel": "加载失败，重试"
     },
@@ -2284,7 +2310,7 @@
     "toolSummary": "{{count}} 个工具",
     "toolSummaryMany": "{{count}} 个工具",
     "reasoning": "思考过程",
-    "reasoningStreaming": "正在思考…",
+    "reasoningStreaming": "正在思考",
     "reasoningSummary": "思考",
     "agentActivityToolsOnly": "{{tools}} 次工具调用",
     "activityThinkingFor": "思考中 {{duration}}",
@@ -2497,7 +2523,7 @@
     "downloadAttachment": "下载 {{name}}",
     "attachmentUnavailable": "附件不可用",
     "dataTable": "数据表",
-    "fileEditPreparing": "准备编辑文件…",
+    "fileEditPreparing": "准备编辑文件",
     "openLink": "打开链接：{{label}}",
     "openAttachment": "打开 {{name}}",
     "skill": "技能：{{name}}",
@@ -2551,7 +2577,7 @@
     "completed": "任务已完成",
     "failed": "任务恢复失败",
     "failedHelp": "无法安全恢复已保存的任务，继续前请先检查。",
-    "resuming": "正在恢复中断的任务…",
+    "resuming": "正在恢复中断的任务",
     "review": "继续前请检查任务。工具不会被自动重放。",
     "replyPreserved": "回复已保留，可继续生成。",
     "safeResume": "正在从已保存的对话上下文继续。",
@@ -2598,7 +2624,7 @@
     "copied": "已复制",
     "failed": "复制失败，请重试。",
     "unavailable": "无法解析此文件，可复制原始引用。",
-    "loading": "正在解析文件…",
+    "loading": "正在解析文件",
     "gatewayPath": "路径指向网关所在的机器。"
   },
   "filePreview": {
@@ -2608,7 +2634,7 @@
     "aria": "文件预览",
     "breadcrumb": "文件路径",
     "close": "关闭文件预览",
-    "loading": "正在加载预览...",
+    "loading": "正在加载预览",
     "failed": "无法预览这个文件。",
     "routeMissing": "文件预览需要最新的网关。请重启 nanobot gateway 后再试。",
     "resize": "调整文件预览宽度",
@@ -2621,6 +2647,9 @@
     "copied": "已复制"
   },
   "workbench": {
+    "paneCount_one": "{{count}} 个窗格",
+    "paneCount_other": "{{count}} 个窗格",
+    "splitNamed": "分屏：{{title}}",
     "aria": "工作台",
     "panes": "窗格",
     "tabAria": "分组：{{title}}",
@@ -2672,6 +2701,17 @@
     "excludeSessionAria": "从本次删除中移除「{{title}}」"
   },
   "common": {
+    "all": "全部",
+    "moreActions": "更多操作",
+    "back": "返回",
+    "clearFilter": "清除筛选",
+    "clearSearch": "清除搜索",
+    "noMatches": "没有匹配结果",
+    "clear": "清空",
+    "selectAll": "全选",
+    "clearSelection": "取消选择",
+    "viewAll": "查看全部",
+    "more": "更多",
     "retry": "重试",
     "dismiss": "关闭",
     "close": "关闭",
@@ -2712,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "主页",
+      "lightMode": "切换到浅色模式",
+      "darkMode": "切换到深色模式",
+      "breadcrumb": "导航路径",
+      "switchView": "切换页面",
+      "switchProject": "切换项目",
+      "switchSession": "切换会话",
+      "archiveSession": "归档会话"
+    },
     "dialog": {
       "manual": "粘贴路径",
       "absolutePathRequired": "请输入这台机器上的绝对文件夹路径。"
@@ -2724,7 +2774,7 @@
       "description": "选择当前主机已有文件夹，确认后生效",
       "shortcuts": "快捷位置",
       "favoriteHint": "点击文件夹旁的星标收藏。",
-      "loading": "正在加载文件夹…",
+      "loading": "正在加载文件夹",
       "truncated": "已显示 500 个文件夹，继续输入路径以缩小范围。",
       "hidden": "显示隐藏",
       "select": "确认",

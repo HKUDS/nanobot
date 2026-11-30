@@ -94,7 +94,7 @@ describe("SessionInfoPopover", () => {
     const user = userEvent.setup();
     const view = render(<SessionInfoPopover client={client} sessionKey="websocket:chat-1" token="tok" />);
     await user.click(screen.getByRole("button", { name: "Session details" }));
-    expect(screen.getByRole("status", { name: "Loading automations..." })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading automations" })).toHaveAttribute("aria-busy", "true");
     await act(async () => finish(automationsResponse([automationJob()])));
     expect(await screen.findByRole("button", { name: /Morning check/ })).toBeVisible();
     await user.keyboard("{Escape}");
@@ -102,13 +102,13 @@ describe("SessionInfoPopover", () => {
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
     await user.click(screen.getByRole("button", { name: "Session details" }));
     expect(screen.getByRole("button", { name: /Morning check/ })).toBeVisible();
-    expect(screen.queryByRole("status", { name: "Loading automations..." })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading automations" })).not.toBeInTheDocument();
     await act(async () => fail(new Error("Refresh failed")));
     expect(screen.getByRole("button", { name: /Morning check/ })).toBeVisible();
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     view.rerender(<SessionInfoPopover client={client} sessionKey="websocket:chat-2" token="tok" />);
     expect(screen.queryByRole("button", { name: /Morning check/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Loading automations..." })).toBeVisible();
+    expect(screen.getByRole("status", { name: "Loading automations" })).toBeVisible();
     await act(async () => finish(automationsResponse([])));
     expect(await screen.findByText("No automations in this session yet.")).toBeVisible();
   });

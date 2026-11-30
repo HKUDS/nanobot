@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, Loader2, ShieldCheck } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { CircleAlert, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
@@ -101,7 +102,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
       </SettingsRow>
       <div className="settings-list-inset pb-4 pt-1" aria-live="polite">
         <div className="flex items-start gap-2 text-ui leading-6 text-muted-foreground">
-          {checking ? <Loader2 className="mt-1 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+          {checking ? <LoadingRing className="mt-1 h-4 w-4 shrink-0" />
             : status === "passed" ? <ShieldCheck className="mt-1 h-4 w-4 shrink-0" aria-hidden /> : <CircleAlert className="mt-1 h-4 w-4 shrink-0" aria-hidden />}
           <p>{!saved.supported_backend && enabled ? tx("help.unsupported") : reason ? t(`settings.sandbox.reasons.${reason}`, { launcher: launcherName, defaultValue: tx("reasons.unknown") }) : tx(`help.${dirty ? "unsaved" : status}`)}</p>
         </div>

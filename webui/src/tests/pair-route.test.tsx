@@ -36,7 +36,7 @@ describe("paired network route", () => {
     render(<PairRouteSettings id="paired" />);
     await chooseSSH();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Saving" })).toBeDisabled();
     expect(screen.getByRole("combobox")).toBeDisabled();
     await act(async () => finish({}));
     expect(screen.getByRole("status")).toHaveTextContent("Saved");

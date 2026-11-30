@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, CircleAlert, ExternalLink, Loader2, X } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, CircleAlert, ExternalLink, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
@@ -120,7 +121,7 @@ export function ChannelValidationProgress({
       <div className="space-y-2.5">
         {validating ? (
           <div className="flex items-center gap-2 px-2.5 text-[12px] font-medium text-foreground/85">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden />
+            <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />
             {t("settings.channels.checking", { defaultValue: "Checking..." })}
           </div>
         ) : null}
@@ -136,7 +137,7 @@ export function ChannelValidationProgress({
                 pending ? "text-muted-foreground" : channelValidationCheckIconClass(check.status),
               )}>
                 {pending
-                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ? <LoadingRing className="h-3.5 w-3.5" />
                   : channelValidationCheckIcon(check.status)}
               </span>
               <div className="min-w-0 flex-1">

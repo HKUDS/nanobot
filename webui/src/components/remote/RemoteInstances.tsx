@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Loader2, PlugZap } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { PlugZap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { groupRemoteProfiles, isCompatibilityError, needsRemoteSetup } from "@/lib/remote-instances";
@@ -178,7 +179,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             </ThemeProvider>
           </main>}
           {!managing && selected && (offline || !activeFrame?.loaded) && <div role="region" aria-label={t(offline ? recoveryTitle : "remote.opening")} className="absolute inset-0 overflow-y-auto bg-background p-6 text-center"><div className="flex min-h-full flex-col items-center justify-center gap-3">
-            {offline ? <PlugZap className="h-7 w-7 text-muted-foreground" /> : <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />}
+            {offline ? <PlugZap className="h-7 w-7 text-muted-foreground" /> : <LoadingRing className="h-6 w-6 text-muted-foreground" />}
             <p className="max-w-full text-pretty text-xs text-muted-foreground [overflow-wrap:anywhere]"><span className="block font-medium">{selected.name}</span>{" "}
               {selected.hostname !== selected.name ? <span className="block">{selected.hostname}</span> : null}</p>
             <p className="font-medium">{t(offline ? recoveryTitle : "remote.opening")}</p>
@@ -186,7 +187,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             <div className="flex max-w-full flex-wrap items-stretch justify-center gap-2 [&>button]:h-auto [&>button]:min-h-10 [&>button]:min-w-0 [&>button]:max-w-full [&>button]:whitespace-normal">
               {offline && compatibilityFailure && <Button onClick={() => setVersionOpen(true)}>{t("remote.compatibility.title")}</Button>}
               {offline && (needsRemoteSetup(recoveryCode) && !compatibilityFailure ? <Button onClick={manage}>{t("remote.manageConnections")}</Button> : <Button variant={compatibilityFailure ? "ghost" : "default"} disabled={!!pending} aria-busy={!!pending} onClick={() => switchHost(selected.id)}>
-                {pending && <Loader2 aria-hidden className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" />}{t(pending ? "remote.connecting" : "remote.reconnect")}
+                {pending && <LoadingRing className="mr-2 h-4 w-4" />}{t(pending ? "remote.connecting" : "remote.reconnect")}
               </Button>)}
               <Button variant="ghost" onClick={hosts.local}>{t("remote.returnLocal")}</Button>
             </div>

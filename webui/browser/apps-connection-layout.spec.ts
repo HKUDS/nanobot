@@ -34,7 +34,7 @@ for (const width of [314, 390, 1280]) {
       await expect(dialog).not.toBeVisible();
       const cancel = row.getByRole("button", { name: /^(Cancel|取消|Annuler)$/ });
       await expect(cancel).toBeEnabled();
-      await expect(body).toHaveAccessibleDescription({ en: "Connecting…", "zh-CN": "正在连接…", fr: "Connexion…" }[locale]);
+      await expect(body).toHaveAccessibleDescription({ en: "Connecting", "zh-CN": "正在连接", fr: "Connexion" }[locale]);
       const connecting = await rowGeometry(row);
       expect(connecting).toEqual({
         height: initial.height, sameLine: true, noOverlap: true, titleFits: true, noOverflow: true,

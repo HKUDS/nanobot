@@ -43,7 +43,7 @@
       "previewWarning": "זו גרסה מקדימה וייתכנו בה תקלות.",
       "preview": "גרסה מקדימה",
       "hint": "אפשר להתנסות בתכונות חדשות לפני ההפצה הרשמית.",
-      "saving": "השינויים נשמרים…",
+      "saving": "השינויים נשמרים",
       "saved": "העדפת העדכון נשמרה",
       "ahead": "הגרסה המותקנת חדשה מזו שבערוץ שנבחר. לא תותקן גרסה ישנה יותר.",
       "waiting_stable": "עדכונים של גרסאות מקדימות כבויים. אפשר להמשיך להשתמש בגרסה הנוכחית עד שתפורסם גרסה יציבה חדשה יותר.",
@@ -60,15 +60,15 @@
     "recoveryTitle": "שחזור במחשב שבו פועל שער החיבור",
     "recoveryDescription": "יש להריץ את הפקודה במסוף במחשב שבו פועל nanobot. הפקודה בודקת את משימת העדכון השמורה לפני בקשת אישור לתיקון. יש לשמור את הגיבוי המקורי.",
     "confirm": "לעדכן את nanobot עכשיו?",
-    "reviewingTitle": "העדכון נבדק…",
-    "preparing": "העדכון יורד…",
-    "installing": "העדכון מותקן…",
-    "working": "מתבצע עדכון של nanobot…",
-    "reconnecting": "מתחבר מחדש…",
+    "reviewingTitle": "העדכון נבדק",
+    "preparing": "העדכון יורד",
+    "installing": "העדכון מותקן",
+    "working": "מתבצע עדכון של nanobot",
+    "reconnecting": "מתחבר מחדש",
     "done": "העדכון הושלם",
     "failed": "העדכון לא הסתיים",
     "confirmDescription": "עדכון לגרסה v{{version}} יפעיל מחדש את nanobot ב־{{host}}. לפני ההמשך יש לסיים את המשימות הפעילות.",
-    "reviewing": "בודק התקנה וגרסת יעד…",
+    "reviewing": "בודק התקנה וגרסת יעד",
     "workingDescription": "הכנת קבצים מאומתים, ולאחר מכן גיבוי והפעלה מחדש של שער החיבור שנבחר.",
     "reconnectingDescription": "בהמתנה לחיבור מחדש של שער החיבור לאחר העדכון. אין להתחיל עדכון נוסף.",
     "delayed": "החיבור מחדש נמשך זמן רב מהצפוי. ההתקדמות נשמרה ואפשר לסגור את החלון ולבדוק שוב בהמשך.",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "כל הכרטיסיות המשתמשות בחיבור זה יתנתקו. עבודה שלא נשמרה עלולה ללכת לאיבוד.",
     "saved": "נשמר",
     "pair": {
-      "waitingForLocal": "מתחבר ל־nanobot המקומי…",
+      "waitingForLocal": "מתחבר ל־nanobot המקומי",
       "expiringDevice": "ההרשאה בתוקף עד {{date}}.",
       "expiredDevice": "פג תוקף ההרשאה. לפני החיבור מחדש יש לשייך שוב את השרת.",
       "introHint": "כדי לגשת ל־nanobot מהמחשב הזה יש להריץ פקודה אחת בשרת.",
@@ -149,10 +149,10 @@
       "helpTitle": "דרישות ועזרה",
       "validityHint": "הפקודות תקפות למשך 10 דקות. לפני האישור יש לבדוק אילו הרשאות גישה יינתנו.",
       "linkDescription": "יש להריץ את הפקודה בשרת ולפתוח את הקישור שיופיע במסוף.",
-      "preparing": "החיבור בהכנה…",
+      "preparing": "החיבור בהכנה",
       "linkRunHint": "יש להדביק את הפקודה במסוף הענן ולאשר גישה למחשב הזה. הפקודה תקפה למשך 10 דקות.",
       "showCommand": "הצגת הפקודה",
-      "checkingLink": "בודק את קישור החיבור…",
+      "checkingLink": "בודק את קישור החיבור",
       "returnTitle": "2. חזרה ל־nanobot",
       "returnHint": "לאחר מתן ההרשאה יש לפתוח במחשב הזה את הקישור שהוצג במסוף. פרטי החיבור ימולאו אוטומטית.",
       "pasteInstead": "קוד חיבור",
@@ -209,13 +209,13 @@
       "keyHint": "יש להזין את הנתיב למפתח ה־SSH הפרטי במחשב הזה, לא את תוכן המפתח ולא מפתח API של מודל. התחברות ב־SSH באמצעות סיסמה בלבד עדיין אינה נתמכת.",
       "locationHint": "אלו נתיבים וחשבונות בשרת. לא יבוצעו שינויים בהתקנה או בהרשאה.",
       "sshSettings": "הגדרות התחברות של SSH",
-      "checking": "מתבצעת התחברות לצורך איתור nanobot…",
-      "opening": "פותח את ה־nanobot הקיים…",
+      "checking": "מתבצעת התחברות לצורך איתור nanobot",
+      "opening": "פותח את ה־nanobot הקיים",
       "openNanobot": "פתיחת nanobot",
       "chooseFile": "בחירת קובץ: {{field}}",
-      "pickingFile": "יש לבחור קובץ בחלון הבחירה של המערכת…"
+      "pickingFile": "יש לבחור קובץ בחלון הבחירה של המערכת"
     },
-    "searchHosts": "חיפוש מארחים…",
+    "searchHosts": "חיפוש מארחים",
     "noMatchingHosts": "אין מארחים תואמים",
     "commandHint": "אפשר להזין user@server או לבחור מארח SSH שמור. החיבור יתבצע עם הגדרות ה־SSH הקיימות, ולאחר מכן יתבצע חיפוש של nanobot.",
     "commandImported": "הגדרות ה־SSH מולאו. אפשר לבדוק אותן באפשרויות החיבור.",
@@ -225,7 +225,7 @@
     "connectionOptions": "אפשרויות חיבור",
     "editDescription": "אפשר לשמור את הגדרות החיבור עכשיו ולהתחבר בהמשך.",
     "save": "שמירת השינויים",
-    "saving": "השינויים נשמרים…",
+    "saving": "השינויים נשמרים",
     "connect": "התחברות",
     "localShort": "מקומי",
     "disconnectTitle": "להתנתק מ־{{name}}?",
@@ -234,7 +234,7 @@
     "switchHost": "מעבר למארח אחר",
     "manageConnections": "ניהול חיבורים",
     "ready": "מוכן",
-    "preparing": "מתבצעת התחברות ל־{{name}}…",
+    "preparing": "מתבצעת התחברות ל־{{name}}",
     "cancelSwitch": "ביטול המעבר",
     "sshHosts": "מתצורת SSH שלך",
     "refreshHosts": "רענון רשימת מארחי SSH",
@@ -242,7 +242,7 @@
     "partialHosts": "חלק מהרשומות לא הוצגו. עדיין אפשר להזין כינוי או כתובת ידנית.",
     "discoveryError": "קריאת רשימת מארחי SSH נכשלה. אפשר לנסות שוב או להזין כתובת ידנית.",
     "portPlaceholder": "מתצורת SSH",
-    "loading": "טוען חיבורים…",
+    "loading": "טוען חיבורים",
     "retry": "ניסיון חוזר",
     "unavailable": "כדי להתחבר לשרתים ב־SSH יש לפתוח את הדף הזה מתוך nanobot שפועל במחשב המקומי.",
     "back": "חזרה",
@@ -268,8 +268,8 @@
     "identity_file": "נתיב מפתח פרטי",
     "config_path": "נתיב קובץ ההגדרות",
     "runtime_user": "חשבון שירות",
-    "connecting": "מתחבר…",
-    "opening": "פותח את השרת שלך…",
+    "connecting": "מתחבר",
+    "opening": "פותח את השרת שלך",
     "frameTitle": "nanobot ב־{{name}}",
     "offline": "החיבור לשרת נותק",
     "noFallback": "החיבור עדיין מכוון ל־nanobot המרוחק. לא נשלח דבר ל־nanobot המקומי.",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "מתחבר ל־nanobot…",
-      "boot": "טוען את nanobot…",
+      "connecting": "מתחבר ל־nanobot",
+      "boot": "טוען את nanobot",
       "failed": "לא ניתן לטעון את התצוגה. אפשר לחזור או לרענן את הדף ולנסות שוב."
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "הפעילו את nanobot מחדש כדי להחיל את השינויים בסביבת הריצה.",
       "restartAction": "הפעלה מחדש",
       "restart": "הפעלה מחדש של nanobot",
-      "restarting": "מתבצעת הפעלה מחדש…",
+      "restarting": "מתבצעת הפעלה מחדש",
       "restartEngine": "הפעלה מחדש של המנוע",
-      "restartingEngine": "המנוע מופעל מחדש…"
+      "restartingEngine": "המנוע מופעל מחדש"
     },
     "restart": {
       "completed": "ההפעלה מחדש הושלמה תוך {{seconds}} שניות."
@@ -415,7 +415,7 @@
       "title": "שיוך חשבון",
       "description": "הזינו את קוד השיוך שקיבלתם בשיחה.",
       "code": "קוד שיוך",
-      "matched": "הקוד שויך לערוץ {{channel}}. מתחבר…",
+      "matched": "הקוד שויך לערוץ {{channel}}. מתחבר",
       "expiresInline": "הקוד בתוקף עד {{expires}}.",
       "queueCount": "{{count}} בהמתנה",
       "noMatch": "אין בקשה ממתינה שתואמת את הקוד הזה."
@@ -472,7 +472,7 @@
       "off": "אין בידוד",
       "status": "תצורה שמורה",
       "check": "בדיקת סביבת הבידוד",
-      "checking": "בודק…",
+      "checking": "בודק",
       "scope": "הבדיקה מפעילה את כלי ההפעלה השמור עם קובצי בדיקה זמניים בלבד. זו אינה בדיקת אבטחה מקיפה. שינויים שנשמרו יחולו על הרצת פקודות לאחר הפעלה מחדש של שער החיבור.",
       "path": "נתיב מהימן למפעיל סביבת הבידוד",
       "launcher": "מפעיל סביבת הבידוד",
@@ -500,7 +500,7 @@
         "unchecked": "לא נבדק",
         "unavailable": "לא זמין",
         "passed": "הבדיקה הבסיסית הצליחה",
-        "checking": "בודק…"
+        "checking": "בודק"
       },
       "help": {
         "disabled": "כדי להשתמש בסביבת בידוד יש לאפשר הרצת פקודות.",
@@ -510,7 +510,7 @@
         "unsaved": "יש לשמור את השינויים לפני בדיקת סביבת הבידוד.",
         "unavailable": "לא ניתן להפעיל את סביבת הבידוד. לא יורצו בה פקודות.",
         "passed": "כלי ההפעלה פעל, הכתיבה בסביבת העבודה הזמנית הצליחה והגישה לקובץ הבדיקה החיצוני נחסמה.",
-        "checking": "מתחילה בדיקה מוגבלת של סביבת הבידוד…"
+        "checking": "מתחילה בדיקה מוגבלת של סביבת הבידוד"
       },
       "reasons": {
         "launcher_missing": "שער החיבור לא מצא את {{launcher}}. אם הכלי מותקן, יש להזין למטה את הנתיב המלא. אחרת יש לפנות למי שמתחזק את החבילה או למנהל המערכת.",
@@ -762,7 +762,7 @@
         }
       },
       "save": "שמירת השינויים",
-      "saving": "השינויים נשמרים…",
+      "saving": "השינויים נשמרים",
       "discard": "ביטול השינויים",
       "saved": "נשמר.",
       "restart": "הפעלה מחדש של nanobot",
@@ -875,7 +875,7 @@
       "reasoningEffort": "עומק החשיבה",
       "convertTitle": "המרת הגדרות",
       "convertHelp": "המרת המודל הראשי והמודלים החלופיים לתצורות שמורות.",
-      "converting": "ממיר…",
+      "converting": "ממיר",
       "convertAction": "המרה לתצורות שמורות",
       "dragToReorder": "גררו כדי לשנות את הסדר",
       "removeFromOrder": "כיבוי התצורה",
@@ -887,7 +887,7 @@
       "deletePresetHelp": "מחיקת ״{{name}}״ תסיר אותה מרשימת התצורות החלופיות. פרטי הגישה לספק יישמרו.",
       "searchModels": "בחירת מודל",
       "useCustomModel": "בחירה",
-      "loadingModels": "טוען מודלים…",
+      "loadingModels": "טוען מודלים",
       "searchCatalog": "חיפוש בקטלוג המודלים של הספק.",
       "noModelResults": "לא נמצאו מודלים תואמים.",
       "unsupportedModelList": "הקלידו מזהה מודל.",
@@ -908,11 +908,11 @@
       "statusRevoked": "ההרשאה בוטלה",
       "statusUnavailable": "לא זמין",
       "statusWorker": "לא מוכן",
-      "statusBusy": "בודק…",
+      "statusBusy": "בודק",
       "statusError": "לא ניתן לשלוח",
       "test": "התראת בדיקה",
       "testBody": "זו התראת בדיקה.",
-      "waiting": "בהמתנה לדפדפן…",
+      "waiting": "בהמתנה לדפדפן",
       "insecure": "כדי להשתמש בהתראות יש לפתוח את nanobot בחיבור HTTPS או דרך localhost.",
       "unsupported": "הדפדפן הזה אינו תומך בהתראות. אפשר לנסות דפדפן אחר. ב־iPhone או ב־iPad יש לפתוח את nanobot ממסך הבית.",
       "denied": "ההתראות חסומות. יש להתיר התראות בהגדרות האתר בדפדפן ואז להפעיל אותן כאן.",
@@ -1083,7 +1083,7 @@
       "sourceCode": "קוד מקור",
       "reportIssue": "דיווח על בעיה",
       "version": "גרסה ועדכונים",
-      "checking": "בודק…",
+      "checking": "בודק",
       "checkForUpdates": "בדיקת עדכונים",
       "upToDate": "הגרסה מעודכנת",
       "updateAvailable": "גרסה v{{version}} זמינה לעדכון"
@@ -1121,7 +1121,7 @@
       "importConfig": "ייבוא",
       "restartRequired": "כדי לחבר את כלי ה־MCP שעודכנו יש להפעיל מחדש את nanobot.",
       "toolsFound": "{{count}} כלים",
-      "loading": "תצורות MCP בטעינה…",
+      "loading": "תצורות MCP בטעינה",
       "empty": "לא נמצאו תצורות MCP שתואמות לסינון.",
       "openDocs": "פתיחת התיעוד",
       "test": "בדיקה",
@@ -1142,15 +1142,15 @@
       "statusConfigured": "מוגדר",
       "statusMissingCredentials": "נדרש מפתח",
       "connectingAccount": "חיבור {{name}}",
-      "connectingLabel": "מתחבר…",
+      "connectingLabel": "מתחבר",
       "continueSignIn": "המשך הכניסה לחשבון",
-      "preparingSignIn": "מכין כניסה מאובטחת…",
+      "preparingSignIn": "מכין כניסה מאובטחת",
       "openSignInToContinue": "כדי להמשיך יש לפתוח את דף הכניסה.",
       "finishSignInInBrowser": "יש להשלים את הכניסה בחלון הדפדפן.",
       "manualCallbackRequired": "לאחר הכניסה יש להדביק ב־nanobot את כתובת החזרה.",
       "manualCallbackHelp": "לאחר אישור הגישה, הדף ב־localhost לא ייטען. יש להעתיק את כתובתו המלאה משורת הכתובת ולהדביק אותה כאן.",
-      "finishingConnection": "משלים את החיבור…",
-      "activatingTools": "מפעיל כלים…",
+      "finishingConnection": "משלים את החיבור",
+      "activatingTools": "מפעיל כלים",
       "connected": "מחובר.",
       "connectionFailed": "החיבור נכשל.",
       "connectionCancelled": "החיבור בוטל.",
@@ -1172,7 +1172,7 @@
       "endpointLabel": "נקודת קצה",
       "toolPreview": "כלים",
       "noToolsAvailable": "אין כלים זמינים",
-      "loadingTools": "טוען כלים…",
+      "loadingTools": "טוען כלים",
       "searchTools": "חיפוש כלים",
       "searchToolsPlaceholder": "חיפוש כלים",
       "selectedCount": "פעילים: {{count}}",
@@ -1239,7 +1239,7 @@
       "needsSetup": "נדרשת הגדרה"
     },
     "status": {
-      "loading": "טוען הגדרות…",
+      "loading": "טוען הגדרות",
       "loadError": "טעינת ההגדרות נכשלה",
       "unsaved": "יש שינויים שלא נשמרו.",
       "upToDate": "מעודכן.",
@@ -1262,13 +1262,13 @@
       "savePreset": "שמירה",
       "edit": "עריכה",
       "delete": "מחיקה",
-      "deleting": "מוחק…",
+      "deleting": "מוחק",
       "cancel": "ביטול",
       "dismiss": "סגירה",
       "open": "פתיחה",
       "export": "ייצוא",
-      "opening": "פותח…",
-      "exporting": "מייצא…"
+      "opening": "פותח",
+      "exporting": "מייצא"
     },
     "byok": {
       "description": "הוספת פרטי גישה לספקים עבור תצורות מודלים.",
@@ -1357,7 +1357,7 @@
     },
     "providers": {
       "manageProviders": "ניהול ספקים",
-      "configureProvider": "הגדרת {{provider}}…",
+      "configureProvider": "הגדרת {{provider}}",
       "sharedProviderHelp": "השינויים יחולו על כל התצורות שמשתמשות בספק הזה.",
       "parameterCount": "ערכים: {{count}}",
       "useProviderSettings": "שימוש בהגדרות הספק",
@@ -1420,7 +1420,7 @@
       "providerInstallOnSave": "החבילות הנדרשות יותקנו אוטומטית בעת שמירת הספק.",
       "searchSupport": "חבילות הנדרשות לחיפוש",
       "searchInstallOnSave": "חבילות Olostep הנדרשות יותקנו אוטומטית בעת השמירה.",
-      "installing": "מתקין חבילות נדרשות…"
+      "installing": "מתקין חבילות נדרשות"
     },
     "observability": {
       "title": "מעקב אחר הרצות",
@@ -1446,7 +1446,7 @@
       "searchPlaceholder": "חיפוש כלים",
       "featured": "כלים",
       "mcpTools": "כלי MCP",
-      "loading": "יישומים בטעינה…",
+      "loading": "יישומים בטעינה",
       "empty": "אין כלים שתואמים לחיפוש שלך",
       "emptyApps": "אין כלים זמינים",
       "emptyIntegrations": "אין כלים זמינים של MCP",
@@ -1467,7 +1467,7 @@
       "searchPlaceholder": "חיפוש ערוצים",
       "backToChannels": "כל הערוצים",
       "catalog": "ערוצים",
-      "loading": "טוען ערוצים…",
+      "loading": "טוען ערוצים",
       "empty": "אין ערוצים שתואמים למסנן זה.",
       "restartRequired": "כדי להחיל את העדכון לרכיבי התמיכה בערוצים יש להפעיל מחדש את nanobot.",
       "restartBeforeInstall": "יש להפעיל מחדש את nanobot לפני התקנת ערוץ נוסף.",
@@ -1486,7 +1486,7 @@
       "connectionChecks": "בדיקות חיבור",
       "open": "פתיחה",
       "checkedAndEnabled": "החיבור נבדק והערוץ הופעל.",
-      "checking": "בודק…",
+      "checking": "בודק",
       "help": "עזרה",
       "checkOnly": "בדיקה",
       "commandCopied": "הפקודה הועתקה.",
@@ -1602,12 +1602,12 @@
         "failed": "לא ניתן היה לאמת את השינוי. הטיוטה נשמרה.",
         "retry": "טעינה חוזרת של השיחות",
         "confirm": "אישור השינוי",
-        "saving": "השינוי מתבצע…",
+        "saving": "השינוי מתבצע",
         "available": "כדי להוסיף שיחה יש לשלוח בה תחילה הודעה ל־nanobot. הרשימה כוללת רק שיחות מחוברות עם אותה סביבת עבודה ואותו מצב גישה."
       },
       "taskInfo": "פרטי המשימה",
       "runDetails": {
-        "loading": "טוען תגובה…",
+        "loading": "טוען תגובה",
         "loadError": "לא ניתן היה לטעון את התגובה.",
         "retry": "ניסיון חוזר",
         "emptyOutput": "לא נוצרה תשובה.",
@@ -1662,7 +1662,7 @@
         "name": "שם"
       },
       "queue": "תור",
-      "loading": "טוען אוטומציות…",
+      "loading": "טוען אוטומציות",
       "noMatches": "אין אוטומציות תואמות לתצוגה זו.",
       "empty": "עדיין אין אוטומציות.",
       "emptyHint": "אפשר לתאר ל־nanobot מה לבצע ובאיזו תדירות.",
@@ -1770,11 +1770,11 @@
     "oauth": {
       "deviceCode": "קוד מכשיר",
       "deviceCodeHelp": "יש להעתיק את הקוד ולהזין אותו ב־GitHub. חלון זה יתעדכן אוטומטית לאחר אישור ההרשאה.",
-      "waitingForDeviceApproval": "ממתין להרשאת GitHub...",
+      "waitingForDeviceApproval": "ממתין להרשאת GitHub",
       "openGitHub": "פתיחת GitHub",
       "authentication": "כניסה באמצעות OAuth",
       "signIn": "כניסה לחשבון",
-      "signingIn": "נכנס…",
+      "signingIn": "נכנס",
       "signInAgain": "כניסה מחדש",
       "signOut": "התנתקות",
       "signedInAs": "מחובר בתור {{account}}",
@@ -1794,7 +1794,7 @@
       "callbackUrlPlaceholder": "כאן יש להדביק את כתובת החזרה המלאה",
       "openChatGPT": "פתיחת ChatGPT",
       "pasteCallbackToContinue": "כדי להמשיך יש להדביק את כתובת החזרה.",
-      "waitingForCallback": "ממתין לסיום הכניסה…",
+      "waitingForCallback": "ממתין לסיום הכניסה",
       "finishSignIn": "השלמת הכניסה"
     },
     "skills": {
@@ -1810,7 +1810,7 @@
       "filterEnabled": "פעיל",
       "filterDisabled": "כבוי",
       "noMatching": "לא נמצאו מיומנויות תואמות.",
-      "loading": "המיומנויות בטעינה…",
+      "loading": "המיומנויות בטעינה",
       "catalogLoadFailed": "טעינת המיומנויות נכשלה.",
       "retry": "ניסיון חוזר",
       "statusDisabled": "כבוי",
@@ -1871,7 +1871,7 @@
       "statusUnavailable": "לא זמין",
       "unavailableReason": "חסר: {{reason}}",
       "openDetails": "הצגת הפרטים של {{name}}",
-      "loadingDetail": "טוען פרטי מיומנות…",
+      "loadingDetail": "טוען פרטי מיומנות",
       "loadFailed": "לא ניתן היה לטעון את פרטי המיומנות.",
       "descriptionTitle": "פרטים",
       "source": "מקור",
@@ -1896,7 +1896,7 @@
   "chat": {
     "fallbackTitle": "נושא {{id}}",
     "forkTitle": "הסתעפות: {{title}}",
-    "loading": "בטעינה…",
+    "loading": "בטעינה",
     "noSessions": "אין עדיין שיחות.",
     "showMore": "הצגת {{count}} נוספים",
     "collapsed": "{{count}} נושאים מוסתרים",
@@ -1904,6 +1904,14 @@
     "actions": "פעולות עבור הנושא {{title}}",
     "newInProject": "פתיחת נושא חדש בפרויקט {{project}}",
     "activity": {
+      "waiting": "בהמתנה",
+      "viewing": "מוצג כעת",
+      "runningCount": "בהפעלה: {{count}}",
+      "waitingCount": "בהמתנה: {{count}}",
+      "readyCount": "תוצאות מוכנות: {{count}}",
+      "linkedAutomations_one": "אוטומציות מקושרות: {{count}}",
+      "linkedAutomations_two": "{{count}} אוטומציות מקושרות",
+      "linkedAutomations_other": "{{count}} אוטומציות מקושרות",
       "running": "הסוכן עובד",
       "complete": "הסוכן סיים",
       "updated": "פעילות חדשה",
@@ -1936,6 +1944,25 @@
       "archived": "ארכיון"
     }
   },
+  "missionControl": {
+    "selectStale": "בחירת שיחות ללא פעילות במשך 7 ימים",
+    "stale": "ללא פעילות במשך 7 ימים",
+    "activeSessions": "שיחות פעילות",
+    "liveSessions": "בפעילות כעת",
+    "groups": "קבוצות",
+    "noActiveSessions": "אין שיחות פעילות",
+    "filterArchived": "סינון שיחות בארכיון",
+    "restoreAll": "שחזור הכול",
+    "noArchivedSessions": "אין שיחות בארכיון",
+    "restoreNamed": "שחזור: {{title}}",
+    "addToGroup": "הוספה לקבוצה",
+    "selectNamed": "בחירה: {{title}}",
+    "archiveNamed": "העברה לארכיון: {{title}}",
+    "removeFromGroup": "הסרה מהקבוצה",
+    "removeFromGroupNamed": "הסרה מהקבוצה: {{title}}",
+    "group": "קיבוץ",
+    "groupNamed": "קיבוץ: {{title}}"
+  },
   "archiveConfirm": {
     "title": "להעביר את הנושא לארכיון?",
     "titleMany": "להעביר {{count}} נושאים לארכיון?",
@@ -1946,9 +1973,9 @@
   },
   "connection": {
     "idle": "לא פעיל",
-    "connecting": "מתחבר…",
+    "connecting": "מתחבר",
     "open": "מחובר",
-    "reconnecting": "מתחבר מחדש…",
+    "reconnecting": "מתחבר מחדש",
     "closed": "מנותק",
     "error": "שגיאת חיבור"
   },
@@ -2007,7 +2034,7 @@
       "failed": "דחיסת ההקשר נכשלה",
       "succeeded": "ההקשר נדחס"
     },
-    "loadingConversation": "טוען את השיחה…",
+    "loadingConversation": "טוען את השיחה",
     "empty": {
       "quickActions": {
         "plan": {
@@ -2072,7 +2099,7 @@
     "sessionInfo": {
       "automations": "אוטומציות",
       "count": "{{count}}",
-      "loading": "טוען אוטומציות…",
+      "loading": "טוען אוטומציות",
       "loadFailed": "לא ניתן לטעון אוטומציות.",
       "empty": "עדיין אין אוטומציות בשיחה הזו.",
       "openCalendar": "הצגת כל האוטומציות בלוח השנה",
@@ -2095,8 +2122,8 @@
     },
     "composer": {
       "placeholder": "הקלידו / לפקודות, @ לשיחות או ליישומים, $ למיומנויות",
-      "placeholderCompact": "כתבו הודעה…",
-      "placeholderOpening": "נפתח נושא חדש…",
+      "placeholderCompact": "כתבו הודעה",
+      "placeholderOpening": "נפתח נושא חדש",
       "inputAria": "כתיבת הודעה",
       "goalStateStrip": "יעד: {{label}}",
       "goalStateFallback": "יעד",
@@ -2162,7 +2189,7 @@
       "imageMode": {
         "label": "יצירת תמונה",
         "toggle": "מצב תמונה",
-        "placeholder": "תיאור תמונה או בקשה לעריכה…",
+        "placeholder": "תיאור תמונה או בקשה לעריכה",
         "aspectAria": "יחס רוחב־גובה של התמונה",
         "aspectLabel": "יחס רוחב־גובה",
         "aspect": {
@@ -2183,7 +2210,7 @@
       "voice": {
         "hint": "לחיצה להכתבה, לחיצה ממושכת להקלטה.",
         "stop": "עצירת ההקלטה",
-        "transcribing": "מתמלל…",
+        "transcribing": "מתמלל",
         "recordingStatus": "בהקלטה: {{time}}"
       },
       "voiceErrors": {
@@ -2228,7 +2255,7 @@
         "sessionBadge": "שיחת nanobot",
         "sessionDescription": "אזכור שיחה קודמת באמצעות @{{name}}"
       },
-      "encoding": "מקודד…",
+      "encoding": "מקודד",
       "remove": "הסרת הקובץ המצורף",
       "normalizedSizeHint": "{{orig}} ← {{current}} (אוטומטי)",
       "textTooLarge": "טקסט ההודעה ארוך מדי (המגבלה היא {{max}})",
@@ -2258,7 +2285,7 @@
     "scrollToBottom": "גלילה לתחתית",
     "loadEarlier": "טעינת הודעות קודמות",
     "history": {
-      "loading": "טוען הודעות קודמות…",
+      "loading": "טוען הודעות קודמות",
       "exhausted": "אין הודעות קודמות",
       "retryLabel": "הטעינה נכשלה. אפשר לנסות שוב"
     },
@@ -2286,7 +2313,7 @@
     "toolSummary": "מספר הכלים: {{count}}",
     "toolSummaryMany": "{{count}} כלים",
     "reasoning": "חשיבה",
-    "reasoningStreaming": "חושב…",
+    "reasoningStreaming": "חושב",
     "reasoningSummary": "חשיבה",
     "agentActivityToolsOnly": "{{tools}} קריאות לכלים",
     "activityThinkingFor": "חושב כבר {{duration}}",
@@ -2503,7 +2530,7 @@
     "downloadAttachment": "הורדת {{name}}",
     "attachmentUnavailable": "הקובץ המצורף אינו זמין",
     "dataTable": "טבלת נתונים",
-    "fileEditPreparing": "מכין את עריכת הקובץ…",
+    "fileEditPreparing": "מכין את עריכת הקובץ",
     "openLink": "פתיחת קישור: {{label}}",
     "openAttachment": "פתיחת {{name}}",
     "skill": "מיומנות: {{name}}",
@@ -2557,7 +2584,7 @@
     "completed": "המשימה הושלמה",
     "failed": "שחזור המשימה נכשל",
     "failedHelp": "לא ניתן היה לשחזר את המשימה השמורה בבטחה. בדקו אותה לפני שתמשיכו.",
-    "resuming": "משחזר משימה שנקטעה…",
+    "resuming": "משחזר משימה שנקטעה",
     "review": "בדקו את המשימה לפני שתמשיכו. הכלים לא יופעלו שוב אוטומטית.",
     "replyPreserved": "התשובה נשמרה. אפשר להמשיך.",
     "safeResume": "ממשיך מהקשר השיחה שנשמר.",
@@ -2604,7 +2631,7 @@
     "copied": "הועתק",
     "failed": "ההעתקה נכשלה. נסו שוב.",
     "unavailable": "לא נמצא מיקום הקובץ. אפשר להעתיק את ההפניה המקורית.",
-    "loading": "מאתר את הקובץ…",
+    "loading": "מאתר את הקובץ",
     "gatewayPath": "הנתיבים מתייחסים למחשב שבו פועל שער החיבור."
   },
   "filePreview": {
@@ -2614,7 +2641,7 @@
     "aria": "תצוגה מקדימה של קובץ",
     "breadcrumb": "נתיב הקובץ",
     "close": "סגירת תצוגת הקובץ",
-    "loading": "טוען תצוגה מקדימה…",
+    "loading": "טוען תצוגה מקדימה",
     "failed": "לא ניתן להציג תצוגה מקדימה לקובץ הזה.",
     "routeMissing": "תצוגה מקדימה דורשת גרסה עדכנית של שער החיבור. יש להפעיל מחדש את שער החיבור של nanobot ולנסות שוב.",
     "resize": "שינוי גודל תצוגת הקובץ",
@@ -2627,6 +2654,10 @@
     "copied": "הועתק"
   },
   "workbench": {
+    "paneCount_one": "חלוניות: {{count}}",
+    "paneCount_two": "{{count}} חלוניות",
+    "paneCount_other": "{{count}} חלוניות",
+    "splitNamed": "תצוגה מפוצלת: {{title}}",
     "aria": "סביבת עבודה",
     "panes": "חלוניות",
     "tabAria": "קבוצה: {{title}}",
@@ -2678,6 +2709,17 @@
     "excludeSessionAria": "השארת {{title}} מחוץ למחיקה"
   },
   "common": {
+    "all": "הכול",
+    "moreActions": "עוד פעולות",
+    "back": "חזרה",
+    "clearFilter": "ניקוי המסנן",
+    "clearSearch": "ניקוי החיפוש",
+    "noMatches": "לא נמצאו התאמות",
+    "clear": "ניקוי",
+    "selectAll": "בחירת הכול",
+    "clearSelection": "ניקוי הבחירה",
+    "viewAll": "הצגת הכול",
+    "more": "עוד",
     "retry": "ניסיון חוזר",
     "dismiss": "סגירה",
     "close": "סגירה",
@@ -2718,6 +2760,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "דף הבית",
+      "lightMode": "מעבר למצב בהיר",
+      "darkMode": "מעבר למצב כהה",
+      "breadcrumb": "נתיב ניווט",
+      "switchView": "החלפת תצוגה",
+      "switchProject": "החלפת פרויקט",
+      "switchSession": "החלפת שיחה",
+      "archiveSession": "העברה לארכיון"
+    },
     "dialog": {
       "manual": "הדבקת נתיב",
       "absolutePathRequired": "הזינו נתיב מוחלט לתיקייה במחשב הזה."
@@ -2730,7 +2782,7 @@
       "description": "בחרו תיקייה במחשב המארח ואשרו את הבחירה.",
       "shortcuts": "מיקומים שמורים",
       "favoriteHint": "לחצו על הכוכב ליד תיקייה כדי להוסיף אותה לכאן.",
-      "loading": "טוען תיקיות…",
+      "loading": "טוען תיקיות",
       "truncated": "מוצגות 500 תיקיות. המשיכו להקליד את הנתיב כדי לצמצם את התוצאות.",
       "hidden": "הצגת פריטים מוסתרים",
       "select": "אישור",

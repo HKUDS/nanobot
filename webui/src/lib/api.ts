@@ -665,12 +665,27 @@ export async function fetchAutomations(
   );
 }
 
+export async function fetchSessionAutomationCounts(token: string, signal: AbortSignal): Promise<ReadonlyMap<string, number>> {
+  const { counts } = await request<{ counts: Record<string, number> }>(
+    "/api/webui/automations/counts", token, { signal, cache: "no-store" }, API_READ_TIMEOUT_MS,
+  );
+  return new Map(Object.entries(counts));
+}
+
+export const AUTOMATION_BINDINGS_CHANGED = "nanobot:automation-bindings-changed";
+
+function notifyAutomationBindingsChanged() {
+  window.dispatchEvent(new Event(AUTOMATION_BINDINGS_CHANGED));
+}
+
 export async function fetchAutomationChats(token: string, id: string, signal?: AbortSignal): Promise<AutomationChatsPayload> {
   return request(`/api/webui/automations/chats?id=${encodeURIComponent(id)}`, token, { signal }, API_READ_TIMEOUT_MS);
 }
 
 export async function changeAutomationChat(transport: WebUIMutationTransport, id: string, values: AutomationChatUpdate): Promise<AutomationsPayload> {
-  return mutation(transport, "automation.change_chat", { id, values });
+  const result = await mutation<AutomationsPayload>(transport, "automation.change_chat", { id, values });
+  notifyAutomationBindingsChanged();
+  return result;
 }
 
 export async function fetchAutomationRunResult(
@@ -691,7 +706,9 @@ export async function runAutomationAction(
   action: "enable" | "disable" | "delete" | "run",
   id: string,
 ): Promise<AutomationsPayload> {
-  return mutation<AutomationsPayload>(transport, `automation.${action}`, { id });
+  const result = await mutation<AutomationsPayload>(transport, `automation.${action}`, { id });
+  if (action === "delete") notifyAutomationBindingsChanged();
+  return result;
 }
 
 export async function updateAutomation(
@@ -876,7 +893,7 @@ export async function deleteSession(
   optionsOrBase?: { deleteAutomations?: boolean } | string,
 ): Promise<SessionDeleteResult> {
   const options = typeof optionsOrBase === "string" ? undefined : optionsOrBase;
-  return mutation<SessionDeleteResult>(
+  const result = await mutation<SessionDeleteResult>(
     transport,
     "session.delete",
     {
@@ -884,6 +901,8 @@ export async function deleteSession(
       ...(options?.deleteAutomations ? { delete_automations: true } : {}),
     },
   );
+  if (options?.deleteAutomations && result.deleted) notifyAutomationBindingsChanged();
+  return result;
 }
 
 const settingsReads = new WeakMap<WebUIMutationTransport, Map<string, Promise<SettingsPayload>>>();

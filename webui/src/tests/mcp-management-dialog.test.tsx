@@ -163,18 +163,18 @@ describe("McpManagementDialog", () => {
     });
 
     const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    expect(within(dialog).getByRole("status", { name: "Loading tools…" })).toHaveAttribute("aria-busy", "true");
+    expect(within(dialog).getByRole("status", { name: "Loading tools" })).toHaveAttribute("aria-busy", "true");
     expect(within(dialog).queryByRole("textbox", { name: "Search tools" })).not.toBeInTheDocument();
     expect(within(dialog).queryByText("No tools available")).not.toBeInTheDocument();
 
     updateDialog(connectedPreset);
-    expect(within(dialog).queryByRole("status", { name: "Loading tools…" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
     const searchDocs = within(dialog).getByRole("checkbox", { name: /search_docs/ });
     fireEvent.click(searchDocs);
     expect(searchDocs).not.toBeChecked();
 
     updateDialog({ ...connectedPreset, tool_names: [] }, "test:docs");
-    expect(within(dialog).queryByRole("status", { name: "Loading tools…" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("checkbox", { name: /search_docs/ })).not.toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: /write_note/ })).toBeChecked();
     expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
@@ -195,9 +195,9 @@ describe("McpManagementDialog", () => {
     });
 
     const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    expect(within(dialog).getByRole("status", { name: "Loading tools…" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("status", { name: "Loading tools" })).toBeInTheDocument();
     updateDialog(emptyPreset);
-    expect(within(dialog).queryByRole("status", { name: "Loading tools…" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
     expect(within(dialog).getByText(message)).toBeInTheDocument();
     if (error) expect(within(dialog).getByRole("alert")).toHaveTextContent(error);
     fireEvent.click(within(dialog).getByRole("button", { name: "Refresh tools" }));

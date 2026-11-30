@@ -89,7 +89,7 @@ async function manageConnections() {
 }
 
 function managementSkeleton() {
-  const status = screen.getByText("Loading nanobot…", { selector: "[role=status]" });
+  const status = screen.getByText("Loading nanobot", { selector: "[role=status]" });
   const skeleton = status.closest("section");
   expect(skeleton).toBeVisible();
   expect(skeleton).toHaveAttribute("aria-busy", "true");
@@ -211,7 +211,7 @@ describe("lazy remote management", () => {
     expect(draft).toHaveValue("Unsent local draft");
     await finishManagementImport();
     expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Loading nanobot…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading nanobot")).not.toBeInTheDocument();
     expect(TestSocket.current.sent.filter((frame) => frame.type === "webui_request" && frame.action.startsWith("remote."))).toEqual([]);
   });
 

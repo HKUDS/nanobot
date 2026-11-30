@@ -1,0 +1,446 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/components/remote/HostSwitcher", () => ({
+  HostSwitcher: () => <button type="button" aria-label="Switch host">Host</button>,
+}));
+
+import { MissionControlView, type MissionControlViewProps } from "@/components/session/MissionControlView";
+import { WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
+import i18n from "@/i18n";
+import { buildSessionIntelligence, type SessionIntelligenceOptions } from "@/lib/session-intelligence";
+import type { ChatSummary } from "@/lib/types";
+
+const NOW = Date.parse("2026-11-23T12:00:00Z");
+const minsAgo = (mins: number) => new Date(NOW - mins * 60_000).toISOString();
+
+function missionProps(): MissionControlViewProps {
+  return {
+    intelligence: buildFixture(), activeKey: null,
+    refreshAutomationCounts: vi.fn(async () => new Map()),
+    onSelectSession: vi.fn(), onSelectWorkbenchGroup: vi.fn(), onNewChat: vi.fn(),
+    onNewChatInProject: vi.fn(), onTogglePin: vi.fn(), onArchiveMany: vi.fn(),
+    onRequestDeleteMany: vi.fn(), onRequestRename: vi.fn(async () => {}), onRequestRenameProject: vi.fn(),
+  };
+}
+
+function buildFixture(extra: ChatSummary[] = [], options: Partial<SessionIntelligenceOptions> = {}) {
+  const sessions: ChatSummary[] = [
+    {
+      key: "websocket:alpha-run",
+      channel: "websocket",
+      chatId: "alpha-run",
+      createdAt: minsAgo(60),
+      updatedAt: minsAgo(2),
+      title: "Deploy ingress controller",
+      preview: "Running helm upgrade",
+      runStartedAt: (NOW - 90_000) / 1000,
+      workspaceScope: { project_path: "/code/infra", project_name: "infra", access_mode: "restricted" },
+      projectLocked: true,
+    },
+    {
+      key: "websocket:alpha-ready",
+      channel: "websocket",
+      chatId: "alpha-ready",
+      createdAt: minsAgo(120),
+      updatedAt: minsAgo(15),
+      title: "Fix arm64 cache",
+      preview: "Workflow updated",
+      workspaceScope: { project_path: "/code/infra", project_name: "infra", access_mode: "restricted" },
+      projectLocked: true,
+    },
+    {
+      key: "websocket:alpha-stale",
+      channel: "websocket",
+      chatId: "alpha-stale",
+      createdAt: minsAgo(14_000),
+      updatedAt: minsAgo(13_998),
+      title: "One-off DNS lookup",
+      preview: "TXT record format",
+      workspaceScope: { project_path: "/code/infra", project_name: "infra", access_mode: "restricted" },
+      projectLocked: true,
+    },
+    {
+      key: "websocket:done-chat",
+      channel: "websocket",
+      chatId: "done-chat",
+      createdAt: minsAgo(20_000),
+      updatedAt: minsAgo(19_000),
+      title: "Old finished task",
+      preview: "Completed",
+      workspaceScope: { project_path: "/code/infra", project_name: "infra", access_mode: "restricted" },
+      projectLocked: true,
+    },
+  ];
+  return buildSessionIntelligence([...sessions, ...extra], {
+    pinnedKeys: [],
+    archivedKeys: ["websocket:done-chat"],
+    runningChatIds: ["alpha-run"],
+    updatedChatIds: ["alpha-ready"],
+    recoveryChatIds: [],
+    titleOverrides: {},
+    projectNameOverrides: {},
+    automationCountsByKey: new Map(),
+    paneGroups: {},
+    activeKey: null,
+    defaultWorkspacePath: "/workspace",
+    generalLabel: "General",
+    fallbackTitle: "New chat",
+    nowMs: NOW,
+    ...options,
+  });
+}
+
+describe("MissionControlView & WorkspaceTopBar", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("surfaces running & ready-to-review attention cards, smart cleanup archive, and separate Done tab", async () => {
+    const user = userEvent.setup();
+    const intelligence = buildFixture();
+    const onArchiveMany = vi.fn();
+    const onSelectSession = vi.fn();
+
+    render(
+      <MissionControlView
+        refreshAutomationCounts={async () => new Map()}
+        intelligence={intelligence}
+        activeKey={null}
+        onSelectSession={onSelectSession}
+        onSelectWorkbenchGroup={() => {}}
+        onNewChat={() => {}}
+        onNewChatInProject={() => {}}
+        onTogglePin={() => {}}
+        onArchiveMany={onArchiveMany}
+        onRequestDeleteMany={() => {}}
+        onRequestRename={async () => {}}
+        onRequestRenameProject={() => {}}
+      />,
+    );
+
+    expect(screen.getAllByText("Deploy ingress controller")).toHaveLength(1);
+    expect(screen.getAllByText("Fix arm64 cache")).toHaveLength(1);
+    // Done session is isolated from the Open workspace view
+    expect(screen.queryByText("Old finished task")).not.toBeInTheDocument();
+
+    // Quick-select stale candidate from overflow menu and archive it via floating pill
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Select stale 7d" }));
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    expect(onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
+
+    // Switching to Archived reveals archived sessions
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Archived" }));
+    expect(screen.getByText("Old finished task")).toBeInTheDocument();
+  });
+
+  it("scopes Archived counts to the selected project and keeps the selected project tab visible across Active and Archived", async () => {
+    const user = userEvent.setup();
+    const sessions: ChatSummary[] = [
+      {
+        key: "websocket:alpha-open",
+        channel: "websocket",
+        chatId: "alpha-open",
+        createdAt: minsAgo(60),
+        updatedAt: minsAgo(10),
+        title: "Alpha active thread",
+        preview: "",
+        workspaceScope: { project_path: "/code/alpha", project_name: "alpha", access_mode: "restricted" },
+        projectLocked: true,
+      },
+      {
+        key: "websocket:beta-done",
+        channel: "websocket",
+        chatId: "beta-done",
+        createdAt: minsAgo(20_000),
+        updatedAt: minsAgo(19_000),
+        title: "Beta archived thread",
+        preview: "",
+        workspaceScope: { project_path: "/code/beta", project_name: "beta", access_mode: "restricted" },
+        projectLocked: true,
+      },
+    ];
+    const intelligence = buildSessionIntelligence(sessions, {
+      pinnedKeys: [],
+      archivedKeys: ["websocket:beta-done"],
+      runningChatIds: [],
+      updatedChatIds: [],
+      recoveryChatIds: [],
+      titleOverrides: {},
+      projectNameOverrides: {},
+      automationCountsByKey: new Map(),
+      paneGroups: {},
+      activeKey: null,
+      defaultWorkspacePath: "/workspace",
+      generalLabel: "General",
+      fallbackTitle: "New chat",
+      nowMs: NOW,
+    });
+
+    render(
+      <MissionControlView
+        refreshAutomationCounts={async () => new Map()}
+        intelligence={intelligence}
+        activeKey={null}
+        onSelectSession={() => {}}
+        onSelectWorkbenchGroup={() => {}}
+        onNewChat={() => {}}
+        onNewChatInProject={() => {}}
+        onTogglePin={() => {}}
+        onArchiveMany={() => {}}
+        onRequestDeleteMany={() => {}}
+        onRequestRename={async () => {}}
+        onRequestRenameProject={() => {}}
+      />,
+    );
+
+    // Globally Archived shows beta's archived thread
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Archived" }));
+    expect(screen.getByText("Beta archived thread")).toBeInTheDocument();
+
+    // Filtering to alpha keeps the selected alpha tab visible and scopes Archived to alpha
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("tab", { name: "alpha" }));
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Archived" }));
+    expect(screen.getByRole("tab", { name: "alpha" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText("Beta archived thread")).not.toBeInTheDocument();
+  });
+
+  it("moves native focus between rendered rows without stealing Enter from other controls", async () => {
+    const user = userEvent.setup();
+    const props = missionProps();
+    render(<MissionControlView {...props} />);
+    await user.keyboard("j");
+    expect(screen.getByRole("button", { name: /Deploy ingress controller/ })).toHaveFocus();
+    await user.keyboard("ej{Enter}");
+    expect(props.onSelectSession).toHaveBeenCalledWith("websocket:alpha-ready");
+    expect(props.onArchiveMany).not.toHaveBeenCalled();
+    await user.keyboard("e");
+    await waitFor(() => expect(props.onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-ready"], true));
+
+    const select = screen.getByRole("button", { name: "Select: One-off DNS lookup" });
+    act(() => select.focus());
+    await user.keyboard("{Enter}");
+    expect(select).toHaveAttribute("aria-pressed", "true");
+    expect(props.onSelectSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("wraps at the last rendered session and includes more rows after expansion", async () => {
+    const user = userEvent.setup();
+    const base = buildFixture().all[0].session;
+    const extra = Array.from({ length: 50 }, (_, index) => ({ ...base, key: `websocket:x${index}`, chatId: `x${index}`, title: `Extra ${index}` }));
+    const { container } = render(<MissionControlView {...missionProps()} intelligence={buildFixture(extra)} />);
+    const rows = () => Array.from(container.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
+    const last = rows().at(-1)!;
+    await user.keyboard("k");
+    expect(last).toHaveFocus();
+    await user.keyboard("j");
+    expect(rows()[0]).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: /Show .* more/ }));
+    act(() => rows()[0].focus());
+    await user.keyboard("k");
+    expect(rows().at(-1)).toHaveFocus();
+    expect(last).not.toHaveFocus();
+  });
+
+  it("excludes running and recovery sessions from both project-row and batch archive", async () => {
+    const user = userEvent.setup();
+    const props = missionProps();
+    render(<MissionControlView {...props} intelligence={buildFixture([], { recoveryChatIds: ["alpha-ready"] })} />);
+    await user.click(screen.getByRole("tab", { name: "infra" }));
+    for (const title of ["Fix arm64 cache", "Deploy ingress controller"]) {
+      const row = screen.getByText(title).closest("li")!;
+      await user.click(within(row).getByRole("button", { name: `Topic actions for ${title}` }));
+      expect(screen.queryByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await user.click(within(row).getByRole("button", { name: `Select: ${title}` }));
+    }
+    expect(screen.getByRole("button", { name: "Archive" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    expect(props.onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
+  });
+
+  it("selects only stale 7d sessions and rechecks their bindings before bulk actions", async () => {
+    const user = userEvent.setup();
+    const props = missionProps();
+    const base = props.intelligence.byKey.get("websocket:alpha-stale")!.session;
+    const quick = { ...base, key: "websocket:quick", chatId: "quick", title: "Two-day quick chat", updatedAt: minsAgo(2 * 1440), createdAt: minsAgo(2 * 1440 + 1) };
+    const counts = new Map([[base.key, 1]]);
+    const refresh = vi.fn(async () => counts);
+    const { rerender } = render(<MissionControlView {...props} intelligence={buildFixture([quick])} refreshAutomationCounts={refresh} />);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Select stale 7d" }));
+    expect(screen.getByRole("button", { name: "Select: Two-day quick chat" })).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(props.onArchiveMany).not.toHaveBeenCalled();
+    rerender(<MissionControlView {...props} intelligence={buildFixture([quick], { automationCountsByKey: counts })} />);
+    expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
+  });
+
+  it("supports on-demand batch selection with optional stale quick-select and bulk archive", async () => {
+    const user = userEvent.setup();
+    const intelligence = buildFixture();
+    const onArchiveMany = vi.fn();
+
+    render(
+      <MissionControlView
+        refreshAutomationCounts={async () => new Map()}
+        intelligence={intelligence}
+        activeKey={null}
+        onSelectSession={() => {}}
+        onSelectWorkbenchGroup={() => {}}
+        onNewChat={() => {}}
+        onNewChatInProject={() => {}}
+        onTogglePin={() => {}}
+        onArchiveMany={onArchiveMany}
+        onRequestDeleteMany={() => {}}
+        onRequestRename={async () => {}}
+        onRequestRenameProject={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole("tab", { name: "Tidy" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
+    const batchBar = screen.getByTestId("mission-control-batch-bar");
+    expect(within(batchBar).getByText("1 selected")).toBeInTheDocument();
+    await user.click(within(batchBar).getByRole("button", { name: "Archive" }));
+    expect(onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
+  });
+
+  it("supports creating a group from multi-selected sessions right in Overview", async () => {
+    const user = userEvent.setup();
+    const intelligence = buildFixture();
+    const onCreateGroup = vi.fn();
+
+    render(
+      <MissionControlView
+        refreshAutomationCounts={async () => new Map()}
+        intelligence={intelligence}
+        activeKey={null}
+        onSelectSession={() => {}}
+        onSelectWorkbenchGroup={() => {}}
+        onNewChat={() => {}}
+        onNewChatInProject={() => {}}
+        onTogglePin={() => {}}
+        onArchiveMany={() => {}}
+        onRequestDeleteMany={() => {}}
+        onRequestRename={async () => {}}
+        onRequestRenameProject={() => {}}
+        onCreateGroup={onCreateGroup}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Select: Fix arm64 cache" }));
+    await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
+    const batchBar = screen.getByTestId("mission-control-batch-bar");
+    await user.click(within(batchBar).getByRole("button", { name: "Create group" }));
+    expect(onCreateGroup).toHaveBeenCalledWith([
+      "websocket:alpha-ready",
+      "websocket:alpha-stale",
+    ]);
+  });
+
+  function topBar(overrides: Partial<WorkspaceTopBarProps> = {}) {
+    const intelligence = buildFixture();
+    const activeSession = intelligence.byKey.get("websocket:alpha-ready")!;
+    return <WorkspaceTopBar view="chat" intelligence={intelligence} theme="light"
+      activeSession={activeSession} activeTemporaryTitle={null}
+      visibleSessionKeys={new Set([activeSession.session.key])} onOpenOverview={vi.fn()}
+      onSelectSession={vi.fn()} onNewChat={vi.fn()} onDoneSession={vi.fn()} onOpenSearch={vi.fn()}
+      onOpenApps={vi.fn()} onOpenAutomations={vi.fn()} onOpenSettings={vi.fn()} onToggleTheme={vi.fn()}
+      {...overrides} />;
+  }
+
+  it("offers archive in the top bar and its overflow only after a session leaves running or recovery", async () => {
+    await i18n.changeLanguage("fr");
+    const user = userEvent.setup();
+    const key = "websocket:alpha-run";
+    const onDoneSession = vi.fn();
+    const view = (options: Partial<SessionIntelligenceOptions>) => {
+      const intelligence = buildFixture([], { activeKey: key, ...options });
+      return topBar({ intelligence, activeSession: intelligence.byKey.get(key)!, visibleSessionKeys: new Set([key]), onDoneSession });
+    };
+    const mounted = render(view({ runningChatIds: ["alpha-run"] }));
+    const archive = { name: "Archiver la session" };
+    const openOverflow = () => user.click(screen.getByRole("button", { name: "Plus" }));
+    const expectProtected = async () => {
+      expect(screen.queryByRole("button", archive)).not.toBeInTheDocument();
+      await openOverflow();
+      expect(screen.getByRole("menu")).toBeVisible();
+      expect(screen.queryByRole("menuitem", archive)).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+    };
+    await expectProtected();
+    mounted.rerender(view({ runningChatIds: [], recoveryChatIds: ["alpha-run"] }));
+    await expectProtected();
+    mounted.rerender(view({ runningChatIds: [] }));
+    expect(screen.getByRole("button", archive)).toBeVisible();
+    await openOverflow();
+    await user.click(screen.getByRole("menuitem", archive));
+    expect(onDoneSession).toHaveBeenCalledWith(key);
+  });
+
+  it("keeps a hidden running pane reachable from activity when only the active pane is visible", () => {
+    const intelligence = buildFixture();
+    const panes = intelligence.attention;
+    const active = intelligence.byKey.get("websocket:alpha-ready")!;
+    const onSelectSession = vi.fn();
+    const view = (keys: string[]) => topBar({ intelligence, activeSession: active,
+      visibleSessionKeys: new Set(keys), onSelectSession });
+    const mounted = render(view(panes.map(pane => pane.session.key)));
+    expect(screen.queryByTestId("live-pulse-trigger")).not.toBeInTheDocument();
+    mounted.rerender(view([active.session.key]));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "1 running" }), { button: 0 });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Deploy ingress controller/ }));
+    expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
+  });
+
+  it("closes a temporary session with the keyboard without selecting it", async () => {
+    const user = userEvent.setup();
+    const onCloseTemporaryChat = vi.fn(), onSelectSession = vi.fn();
+    const session = { key: "websocket:temp", channel: "websocket", chatId: "temp", createdAt: null,
+      updatedAt: null, preview: "Private draft" };
+    render(topBar({ temporarySessions: [session], onCloseTemporaryChat, onSelectSession }));
+    screen.getByRole("button", { name: "Switch session" }).focus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Private draft" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Close temporary chat: Private draft" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onCloseTemporaryChat).toHaveBeenCalledWith(session.key);
+    expect(onSelectSession).not.toHaveBeenCalled();
+  });
+
+  it("offers details and dismissal in the top bar for externally managed updates", async () => {
+    const onDismiss = vi.fn(), onRequestUpdate = vi.fn();
+    render(topBar({ availableUpdate: { version: "0.3.6", installationMethod: "container", onDismiss, onRequestUpdate },
+      onOpenUpdates: vi.fn() }));
+    fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6" }));
+    expect(screen.getByRole("button", { name: "View details" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss update notice" }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onRequestUpdate).not.toHaveBeenCalled();
+  });
+
+  it("switches sessions quickly from the WorkspaceTopBar breadcrumb quick-switcher", () => {
+    const intelligence = buildFixture();
+    const onSelectSession = vi.fn();
+    const activeSession = intelligence.open[0] ?? null;
+    const otherSession = intelligence.open[1]!;
+
+    render(topBar({ intelligence, activeSession, onSelectSession }));
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Switch session" }), { button: 0 });
+    const popover = screen.getByTestId("topbar-session-switcher-popover");
+    fireEvent.click(within(popover).getByRole("menuitem", { name: new RegExp(otherSession.title) }));
+    expect(onSelectSession).toHaveBeenCalledWith(otherSession.session.key);
+  });
+});

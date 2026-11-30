@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
-import { BellRing, Loader2 } from "lucide-react";
+import { BellRing } from "lucide-react";
 import { SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
@@ -100,7 +101,7 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
           <Button type="button" variant="ghost" size="icon" aria-label={t("settings.notifications.test")}
             className="-my-1 me-3 h-11 w-11 shrink-0 text-muted-foreground sm:my-0 sm:h-9 sm:w-9"
             disabled={busy || checking || !!problem || !!workerProblem} onClick={() => void test()}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <BellRing className="h-4 w-4" aria-hidden />}
+            {busy ? <LoadingRing className="h-4 w-4" /> : <BellRing className="h-4 w-4" aria-hidden />}
           </Button>
         </HoverHint>}
         <ToggleButton checked={enabled} disabled={busy || (!!problem && !localPrefs.browserNotifications)}

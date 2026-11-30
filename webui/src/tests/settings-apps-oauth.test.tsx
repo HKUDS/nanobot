@@ -286,7 +286,7 @@ describe("SettingsView Apps catalog", () => {
       "Complete sign-in in the browser window.",
     );
     expect(screen.getByRole("button", { name: "Xmind" })).toHaveAccessibleDescription(
-      "Connecting…",
+      "Connecting",
     );
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
@@ -440,11 +440,11 @@ describe("SettingsView Apps catalog", () => {
     await showOnlyReadyTools(false);
 
     expect(await screen.findByRole("button", { name: "Xmind" }))
-      .toHaveAccessibleDescription("Connecting…");
+      .toHaveAccessibleDescription("Connecting");
     cleanup();
     renderSettingsView({ client, initialSection: "apps", initialSettings: settingsPayload() });
     await selectToolType("MCP");
-    expect(screen.getByRole("button", { name: "Xmind" })).toHaveAccessibleDescription("Connecting…");
+    expect(screen.getByRole("button", { name: "Xmind" })).toHaveAccessibleDescription("Connecting");
     expect(mcpPresetRequests).toBe(1);
     expect(await screen.findByRole(
       "button",
@@ -761,7 +761,7 @@ describe("SettingsView Apps catalog", () => {
     await connectXmind();
 
     const cancelButton = await screen.findByRole("button", { name: "Cancel" });
-    expect(screen.getByRole("button", { name: "Xmind" })).toHaveAccessibleDescription("Connecting…");
+    expect(screen.getByRole("button", { name: "Xmind" })).toHaveAccessibleDescription("Connecting");
     popup.closed = true;
     fireEvent.click(cancelButton);
 

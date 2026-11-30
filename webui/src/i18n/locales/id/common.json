@@ -43,7 +43,7 @@
       "previewWarning": "Ini adalah versi pratinjau dan mungkin memiliki bug.",
       "preview": "Pratinjau",
       "hint": "Coba fitur baru lebih awal.",
-      "saving": "Menyimpan…",
+      "saving": "Menyimpan",
       "saved": "Preferensi pembaruan disimpan",
       "ahead": "Versi ini lebih baru dari saluran yang dipilih. Versi lama tidak akan diinstal.",
       "waiting_stable": "Pembaruan pratinjau dinonaktifkan. Gunakan versi ini sampai versi stabil yang lebih baru tersedia.",
@@ -60,15 +60,15 @@
     "recoveryTitle": "Pulihkan di komputer gateway",
     "recoveryDescription": "Jalankan perintah ini di terminal komputer yang menjalankan nanobot. Pembaruan tersimpan akan ditampilkan sebelum meminta konfirmasi perbaikan. Simpan cadangan asli.",
     "confirm": "Perbarui nanobot sekarang?",
-    "reviewingTitle": "Memeriksa pembaruan…",
-    "preparing": "Mengunduh pembaruan…",
-    "installing": "Memasang pembaruan…",
-    "working": "Memperbarui nanobot…",
-    "reconnecting": "Menghubungkan kembali…",
+    "reviewingTitle": "Memeriksa pembaruan",
+    "preparing": "Mengunduh pembaruan",
+    "installing": "Memasang pembaruan",
+    "working": "Memperbarui nanobot",
+    "reconnecting": "Menghubungkan kembali",
     "done": "Pembaruan selesai",
     "failed": "Pembaruan belum selesai",
     "confirmDescription": "Pembaruan ke v{{version}} akan memulai ulang nanobot di {{host}}. Selesaikan tugas yang berjalan sebelum melanjutkan.",
-    "reviewing": "Memeriksa instalasi dan versi target…",
+    "reviewing": "Memeriksa instalasi dan versi target",
     "workingDescription": "Menyiapkan dan memverifikasi berkas, lalu mencadangkan dan memulai ulang gateway terpilih.",
     "reconnectingDescription": "Menunggu gateway yang diperbarui terhubung kembali. Jangan mulai pembaruan lain.",
     "delayed": "Penyambungan memerlukan waktu lebih lama. Progres tersimpan; Anda dapat menutup dan memeriksa lagi nanti.",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "Semua tab yang memakai koneksi ini akan terputus. Pekerjaan yang belum disimpan dapat hilang.",
     "saved": "Tersimpan",
     "pair": {
-      "waitingForLocal": "Menghubungkan ke nanobot di komputer ini…",
+      "waitingForLocal": "Menghubungkan ke nanobot di komputer ini",
       "expiringDevice": "Otorisasi berakhir pada {{date}}.",
       "expiredDevice": "Otorisasi telah berakhir. Pasangkan ulang server ini sebelum menyambungkan kembali.",
       "introHint": "Jalankan satu perintah di server untuk mengakses nanobot dari komputer ini.",
@@ -149,10 +149,10 @@
       "helpTitle": "Syarat & bantuan",
       "validityHint": "Perintah berlaku selama 10 menit. Periksa akses sebelum memberi izin.",
       "linkDescription": "Jalankan perintah di server, lalu buka tautan kembali.",
-      "preparing": "Menyiapkan koneksi…",
+      "preparing": "Menyiapkan koneksi",
       "linkRunHint": "Tempel perintah di terminal cloud dan izinkan komputer ini. Perintah berlaku selama 10 menit.",
       "showCommand": "Lihat perintah",
-      "checkingLink": "Memeriksa tautan koneksi…",
+      "checkingLink": "Memeriksa tautan koneksi",
       "returnTitle": "2. Kembali ke nanobot",
       "returnHint": "Setelah mengizinkan, buka tautan terminal di komputer ini. Detail koneksi akan diisi otomatis.",
       "pasteInstead": "Kode koneksi",
@@ -209,13 +209,13 @@
       "keyHint": "Jalur berkas kunci privat SSH di komputer ini, bukan isinya atau kunci API. Login SSH hanya dengan kata sandi belum didukung.",
       "locationHint": "Jalur dan akun pada server. Tidak ada instalasi atau perubahan izin.",
       "sshSettings": "Pengaturan login SSH",
-      "checking": "Masuk dan mencari nanobot…",
-      "opening": "Membuka nanobot yang ada…",
+      "checking": "Masuk dan mencari nanobot",
+      "opening": "Membuka nanobot yang ada",
       "openNanobot": "Buka nanobot",
       "chooseFile": "Pilih file: {{field}}",
-      "pickingFile": "Pilih file di dialog sistem…"
+      "pickingFile": "Pilih file di dialog sistem"
     },
-    "searchHosts": "Cari host…",
+    "searchHosts": "Cari host",
     "noMatchingHosts": "Tidak ada host yang cocok",
     "commandHint": "Masukkan pengguna@server atau pilih host SSH. Kami akan masuk dengan pengaturan yang ada, lalu mencari nanobot.",
     "commandImported": "Opsi SSH telah diisi. Periksa di Opsi koneksi.",
@@ -225,7 +225,7 @@
     "connectionOptions": "Connection options",
     "editDescription": "Simpan pengaturan koneksi; hubungkan saat siap.",
     "save": "Save changes",
-    "saving": "Saving…",
+    "saving": "Saving",
     "connect": "Connect",
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
@@ -234,7 +234,7 @@
     "switchHost": "Switch host",
     "manageConnections": "Kelola koneksi",
     "ready": "Ready",
-    "preparing": "Connecting to {{name}}…",
+    "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
     "refreshHosts": "Refresh SSH hosts",
@@ -242,7 +242,7 @@
     "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
     "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
     "portPlaceholder": "From SSH config",
-    "loading": "Loading connections…",
+    "loading": "Loading connections",
     "retry": "Retry",
     "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
     "back": "Back",
@@ -268,8 +268,8 @@
     "identity_file": "Lokasi kunci privat",
     "config_path": "Lokasi konfigurasi",
     "runtime_user": "Akun layanan",
-    "connecting": "Connecting…",
-    "opening": "Opening your server…",
+    "connecting": "Connecting",
+    "opening": "Opening your server",
     "frameTitle": "nanobot on {{name}}",
     "offline": "Server connection lost",
     "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "Menghubungkan ke nanobot…",
-      "boot": "Memuat nanobot…",
+      "connecting": "Menghubungkan ke nanobot",
+      "boot": "Memuat nanobot",
       "failed": "Tampilan ini tidak dapat dimuat. Kembali atau muat ulang halaman untuk mencoba lagi."
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "Mulai ulang nanobot untuk menerapkan perubahan runtime.",
       "restartAction": "Mulai ulang",
       "restart": "Mulai ulang nanobot",
-      "restarting": "Memulai ulang...",
+      "restarting": "Memulai ulang",
       "restartEngine": "Mulai ulang mesin",
-      "restartingEngine": "Memulai ulang mesin..."
+      "restartingEngine": "Memulai ulang mesin"
     },
     "restart": {
       "completed": "Mulai ulang selesai dalam {{seconds}} dtk."
@@ -415,7 +415,7 @@
       "title": "Pasangkan akun",
       "description": "Masukkan kode pemasangan yang diterima di chat.",
       "code": "Kode pairing",
-      "matched": "Cocok dengan {{channel}}. Menghubungkan...",
+      "matched": "Cocok dengan {{channel}}. Menghubungkan",
       "expiresInline": "Kode kedaluwarsa {{expires}}.",
       "queueCount": "{{count}} menunggu",
       "noMatch": "Tidak ada permintaan tertunda yang cocok dengan kode ini."
@@ -472,7 +472,7 @@
       "off": "Tanpa isolasi",
       "status": "Konfigurasi tersimpan",
       "check": "Periksa sandbox",
-      "checking": "Memeriksa…",
+      "checking": "Memeriksa",
       "scope": "Hanya menguji peluncur tersimpan dengan berkas sementara. Ini bukan audit keamanan lengkap. Mulai ulang gateway untuk menerapkan perubahan ke eksekusi perintah.",
       "path": "Jalur peluncur tepercaya",
       "launcher": "peluncur sandbox",
@@ -500,7 +500,7 @@
         "unchecked": "Belum diperiksa",
         "unavailable": "Tidak tersedia",
         "passed": "Uji dasar berhasil",
-        "checking": "Memeriksa…"
+        "checking": "Memeriksa"
       },
       "help": {
         "disabled": "Aktifkan perintah untuk memakai sandbox.",
@@ -510,7 +510,7 @@
         "unsaved": "Simpan perubahan, lalu periksa sandbox.",
         "unavailable": "Sandbox tidak bisa dimulai. Perintah tidak akan dijalankan di sandbox ini.",
         "passed": "Peluncur berjalan, ruang kerja sementara dapat ditulis, dan berkas uji eksternal diblokir.",
-        "checking": "Menjalankan uji sandbox dengan batas waktu…"
+        "checking": "Menjalankan uji sandbox dengan batas waktu"
       },
       "reasons": {
         "launcher_missing": "Gateway tidak menemukan {{launcher}}. Jika sudah terpasang, masukkan jalur lengkapnya di bawah. Jika belum, hubungi pengelola paket atau administrator.",
@@ -534,68 +534,242 @@
         "rangeError": "Masukkan jumlah detik berupa bilangan bulat dari 1 hingga {{max}}, atau pilih Tanpa batas waktu."
       },
       "fields": {
-        "agents_defaults_timezone_mode": {"label": "Zona waktu sistem", "help": "Nonaktifkan untuk memilih zona waktu.\n\nNonaktifkan untuk memilih zona waktu secara manual."},
-        "agents_defaults_timezone": {"label": "Zona waktu", "help": "Selisih UTC mengikuti tanggal saat ini.\n\nPilih zona waktu. Selisih waktu dari UTC mengikuti tanggal saat ini."},
-        "agents_defaults_dream_enabled": {"label": "Penataan memori", "help": "Atur memori otomatis; menonaktifkan tetap menyimpan memori yang ada.\n\nMenata informasi berguna dari percakapan secara otomatis. Memori yang ada tetap digunakan saat dinonaktifkan."},
-        "gateway_heartbeat_enabled": {"label": "Pemeriksaan berkala", "help": "Periksa tugas di HEARTBEAT.md secara berkala.\n\nMemeriksa tugas di HEARTBEAT.md secara berkala."},
-        "gateway_heartbeat_interval_s": {"label": "Interval pemeriksaan", "help": "Jeda pemeriksaan heartbeat dalam detik.\n\nGateway menjadwalkan pemeriksaan berkala saat dimulai."},
-        "agents_defaults_max_tool_iterations": {"label": "Putaran alat", "help": "Batas putaran alat untuk tiap balasan.\n\nJumlah maksimum interaksi model dan alat dalam satu giliran."},
-        "agents_defaults_max_concurrent_subagents": {"label": "Subagen bersamaan", "help": "Batas subagen yang berjalan bersamaan.\n\nJumlah maksimum subagen yang berjalan bersamaan."},
-        "agents_defaults_max_tool_result_chars": {"label": "Panjang hasil", "help": "Batas karakter tiap hasil alat yang dikirim ke model.\n\nMembatasi keluaran alat yang disertakan dalam konteks model."},
-        "agents_defaults_provider_retry_mode": {"label": "Terus mencoba", "help": "Ulangi setelah kesalahan yang dapat dipulihkan; nonaktifkan untuk percobaan standar.\n\nMencoba kembali permintaan ke model saat terjadi kesalahan sementara. Nonaktifkan untuk membatasi jumlah percobaan ulang."},
-        "agents_defaults_tool_hint_max_length": {"label": "Panjang ringkasan", "help": "Batas karakter ringkasan aktivitas alat.\n\nPanjang maksimum petunjuk singkat aktivitas alat."},
-        "tools_max_session_messages_per_minute": {"label": "Frekuensi pesan", "help": "Batas pesan alat ke satu sesi per menit.\n\nMembatasi frekuensi alat mengirim pesan ke percakapan."},
-        "tools_exec_enable": {"label": "Alat shell", "help": "Izinkan agen menjalankan perintah Shell.\n\nMengizinkan agen menjalankan perintah shell."},
-        "tools_file_enable": {"label": "Alat file", "help": "Izinkan alat bawaan untuk membaca dan mengedit berkas.\n\nMengizinkan alat bawaan untuk membaca dan mengedit file."},
-        "tools_web_enable": {"label": "Akses web", "help": "Izinkan pencarian dan pembacaan halaman web.\n\nMengizinkan pencarian web dan pengambilan halaman."},
-        "tools_cli_apps_enable": {"label": "Aplikasi CLI", "help": "Izinkan pemasangan, pengelolaan, dan menjalankan aplikasi CLI.\n\nMengizinkan agen mengelola dan menjalankan aplikasi baris perintah."},
-        "tools_my_enable": {"label": "Lihat konfigurasi", "help": "Izinkan agen melihat konfigurasinya.\n\nMengizinkan agen memeriksa konfigurasinya sendiri."},
-        "tools_my_allow_set": {"label": "Ubah konfigurasi", "help": "Izinkan agen mengubah konfigurasinya.\n\nMengizinkan alat pengelolaan diri memperbarui konfigurasi."},
-        "tools_exec_timeout": {"label": "Durasi perintah", "help": "Batas durasi bawaan untuk perintah shell.\n\nKeluaran dan waktu tunggu tidak memperpanjang batas ini. Pilih Tanpa batas waktu untuk menghapus batas durasi."},
-        "tools_exec_path_prepend": {"label": "Prioritas PATH", "help": "Cari di direktori ini terlebih dahulu.\n\nDirektori yang ditambahkan di awal PATH. Pisahkan dengan titik koma di Windows atau titik dua di macOS dan Linux."},
-        "tools_exec_path_append": {"label": "Tambahan PATH", "help": "Cari di direktori ini terakhir.\n\nDirektori yang ditambahkan di akhir PATH. Pisahkan dengan titik koma di Windows atau titik dua di macOS dan Linux."},
-        "tools_exec_sandbox": {"label": "Sandbox perintah", "help": "Isolasi proses perintah; memerlukan dukungan sistem.\n\nGunakan bwrap di Linux atau Seatbelt di macOS. Pemeriksaan ruang kerja saja tidak mengisolasi proses."},
-        "tools_exec_sandbox_ro_binds": {"label": "Lokasi hanya-baca", "help": "Lokasi tambahan hanya-baca, satu per baris.\n\nJalur tambahan yang dipasang hanya baca, satu per baris."},
-        "tools_exec_sandbox_rw_binds": {"label": "Lokasi dapat ditulis", "help": "Lokasi tambahan yang dapat ditulis, satu per baris.\n\nJalur tambahan yang dipasang dengan izin tulis, satu per baris."},
-        "tools_exec_allowed_env_keys": {"label": "Variabel lingkungan", "help": "Variabel tambahan untuk perintah, satu nama per baris.\n\nVariabel tambahan yang diteruskan ke perintah, satu per baris. Variabel dasar yang diperlukan tetap tersedia."},
-        "tools_exec_allow_patterns": {"label": "Perintah diizinkan", "help": "Hanya jalankan perintah yang cocok sepenuhnya dengan aturan izin.\n\nSatu ekspresi reguler per baris. Jika diisi, setiap bagian perintah harus cocok sepenuhnya dengan salah satu aturan. Perintah yang diizinkan melewati aturan pemblokiran bawaan dan tambahan, tetapi tetap mengikuti batasan jaringan dan ruang kerja."},
-        "tools_exec_deny_patterns": {"label": "Perintah diblokir", "help": "Blokir perintah yang cocok dengan aturan ini.\n\nAturan pemblokiran tambahan berupa ekspresi reguler, satu per baris. Aturan izin eksplisit mengesampingkan aturan pemblokiran bawaan dan tambahan."},
-        "network_proxy": {"label": "Proxy bersama", "help": "Alamat untuk fitur yang mengaktifkan proxy. 127.0.0.1 adalah perangkat yang menjalankan nanobot."},
-        "tools_web_use_proxy": {"label": "Gunakan proxy", "help": "Gunakan proxy bersama untuk pencarian web dan pembacaan halaman."},
-        "tools_web_user_agent": {"label": "Header User-Agent", "help": "User-Agent untuk permintaan web; kosongkan untuk nilai default.\n\nHeader User-Agent kustom. Kosongkan untuk memakai nilai default."},
-        "tools_restrict_to_workspace": {"label": "Batas ruang kerja", "help": "Batas ruang kerja global; izin chat WebUI diatur terpisah.\n\nKebijakan alat global. Izin setiap percakapan WebUI diatur secara terpisah."},
-        "tools_ssrf_whitelist": {"label": "IP diizinkan", "help": "IP atau rentang CIDR diizinkan, satu per baris.\n\nIP atau rentang CIDR yang dikecualikan dari perlindungan permintaan keluar, satu per baris."},
-        "tools_webui_allow_remote_package_install": {"label": "Pemasangan jarak jauh", "help": "Izinkan pemasangan paket dan skill jarak jauh; atur di host gateway.\n\nMengizinkan pemasangan paket dan keterampilan melalui WebUI jarak jauh. Pengaturan ini harus diubah di komputer yang menjalankan gateway."},
-        "tools_cli_apps_install_timeout": {"label": "Batas waktu pemasangan", "help": "Batas detik untuk memasang aplikasi CLI.\n\nDurasi maksimum instalasi aplikasi CLI."},
-        "tools_cli_apps_run_timeout": {"label": "Batas waktu eksekusi", "help": "Batas detik untuk perintah CLI.\n\nDurasi maksimum perintah aplikasi CLI."},
-        "tools_cli_apps_catalog_ttl_seconds": {"label": "Durasi cache", "help": "Durasi cache daftar aplikasi CLI dalam detik.\n\nLama katalog aplikasi CLI disimpan dalam cache."},
-        "gateway_host": {"label": "Alamat gateway", "help": "Alamat gateway; atur listener WebUI secara terpisah.\n\nAlamat tempat gateway menerima koneksi. Alamat WebSocket dan WebUI diatur di Kanal → WebSocket."},
-        "gateway_port": {"label": "Port gateway", "help": "Port gateway; argumen peluncuran diutamakan.\n\nPort yang disimpan. Argumen baris perintah lebih diutamakan."},
-        "gateway_restart_mode": {"label": "Mode mulai ulang", "help": "Pilih cara mulai ulang; Otomatis mengikuti lingkungan.\n\nCara memulai ulang proses. Mode otomatis memilih berdasarkan lingkungan host."},
-        "tools_image_generation_save_dir": {"label": "Direktori penyimpanan", "help": "Lokasi relatif dalam direktori media; gambar yang ada tidak dipindahkan.\n\nJalur relatif di dalam folder media nanobot. Gambar yang ada tidak dipindahkan."}
+        "agents_defaults_timezone_mode": {
+          "label": "Zona waktu sistem",
+          "help": "Nonaktifkan untuk memilih zona waktu.\n\nNonaktifkan untuk memilih zona waktu secara manual."
+        },
+        "agents_defaults_timezone": {
+          "label": "Zona waktu",
+          "help": "Selisih UTC mengikuti tanggal saat ini.\n\nPilih zona waktu. Selisih waktu dari UTC mengikuti tanggal saat ini."
+        },
+        "agents_defaults_dream_enabled": {
+          "label": "Penataan memori",
+          "help": "Atur memori otomatis; menonaktifkan tetap menyimpan memori yang ada.\n\nMenata informasi berguna dari percakapan secara otomatis. Memori yang ada tetap digunakan saat dinonaktifkan."
+        },
+        "gateway_heartbeat_enabled": {
+          "label": "Pemeriksaan berkala",
+          "help": "Periksa tugas di HEARTBEAT.md secara berkala.\n\nMemeriksa tugas di HEARTBEAT.md secara berkala."
+        },
+        "gateway_heartbeat_interval_s": {
+          "label": "Interval pemeriksaan",
+          "help": "Jeda pemeriksaan heartbeat dalam detik.\n\nGateway menjadwalkan pemeriksaan berkala saat dimulai."
+        },
+        "agents_defaults_max_tool_iterations": {
+          "label": "Putaran alat",
+          "help": "Batas putaran alat untuk tiap balasan.\n\nJumlah maksimum interaksi model dan alat dalam satu giliran."
+        },
+        "agents_defaults_max_concurrent_subagents": {
+          "label": "Subagen bersamaan",
+          "help": "Batas subagen yang berjalan bersamaan.\n\nJumlah maksimum subagen yang berjalan bersamaan."
+        },
+        "agents_defaults_max_tool_result_chars": {
+          "label": "Panjang hasil",
+          "help": "Batas karakter tiap hasil alat yang dikirim ke model.\n\nMembatasi keluaran alat yang disertakan dalam konteks model."
+        },
+        "agents_defaults_provider_retry_mode": {
+          "label": "Terus mencoba",
+          "help": "Ulangi setelah kesalahan yang dapat dipulihkan; nonaktifkan untuk percobaan standar.\n\nMencoba kembali permintaan ke model saat terjadi kesalahan sementara. Nonaktifkan untuk membatasi jumlah percobaan ulang."
+        },
+        "agents_defaults_tool_hint_max_length": {
+          "label": "Panjang ringkasan",
+          "help": "Batas karakter ringkasan aktivitas alat.\n\nPanjang maksimum petunjuk singkat aktivitas alat."
+        },
+        "tools_max_session_messages_per_minute": {
+          "label": "Frekuensi pesan",
+          "help": "Batas pesan alat ke satu sesi per menit.\n\nMembatasi frekuensi alat mengirim pesan ke percakapan."
+        },
+        "tools_exec_enable": {
+          "label": "Alat shell",
+          "help": "Izinkan agen menjalankan perintah Shell.\n\nMengizinkan agen menjalankan perintah shell."
+        },
+        "tools_file_enable": {
+          "label": "Alat file",
+          "help": "Izinkan alat bawaan untuk membaca dan mengedit berkas.\n\nMengizinkan alat bawaan untuk membaca dan mengedit file."
+        },
+        "tools_web_enable": {
+          "label": "Akses web",
+          "help": "Izinkan pencarian dan pembacaan halaman web.\n\nMengizinkan pencarian web dan pengambilan halaman."
+        },
+        "tools_cli_apps_enable": {
+          "label": "Aplikasi CLI",
+          "help": "Izinkan pemasangan, pengelolaan, dan menjalankan aplikasi CLI.\n\nMengizinkan agen mengelola dan menjalankan aplikasi baris perintah."
+        },
+        "tools_my_enable": {
+          "label": "Lihat konfigurasi",
+          "help": "Izinkan agen melihat konfigurasinya.\n\nMengizinkan agen memeriksa konfigurasinya sendiri."
+        },
+        "tools_my_allow_set": {
+          "label": "Ubah konfigurasi",
+          "help": "Izinkan agen mengubah konfigurasinya.\n\nMengizinkan alat pengelolaan diri memperbarui konfigurasi."
+        },
+        "tools_exec_timeout": {
+          "label": "Durasi perintah",
+          "help": "Batas durasi bawaan untuk perintah shell.\n\nKeluaran dan waktu tunggu tidak memperpanjang batas ini. Pilih Tanpa batas waktu untuk menghapus batas durasi."
+        },
+        "tools_exec_path_prepend": {
+          "label": "Prioritas PATH",
+          "help": "Cari di direktori ini terlebih dahulu.\n\nDirektori yang ditambahkan di awal PATH. Pisahkan dengan titik koma di Windows atau titik dua di macOS dan Linux."
+        },
+        "tools_exec_path_append": {
+          "label": "Tambahan PATH",
+          "help": "Cari di direktori ini terakhir.\n\nDirektori yang ditambahkan di akhir PATH. Pisahkan dengan titik koma di Windows atau titik dua di macOS dan Linux."
+        },
+        "tools_exec_sandbox": {
+          "label": "Sandbox perintah",
+          "help": "Isolasi proses perintah; memerlukan dukungan sistem.\n\nGunakan bwrap di Linux atau Seatbelt di macOS. Pemeriksaan ruang kerja saja tidak mengisolasi proses."
+        },
+        "tools_exec_sandbox_ro_binds": {
+          "label": "Lokasi hanya-baca",
+          "help": "Lokasi tambahan hanya-baca, satu per baris.\n\nJalur tambahan yang dipasang hanya baca, satu per baris."
+        },
+        "tools_exec_sandbox_rw_binds": {
+          "label": "Lokasi dapat ditulis",
+          "help": "Lokasi tambahan yang dapat ditulis, satu per baris.\n\nJalur tambahan yang dipasang dengan izin tulis, satu per baris."
+        },
+        "tools_exec_allowed_env_keys": {
+          "label": "Variabel lingkungan",
+          "help": "Variabel tambahan untuk perintah, satu nama per baris.\n\nVariabel tambahan yang diteruskan ke perintah, satu per baris. Variabel dasar yang diperlukan tetap tersedia."
+        },
+        "tools_exec_allow_patterns": {
+          "label": "Perintah diizinkan",
+          "help": "Hanya jalankan perintah yang cocok sepenuhnya dengan aturan izin.\n\nSatu ekspresi reguler per baris. Jika diisi, setiap bagian perintah harus cocok sepenuhnya dengan salah satu aturan. Perintah yang diizinkan melewati aturan pemblokiran bawaan dan tambahan, tetapi tetap mengikuti batasan jaringan dan ruang kerja."
+        },
+        "tools_exec_deny_patterns": {
+          "label": "Perintah diblokir",
+          "help": "Blokir perintah yang cocok dengan aturan ini.\n\nAturan pemblokiran tambahan berupa ekspresi reguler, satu per baris. Aturan izin eksplisit mengesampingkan aturan pemblokiran bawaan dan tambahan."
+        },
+        "network_proxy": {
+          "label": "Proxy bersama",
+          "help": "Alamat untuk fitur yang mengaktifkan proxy. 127.0.0.1 adalah perangkat yang menjalankan nanobot."
+        },
+        "tools_web_use_proxy": {
+          "label": "Gunakan proxy",
+          "help": "Gunakan proxy bersama untuk pencarian web dan pembacaan halaman."
+        },
+        "tools_web_user_agent": {
+          "label": "Header User-Agent",
+          "help": "User-Agent untuk permintaan web; kosongkan untuk nilai default.\n\nHeader User-Agent kustom. Kosongkan untuk memakai nilai default."
+        },
+        "tools_restrict_to_workspace": {
+          "label": "Batas ruang kerja",
+          "help": "Batas ruang kerja global; izin chat WebUI diatur terpisah.\n\nKebijakan alat global. Izin setiap percakapan WebUI diatur secara terpisah."
+        },
+        "tools_ssrf_whitelist": {
+          "label": "IP diizinkan",
+          "help": "IP atau rentang CIDR diizinkan, satu per baris.\n\nIP atau rentang CIDR yang dikecualikan dari perlindungan permintaan keluar, satu per baris."
+        },
+        "tools_webui_allow_remote_package_install": {
+          "label": "Pemasangan jarak jauh",
+          "help": "Izinkan pemasangan paket dan skill jarak jauh; atur di host gateway.\n\nMengizinkan pemasangan paket dan keterampilan melalui WebUI jarak jauh. Pengaturan ini harus diubah di komputer yang menjalankan gateway."
+        },
+        "tools_cli_apps_install_timeout": {
+          "label": "Batas waktu pemasangan",
+          "help": "Batas detik untuk memasang aplikasi CLI.\n\nDurasi maksimum instalasi aplikasi CLI."
+        },
+        "tools_cli_apps_run_timeout": {
+          "label": "Batas waktu eksekusi",
+          "help": "Batas detik untuk perintah CLI.\n\nDurasi maksimum perintah aplikasi CLI."
+        },
+        "tools_cli_apps_catalog_ttl_seconds": {
+          "label": "Durasi cache",
+          "help": "Durasi cache daftar aplikasi CLI dalam detik.\n\nLama katalog aplikasi CLI disimpan dalam cache."
+        },
+        "gateway_host": {
+          "label": "Alamat gateway",
+          "help": "Alamat gateway; atur listener WebUI secara terpisah.\n\nAlamat tempat gateway menerima koneksi. Alamat WebSocket dan WebUI diatur di Kanal → WebSocket."
+        },
+        "gateway_port": {
+          "label": "Port gateway",
+          "help": "Port gateway; argumen peluncuran diutamakan.\n\nPort yang disimpan. Argumen baris perintah lebih diutamakan."
+        },
+        "gateway_restart_mode": {
+          "label": "Mode mulai ulang",
+          "help": "Pilih cara mulai ulang; Otomatis mengikuti lingkungan.\n\nCara memulai ulang proses. Mode otomatis memilih berdasarkan lingkungan host."
+        },
+        "tools_image_generation_save_dir": {
+          "label": "Direktori penyimpanan",
+          "help": "Lokasi relatif dalam direktori media; gambar yang ada tidak dipindahkan.\n\nJalur relatif di dalam folder media nanobot. Gambar yang ada tidak dipindahkan."
+        }
       },
       "groups": {
-        "chat": {"title": "Izin WebUI", "help": "Atur akses layanan lokal dan izin chat default.\n\nAkses layanan lokal dan izin chat default."},
-        "identity": {"title": "Zona waktu", "help": "Pilih zona waktu untuk tugas terjadwal."},
-        "memory": {"title": "Memori", "help": "Aktifkan atau nonaktifkan pengaturan memori otomatis."},
-        "heartbeat": {"title": "Jadwal pemeriksaan berkala", "help": "Atur pemeriksaan tugas berkala."},
-        "execution": {"title": "Batas eksekusi", "help": "Atur batas alat dan percobaan ulang permintaan."},
-        "sessions": {"title": "Percakapan", "help": "Atur chat bersama di berbagai platform."},
-        "tools": {"title": "Alat bawaan", "help": "Pilih alat yang boleh digunakan agen."},
-        "shell": {"title": "Shell dan sandbox", "help": "Atur batas waktu perintah, lingkungan, dan aturan akses."},
-        "proxy": {"title": "Proxy bersama", "help": "Tetapkan satu alamat untuk fitur yang menggunakan proxy."},
-        "network": {"title": "Koneksi web", "help": "Atur penggunaan proxy dan User-Agent untuk permintaan web."},
-        "safety": {"title": "Izin global", "help": "Atur batas ruang kerja, pengecualian jaringan, dan pemasangan jarak jauh.\n\nPembatasan ruang kerja, jaringan privat, dan instalasi jarak jauh."},
-        "cli": {"title": "Batas CLI", "help": "Atur batas waktu pemasangan dan eksekusi, serta durasi cache daftar.\n\nBatas waktu instalasi, eksekusi, dan cache katalog."},
-        "gateway": {"title": "Gateway", "help": "Atur opsi penerapan dan mulai ulang."},
-        "storage": {"title": "Penyimpanan gambar", "help": "Pilih lokasi penyimpanan gambar yang dibuat."},
-        "maintenance": {"title": "Pengaturan memori", "help": ""},
-        "web": {"title": "Akses web", "help": ""},
-        "applications": {"title": "Aplikasi CLI", "help": ""}
+        "chat": {
+          "title": "Izin WebUI",
+          "help": "Atur akses layanan lokal dan izin chat default.\n\nAkses layanan lokal dan izin chat default."
+        },
+        "identity": {
+          "title": "Zona waktu",
+          "help": "Pilih zona waktu untuk tugas terjadwal."
+        },
+        "memory": {
+          "title": "Memori",
+          "help": "Aktifkan atau nonaktifkan pengaturan memori otomatis."
+        },
+        "heartbeat": {
+          "title": "Jadwal pemeriksaan berkala",
+          "help": "Atur pemeriksaan tugas berkala."
+        },
+        "execution": {
+          "title": "Batas eksekusi",
+          "help": "Atur batas alat dan percobaan ulang permintaan."
+        },
+        "sessions": {
+          "title": "Percakapan",
+          "help": "Atur chat bersama di berbagai platform."
+        },
+        "tools": {
+          "title": "Alat bawaan",
+          "help": "Pilih alat yang boleh digunakan agen."
+        },
+        "shell": {
+          "title": "Shell dan sandbox",
+          "help": "Atur batas waktu perintah, lingkungan, dan aturan akses."
+        },
+        "proxy": {
+          "title": "Proxy bersama",
+          "help": "Tetapkan satu alamat untuk fitur yang menggunakan proxy."
+        },
+        "network": {
+          "title": "Koneksi web",
+          "help": "Atur penggunaan proxy dan User-Agent untuk permintaan web."
+        },
+        "safety": {
+          "title": "Izin global",
+          "help": "Atur batas ruang kerja, pengecualian jaringan, dan pemasangan jarak jauh.\n\nPembatasan ruang kerja, jaringan privat, dan instalasi jarak jauh."
+        },
+        "cli": {
+          "title": "Batas CLI",
+          "help": "Atur batas waktu pemasangan dan eksekusi, serta durasi cache daftar.\n\nBatas waktu instalasi, eksekusi, dan cache katalog."
+        },
+        "gateway": {
+          "title": "Gateway",
+          "help": "Atur opsi penerapan dan mulai ulang."
+        },
+        "storage": {
+          "title": "Penyimpanan gambar",
+          "help": "Pilih lokasi penyimpanan gambar yang dibuat."
+        },
+        "maintenance": {
+          "title": "Pengaturan memori",
+          "help": ""
+        },
+        "web": {
+          "title": "Akses web",
+          "help": ""
+        },
+        "applications": {
+          "title": "Aplikasi CLI",
+          "help": ""
+        }
       },
-      "save": "Simpan perubahan", "saving": "Menyimpan…", "discard": "Buang perubahan", "saved": "Tersimpan.",
-      "restart": "Mulai ulang nanobot", "restartHelp": "Mulai ulang untuk menerapkan perubahan. Argumen baris perintah dan variabel lingkungan mungkin lebih diutamakan.",
-      "search": "Cari pengaturan lanjutan", "noResults": "Tidak ada pengaturan yang cocok.", "pending": "Perubahan belum disimpan",
+      "save": "Simpan perubahan",
+      "saving": "Menyimpan",
+      "discard": "Buang perubahan",
+      "saved": "Tersimpan.",
+      "restart": "Mulai ulang nanobot",
+      "restartHelp": "Mulai ulang untuk menerapkan perubahan. Argumen baris perintah dan variabel lingkungan mungkin lebih diutamakan.",
+      "search": "Cari pengaturan lanjutan",
+      "noResults": "Tidak ada pengaturan yang cocok.",
+      "pending": "Perubahan belum disimpan",
       "idleCompaction": {
         "label": "Padatkan sesi tidak aktif secara otomatis",
         "help": "Padatkan konteks secara otomatis saat batas waktu tidak aktif tercapai untuk mengurangi penggunaan token pada permintaan berikutnya.",
@@ -603,9 +777,15 @@
         "minutes": "menit",
         "numberError": "Masukkan jumlah menit berupa bilangan bulat nol atau lebih."
       },
-      "numberError": "Masukkan angka yang valid dalam rentang yang diizinkan.", "activeModel": "Gunakan model aktif", "none": "Tidak ada",
-      "auto": "Otomatis", "manual": "Manual", "standard": "Standar", "persistent": "Terus-menerus",
-      "unavailable": "Perbarui gateway untuk mengedit pengaturan ini.", "advancedOptions": "Opsi lanjutan"
+      "numberError": "Masukkan angka yang valid dalam rentang yang diizinkan.",
+      "activeModel": "Gunakan model aktif",
+      "none": "Tidak ada",
+      "auto": "Otomatis",
+      "manual": "Manual",
+      "standard": "Standar",
+      "persistent": "Terus-menerus",
+      "unavailable": "Perbarui gateway untuk mengedit pengaturan ini.",
+      "advancedOptions": "Opsi lanjutan"
     },
     "backToChat": "Kembali ke chat",
     "sidebar": {
@@ -670,11 +850,11 @@
       "statusRevoked": "Izin dicabut",
       "statusUnavailable": "Tidak tersedia",
       "statusWorker": "Belum siap",
-      "statusBusy": "Memeriksa…",
+      "statusBusy": "Memeriksa",
       "statusError": "Gagal mengirim",
       "test": "Uji notifikasi",
       "testBody": "Ini adalah notifikasi uji.",
-      "waiting": "Menunggu browser…",
+      "waiting": "Menunggu browser",
       "insecure": "Buka nanobot melalui HTTPS atau localhost untuk menggunakan notifikasi.",
       "unsupported": "Browser ini tidak mendukung notifikasi. Coba browser lain; di iPhone atau iPad, buka nanobot dari Layar Utama.",
       "denied": "Notifikasi diblokir. Izinkan notifikasi di pengaturan situs pada browser ini, lalu aktifkan di sini.",
@@ -847,7 +1027,7 @@
       "needsSetup": "Perlu penyiapan"
     },
     "status": {
-      "loading": "Memuat pengaturan...",
+      "loading": "Memuat pengaturan",
       "loadError": "Tidak dapat memuat pengaturan",
       "unsaved": "Perubahan belum disimpan.",
       "upToDate": "Sudah terbaru.",
@@ -869,14 +1049,14 @@
       "saveOrder": "Simpan urutan",
       "savePreset": "Simpan",
       "delete": "Hapus",
-      "deleting": "Menghapus...",
+      "deleting": "Menghapus",
       "edit": "Ubah",
       "cancel": "Batal",
       "dismiss": "Abaikan",
       "open": "Buka",
       "export": "Ekspor",
-      "opening": "Membuka...",
-      "exporting": "Mengekspor..."
+      "opening": "Membuka",
+      "exporting": "Mengekspor"
     },
     "byok": {
       "description": "Tambahkan kredensial penyedia untuk preset model.",
@@ -965,7 +1145,7 @@
     },
     "providers": {
       "manageProviders": "Kelola penyedia",
-      "configureProvider": "Konfigurasi {{provider}}…",
+      "configureProvider": "Konfigurasi {{provider}}",
       "sharedProviderHelp": "Perubahan berlaku untuk semua prasetel yang menggunakan penyedia ini.",
       "parameterCount": "{{count}} entri",
       "useProviderSettings": "Gunakan pengaturan penyedia",
@@ -1025,7 +1205,7 @@
       "providerInstallOnSave": "Paket yang diperlukan akan dipasang otomatis saat penyedia ini disimpan.",
       "searchSupport": "Dependensi layanan pencarian",
       "searchInstallOnSave": "Paket yang diperlukan Olostep akan dipasang otomatis saat disimpan.",
-      "installing": "Memasang paket yang diperlukan…"
+      "installing": "Memasang paket yang diperlukan"
     },
     "models": {
       "requestOverridesHint": "Kosongkan untuk memakai pengaturan penyedia. Mengganti penyedia menghapus nilai ini.",
@@ -1065,7 +1245,7 @@
       "reasoningEffort": "Upaya penalaran",
       "convertTitle": "Konversi pengaturan",
       "convertHelp": "Ubah model utama dan cadangan menjadi preset.",
-      "converting": "Mengonversi...",
+      "converting": "Mengonversi",
       "convertAction": "Ubah ke preset",
       "dragToReorder": "Seret untuk mengurutkan ulang",
       "removeFromOrder": "Nonaktifkan prasetel",
@@ -1077,7 +1257,7 @@
       "deletePresetHelp": "Prasetel “{{name}}” akan dihapus, termasuk dari urutan pemanggilan. Kredensial penyedia tetap disimpan.",
       "searchModels": "Pilih model",
       "useCustomModel": "Gunakan",
-      "loadingModels": "Memuat model...",
+      "loadingModels": "Memuat model",
       "searchCatalog": "Cari model di katalog penyedia.",
       "availableCount": "Model tersedia: {{count}}",
       "noModelResults": "Tidak ada model yang cocok.",
@@ -1114,7 +1294,7 @@
       "sourceCode": "Kode sumber",
       "reportIssue": "Laporkan masalah",
       "version": "Versi & pembaruan",
-      "checking": "Memeriksa pembaruan...",
+      "checking": "Memeriksa pembaruan",
       "checkForUpdates": "Periksa pembaruan",
       "upToDate": "Anda sudah menggunakan versi terbaru",
       "updateAvailable": "Pembaruan tersedia v{{version}}"
@@ -1154,7 +1334,7 @@
       "toolsFound_one": "{{count}} alat",
       "toolsFound_other": "{{count}} alat",
       "toolsFound": "{{count}} alat",
-      "loading": "Memuat prasetel MCP...",
+      "loading": "Memuat prasetel MCP",
       "empty": "Tidak ada prasetel MCP yang cocok dengan filter ini.",
       "openDocs": "Buka dokumentasi",
       "test": "Uji",
@@ -1175,15 +1355,15 @@
       "statusConfigured": "Terkonfigurasi",
       "statusMissingCredentials": "Butuh kunci",
       "connectingAccount": "Menghubungkan {{name}}",
-      "connectingLabel": "Menghubungkan…",
+      "connectingLabel": "Menghubungkan",
       "continueSignIn": "Lanjutkan masuk",
-      "preparingSignIn": "Menyiapkan proses masuk yang aman…",
+      "preparingSignIn": "Menyiapkan proses masuk yang aman",
       "openSignInToContinue": "Buka halaman masuk untuk melanjutkan.",
       "finishSignInInBrowser": "Selesaikan proses masuk di jendela browser.",
       "manualCallbackRequired": "Selesaikan proses masuk, lalu tempel URL callback ke nanobot.",
       "manualCallbackHelp": "Setelah menyetujui akses, halaman localhost tidak akan terbuka. Salin URL lengkap dari bilah alamat lalu tempel di sini.",
-      "finishingConnection": "Menyelesaikan koneksi…",
-      "activatingTools": "Mengaktifkan alat…",
+      "finishingConnection": "Menyelesaikan koneksi",
+      "activatingTools": "Mengaktifkan alat",
       "connected": "Terhubung.",
       "connectionFailed": "Koneksi gagal.",
       "connectionCancelled": "Koneksi dibatalkan.",
@@ -1205,7 +1385,7 @@
       "endpointLabel": "Endpoint",
       "toolPreview": "Alat",
       "noToolsAvailable": "Tidak ada alat yang tersedia",
-      "loadingTools": "Memuat alat…",
+      "loadingTools": "Memuat alat",
       "searchTools": "Cari alat",
       "searchToolsPlaceholder": "Cari alat",
       "selectedCount": "{{count}} aktif",
@@ -1239,8 +1419,11 @@
       }
     },
     "observability": {
-      "title": "Pelacakan eksekusi", "configured": "Kredensial pelacakan sudah tersedia untuk nanobot.",
-      "environment": "Atur LANGFUSE_SECRET_KEY dan LANGFUSE_PUBLIC_KEY, lalu mulai ulang nanobot.", "allow": "Izinkan pelacakan Langfuse", "install": "Instal dukungan pelacakan"
+      "title": "Pelacakan eksekusi",
+      "configured": "Kredensial pelacakan sudah tersedia untuk nanobot.",
+      "environment": "Atur LANGFUSE_SECRET_KEY dan LANGFUSE_PUBLIC_KEY, lalu mulai ulang nanobot.",
+      "allow": "Izinkan pelacakan Langfuse",
+      "install": "Instal dukungan pelacakan"
     },
     "legal": {
       "thirdPartyBrands": "Nama produk, logo, dan merek adalah milik pemiliknya masing-masing. Penggunaan hanya untuk identifikasi dan tidak menyiratkan dukungan."
@@ -1262,7 +1445,7 @@
       "searchPlaceholder": "Cari aplikasi",
       "featured": "Alat",
       "mcpTools": "Alat MCP",
-      "loading": "Memuat aplikasi...",
+      "loading": "Memuat aplikasi",
       "empty": "Tidak ada alat yang cocok dengan pencarian Anda",
       "emptyApps": "Tidak ada alat yang tersedia",
       "emptyIntegrations": "Tidak ada alat MCP yang tersedia",
@@ -1284,7 +1467,7 @@
       "backToChannels": "Semua kanal",
       "catalog": "Kanal",
       "help": "Bantuan",
-      "loading": "Memuat kanal...",
+      "loading": "Memuat kanal",
       "empty": "Tidak ada kanal yang cocok dengan filter ini.",
       "restartRequired": "Mulai ulang nanobot untuk menerapkan dukungan kanal yang diperbarui.",
       "restartBeforeInstall": "Mulai ulang nanobot sebelum memasang kanal lain.",
@@ -1303,7 +1486,7 @@
       "connectionChecks": "Pemeriksaan koneksi",
       "open": "Buka",
       "checkedAndEnabled": "Sudah diperiksa dan diaktifkan.",
-      "checking": "Memeriksa...",
+      "checking": "Memeriksa",
       "checkOnly": "Periksa saja",
       "commandCopied": "Perintah disalin.",
       "commandCopyFailed": "Tidak dapat menyalin perintah.",
@@ -1417,12 +1600,12 @@
         "failed": "Perubahan belum dapat dikonfirmasi. Draf disimpan.",
         "retry": "Muat ulang chat",
         "confirm": "Konfirmasi perubahan",
-        "saving": "Mengganti…",
+        "saving": "Mengganti",
         "available": "Kirim pesan ke nanobot di chat tujuan terlebih dahulu. Hanya chat terhubung dengan ruang kerja dan mode akses yang sama yang ditampilkan."
       },
       "taskInfo": "Informasi tugas",
       "runDetails": {
-        "loading": "Memuat respons…",
+        "loading": "Memuat respons",
         "loadError": "Respons tidak dapat dimuat.",
         "retry": "Coba lagi",
         "emptyOutput": "Tidak ada respons yang dihasilkan.",
@@ -1477,7 +1660,7 @@
         "name": "Nama"
       },
       "queue": "Antrean",
-      "loading": "Memuat otomasi...",
+      "loading": "Memuat otomasi",
       "noMatches": "Tidak ada otomasi yang cocok dengan tampilan ini.",
       "empty": "Belum ada otomasi.",
       "emptyHint": "Beri tahu nanobot apa yang perlu dilakukan sesuai jadwal.",
@@ -1585,11 +1768,11 @@
     "oauth": {
       "deviceCode": "Kode perangkat",
       "deviceCodeHelp": "Salin kode ini dan masukkan di GitHub. Jendela ini akan diperbarui secara otomatis setelah otorisasi.",
-      "waitingForDeviceApproval": "Menunggu otorisasi GitHub…",
+      "waitingForDeviceApproval": "Menunggu otorisasi GitHub",
       "openGitHub": "Buka GitHub",
       "authentication": "Login OAuth",
       "signIn": "Masuk",
-      "signingIn": "Masuk...",
+      "signingIn": "Masuk",
       "signInAgain": "Masuk lagi",
       "signOut": "Keluar",
       "signedInAs": "Masuk sebagai {{account}}",
@@ -1609,7 +1792,7 @@
       "callbackUrlPlaceholder": "Tempel URL callback lengkap di sini",
       "openChatGPT": "Buka ChatGPT",
       "pasteCallbackToContinue": "Tempel URL callback untuk melanjutkan.",
-      "waitingForCallback": "Menunggu proses masuk selesai…",
+      "waitingForCallback": "Menunggu proses masuk selesai",
       "finishSignIn": "Selesaikan masuk"
     },
     "skills": {
@@ -1625,7 +1808,7 @@
       "filterEnabled": "Aktif",
       "filterDisabled": "Nonaktif",
       "noMatching": "Tidak ada keterampilan yang cocok.",
-      "loading": "Memuat keterampilan…",
+      "loading": "Memuat keterampilan",
       "catalogLoadFailed": "Tidak dapat memuat keterampilan.",
       "retry": "Coba lagi",
       "statusDisabled": "Nonaktif",
@@ -1686,7 +1869,7 @@
       "statusUnavailable": "Tidak tersedia",
       "unavailableReason": "Kurang: {{reason}}",
       "openDetails": "Buka detail {{name}}",
-      "loadingDetail": "Memuat detail keterampilan...",
+      "loadingDetail": "Memuat detail keterampilan",
       "loadFailed": "Tidak dapat memuat detail keterampilan.",
       "descriptionTitle": "Detail",
       "source": "Sumber",
@@ -1711,7 +1894,7 @@
   "chat": {
     "fallbackTitle": "Topik {{id}}",
     "forkTitle": "Cabang: {{title}}",
-    "loading": "Memuat…",
+    "loading": "Memuat",
     "noSessions": "Belum ada sesi.",
     "showMore": "Tampilkan {{count}} lagi",
     "collapsed": "{{count}} topik diciutkan",
@@ -1719,6 +1902,13 @@
     "actions": "Aksi topik untuk {{title}}",
     "newInProject": "Mulai topik baru di {{project}}",
     "activity": {
+      "waiting": "Menunggu",
+      "viewing": "Sedang dilihat",
+      "runningCount": "Sedang berjalan: {{count}}",
+      "waitingCount": "Menunggu: {{count}}",
+      "readyCount": "Hasil siap: {{count}}",
+      "linkedAutomations_one": "{{count}} otomasi tertaut",
+      "linkedAutomations_other": "{{count}} otomasi tertaut",
       "running": "Agen sedang berjalan",
       "complete": "Agen selesai",
       "updated": "Aktivitas baru",
@@ -1751,6 +1941,25 @@
       "archived": "Diarsipkan"
     }
   },
+  "missionControl": {
+    "selectStale": "Pilih sesi yang tidak aktif selama 7 hari",
+    "stale": "Tidak aktif 7 hari",
+    "activeSessions": "Aktif",
+    "liveSessions": "Sedang berlangsung",
+    "groups": "Grup",
+    "noActiveSessions": "Tidak ada sesi aktif",
+    "filterArchived": "Filter sesi yang diarsipkan",
+    "restoreAll": "Pulihkan semua",
+    "noArchivedSessions": "Tidak ada sesi yang diarsipkan",
+    "restoreNamed": "Pulihkan: {{title}}",
+    "addToGroup": "Tambahkan ke grup",
+    "selectNamed": "Pilih: {{title}}",
+    "archiveNamed": "Arsipkan: {{title}}",
+    "removeFromGroup": "Keluarkan dari grup",
+    "removeFromGroupNamed": "Keluarkan dari grup: {{title}}",
+    "group": "Kelompokkan",
+    "groupNamed": "Kelompokkan: {{title}}"
+  },
   "archiveConfirm": {
     "title": "Arsipkan topik ini?",
     "titleMany": "Arsipkan {{count}} topik?",
@@ -1761,9 +1970,9 @@
   },
   "connection": {
     "idle": "Tidak aktif",
-    "connecting": "Menghubungkan…",
+    "connecting": "Menghubungkan",
     "open": "Terhubung",
-    "reconnecting": "Menyambung ulang…",
+    "reconnecting": "Menyambung ulang",
     "closed": "Terputus",
     "error": "Kesalahan koneksi"
   },
@@ -1822,7 +2031,7 @@
       "failed": "Pemadatan konteks gagal",
       "succeeded": "Konteks dipadatkan"
     },
-    "loadingConversation": "Memuat percakapan…",
+    "loadingConversation": "Memuat percakapan",
     "empty": {
       "quickActions": {
         "plan": {
@@ -1887,7 +2096,7 @@
     "sessionInfo": {
       "automations": "Otomasi",
       "count": "{{count}}",
-      "loading": "Memuat otomasi...",
+      "loading": "Memuat otomasi",
       "loadFailed": "Tidak dapat memuat otomasi.",
       "empty": "Belum ada otomasi dalam sesi ini.",
       "openCalendar": "Lihat semua di kalender",
@@ -1910,8 +2119,8 @@
     },
     "composer": {
       "placeholder": "Ketik / untuk melihat perintah, @ untuk memilih percakapan atau aplikasi, $ untuk memilih keterampilan",
-      "placeholderCompact": "Ketik pesan…",
-      "placeholderOpening": "Membuka topik baru…",
+      "placeholderCompact": "Ketik pesan",
+      "placeholderOpening": "Membuka topik baru",
       "inputAria": "Input pesan",
       "goalStateStrip": "Tujuan: {{label}}",
       "goalStateFallback": "Tujuan",
@@ -1949,15 +2158,15 @@
       "reauthFallback": "Model cadangan menangani respons ini.",
       "reauthSettings": "Buka pengaturan model",
       "context": {
-          "loaded": "Dimuat",
-          "unloaded": "Belum dimuat",
-          "expand": "Perbesar konteks",
-          "collapse": "Perkecil konteks",
-          "noFiles": "Belum ada konteks yang tercatat",
-          "estimatedNodeTokens": "Sekitar {{value}} token",
-          "openFile": "Buka berkas",
-          "history": "Riwayat konteks",
-          "playHistory": "Putar riwayat konteks",
+        "loaded": "Dimuat",
+        "unloaded": "Belum dimuat",
+        "expand": "Perbesar konteks",
+        "collapse": "Perkecil konteks",
+        "noFiles": "Belum ada konteks yang tercatat",
+        "estimatedNodeTokens": "Sekitar {{value}} token",
+        "openFile": "Buka berkas",
+        "history": "Riwayat konteks",
+        "playHistory": "Putar riwayat konteks",
         "tooltip": "Konteks {{percent}}%",
         "detailsLabel": "Buka penggunaan konteks",
         "panelTitle": "Penggunaan konteks",
@@ -1977,7 +2186,7 @@
       "imageMode": {
         "label": "Buat gambar",
         "toggle": "Mode gambar",
-        "placeholder": "Deskripsikan atau ubah gambar…",
+        "placeholder": "Deskripsikan atau ubah gambar",
         "aspectAria": "Rasio aspek gambar",
         "aspectLabel": "Rasio gambar",
         "aspect": {
@@ -1998,7 +2207,7 @@
       "voice": {
         "hint": "Pilih untuk mendikte, atau tahan untuk merekam.",
         "stop": "Hentikan rekaman",
-        "transcribing": "Mentranskripsi...",
+        "transcribing": "Mentranskripsi",
         "recordingStatus": "Merekam {{time}}"
       },
       "voiceErrors": {
@@ -2028,7 +2237,7 @@
           "stopRunning": "Sedang berjalan"
         }
       },
-      "encoding": "Memproses…",
+      "encoding": "Memproses",
       "remove": "Hapus lampiran",
       "normalizedSizeHint": "{{orig}} → {{current}} (otomatis)",
       "textTooLarge": "Teks pesan terlalu besar (maksimum {{max}})",
@@ -2073,7 +2282,7 @@
     "scrollToBottom": "Gulir ke bawah",
     "loadEarlier": "Muat pesan sebelumnya",
     "history": {
-      "loading": "Memuat pesan sebelumnya…",
+      "loading": "Memuat pesan sebelumnya",
       "exhausted": "Tidak ada pesan sebelumnya",
       "retryLabel": "Gagal memuat. Coba lagi"
     },
@@ -2101,7 +2310,7 @@
     "toolSummary": "{{count}} alat",
     "toolSummaryMany": "{{count}} alat",
     "reasoning": "Penalaran",
-    "reasoningStreaming": "Berpikir…",
+    "reasoningStreaming": "Berpikir",
     "reasoningSummary": "Berpikir",
     "agentActivityToolsOnly": "{{tools}} panggilan alat",
     "imageAttachment": "Lampiran gambar",
@@ -2110,7 +2319,7 @@
     "downloadAttachment": "Unduh {{name}}",
     "attachmentUnavailable": "Lampiran tidak tersedia",
     "dataTable": "Tabel data",
-    "fileEditPreparing": "Menyiapkan perubahan file…",
+    "fileEditPreparing": "Menyiapkan perubahan file",
     "openLink": "Buka tautan: {{label}}",
     "openAttachment": "Buka {{name}}",
     "skill": "Keterampilan: {{name}}",
@@ -2368,7 +2577,7 @@
     "completed": "Tugas selesai",
     "failed": "Pemulihan tugas gagal",
     "failedHelp": "Tugas tersimpan tidak dapat dipulihkan dengan aman. Tinjau sebelum melanjutkan.",
-    "resuming": "Memulihkan tugas yang terputus…",
+    "resuming": "Memulihkan tugas yang terputus",
     "review": "Tinjau tugas sebelum melanjutkan. Alat tidak akan dijalankan ulang secara otomatis.",
     "replyPreserved": "Balasan tersimpan. Anda dapat melanjutkan.",
     "safeResume": "Melanjutkan dari konteks percakapan yang tersimpan.",
@@ -2415,7 +2624,7 @@
     "copied": "Disalin",
     "failed": "Tidak dapat menyalin. Coba lagi.",
     "unavailable": "File tidak dapat ditemukan. Anda dapat menyalin referensi aslinya.",
-    "loading": "Memeriksa file…",
+    "loading": "Memeriksa file",
     "gatewayPath": "Jalur merujuk ke komputer gateway."
   },
   "filePreview": {
@@ -2425,7 +2634,7 @@
     "aria": "Pratinjau file",
     "breadcrumb": "Jalur file",
     "close": "Tutup pratinjau file",
-    "loading": "Memuat pratinjau...",
+    "loading": "Memuat pratinjau",
     "failed": "Tidak dapat mempratinjau file ini.",
     "routeMissing": "Pratinjau file memerlukan gateway terbaru. Mulai ulang nanobot gateway lalu coba lagi.",
     "resize": "Ubah ukuran pratinjau file",
@@ -2438,6 +2647,9 @@
     "copied": "Tersalin"
   },
   "workbench": {
+    "paneCount_one": "{{count}} panel",
+    "paneCount_other": "{{count}} panel",
+    "splitNamed": "Tampilan terbagi: {{title}}",
     "aria": "Ruang kerja",
     "panes": "Panel",
     "tabAria": "Grup: {{title}}",
@@ -2489,6 +2701,17 @@
     "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini"
   },
   "common": {
+    "all": "Semua",
+    "moreActions": "Tindakan lainnya",
+    "back": "Kembali",
+    "clearFilter": "Hapus filter",
+    "clearSearch": "Hapus pencarian",
+    "noMatches": "Tidak ada hasil yang cocok",
+    "clear": "Kosongkan",
+    "selectAll": "Pilih semua",
+    "clearSelection": "Batalkan pilihan",
+    "viewAll": "Lihat semua",
+    "more": "Lainnya",
     "retry": "Coba lagi",
     "dismiss": "Tutup",
     "close": "Tutup",
@@ -2529,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "Beranda",
+      "lightMode": "Beralih ke mode terang",
+      "darkMode": "Beralih ke mode gelap",
+      "breadcrumb": "Jalur navigasi",
+      "switchView": "Ganti tampilan",
+      "switchProject": "Ganti proyek",
+      "switchSession": "Ganti sesi",
+      "archiveSession": "Arsipkan sesi"
+    },
     "dialog": {
       "manual": "Tempel path",
       "absolutePathRequired": "Masukkan path folder absolut di mesin ini."
@@ -2541,7 +2774,7 @@
       "description": "Pilih folder di host ini, lalu konfirmasi untuk menerapkan.",
       "shortcuts": "Lokasi tersimpan",
       "favoriteHint": "Klik bintang di samping folder untuk menambahkannya di sini.",
-      "loading": "Memuat folder…",
+      "loading": "Memuat folder",
       "truncated": "Menampilkan 500 folder. Lanjutkan mengetik jalur untuk mempersempit daftar.",
       "hidden": "Tampilkan tersembunyi",
       "select": "Konfirmasi",

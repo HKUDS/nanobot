@@ -2,9 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Sidebar } from "@/components/Sidebar";
+import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
+import { workspaceTopBarProps } from "@/tests/fixtures/workspace-top-bar";
 import { AboutSettings } from "@/components/settings/overview/OverviewSettings";
-import { UpdateNotice } from "@/components/UpdateNotice";
 import { ClientProvider } from "@/providers/ClientProvider";
 import { useVersionCheck } from "@/providers/VersionCheckProvider";
 import { NanobotClient } from "@/lib/nanobot-client";
@@ -48,14 +48,16 @@ it.each([available(), { updateAvailable: null }])("distinguishes the core check 
   expect(screen.queryByRole("button", { name: /^Update/ })).not.toBeInTheDocument();
 });
 
+const topBar = workspaceTopBarProps();
+
 function Surface() {
   const update = useVersionCheck();
   const [about, setAbout] = useState(false);
   return <>
     <input aria-label="Draft" />
-    {update.result?.type === "update" && update.dismissedVersion !== update.result.latestVersion && (
-      <UpdateNotice version={update.result.latestVersion} onOpen={() => setAbout(true)} onDismiss={update.dismiss} />
-    )}
+    <WorkspaceTopBar {...topBar} onOpenUpdates={() => setAbout(true)}
+      availableUpdate={update.result?.type === "update" && update.dismissedVersion !== update.result.latestVersion
+        ? { version: update.result.latestVersion, onDismiss: update.dismiss } : undefined} />
     <button onClick={() => void update.check()}>Refresh version</button>
     {about && <AboutSettings settings={{ ...settingsPayload(), version: { current: "0.3.5" } }} />}
   </>;
@@ -63,15 +65,15 @@ function Surface() {
 
 const view = (token = "host-a") => <ClientProvider client={client} token={token}><Surface /></ClientProvider>;
 
-describe("Sidebar update entry", () => {
-  it("keeps About update actions available after dismissing the sidebar notice", async () => {
+describe("Workspace update entry", () => {
+  it("keeps About update actions available after dismissing the workspace notice", async () => {
     const fetcher = vi.fn(async () => jsonResponse(available()));
     vi.stubGlobal("fetch", fetcher);
-    const { rerender } = render(view("dismiss-sidebar"));
+    const { rerender } = render(view("dismiss-workspace"));
     fireEvent.click(screen.getByText("Refresh version"));
     fireEvent.click(await screen.findByRole("button", { name: "Update available v0.3.6" }));
     fireEvent.click(screen.getByRole("button", { name: "Dismiss update notice" }));
-    rerender(<ClientProvider client={client} token="dismiss-sidebar">
+    rerender(<ClientProvider client={client} token="dismiss-workspace">
       <Surface />
       <AboutSettings settings={settingsPayload()} onRequestUpdate={vi.fn()} />
     </ClientProvider>);
@@ -91,7 +93,7 @@ describe("Sidebar update entry", () => {
     const mounted = render(surface(false));
     expect(fetcher).not.toHaveBeenCalled();
     mounted.rerender(surface(true));
-    expect(screen.getByRole("status")).toHaveTextContent("Checking...");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking");
     expect(fetcher).toHaveBeenCalledOnce();
     mounted.rerender(surface(false));
     mounted.rerender(surface(true));
@@ -102,13 +104,13 @@ describe("Sidebar update entry", () => {
     mounted.rerender(surface(false));
     mounted.rerender(surface(true));
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("status")).toHaveTextContent("Checking...");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking");
     await act(async () => resolve(jsonResponse({ updateAvailable: null })));
     fetcher.mockRejectedValueOnce(new Error("Connection unavailable"));
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText("Connection unavailable")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Checking...");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking");
     expect(fetcher).toHaveBeenCalledTimes(4);
     await act(async () => resolve(jsonResponse(available())));
     expect(screen.getByRole("link", { name: "Installation guide" })).toBeVisible();
@@ -116,9 +118,12 @@ describe("Sidebar update entry", () => {
   it("opens the provided update confirmation directly without navigating through details", () => {
     const openDetails = vi.fn();
     const requestUpdate = vi.fn();
-    render(<UpdateNotice version="0.3.6" onOpen={openDetails} onDismiss={vi.fn()} onRequestUpdate={requestUpdate} />);
+    render(<ClientProvider client={client} token="test">
+      <WorkspaceTopBar {...topBar} onOpenUpdates={openDetails}
+        availableUpdate={{ version: "0.3.6", installationMethod: "uv", onDismiss: vi.fn(), onRequestUpdate: requestUpdate }} />
+    </ClientProvider>);
     expect(requestUpdate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6 · Update via uv" }));
     expect(requestUpdate).toHaveBeenCalledOnce();
     expect(openDetails).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "View details" })).toBeNull();
@@ -202,25 +207,5 @@ describe("Sidebar update entry", () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("button", { name: /Update available/ })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("renders the same entry in expanded and collapsed navigation", () => {
-    const noop = vi.fn();
-    const props = { sessions: [], activeKey: null, loading: false,
-      onNewChat: noop, onSelect: noop, onRequestDelete: noop, onTogglePin: noop, onRequestRename: noop,
-      onToggleArchive: noop, onToggleGroup: noop, onRequestRenameProject: noop, onNewChatInProject: noop,
-      onOpenSettings: noop, onOpenApps: noop, onOpenAutomations: noop,
-      onOpenSearch: noop, onToggleArchived: noop, onOpenUpdates: noop,
-      availableUpdate: { version: "0.3.6", onDismiss: noop } };
-    const { rerender } = render(<ClientProvider client={client} token="test"><Sidebar {...props} /></ClientProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6" }));
-    expect(noop).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "View details" }));
-    expect(noop).toHaveBeenCalledOnce();
-    rerender(<ClientProvider client={client} token="test"><Sidebar {...props} collapsed /></ClientProvider>);
-    expect(screen.getByRole("button", { name: "Update available v0.3.6" })).toBeVisible();
-    expect(screen.queryByText("Update available")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6" }));
-    expect(screen.getByRole("dialog", { name: "Update available v0.3.6" })).toBeVisible();
   });
 });

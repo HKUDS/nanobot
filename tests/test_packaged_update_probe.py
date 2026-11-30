@@ -368,13 +368,16 @@ def parallel_controller(tmp_path, monkeypatch, *, mode="success"):
         write(lane / "environment.json", {"env": {key: os.environ.get(key) for key in keys},
               "workers": args.workers, "baseline_wheel": args.baseline_wheel,
               "isolated": sys.flags.isolated, "no_bytecode": sys.flags.dont_write_bytecode, "pid": os.getpid()})
+        def wait_for_marker(path):
+            deadline = time.monotonic() + 8
+            while not path.exists():
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"Missing controller marker: {path}")
+                time.sleep(0.02)
+        peer = lane.parent / ("lane-2" if worker == 1 else "lane-1")
         (lane / "ready").touch()
         # A serial parent would time out here instead of ever starting lane 2.
-        deadline = time.monotonic() + 8
-        while not all((lane.parent / f"lane-{number}/ready").exists() for number in (1, 2)):
-            if time.monotonic() > deadline:
-                raise RuntimeError("Controllers did not overlap")
-            time.sleep(0.02)
+        wait_for_marker(peer / "ready")
         secret = "temporary-api-token-must-stay-in-private-logs"
         print(secret, flush=True)
         print(secret, file=sys.stderr, flush=True)
@@ -400,8 +403,6 @@ def parallel_controller(tmp_path, monkeypatch, *, mode="success"):
             time.sleep(60)
         if MODE == "exit" and worker == 1:
             raise SystemExit(91)
-        if worker == 1:
-            time.sleep(0.2)
         results = []
         for scenario in args.scenario:
             result = {"scenario": scenario, "phase": "succeeded"}
@@ -416,7 +417,9 @@ def parallel_controller(tmp_path, monkeypatch, *, mode="success"):
         write(output / "packaged-update-report.json", {
             "target_sha256": "0" * 64 if MODE == "wrong-hash" else hashlib.sha256(args.wheel.read_bytes()).hexdigest(),
             "candidate_commit": args.commit, "version": "0.3.6", "scenarios": results})
-        (lane / "finished").write_text(str(time.monotonic()))
+        if MODE == "success" and worker == 1:
+            wait_for_marker(peer / "finished")
+        write(lane / "finished", {"peer_finished": (peer / "finished").exists()})
         '''), encoding="utf-8")
     monkeypatch.setattr(probe, "__file__", str(script))
     target = wheel(tmp_path, "0.3.6")
@@ -436,7 +439,8 @@ def test_parallel_controllers_isolate_accounts_and_merge_in_scenario_order(tmp_p
     assert [result["scenario"] for result in results] == list(probe.SCENARIOS)
     assert sum(1 + ("subsequent_update" in result) for result in results) == 15
     assert digest(args.wheel) == original_hash
-    assert float((root / "lane-2/finished").read_text()) < float((root / "lane-1/finished").read_text())
+    assert not json.loads((root / "lane-2/finished").read_text())["peer_finished"]
+    assert json.loads((root / "lane-1/finished").read_text())["peer_finished"]
     controllers = [json.loads((root / f"lane-{number}/environment.json").read_text()) for number in (1, 2)]
     assert controllers[0]["pid"] != controllers[1]["pid"]
     for number, controller in enumerate(controllers, 1):

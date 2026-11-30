@@ -77,6 +77,8 @@ interface SettingsPageProps {
   onLogout?: () => void;
   isRestarting: boolean;
   hostChromeInset: boolean;
+  hideHostSwitcher?: boolean;
+  hideBackButton?: boolean;
 }
 
 export function SettingsPage({
@@ -97,6 +99,8 @@ export function SettingsPage({
   onLogout,
   isRestarting,
   hostChromeInset,
+  hideHostSwitcher = false,
+  hideBackButton = false,
 }: SettingsPageProps) {
   const { client, webuiCapabilities } = useClient();
   const [dialogLayoutAnchor, setDialogLayoutAnchor] = useState<HTMLDivElement | null>(null);
@@ -643,10 +647,29 @@ export function SettingsPage({
   const localSection = activeSection === "appearance";
   const sectionReady = localSection || settings !== null || activeSection === "skills" || activeSection === "apps"
     || activeSection === "channels" || activeSection === "automations";
+  const sectionKey = appsSection ? "apps" : activeSection;
+  const initialSectionKeyRef = useRef(sectionKey);
+  const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
+
+  const sidebarNode = showSidebar ? (
+    <SettingsSidebar
+      activeSection={activeSection}
+      onSelectSection={selectSection}
+      onBackToChat={backToChat}
+      onLogout={onLogout ? () => requestExit(onLogout) : undefined}
+      hostChromeInset={hostChromeInset}
+      onRestart={settings ? restartViaSettingsSurface : undefined}
+      isRestarting={restartInProgress}
+      restartPending={settings?.requires_restart}
+      isNativeHost={(settings?.surface ?? settings?.runtime_surface) === "native"}
+      hideHostSwitcher={hideHostSwitcher}
+      hideBackButton={hideBackButton}
+    />
+  ) : null;
 
   return (
     <DialogLayoutContext.Provider value={dialogLayoutAnchor}>
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas lg:flex-row">
+    <div className="zen-surface-enter flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas">
       <Dialog open={pendingExit !== null} onOpenChange={(open) => { if (!open) setPendingExit(null); }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
@@ -659,19 +682,6 @@ export function SettingsPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {showSidebar ? (
-        <SettingsSidebar
-          activeSection={activeSection}
-          onSelectSection={selectSection}
-          onBackToChat={backToChat}
-          onLogout={onLogout ? () => requestExit(onLogout) : undefined}
-          hostChromeInset={hostChromeInset}
-          onRestart={settings ? restartViaSettingsSurface : undefined}
-          isRestarting={restartInProgress}
-          restartPending={settings?.requires_restart}
-          isNativeHost={(settings?.surface ?? settings?.runtime_surface) === "native"}
-        />
-      ) : null}
 
       <ModelPresetDeleteDialog
         preset={modelState.modelPresetPendingDelete}
@@ -761,16 +771,24 @@ export function SettingsPage({
         )}
       >
         <div
-          key={appsSection ? "apps" : activeSection}
+          className={cn(
+            showSidebar
+              ? "mx-auto flex w-full max-w-[960px] flex-col lg:flex-row lg:items-start lg:gap-8 lg:px-6"
+              : "w-full",
+          )}
+        >
+        {sidebarNode}
+        <div
+          key={sectionKey}
           data-testid="settings-section-transition"
+          data-animate-section={animateSectionSwitch ? "true" : undefined}
           ref={setDialogLayoutAnchor}
           data-settings-section={activeSection}
           data-main-navigation-expanded={mainNavigationExpanded}
           className={cn(
-            "mx-auto w-full animate-in fade-in-0 slide-in-from-bottom-1 py-6 duration-200 ease-out",
-            "motion-reduce:animate-none sm:py-8 lg:py-12",
+            "zen-settings-section-enter w-full min-w-0 py-6",
+            showSidebar ? "flex-1 sm:py-8 lg:py-10" : "mx-auto sm:py-8 lg:py-12",
             "settings-grid",
-            activeSection === "about" && "flex min-h-full flex-col",
             !showSidebar && "settings-feature-page",
             hostChromeInset && "pt-[4.25rem] sm:pt-[4.25rem] lg:pt-[4.75rem]",
           )}
@@ -833,6 +851,7 @@ export function SettingsPage({
               {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
             </div>
           ) : null}
+        </div>
         </div>
       </div>
     </div>

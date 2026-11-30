@@ -52,6 +52,13 @@ async function renderLoadedSidebarState() {
 }
 
 describe("useSidebarState", () => {
+  it("preserves a saved Windows project name across drive-letter normalization", async () => {
+    const { result, receive, unmount } = await renderLoadedSidebarState();
+    act(() => receive({ ...result.current.state, project_name_overrides: { "c:/work": "My project" } }));
+    expect(result.current.state.project_name_overrides["C:/work"]).toBe("My project");
+    unmount();
+  });
+
   it("blocks writes after a failed read and retries before allowing edits", async () => {
     const setSidebarState = vi.fn(async (state: SidebarStatePayload) => state);
     const client = {

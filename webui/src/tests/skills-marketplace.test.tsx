@@ -69,7 +69,7 @@ describe("useSkills", () => {
     }
     render(<ClientProvider client={client} token="tok"><Catalog /></ClientProvider>);
 
-    expect(screen.getByRole("status", { name: "Loading skills…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading skills" })).toHaveAttribute("aria-busy", "true");
     fireEvent.change(screen.getByRole("textbox", { name: "Search installed skills" }), {
       target: { value: "cron" },
     });
@@ -78,7 +78,7 @@ describe("useSkills", () => {
     expect(screen.queryByText("No skills are available.")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(screen.getByRole("status", { name: "Loading skills…" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading skills" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(async () => { resolveRetry({ skills: [] }); });
     expect(screen.getByText("No skills are available.")).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe("useSkills", () => {
 
     act(() => { requestSkillsRefresh(); });
     expect(screen.getByText("No skills are available.")).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading skills…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading skills" })).not.toBeInTheDocument();
     await act(async () => {
       resolveRefresh({ skills: [{
         name: "weather", description: "Get the weather.", source: "builtin", available: true,
@@ -372,7 +372,7 @@ describe("SkillsMarketplace", () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveNextSearch = resolve; }));
     render(marketplace("tok"));
 
-    expect(screen.getByRole("status", { name: "Loading skills…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading skills" })).toHaveAttribute("aria-busy", "true");
     await act(async () => {
       resolveTrending({ period: "mixed", provider: "all", install_supported: true, skills: [skill] });
     });
@@ -381,11 +381,11 @@ describe("SkillsMarketplace", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search skills" }), {
       target: { value: "React" },
     });
-    expect(screen.getByRole("status", { name: "Loading skills…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading skills" })).toHaveAttribute("aria-busy", "true");
     expect(searchMarketplaceSkills).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(searchMarketplaceSkills).toHaveBeenCalledWith("tok", "React");
-    expect(screen.getByRole("status", { name: "Loading skills…" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading skills" })).toBeInTheDocument();
     await act(async () => {
       resolveSearch({ query: "React", provider: "all", install_supported: true, skills: [skill] });
     });
@@ -395,7 +395,7 @@ describe("SkillsMarketplace", () => {
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(screen.getByRole("button", { name: "Install React Testing" })).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading skills…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading skills" })).not.toBeInTheDocument();
     await act(async () => {
       resolveNextSearch({ query: "Vue", provider: "all", install_supported: true, skills: [] });
     });

@@ -109,6 +109,7 @@ export function SessionTransitionFixture() {
         />}
       /> : <ThreadShell session={{ key: `websocket:${topic}`, channel: "websocket", chatId: topic, createdAt: null, updatedAt: null, preview: "" }}
         title={topic} hideHeaderTitle onToggleSidebar={() => {}} theme={dark ? "dark" : "light"}
+        workspaceScope={{ project_path: "/workspace", project_name: "Workspace", access_mode: "restricted" }}
         settingsSnapshot={settings} messageCache={cache} draftStore={drafts} emptyComposerVariant="thread" />}
     </main>
   </ClientProvider>;

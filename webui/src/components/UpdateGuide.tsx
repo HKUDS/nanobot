@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
-import { Check, Copy, ExternalLink, Loader2 } from "lucide-react";
+import { Check, Copy, ExternalLink } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { fetchSettings, type UpdateGuide as Guide } from "@/lib/api";
@@ -74,7 +75,7 @@ export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose }: 
       </a>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="secondary" aria-disabled={checking} aria-busy={checking} className={`h-9 rounded-full px-4 text-[13px] ${checking ? "opacity-60" : ""}`} onClick={() => void check()}>
-          {checking && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />}
+          {checking && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}
           {t(checking ? "settings.about.checking" : "updates.guide.check")}
         </Button>
         <Button size="sm" variant="default" className="h-9 rounded-full px-4 text-[13px]" onClick={onClose}>{t("updates.close")}</Button>

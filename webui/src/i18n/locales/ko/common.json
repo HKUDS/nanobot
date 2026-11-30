@@ -43,7 +43,7 @@
       "previewWarning": "미리 보기 버전이며 오류가 있을 수 있습니다.",
       "preview": "미리 보기",
       "hint": "새 기능을 미리 사용해 보세요.",
-      "saving": "저장 중…",
+      "saving": "저장 중",
       "saved": "업데이트 설정 저장됨",
       "ahead": "현재 버전이 선택한 채널보다 최신입니다. 이전 버전을 설치하지 않습니다.",
       "waiting_stable": "미리 보기 업데이트를 중단했습니다. 더 새로운 안정판이 나올 때까지 현재 버전을 사용하세요.",
@@ -60,15 +60,15 @@
     "recoveryTitle": "게이트웨이 컴퓨터에서 복구",
     "recoveryDescription": "nanobot이 실행 중인 컴퓨터의 터미널에서 실행하세요. 저장된 업데이트를 표시한 후 복구 여부를 확인합니다. 원본 백업을 보관하세요.",
     "confirm": "nanobot을 업데이트할까요?",
-    "reviewingTitle": "업데이트 확인 중…",
-    "preparing": "업데이트 다운로드 중…",
-    "installing": "업데이트 설치 중…",
-    "working": "nanobot 업데이트 중…",
-    "reconnecting": "다시 연결 중…",
+    "reviewingTitle": "업데이트 확인 중",
+    "preparing": "업데이트 다운로드 중",
+    "installing": "업데이트 설치 중",
+    "working": "nanobot 업데이트 중",
+    "reconnecting": "다시 연결 중",
     "done": "업데이트 완료",
     "failed": "업데이트를 완료하지 못했습니다",
     "confirmDescription": "v{{version}} 업데이트 후 {{host}}의 nanobot이 다시 시작됩니다. 진행 중인 작업을 먼저 끝내세요.",
-    "reviewing": "설치 환경과 대상 버전을 확인하는 중…",
+    "reviewing": "설치 환경과 대상 버전을 확인하는 중",
     "workingDescription": "파일을 준비하고 검증한 뒤 백업하고 선택한 게이트웨이를 다시 시작합니다.",
     "reconnectingDescription": "업데이트된 게이트웨이에 다시 연결하고 있습니다. 업데이트를 중복 실행하지 마세요.",
     "delayed": "다시 연결하는 데 시간이 걸립니다. 진행 상황은 저장되어 있으니 닫고 나중에 확인할 수 있습니다.",
@@ -138,7 +138,7 @@
     "activeForgetWarning": "이 연결을 사용하는 모든 탭의 연결이 끊어집니다. 저장하지 않은 내용이 손실될 수 있습니다.",
     "saved": "저장됨",
     "pair": {
-      "waitingForLocal": "이 컴퓨터의 nanobot에 연결 중…",
+      "waitingForLocal": "이 컴퓨터의 nanobot에 연결 중",
       "expiringDevice": "인증이 {{date}}에 만료됩니다.",
       "expiredDevice": "인증이 만료되었습니다. 다시 연결하기 전에 서버를 다시 페어링하세요.",
       "introHint": "서버에서 명령어 하나를 실행하면 이 컴퓨터에서 nanobot에 접속할 수 있습니다.",
@@ -149,10 +149,10 @@
       "helpTitle": "사용 조건 및 도움말",
       "validityHint": "명령어는 10분 동안 유효합니다. 승인 전에 접근 권한을 확인하세요.",
       "linkDescription": "서버에서 명령을 실행한 뒤 돌아오는 링크를 여세요.",
-      "preparing": "연결 준비 중…",
+      "preparing": "연결 준비 중",
       "linkRunHint": "클라우드 터미널에 명령을 붙여넣고 이 컴퓨터를 승인하세요. 명령은 10분간 유효합니다.",
       "showCommand": "명령 보기",
-      "checkingLink": "연결 링크 확인 중…",
+      "checkingLink": "연결 링크 확인 중",
       "returnTitle": "2. nanobot으로 돌아가기",
       "returnHint": "승인 후 이 컴퓨터에서 터미널의 링크를 열면 연결 정보가 자동으로 입력됩니다.",
       "pasteInstead": "연결 코드",
@@ -209,13 +209,13 @@
       "keyHint": "이 컴퓨터에 있는 SSH 개인 키 파일의 경로입니다. 키 내용이나 API 키가 아닙니다. 비밀번호만 사용하는 SSH 로그인은 아직 지원하지 않습니다.",
       "locationHint": "서버의 경로와 계정입니다. 설치하거나 권한을 변경하지 않습니다.",
       "sshSettings": "SSH 로그인 설정",
-      "checking": "로그인하고 nanobot을 찾는 중…",
-      "opening": "기존 nanobot을 여는 중…",
+      "checking": "로그인하고 nanobot을 찾는 중",
+      "opening": "기존 nanobot을 여는 중",
       "openNanobot": "nanobot 열기",
       "chooseFile": "파일 선택: {{field}}",
-      "pickingFile": "시스템 창에서 파일을 선택하세요…"
+      "pickingFile": "시스템 창에서 파일을 선택하세요"
     },
-    "searchHosts": "호스트 검색…",
+    "searchHosts": "호스트 검색",
     "noMatchingHosts": "일치하는 호스트가 없습니다",
     "commandHint": "사용자@서버를 입력하거나 SSH 호스트를 선택하세요. 기존 설정으로 로그인한 뒤 nanobot을 찾습니다.",
     "commandImported": "SSH 설정을 입력했습니다. 연결 옵션에서 확인할 수 있습니다.",
@@ -225,7 +225,7 @@
     "connectionOptions": "Connection options",
     "editDescription": "연결 설정을 저장하고 준비되면 연결하세요.",
     "save": "Save changes",
-    "saving": "Saving…",
+    "saving": "Saving",
     "connect": "Connect",
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
@@ -234,7 +234,7 @@
     "switchHost": "Switch host",
     "manageConnections": "연결 관리",
     "ready": "Ready",
-    "preparing": "Connecting to {{name}}…",
+    "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
     "refreshHosts": "Refresh SSH hosts",
@@ -242,7 +242,7 @@
     "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
     "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
     "portPlaceholder": "From SSH config",
-    "loading": "Loading connections…",
+    "loading": "Loading connections",
     "retry": "Retry",
     "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
     "back": "Back",
@@ -268,8 +268,8 @@
     "identity_file": "개인 키 경로",
     "config_path": "설정 경로",
     "runtime_user": "실행 계정",
-    "connecting": "Connecting…",
-    "opening": "Opening your server…",
+    "connecting": "Connecting",
+    "opening": "Opening your server",
     "frameTitle": "nanobot on {{name}}",
     "offline": "Server connection lost",
     "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
@@ -363,8 +363,8 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "nanobot에 연결 중…",
-      "boot": "nanobot 불러오는 중…",
+      "connecting": "nanobot에 연결 중",
+      "boot": "nanobot 불러오는 중",
       "failed": "이 화면을 불러오지 못했습니다. 뒤로 가거나 페이지를 새로고침하여 다시 시도하세요."
     },
     "error": {
@@ -394,9 +394,9 @@
       "restartHint": "런타임 변경 사항을 적용하려면 nanobot을 다시 시작하세요.",
       "restartAction": "다시 시작",
       "restart": "nanobot 다시 시작",
-      "restarting": "다시 시작 중...",
+      "restarting": "다시 시작 중",
       "restartEngine": "엔진 다시 시작",
-      "restartingEngine": "엔진 다시 시작 중..."
+      "restartingEngine": "엔진 다시 시작 중"
     },
     "restart": {
       "completed": "{{seconds}}초 만에 다시 시작되었습니다."
@@ -415,7 +415,7 @@
       "title": "계정 연결",
       "description": "채팅에서 받은 연결 코드를 입력하세요.",
       "code": "연결 코드",
-      "matched": "{{channel}} 일치. 연결 중...",
+      "matched": "{{channel}} 일치. 연결 중",
       "expiresInline": "코드 만료: {{expires}}.",
       "queueCount": "{{count}}개 대기 중",
       "noMatch": "이 코드와 일치하는 대기 중인 요청이 없습니다."
@@ -472,7 +472,7 @@
       "off": "격리 안 함",
       "status": "저장된 설정",
       "check": "샌드박스 확인",
-      "checking": "확인 중…",
+      "checking": "확인 중",
       "scope": "임시 파일만 사용해 저장된 실행기를 확인합니다. 전체 보안 감사가 아닙니다. 명령 실행에 저장된 설정을 적용하려면 게이트웨이를 다시 시작하세요.",
       "path": "신뢰할 실행기 경로",
       "launcher": "샌드박스 실행기",
@@ -500,7 +500,7 @@
         "unchecked": "확인 전",
         "unavailable": "사용 불가",
         "passed": "기본 확인 통과",
-        "checking": "확인 중…"
+        "checking": "확인 중"
       },
       "help": {
         "disabled": "명령을 활성화하면 샌드박스를 사용할 수 있습니다.",
@@ -510,7 +510,7 @@
         "unsaved": "설정을 저장한 뒤 확인하세요.",
         "unavailable": "샌드박스를 시작할 수 없습니다. 이 샌드박스에서는 명령을 실행하지 않습니다.",
         "passed": "실행기 시작, 임시 작업 영역 쓰기 및 외부 테스트 파일 차단을 확인했습니다.",
-        "checking": "시간 제한이 있는 샌드박스 테스트 중…"
+        "checking": "시간 제한이 있는 샌드박스 테스트 중"
       },
       "reasons": {
         "launcher_missing": "게이트웨이에서 {{launcher}}을(를) 찾지 못했습니다. 설치되어 있다면 아래에 전체 경로를 입력하세요. 없다면 패키지 관리자에게 문의하세요.",
@@ -534,68 +534,242 @@
         "rangeError": "1~{{max}} 사이의 정수(초)를 입력하거나 ‘시간 제한 없음’을 선택하세요."
       },
       "fields": {
-        "agents_defaults_timezone_mode": {"label": "시스템 시간대", "help": "끄면 시간대를 직접 선택할 수 있습니다."},
-        "agents_defaults_timezone": {"label": "시간대", "help": "UTC 오프셋은 오늘 날짜를 기준으로 합니다.\n\n시간대를 선택하세요. UTC 시차는 현재 날짜를 기준으로 표시됩니다."},
-        "agents_defaults_dream_enabled": {"label": "기억 정리", "help": "메모리를 자동 정리합니다. 꺼도 기존 메모리는 유지됩니다.\n\n대화의 유용한 정보를 자동으로 정리합니다. 꺼도 기존 기억은 계속 사용합니다."},
-        "gateway_heartbeat_enabled": {"label": "주기적 확인", "help": "HEARTBEAT.md의 작업을 정기적으로 확인합니다.\n\nHEARTBEAT.md의 작업을 주기적으로 확인합니다."},
-        "gateway_heartbeat_interval_s": {"label": "확인 간격", "help": "하트비트 확인 간격입니다. 단위는 초입니다.\n\n게이트웨이가 시작될 때 기본 주기적 확인을 예약합니다."},
-        "agents_defaults_max_tool_iterations": {"label": "도구 실행 횟수", "help": "답변당 도구 실행 횟수의 상한입니다.\n\n한 턴에서 모델과 도구가 상호작용하는 최대 횟수입니다."},
-        "agents_defaults_max_concurrent_subagents": {"label": "동시 하위 에이전트", "help": "동시에 실행하는 하위 에이전트의 상한입니다.\n\n동시에 실행할 수 있는 하위 에이전트 수입니다."},
-        "agents_defaults_max_tool_result_chars": {"label": "결과 길이", "help": "모델에 전달하는 도구 결과당 글자 수 상한입니다.\n\n모델 컨텍스트에 포함되는 도구 출력의 길이를 제한합니다."},
-        "agents_defaults_provider_retry_mode": {"label": "계속 재시도", "help": "복구 가능한 오류는 계속 재시도합니다. 끄면 기본 재시도를 사용합니다.\n\n일시적인 오류로 모델 요청이 실패하면 계속 재시도합니다. 끄면 재시도 횟수를 제한합니다."},
-        "agents_defaults_tool_hint_max_length": {"label": "요약 길이", "help": "도구 실행 요약의 글자 수 상한입니다.\n\n도구 활동을 나타내는 짧은 안내의 최대 길이입니다."},
-        "tools_max_session_messages_per_minute": {"label": "메시지 빈도", "help": "도구가 한 세션에 보내는 분당 메시지 수 상한입니다.\n\n도구가 대화에 메시지를 보내는 빈도를 제한합니다."},
-        "tools_exec_enable": {"label": "셸 도구", "help": "에이전트의 Shell 명령 실행을 허용합니다.\n\n에이전트의 셸 명령 실행을 허용합니다."},
-        "tools_file_enable": {"label": "파일 도구", "help": "내장 파일 읽기와 편집 도구를 허용합니다.\n\n기본 파일 읽기 및 편집 도구를 허용합니다."},
-        "tools_web_enable": {"label": "웹 접근", "help": "웹 검색과 페이지 읽기를 허용합니다.\n\n웹 검색과 페이지 가져오기를 허용합니다."},
-        "tools_cli_apps_enable": {"label": "CLI 앱", "help": "CLI 앱 설치, 관리 및 실행을 허용합니다.\n\n에이전트의 CLI 앱 관리와 실행을 허용합니다."},
-        "tools_my_enable": {"label": "설정 확인", "help": "에이전트가 자신의 설정을 확인하도록 허용합니다."},
-        "tools_my_allow_set": {"label": "설정 변경", "help": "에이전트가 자신의 설정을 변경하도록 허용합니다.\n\n자체 관리 도구의 설정 수정을 허용합니다."},
-        "tools_exec_timeout": {"label": "명령 실행 시간", "help": "셸 명령에 기본으로 적용되는 최대 실행 시간입니다.\n\n출력이나 대기로 이 제한이 늘어나지 않습니다. ‘시간 제한 없음’을 선택하면 실행 시간 제한이 해제됩니다."},
-        "tools_exec_path_prepend": {"label": "PATH 우선 검색", "help": "이 디렉터리부터 검색합니다.\n\nPATH 앞에 추가할 디렉터리입니다. Windows에서는 세미콜론, macOS와 Linux에서는 콜론으로 구분하세요."},
-        "tools_exec_path_append": {"label": "PATH 추가 검색", "help": "이 디렉터리를 마지막에 검색합니다.\n\nPATH 뒤에 추가할 디렉터리입니다. Windows에서는 세미콜론, macOS와 Linux에서는 콜론으로 구분하세요."},
-        "tools_exec_sandbox": {"label": "명령 샌드박스", "help": "명령 프로세스를 격리합니다. 시스템 지원이 필요합니다.\n\nLinux에서는 bwrap, macOS에서는 Seatbelt를 사용합니다. 작업 공간 검사만으로는 프로세스가 격리되지 않습니다."},
-        "tools_exec_sandbox_ro_binds": {"label": "읽기 전용 경로", "help": "추가 읽기 전용 경로를 한 줄에 하나씩 입력하세요.\n\n읽기 전용으로 추가 마운트할 경로를 한 줄에 하나씩 입력하세요."},
-        "tools_exec_sandbox_rw_binds": {"label": "쓰기 가능 경로", "help": "추가 쓰기 가능 경로를 한 줄에 하나씩 입력하세요.\n\n쓰기를 허용하여 추가 마운트할 경로를 한 줄에 하나씩 입력하세요."},
-        "tools_exec_allowed_env_keys": {"label": "환경 변수", "help": "명령에 추가로 전달할 변수 이름을 한 줄에 하나씩 입력하세요.\n\n명령에 전달할 환경 변수를 추가합니다. 한 줄에 하나씩 입력하세요. 실행에 필요한 기본 환경 변수는 계속 전달됩니다."},
-        "tools_exec_allow_patterns": {"label": "허용 명령", "help": "허용 규칙과 완전히 일치하는 명령만 실행합니다.\n\n정규식을 한 줄에 하나씩 입력하세요. 규칙을 추가하면 명령의 각 부분이 규칙 중 하나와 완전히 일치해야 실행됩니다. 허용된 명령에는 기본 및 추가 차단 규칙이 적용되지 않지만, 네트워크와 작업 공간 제한은 유지됩니다."},
-        "tools_exec_deny_patterns": {"label": "차단 명령", "help": "이 규칙과 일치하는 명령을 차단합니다.\n\n추가 차단 정규식을 한 줄에 하나씩 입력하세요. 명시적 허용 규칙이 기본 및 추가 차단 규칙보다 우선합니다."},
-        "network_proxy": {"label": "공유 프록시", "help": "프록시 사용이 켜진 기능에서 공유하는 주소입니다. 127.0.0.1은 nanobot을 실행하는 기기를 뜻합니다."},
-        "tools_web_use_proxy": {"label": "프록시 사용", "help": "웹 검색과 페이지 읽기에 공유 프록시를 사용합니다."},
-        "tools_web_user_agent": {"label": "User-Agent 헤더", "help": "웹 요청의 User-Agent입니다. 비워 두면 기본값을 사용합니다.\n\n사용자 지정 User-Agent 헤더입니다. 비워 두면 기본값을 사용합니다."},
-        "tools_restrict_to_workspace": {"label": "작업 공간 제한", "help": "전체 작업 공간 제한입니다. WebUI 채팅 권한은 별도로 설정합니다.\n\n전체 도구 접근 정책입니다. WebUI의 대화별 권한은 별도로 설정합니다."},
-        "tools_ssrf_whitelist": {"label": "허용 IP", "help": "허용할 IP 또는 CIDR 범위를 한 줄에 하나씩 입력하세요.\n\n외부 요청 보호에서 제외할 IP/CIDR 범위를 한 줄에 하나씩 입력하세요."},
-        "tools_webui_allow_remote_package_install": {"label": "원격 설치", "help": "패키지와 스킬의 원격 설치를 허용합니다. 게이트웨이 호스트에서 설정하세요.\n\n원격 WebUI에서 추가 패키지와 스킬을 설치하도록 허용합니다. 이 설정은 게이트웨이를 실행하는 컴퓨터에서 변경해야 합니다."},
-        "tools_cli_apps_install_timeout": {"label": "설치 제한 시간", "help": "CLI 앱 설치에 허용되는 최대 초입니다.\n\nCLI 앱 설치에 허용되는 최대 시간입니다."},
-        "tools_cli_apps_run_timeout": {"label": "실행 제한 시간", "help": "CLI 명령 실행에 허용되는 최대 초입니다.\n\nCLI 앱 명령의 최대 실행 시간입니다."},
-        "tools_cli_apps_catalog_ttl_seconds": {"label": "캐시 유지 시간", "help": "CLI 앱 목록을 캐시하는 초입니다.\n\nCLI 앱 카탈로그를 캐시에 보관하는 시간입니다."},
-        "gateway_host": {"label": "게이트웨이 주소", "help": "게이트웨이 주소입니다. WebUI 수신 주소는 별도로 설정합니다.\n\n게이트웨이가 연결을 수신하는 주소입니다. WebSocket과 WebUI 주소는 채널 → WebSocket에서 설정합니다."},
-        "gateway_port": {"label": "게이트웨이 포트", "help": "게이트웨이 포트입니다. 시작 인수가 우선합니다.\n\n저장할 포트입니다. 명령줄 인수가 우선 적용됩니다."},
-        "gateway_restart_mode": {"label": "다시 시작 방식", "help": "재시작 방법을 선택하세요. 자동은 실행 환경에 맞춥니다.\n\n프로세스를 다시 시작하는 방식입니다. 자동 모드는 호스트 환경에 따라 선택합니다."},
-        "tools_image_generation_save_dir": {"label": "저장 디렉터리", "help": "미디어 디렉터리 내부의 상대 경로입니다. 기존 이미지는 이동하지 않습니다.\n\nnanobot 미디어 폴더 아래의 상대 경로입니다. 기존 이미지는 이동하지 않습니다."}
+        "agents_defaults_timezone_mode": {
+          "label": "시스템 시간대",
+          "help": "끄면 시간대를 직접 선택할 수 있습니다."
+        },
+        "agents_defaults_timezone": {
+          "label": "시간대",
+          "help": "UTC 오프셋은 오늘 날짜를 기준으로 합니다.\n\n시간대를 선택하세요. UTC 시차는 현재 날짜를 기준으로 표시됩니다."
+        },
+        "agents_defaults_dream_enabled": {
+          "label": "기억 정리",
+          "help": "메모리를 자동 정리합니다. 꺼도 기존 메모리는 유지됩니다.\n\n대화의 유용한 정보를 자동으로 정리합니다. 꺼도 기존 기억은 계속 사용합니다."
+        },
+        "gateway_heartbeat_enabled": {
+          "label": "주기적 확인",
+          "help": "HEARTBEAT.md의 작업을 정기적으로 확인합니다.\n\nHEARTBEAT.md의 작업을 주기적으로 확인합니다."
+        },
+        "gateway_heartbeat_interval_s": {
+          "label": "확인 간격",
+          "help": "하트비트 확인 간격입니다. 단위는 초입니다.\n\n게이트웨이가 시작될 때 기본 주기적 확인을 예약합니다."
+        },
+        "agents_defaults_max_tool_iterations": {
+          "label": "도구 실행 횟수",
+          "help": "답변당 도구 실행 횟수의 상한입니다.\n\n한 턴에서 모델과 도구가 상호작용하는 최대 횟수입니다."
+        },
+        "agents_defaults_max_concurrent_subagents": {
+          "label": "동시 하위 에이전트",
+          "help": "동시에 실행하는 하위 에이전트의 상한입니다.\n\n동시에 실행할 수 있는 하위 에이전트 수입니다."
+        },
+        "agents_defaults_max_tool_result_chars": {
+          "label": "결과 길이",
+          "help": "모델에 전달하는 도구 결과당 글자 수 상한입니다.\n\n모델 컨텍스트에 포함되는 도구 출력의 길이를 제한합니다."
+        },
+        "agents_defaults_provider_retry_mode": {
+          "label": "계속 재시도",
+          "help": "복구 가능한 오류는 계속 재시도합니다. 끄면 기본 재시도를 사용합니다.\n\n일시적인 오류로 모델 요청이 실패하면 계속 재시도합니다. 끄면 재시도 횟수를 제한합니다."
+        },
+        "agents_defaults_tool_hint_max_length": {
+          "label": "요약 길이",
+          "help": "도구 실행 요약의 글자 수 상한입니다.\n\n도구 활동을 나타내는 짧은 안내의 최대 길이입니다."
+        },
+        "tools_max_session_messages_per_minute": {
+          "label": "메시지 빈도",
+          "help": "도구가 한 세션에 보내는 분당 메시지 수 상한입니다.\n\n도구가 대화에 메시지를 보내는 빈도를 제한합니다."
+        },
+        "tools_exec_enable": {
+          "label": "셸 도구",
+          "help": "에이전트의 Shell 명령 실행을 허용합니다.\n\n에이전트의 셸 명령 실행을 허용합니다."
+        },
+        "tools_file_enable": {
+          "label": "파일 도구",
+          "help": "내장 파일 읽기와 편집 도구를 허용합니다.\n\n기본 파일 읽기 및 편집 도구를 허용합니다."
+        },
+        "tools_web_enable": {
+          "label": "웹 접근",
+          "help": "웹 검색과 페이지 읽기를 허용합니다.\n\n웹 검색과 페이지 가져오기를 허용합니다."
+        },
+        "tools_cli_apps_enable": {
+          "label": "CLI 앱",
+          "help": "CLI 앱 설치, 관리 및 실행을 허용합니다.\n\n에이전트의 CLI 앱 관리와 실행을 허용합니다."
+        },
+        "tools_my_enable": {
+          "label": "설정 확인",
+          "help": "에이전트가 자신의 설정을 확인하도록 허용합니다."
+        },
+        "tools_my_allow_set": {
+          "label": "설정 변경",
+          "help": "에이전트가 자신의 설정을 변경하도록 허용합니다.\n\n자체 관리 도구의 설정 수정을 허용합니다."
+        },
+        "tools_exec_timeout": {
+          "label": "명령 실행 시간",
+          "help": "셸 명령에 기본으로 적용되는 최대 실행 시간입니다.\n\n출력이나 대기로 이 제한이 늘어나지 않습니다. ‘시간 제한 없음’을 선택하면 실행 시간 제한이 해제됩니다."
+        },
+        "tools_exec_path_prepend": {
+          "label": "PATH 우선 검색",
+          "help": "이 디렉터리부터 검색합니다.\n\nPATH 앞에 추가할 디렉터리입니다. Windows에서는 세미콜론, macOS와 Linux에서는 콜론으로 구분하세요."
+        },
+        "tools_exec_path_append": {
+          "label": "PATH 추가 검색",
+          "help": "이 디렉터리를 마지막에 검색합니다.\n\nPATH 뒤에 추가할 디렉터리입니다. Windows에서는 세미콜론, macOS와 Linux에서는 콜론으로 구분하세요."
+        },
+        "tools_exec_sandbox": {
+          "label": "명령 샌드박스",
+          "help": "명령 프로세스를 격리합니다. 시스템 지원이 필요합니다.\n\nLinux에서는 bwrap, macOS에서는 Seatbelt를 사용합니다. 작업 공간 검사만으로는 프로세스가 격리되지 않습니다."
+        },
+        "tools_exec_sandbox_ro_binds": {
+          "label": "읽기 전용 경로",
+          "help": "추가 읽기 전용 경로를 한 줄에 하나씩 입력하세요.\n\n읽기 전용으로 추가 마운트할 경로를 한 줄에 하나씩 입력하세요."
+        },
+        "tools_exec_sandbox_rw_binds": {
+          "label": "쓰기 가능 경로",
+          "help": "추가 쓰기 가능 경로를 한 줄에 하나씩 입력하세요.\n\n쓰기를 허용하여 추가 마운트할 경로를 한 줄에 하나씩 입력하세요."
+        },
+        "tools_exec_allowed_env_keys": {
+          "label": "환경 변수",
+          "help": "명령에 추가로 전달할 변수 이름을 한 줄에 하나씩 입력하세요.\n\n명령에 전달할 환경 변수를 추가합니다. 한 줄에 하나씩 입력하세요. 실행에 필요한 기본 환경 변수는 계속 전달됩니다."
+        },
+        "tools_exec_allow_patterns": {
+          "label": "허용 명령",
+          "help": "허용 규칙과 완전히 일치하는 명령만 실행합니다.\n\n정규식을 한 줄에 하나씩 입력하세요. 규칙을 추가하면 명령의 각 부분이 규칙 중 하나와 완전히 일치해야 실행됩니다. 허용된 명령에는 기본 및 추가 차단 규칙이 적용되지 않지만, 네트워크와 작업 공간 제한은 유지됩니다."
+        },
+        "tools_exec_deny_patterns": {
+          "label": "차단 명령",
+          "help": "이 규칙과 일치하는 명령을 차단합니다.\n\n추가 차단 정규식을 한 줄에 하나씩 입력하세요. 명시적 허용 규칙이 기본 및 추가 차단 규칙보다 우선합니다."
+        },
+        "network_proxy": {
+          "label": "공유 프록시",
+          "help": "프록시 사용이 켜진 기능에서 공유하는 주소입니다. 127.0.0.1은 nanobot을 실행하는 기기를 뜻합니다."
+        },
+        "tools_web_use_proxy": {
+          "label": "프록시 사용",
+          "help": "웹 검색과 페이지 읽기에 공유 프록시를 사용합니다."
+        },
+        "tools_web_user_agent": {
+          "label": "User-Agent 헤더",
+          "help": "웹 요청의 User-Agent입니다. 비워 두면 기본값을 사용합니다.\n\n사용자 지정 User-Agent 헤더입니다. 비워 두면 기본값을 사용합니다."
+        },
+        "tools_restrict_to_workspace": {
+          "label": "작업 공간 제한",
+          "help": "전체 작업 공간 제한입니다. WebUI 채팅 권한은 별도로 설정합니다.\n\n전체 도구 접근 정책입니다. WebUI의 대화별 권한은 별도로 설정합니다."
+        },
+        "tools_ssrf_whitelist": {
+          "label": "허용 IP",
+          "help": "허용할 IP 또는 CIDR 범위를 한 줄에 하나씩 입력하세요.\n\n외부 요청 보호에서 제외할 IP/CIDR 범위를 한 줄에 하나씩 입력하세요."
+        },
+        "tools_webui_allow_remote_package_install": {
+          "label": "원격 설치",
+          "help": "패키지와 스킬의 원격 설치를 허용합니다. 게이트웨이 호스트에서 설정하세요.\n\n원격 WebUI에서 추가 패키지와 스킬을 설치하도록 허용합니다. 이 설정은 게이트웨이를 실행하는 컴퓨터에서 변경해야 합니다."
+        },
+        "tools_cli_apps_install_timeout": {
+          "label": "설치 제한 시간",
+          "help": "CLI 앱 설치에 허용되는 최대 초입니다.\n\nCLI 앱 설치에 허용되는 최대 시간입니다."
+        },
+        "tools_cli_apps_run_timeout": {
+          "label": "실행 제한 시간",
+          "help": "CLI 명령 실행에 허용되는 최대 초입니다.\n\nCLI 앱 명령의 최대 실행 시간입니다."
+        },
+        "tools_cli_apps_catalog_ttl_seconds": {
+          "label": "캐시 유지 시간",
+          "help": "CLI 앱 목록을 캐시하는 초입니다.\n\nCLI 앱 카탈로그를 캐시에 보관하는 시간입니다."
+        },
+        "gateway_host": {
+          "label": "게이트웨이 주소",
+          "help": "게이트웨이 주소입니다. WebUI 수신 주소는 별도로 설정합니다.\n\n게이트웨이가 연결을 수신하는 주소입니다. WebSocket과 WebUI 주소는 채널 → WebSocket에서 설정합니다."
+        },
+        "gateway_port": {
+          "label": "게이트웨이 포트",
+          "help": "게이트웨이 포트입니다. 시작 인수가 우선합니다.\n\n저장할 포트입니다. 명령줄 인수가 우선 적용됩니다."
+        },
+        "gateway_restart_mode": {
+          "label": "다시 시작 방식",
+          "help": "재시작 방법을 선택하세요. 자동은 실행 환경에 맞춥니다.\n\n프로세스를 다시 시작하는 방식입니다. 자동 모드는 호스트 환경에 따라 선택합니다."
+        },
+        "tools_image_generation_save_dir": {
+          "label": "저장 디렉터리",
+          "help": "미디어 디렉터리 내부의 상대 경로입니다. 기존 이미지는 이동하지 않습니다.\n\nnanobot 미디어 폴더 아래의 상대 경로입니다. 기존 이미지는 이동하지 않습니다."
+        }
       },
       "groups": {
-        "chat": {"title": "WebUI 권한", "help": "로컬 서비스 접근과 기본 채팅 권한을 설정하세요.\n\n로컬 서비스 접근 및 기본 채팅 권한입니다."},
-        "identity": {"title": "시간대", "help": "예약 작업의 시간대를 선택하세요."},
-        "memory": {"title": "기억", "help": "메모리 자동 정리를 켜거나 끄세요."},
-        "heartbeat": {"title": "주기적 확인 일정", "help": "정기 작업 확인을 설정하세요."},
-        "execution": {"title": "실행 제한", "help": "도구 제한과 요청 재시도를 설정하세요."},
-        "sessions": {"title": "대화", "help": "플랫폼 간 채팅 공유를 설정하세요."},
-        "tools": {"title": "기본 도구", "help": "에이전트가 사용할 도구를 선택하세요."},
-        "shell": {"title": "셸 및 샌드박스", "help": "명령 제한 시간, 환경 및 접근 규칙을 설정하세요."},
-        "proxy": {"title": "공유 프록시", "help": "프록시를 사용하는 기능의 공통 주소를 설정합니다."},
-        "network": {"title": "웹 연결", "help": "웹 요청의 프록시 사용 여부와 User-Agent를 설정합니다."},
-        "safety": {"title": "전체 권한", "help": "작업 공간 제한, 네트워크 예외 및 원격 설치를 설정하세요.\n\n작업 공간 제한, 사설 네트워크 및 원격 설치입니다."},
-        "cli": {"title": "CLI 제한", "help": "설치와 실행 제한 시간, 목록 캐시 시간을 설정하세요.\n\n설치, 실행 및 카탈로그 캐시의 시간 제한입니다."},
-        "gateway": {"title": "게이트웨이", "help": "배포와 재시작 옵션을 설정하세요."},
-        "storage": {"title": "이미지 저장", "help": "생성한 이미지의 저장 위치를 선택하세요."},
-        "maintenance": {"title": "메모리 정리", "help": ""},
-        "web": {"title": "웹 접근", "help": ""},
-        "applications": {"title": "CLI 앱", "help": ""}
+        "chat": {
+          "title": "WebUI 권한",
+          "help": "로컬 서비스 접근과 기본 채팅 권한을 설정하세요.\n\n로컬 서비스 접근 및 기본 채팅 권한입니다."
+        },
+        "identity": {
+          "title": "시간대",
+          "help": "예약 작업의 시간대를 선택하세요."
+        },
+        "memory": {
+          "title": "기억",
+          "help": "메모리 자동 정리를 켜거나 끄세요."
+        },
+        "heartbeat": {
+          "title": "주기적 확인 일정",
+          "help": "정기 작업 확인을 설정하세요."
+        },
+        "execution": {
+          "title": "실행 제한",
+          "help": "도구 제한과 요청 재시도를 설정하세요."
+        },
+        "sessions": {
+          "title": "대화",
+          "help": "플랫폼 간 채팅 공유를 설정하세요."
+        },
+        "tools": {
+          "title": "기본 도구",
+          "help": "에이전트가 사용할 도구를 선택하세요."
+        },
+        "shell": {
+          "title": "셸 및 샌드박스",
+          "help": "명령 제한 시간, 환경 및 접근 규칙을 설정하세요."
+        },
+        "proxy": {
+          "title": "공유 프록시",
+          "help": "프록시를 사용하는 기능의 공통 주소를 설정합니다."
+        },
+        "network": {
+          "title": "웹 연결",
+          "help": "웹 요청의 프록시 사용 여부와 User-Agent를 설정합니다."
+        },
+        "safety": {
+          "title": "전체 권한",
+          "help": "작업 공간 제한, 네트워크 예외 및 원격 설치를 설정하세요.\n\n작업 공간 제한, 사설 네트워크 및 원격 설치입니다."
+        },
+        "cli": {
+          "title": "CLI 제한",
+          "help": "설치와 실행 제한 시간, 목록 캐시 시간을 설정하세요.\n\n설치, 실행 및 카탈로그 캐시의 시간 제한입니다."
+        },
+        "gateway": {
+          "title": "게이트웨이",
+          "help": "배포와 재시작 옵션을 설정하세요."
+        },
+        "storage": {
+          "title": "이미지 저장",
+          "help": "생성한 이미지의 저장 위치를 선택하세요."
+        },
+        "maintenance": {
+          "title": "메모리 정리",
+          "help": ""
+        },
+        "web": {
+          "title": "웹 접근",
+          "help": ""
+        },
+        "applications": {
+          "title": "CLI 앱",
+          "help": ""
+        }
       },
-      "save": "변경 사항 저장", "saving": "저장 중…", "discard": "변경 사항 취소", "saved": "저장했습니다.",
-      "restart": "nanobot 다시 시작", "restartHelp": "다시 시작하면 적용됩니다. 명령줄 인수와 환경 변수 설정이 우선 적용될 수 있습니다.",
-      "search": "고급 설정 검색", "noResults": "일치하는 설정이 없습니다.", "pending": "저장하지 않은 변경 사항",
+      "save": "변경 사항 저장",
+      "saving": "저장 중",
+      "discard": "변경 사항 취소",
+      "saved": "저장했습니다.",
+      "restart": "nanobot 다시 시작",
+      "restartHelp": "다시 시작하면 적용됩니다. 명령줄 인수와 환경 변수 설정이 우선 적용될 수 있습니다.",
+      "search": "고급 설정 검색",
+      "noResults": "일치하는 설정이 없습니다.",
+      "pending": "저장하지 않은 변경 사항",
       "idleCompaction": {
         "label": "유휴 시 자동 압축",
         "help": "유휴 시간 제한에 도달하면 컨텍스트를 자동으로 압축해 이후 요청의 토큰 사용량을 줄입니다.",
@@ -603,9 +777,15 @@
         "minutes": "분",
         "numberError": "분 단위로 0 이상의 정수를 입력하세요."
       },
-      "numberError": "허용 범위 내의 유효한 숫자를 입력하세요.", "activeModel": "현재 모델 사용", "none": "없음",
-      "auto": "자동", "manual": "수동", "standard": "표준", "persistent": "계속",
-      "unavailable": "이 설정을 편집하려면 게이트웨이를 업데이트하세요.", "advancedOptions": "고급 옵션"
+      "numberError": "허용 범위 내의 유효한 숫자를 입력하세요.",
+      "activeModel": "현재 모델 사용",
+      "none": "없음",
+      "auto": "자동",
+      "manual": "수동",
+      "standard": "표준",
+      "persistent": "계속",
+      "unavailable": "이 설정을 편집하려면 게이트웨이를 업데이트하세요.",
+      "advancedOptions": "고급 옵션"
     },
     "backToChat": "채팅으로 돌아가기",
     "sidebar": {
@@ -670,11 +850,11 @@
       "statusRevoked": "권한 취소됨",
       "statusUnavailable": "사용 불가",
       "statusWorker": "준비되지 않음",
-      "statusBusy": "확인 중…",
+      "statusBusy": "확인 중",
       "statusError": "전송 실패",
       "test": "알림 테스트",
       "testBody": "테스트 알림입니다.",
-      "waiting": "브라우저 응답 대기 중…",
+      "waiting": "브라우저 응답 대기 중",
       "insecure": "알림을 사용하려면 HTTPS 또는 localhost로 nanobot을 여세요.",
       "unsupported": "이 브라우저는 알림을 지원하지 않습니다. 다른 브라우저를 사용하세요. iPhone이나 iPad에서는 홈 화면에서 nanobot을 여세요.",
       "denied": "알림이 차단되었습니다. 이 브라우저의 사이트 설정에서 알림을 허용한 후 여기에서 켜세요.",
@@ -847,7 +1027,7 @@
       "needsSetup": "설정 필요"
     },
     "status": {
-      "loading": "설정을 불러오는 중...",
+      "loading": "설정을 불러오는 중",
       "loadError": "설정을 불러올 수 없습니다",
       "unsaved": "저장되지 않은 변경 사항이 있습니다.",
       "upToDate": "최신 상태입니다.",
@@ -869,14 +1049,14 @@
       "saveOrder": "순서 저장",
       "savePreset": "저장",
       "delete": "삭제",
-      "deleting": "삭제 중...",
+      "deleting": "삭제 중",
       "edit": "편집",
       "cancel": "취소",
       "dismiss": "닫기",
       "open": "열기",
       "export": "내보내기",
-      "opening": "여는 중...",
-      "exporting": "내보내는 중..."
+      "opening": "여는 중",
+      "exporting": "내보내는 중"
     },
     "byok": {
       "description": "모델 프리셋에 사용할 제공업체 인증 정보를 추가하세요.",
@@ -965,7 +1145,7 @@
     },
     "providers": {
       "manageProviders": "제공업체 관리",
-      "configureProvider": "{{provider}} 설정…",
+      "configureProvider": "{{provider}} 설정",
       "sharedProviderHelp": "변경 사항은 이 제공업체를 사용하는 모든 프리셋에 적용됩니다.",
       "parameterCount": "{{count}}개 항목",
       "useProviderSettings": "제공업체 설정 사용",
@@ -1025,7 +1205,7 @@
       "providerInstallOnSave": "이 제공업체를 저장하면 필요한 패키지가 자동으로 설치됩니다.",
       "searchSupport": "검색 서비스 필수 패키지",
       "searchInstallOnSave": "저장하면 Olostep에 필요한 패키지가 자동으로 설치됩니다.",
-      "installing": "필수 패키지 설치 중…"
+      "installing": "필수 패키지 설치 중"
     },
     "models": {
       "requestOverridesHint": "비워 두면 제공업체 설정을 사용합니다. 제공업체를 바꾸면 입력한 값이 지워집니다.",
@@ -1065,7 +1245,7 @@
       "reasoningEffort": "추론 강도",
       "convertTitle": "설정 변환",
       "convertHelp": "주 모델과 대체 모델을 프리셋으로 변환하세요.",
-      "converting": "변환 중...",
+      "converting": "변환 중",
       "convertAction": "프리셋으로 변환",
       "dragToReorder": "드래그하여 순서 변경",
       "removeFromOrder": "프리셋 비활성화",
@@ -1077,7 +1257,7 @@
       "deletePresetHelp": "프리셋 ‘{{name}}’을 삭제하고 호출 순서에서도 제거합니다. 제공업체 인증 정보는 유지됩니다.",
       "searchModels": "모델 선택",
       "useCustomModel": "사용",
-      "loadingModels": "모델 불러오는 중...",
+      "loadingModels": "모델 불러오는 중",
       "searchCatalog": "제공업체 카탈로그에서 모델을 선택합니다.",
       "availableCount": "사용 가능한 모델: {{count}}개",
       "noModelResults": "일치하는 모델이 없습니다.",
@@ -1114,7 +1294,7 @@
       "sourceCode": "소스 코드",
       "reportIssue": "문제 신고",
       "version": "버전 및 업데이트",
-      "checking": "확인 중...",
+      "checking": "확인 중",
       "checkForUpdates": "업데이트 확인",
       "upToDate": "최신 버전입니다",
       "updateAvailable": "업데이트 사용 가능 v{{version}}"
@@ -1154,7 +1334,7 @@
       "toolsFound_one": "도구 {{count}}개",
       "toolsFound_other": "도구 {{count}}개",
       "toolsFound": "도구 {{count}}개",
-      "loading": "MCP 프리셋 로드 중...",
+      "loading": "MCP 프리셋 로드 중",
       "empty": "이 필터와 일치하는 MCP 프리셋이 없습니다.",
       "openDocs": "문서 열기",
       "test": "테스트",
@@ -1175,15 +1355,15 @@
       "statusConfigured": "설정됨",
       "statusMissingCredentials": "키 필요",
       "connectingAccount": "{{name}} 연결 중",
-      "connectingLabel": "연결 중…",
+      "connectingLabel": "연결 중",
       "continueSignIn": "로그인 계속",
-      "preparingSignIn": "안전한 로그인을 준비하는 중…",
+      "preparingSignIn": "안전한 로그인을 준비하는 중",
       "openSignInToContinue": "계속하려면 로그인 페이지를 여세요.",
       "finishSignInInBrowser": "브라우저 창에서 로그인을 완료하세요.",
       "manualCallbackRequired": "로그인을 완료한 다음 콜백 URL을 nanobot에 붙여 넣으세요.",
       "manualCallbackHelp": "접근을 승인하면 localhost 페이지가 열리지 않습니다. 주소 표시줄에서 전체 URL을 복사해 여기에 붙여 넣으세요.",
-      "finishingConnection": "연결을 마무리하는 중…",
-      "activatingTools": "도구를 활성화하는 중…",
+      "finishingConnection": "연결을 마무리하는 중",
+      "activatingTools": "도구를 활성화하는 중",
       "connected": "연결됨.",
       "connectionFailed": "연결에 실패했습니다.",
       "connectionCancelled": "연결을 취소했습니다.",
@@ -1205,7 +1385,7 @@
       "endpointLabel": "엔드포인트",
       "toolPreview": "도구",
       "noToolsAvailable": "사용 가능한 도구가 없습니다",
-      "loadingTools": "도구 로딩 중…",
+      "loadingTools": "도구 로딩 중",
       "searchTools": "도구 검색",
       "searchToolsPlaceholder": "도구 검색",
       "selectedCount": "{{count}}개 활성화",
@@ -1239,8 +1419,11 @@
       }
     },
     "observability": {
-      "title": "실행 추적", "configured": "nanobot이 추적 인증 정보을 사용할 수 있습니다.",
-      "environment": "LANGFUSE_SECRET_KEY와 LANGFUSE_PUBLIC_KEY를 설정한 뒤 nanobot을 다시 시작하세요.", "allow": "Langfuse 추적 허용", "install": "추적 패키지 설치"
+      "title": "실행 추적",
+      "configured": "nanobot이 추적 인증 정보을 사용할 수 있습니다.",
+      "environment": "LANGFUSE_SECRET_KEY와 LANGFUSE_PUBLIC_KEY를 설정한 뒤 nanobot을 다시 시작하세요.",
+      "allow": "Langfuse 추적 허용",
+      "install": "추적 패키지 설치"
     },
     "legal": {
       "thirdPartyBrands": "제품 이름, 로고 및 브랜드는 각 소유자의 자산입니다. 사용은 식별 목적일 뿐 보증이나 제휴를 의미하지 않습니다."
@@ -1262,7 +1445,7 @@
       "searchPlaceholder": "앱 검색",
       "featured": "도구",
       "mcpTools": "MCP 도구",
-      "loading": "앱을 불러오는 중...",
+      "loading": "앱을 불러오는 중",
       "empty": "검색과 일치하는 도구가 없습니다",
       "emptyApps": "사용 가능한 도구가 없습니다",
       "emptyIntegrations": "사용 가능한 MCP 도구가 없습니다",
@@ -1284,7 +1467,7 @@
       "backToChannels": "모든 채널",
       "catalog": "채널",
       "help": "도움말",
-      "loading": "채널을 불러오는 중...",
+      "loading": "채널을 불러오는 중",
       "empty": "일치하는 채널이 없습니다.",
       "restartRequired": "업데이트된 채널 지원을 적용하려면 nanobot을 다시 시작하세요.",
       "restartBeforeInstall": "다른 채널을 설치하려면 nanobot을 다시 시작하세요.",
@@ -1303,7 +1486,7 @@
       "connectionChecks": "연결 확인",
       "open": "열기",
       "checkedAndEnabled": "확인 후 활성화했습니다.",
-      "checking": "확인 중...",
+      "checking": "확인 중",
       "checkOnly": "확인만",
       "commandCopied": "명령을 복사했습니다.",
       "commandCopyFailed": "명령을 복사하지 못했습니다.",
@@ -1417,12 +1600,12 @@
         "failed": "변경을 확인하지 못했습니다. 초안은 유지됩니다.",
         "retry": "채팅 다시 불러오기",
         "confirm": "변경 확인",
-        "saving": "변경 중…",
+        "saving": "변경 중",
         "available": "먼저 대상 채팅에서 nanobot에 메시지를 보내세요. 같은 작업 공간과 접근 권한을 가진 연결된 채팅만 표시됩니다."
       },
       "taskInfo": "작업 정보",
       "runDetails": {
-        "loading": "응답을 불러오는 중…",
+        "loading": "응답을 불러오는 중",
         "loadError": "응답을 불러오지 못했습니다.",
         "retry": "다시 시도",
         "emptyOutput": "생성된 응답이 없습니다.",
@@ -1477,7 +1660,7 @@
         "name": "이름"
       },
       "queue": "대기열",
-      "loading": "자동화를 불러오는 중...",
+      "loading": "자동화를 불러오는 중",
       "noMatches": "이 보기와 일치하는 자동화가 없습니다.",
       "empty": "아직 자동화가 없습니다.",
       "emptyHint": "nanobot에게 정기적으로 할 일을 알려 주세요.",
@@ -1585,11 +1768,11 @@
     "oauth": {
       "deviceCode": "기기 코드",
       "deviceCodeHelp": "이 코드를 복사하여 GitHub에 입력하고 인증하세요. 완료되면 이 창이 자동으로 업데이트됩니다.",
-      "waitingForDeviceApproval": "GitHub 인증을 기다리는 중…",
+      "waitingForDeviceApproval": "GitHub 인증을 기다리는 중",
       "openGitHub": "GitHub 열기",
       "authentication": "OAuth 로그인",
       "signIn": "로그인",
-      "signingIn": "로그인 중...",
+      "signingIn": "로그인 중",
       "signInAgain": "다시 로그인",
       "signOut": "로그아웃",
       "signedInAs": "{{account}}로 로그인됨",
@@ -1609,7 +1792,7 @@
       "callbackUrlPlaceholder": "전체 콜백 URL을 여기에 붙여 넣으세요",
       "openChatGPT": "ChatGPT 열기",
       "pasteCallbackToContinue": "계속하려면 콜백 URL을 붙여 넣으세요.",
-      "waitingForCallback": "로그인 완료 대기 중…",
+      "waitingForCallback": "로그인 완료 대기 중",
       "finishSignIn": "로그인 완료"
     },
     "skills": {
@@ -1625,7 +1808,7 @@
       "filterEnabled": "활성화됨",
       "filterDisabled": "비활성화됨",
       "noMatching": "일치하는 스킬이 없습니다.",
-      "loading": "스킬 불러오는 중…",
+      "loading": "스킬 불러오는 중",
       "catalogLoadFailed": "스킬을 불러올 수 없습니다.",
       "retry": "다시 시도",
       "statusDisabled": "비활성화됨",
@@ -1686,7 +1869,7 @@
       "statusUnavailable": "사용 불가",
       "unavailableReason": "누락: {{reason}}",
       "openDetails": "{{name}} 상세 열기",
-      "loadingDetail": "스킬 상세를 불러오는 중...",
+      "loadingDetail": "스킬 상세를 불러오는 중",
       "loadFailed": "스킬 상세를 불러올 수 없습니다.",
       "descriptionTitle": "상세 설명",
       "source": "출처",
@@ -1711,7 +1894,7 @@
   "chat": {
     "fallbackTitle": "주제 {{id}}",
     "forkTitle": "분기: {{title}}",
-    "loading": "불러오는 중…",
+    "loading": "불러오는 중",
     "noSessions": "아직 세션이 없습니다.",
     "showMore": "{{count}}개 더 보기",
     "collapsed": "{{count}}개 주제 접힘",
@@ -1719,6 +1902,13 @@
     "actions": "{{title}} 주제 작업",
     "newInProject": "{{project}}에서 새 주제 시작",
     "activity": {
+      "waiting": "확인 대기 중",
+      "viewing": "보는 중",
+      "runningCount": "실행 중 {{count}}개",
+      "waitingCount": "확인 대기 {{count}}개",
+      "readyCount": "새 결과 {{count}}개",
+      "linkedAutomations_one": "연결된 자동화 {{count}}개",
+      "linkedAutomations_other": "연결된 자동화 {{count}}개",
       "running": "에이전트 실행 중",
       "complete": "에이전트 완료",
       "updated": "새 활동",
@@ -1751,6 +1941,25 @@
       "archived": "보관됨"
     }
   },
+  "missionControl": {
+    "selectStale": "7일 동안 활동이 없는 세션 선택",
+    "stale": "7일간 활동 없음",
+    "activeSessions": "활성 세션",
+    "liveSessions": "진행 중",
+    "groups": "그룹",
+    "noActiveSessions": "활성 세션이 없습니다",
+    "filterArchived": "보관된 세션 필터링",
+    "restoreAll": "모두 복원",
+    "noArchivedSessions": "보관된 세션이 없습니다",
+    "restoreNamed": "복원: {{title}}",
+    "addToGroup": "그룹에 추가",
+    "selectNamed": "선택: {{title}}",
+    "archiveNamed": "보관: {{title}}",
+    "removeFromGroup": "그룹에서 제거",
+    "removeFromGroupNamed": "그룹에서 제거: {{title}}",
+    "group": "그룹화",
+    "groupNamed": "그룹화: {{title}}"
+  },
   "archiveConfirm": {
     "title": "이 주제를 보관할까요?",
     "titleMany": "주제 {{count}}개를 보관할까요?",
@@ -1761,9 +1970,9 @@
   },
   "connection": {
     "idle": "대기 중",
-    "connecting": "연결 중…",
+    "connecting": "연결 중",
     "open": "연결됨",
-    "reconnecting": "재연결 중…",
+    "reconnecting": "재연결 중",
     "closed": "연결 끊김",
     "error": "연결 오류"
   },
@@ -1822,7 +2031,7 @@
       "failed": "컨텍스트 압축 실패",
       "succeeded": "컨텍스트를 압축했습니다"
     },
-    "loadingConversation": "대화 불러오는 중…",
+    "loadingConversation": "대화 불러오는 중",
     "empty": {
       "quickActions": {
         "plan": {
@@ -1887,7 +2096,7 @@
     "sessionInfo": {
       "automations": "자동화",
       "count": "{{count}}",
-      "loading": "자동화를 불러오는 중...",
+      "loading": "자동화를 불러오는 중",
       "loadFailed": "자동화를 불러오지 못했습니다.",
       "empty": "이 세션에는 아직 자동화가 없습니다.",
       "openCalendar": "캘린더에서 모두 보기",
@@ -1910,8 +2119,8 @@
     },
     "composer": {
       "placeholder": "/로 명령어 보기, @로 대화나 앱 선택, $로 스킬 선택",
-      "placeholderCompact": "메시지 입력…",
-      "placeholderOpening": "새 주제를 여는 중…",
+      "placeholderCompact": "메시지 입력",
+      "placeholderOpening": "새 주제를 여는 중",
       "inputAria": "메시지 입력",
       "goalStateStrip": "목표: {{label}}",
       "goalStateFallback": "목표",
@@ -1949,15 +2158,15 @@
       "reauthFallback": "이번 응답은 대체 모델이 처리했습니다.",
       "reauthSettings": "모델 설정 열기",
       "context": {
-          "loaded": "불러옴",
-          "unloaded": "불러오지 않음",
-          "expand": "컨텍스트 확대",
-          "collapse": "컨텍스트 축소",
-          "noFiles": "아직 기록된 컨텍스트가 없습니다",
-          "estimatedNodeTokens": "약 {{value}} 토큰",
-          "openFile": "파일 열기",
-          "history": "컨텍스트 기록",
-          "playHistory": "컨텍스트 기록 재생",
+        "loaded": "불러옴",
+        "unloaded": "불러오지 않음",
+        "expand": "컨텍스트 확대",
+        "collapse": "컨텍스트 축소",
+        "noFiles": "아직 기록된 컨텍스트가 없습니다",
+        "estimatedNodeTokens": "약 {{value}} 토큰",
+        "openFile": "파일 열기",
+        "history": "컨텍스트 기록",
+        "playHistory": "컨텍스트 기록 재생",
         "tooltip": "컨텍스트 {{percent}}%",
         "detailsLabel": "컨텍스트 사용량 열기",
         "panelTitle": "컨텍스트 사용량",
@@ -1977,7 +2186,7 @@
       "imageMode": {
         "label": "이미지 생성",
         "toggle": "이미지 모드",
-        "placeholder": "이미지를 설명하거나 편집하세요…",
+        "placeholder": "이미지를 설명하거나 편집하세요",
         "aspectAria": "이미지 화면 비율",
         "aspectLabel": "이미지 비율",
         "aspect": {
@@ -1998,7 +2207,7 @@
       "voice": {
         "hint": "선택하면 받아쓰고, 길게 누르면 녹음합니다.",
         "stop": "녹음 중지",
-        "transcribing": "변환 중...",
+        "transcribing": "변환 중",
         "recordingStatus": "녹음 중 {{time}}"
       },
       "voiceErrors": {
@@ -2028,7 +2237,7 @@
           "stopRunning": "실행 중"
         }
       },
-      "encoding": "처리 중…",
+      "encoding": "처리 중",
       "remove": "첨부 제거",
       "normalizedSizeHint": "{{orig}} → {{current}} (자동 압축)",
       "textTooLarge": "메시지 텍스트가 너무 큽니다(최대 {{max}})",
@@ -2073,7 +2282,7 @@
     "scrollToBottom": "맨 아래로 스크롤",
     "loadEarlier": "이전 메시지 불러오기",
     "history": {
-      "loading": "이전 메시지를 불러오는 중…",
+      "loading": "이전 메시지를 불러오는 중",
       "exhausted": "이전 메시지가 없습니다",
       "retryLabel": "불러오지 못했습니다. 다시 시도"
     },
@@ -2101,7 +2310,7 @@
     "toolSummary": "도구 {{count}}개",
     "toolSummaryMany": "도구 {{count}}개",
     "reasoning": "추론",
-    "reasoningStreaming": "추론 중…",
+    "reasoningStreaming": "추론 중",
     "reasoningSummary": "생각",
     "agentActivityToolsOnly": "도구 호출 {{tools}}회",
     "imageAttachment": "이미지 첨부",
@@ -2110,7 +2319,7 @@
     "downloadAttachment": "{{name}} 다운로드",
     "attachmentUnavailable": "첨부 파일을 사용할 수 없음",
     "dataTable": "데이터 표",
-    "fileEditPreparing": "파일 편집 준비 중…",
+    "fileEditPreparing": "파일 편집 준비 중",
     "openLink": "링크 열기: {{label}}",
     "openAttachment": "{{name}} 열기",
     "skill": "스킬: {{name}}",
@@ -2368,7 +2577,7 @@
     "completed": "작업 완료",
     "failed": "작업 복구 실패",
     "failedHelp": "저장된 작업을 안전하게 복구할 수 없습니다. 계속하기 전에 검토하세요.",
-    "resuming": "중단된 작업을 복구하는 중…",
+    "resuming": "중단된 작업을 복구하는 중",
     "review": "계속하기 전에 작업을 검토하세요. 도구는 자동으로 다시 실행되지 않습니다.",
     "replyPreserved": "답변이 저장되었습니다. 계속 생성할 수 있습니다.",
     "safeResume": "저장된 대화 컨텍스트에서 계속합니다.",
@@ -2415,7 +2624,7 @@
     "copied": "복사됨",
     "failed": "복사하지 못했습니다. 다시 시도하세요.",
     "unavailable": "파일을 확인할 수 없습니다. 원본 참조를 복사할 수 있습니다.",
-    "loading": "파일 확인 중…",
+    "loading": "파일 확인 중",
     "gatewayPath": "경로는 게이트웨이 컴퓨터를 가리킵니다."
   },
   "filePreview": {
@@ -2425,7 +2634,7 @@
     "aria": "파일 미리보기",
     "breadcrumb": "파일 경로",
     "close": "파일 미리보기 닫기",
-    "loading": "미리보기 로딩 중...",
+    "loading": "미리보기 로딩 중",
     "failed": "이 파일을 미리 볼 수 없습니다.",
     "routeMissing": "파일 미리보기에는 최신 gateway가 필요합니다. nanobot gateway를 다시 시작한 뒤 다시 시도하세요.",
     "resize": "파일 미리보기 크기 조절",
@@ -2438,6 +2647,9 @@
     "copied": "복사됨"
   },
   "workbench": {
+    "paneCount_one": "창 {{count}}개",
+    "paneCount_other": "창 {{count}}개",
+    "splitNamed": "분할 보기: {{title}}",
     "aria": "작업대",
     "panes": "창",
     "tabAria": "그룹: {{title}}",
@@ -2489,6 +2701,17 @@
     "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외"
   },
   "common": {
+    "all": "전체",
+    "moreActions": "추가 작업",
+    "back": "뒤로",
+    "clearFilter": "필터 지우기",
+    "clearSearch": "검색 지우기",
+    "noMatches": "일치하는 결과가 없습니다",
+    "clear": "지우기",
+    "selectAll": "모두 선택",
+    "clearSelection": "선택 해제",
+    "viewAll": "모두 보기",
+    "more": "더 보기",
     "retry": "다시 시도",
     "dismiss": "닫기",
     "close": "닫기",
@@ -2529,6 +2752,16 @@
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "홈",
+      "lightMode": "라이트 모드로 전환",
+      "darkMode": "다크 모드로 전환",
+      "breadcrumb": "탐색 경로",
+      "switchView": "보기 전환",
+      "switchProject": "프로젝트 전환",
+      "switchSession": "세션 전환",
+      "archiveSession": "세션 보관"
+    },
     "dialog": {
       "manual": "경로 붙여넣기",
       "absolutePathRequired": "이 머신의 절대 폴더 경로를 입력하세요."
@@ -2541,7 +2774,7 @@
       "description": "이 호스트의 폴더를 선택하고 확인해 적용하세요.",
       "shortcuts": "저장된 위치",
       "favoriteHint": "폴더 옆의 별을 눌러 즐겨찾기에 추가하세요.",
-      "loading": "폴더 불러오는 중…",
+      "loading": "폴더 불러오는 중",
       "truncated": "폴더 500개를 표시합니다. 경로를 계속 입력하여 목록을 좁히세요.",
       "hidden": "숨김 폴더 표시",
       "select": "확인",

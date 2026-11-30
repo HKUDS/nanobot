@@ -130,11 +130,19 @@ const DropdownMenuSubTrigger = React.forwardRef<
 >(({ className, inset, children, ...props }, ref) => (
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
-    className={cn(menuItemClassName, inset && "pl-8", className)}
+    className={cn(
+      menuItemClassName,
+      "group/subtrigger data-[state=open]:bg-foreground/[0.055] data-[state=open]:text-foreground dark:data-[state=open]:bg-white/[0.08]",
+      inset && "pl-8",
+      className,
+    )}
     {...props}
   >
     {children}
-    <ChevronRight className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+    <ChevronRight
+      className="ml-auto h-3.5 w-3.5 text-muted-foreground/50 transition-colors group-focus/subtrigger:text-muted-foreground group-data-[state=open]/subtrigger:text-foreground/75"
+      aria-hidden
+    />
   </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayName;
@@ -142,16 +150,17 @@ DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayNam
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
->(({ className, sideOffset = 6, ...props }, ref) => {
+>(({ className, sideOffset = 8, alignOffset = -6, ...props }, ref) => {
   const surfaceRef = useOverlaySurfaceRef("overlay", ref);
   return (
     <DropdownMenuPrimitive.SubContent
       ref={surfaceRef}
       sideOffset={sideOffset}
+      alignOffset={alignOffset}
       className={cn(
         floatingSurfaceClassName,
         floatingSurfaceMotionClassName,
-        "origin-[var(--radix-dropdown-menu-content-transform-origin)] max-h-[min(var(--radix-dropdown-menu-content-available-height),22rem)] min-w-[11rem] overflow-y-auto",
+        "origin-[var(--radix-dropdown-menu-content-transform-origin)] max-h-[min(var(--radix-dropdown-menu-content-available-height),22rem)] min-w-[11.5rem] overflow-y-auto",
         className,
       )}
       {...props}
