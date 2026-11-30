@@ -2229,6 +2229,27 @@ describe("ThreadMessages", () => {
     ]);
   });
 
+  it("replaces an older compaction notice without moving the fork divider", () => {
+    const messages: UIMessage[] = [
+      { id: "old", role: "assistant", content: "", kind: "compaction", createdAt: 1,
+        compaction: { id: "old", reason: "manual", phase: "succeeded" } },
+      { id: "user", role: "user", content: "continue", createdAt: 2 },
+    ];
+    const { rerender } = render(<ThreadMessages messages={messages} forkBoundaryMessageCount={1} />);
+    expect(screen.getByText("Manual compaction complete")).toBeVisible();
+
+    rerender(<ThreadMessages forkBoundaryMessageCount={1} messages={[...messages,
+      { id: "new", role: "assistant", content: "", kind: "compaction", createdAt: 3,
+        compaction: { id: "new", reason: "idle", phase: "started" } },
+    ]} />);
+    expect(screen.queryByText("Manual compaction complete")).not.toBeInTheDocument();
+    const prompt = screen.getByText("continue");
+    expect(screen.getByText("Forked from history").compareDocumentPosition(prompt)
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(prompt.compareDocumentPosition(screen.getByText("Automatically compacting context after inactivity"))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("keeps compaction notices out of assistant fork selection", () => {
     const units = buildDisplayUnits([
       { id: "u1", role: "user", content: "one", createdAt: 1 },
