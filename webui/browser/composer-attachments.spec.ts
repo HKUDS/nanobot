@@ -31,6 +31,7 @@ async function expectAttachmentDetails(page: Page, chip: Locator, name: string, 
   const details = page.getByRole("dialog", { name, exact: true });
   await expect(details.getByText(name, { exact: true })).toBeVisible();
   await expect(details.getByText(size!, { exact: true })).toBeVisible();
+  await expect(info).toHaveCSS("outline-style", "none");
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
   await expect(info).toBeFocused();
@@ -81,6 +82,7 @@ test("locates two same-named pasted images before sending and in the sent senten
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   const target = page.getByTestId("composer-chip").nth(1).getByRole("button", { name: "chart.png", exact: true });
   await expect(target).toBeFocused();
+  await expect(page.getByRole("tooltip")).toContainText("chart.png");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await page.getByRole("button", { name: "[Image #2: chart.png]", exact: true }).click();
   await expect(page.locator(":focus img")).toHaveAttribute("src", "/api/media/edit/chart.png");
@@ -129,6 +131,11 @@ for (const { width, dark, variant } of [
         expect(target.y).toBeCloseTo(box.y + 1);
         await expectAttachmentDetails(page, chip, name, width < 640);
       }
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      const notes = chips.getByRole("button", { name: "notes.png", exact: true });
+      await expect(notes).toBeFocused();
+      await expect(notes).toHaveCSS("outline-style", "solid");
       const document = chips.filter({ has: page.getByRole("button", { name: "report.pdf", exact: true }) });
       await expect(document).toHaveText("PDF");
       await expect(document.getByRole("button", { name: "report.pdf", exact: true })).toHaveAccessibleDescription(`${files[3].buffer.byteLength} B`);
