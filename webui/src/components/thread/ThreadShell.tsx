@@ -775,8 +775,10 @@ function ThreadShellContent({
 
   const showHeroComposer = displayMessages.length === 0 && !initialHistoryLoading;
   const composerVariant = showHeroComposer ? emptyComposerVariant : "thread";
-  // Only unpersisted drafts can choose a project; history pages do not own this state.
-  const projectLocked = !!session && session.projectLocked !== false;
+  // Hide the picker through the first-send handoff, before the saved session row arrives.
+  const projectLocked = !session ? booting : session.projectLocked !== false
+    || pendingFirstTargetChatId === chatId || pendingFirstMessage?.chatId === chatId
+    || (messagesReady && messages.some(row => row.role === "user" && row.deliveryStatus !== "failed"));
   const sessionModelPreset = session?.modelPreset?.trim() || null;
   const [localModelPreset, setLocalModelPreset] = useState<string | null>(null);
   useEffect(() => {

@@ -2585,29 +2585,32 @@ describe("ThreadShell", () => {
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
-  it("creates a chat only when the blank landing sends a first message", async () => {
+  it("hides the project picker on first submit without waiting for the session list", async () => {
     const client = makeClient();
-    const onCreateChat = vi.fn().mockResolvedValue("chat-new");
-
-    render(
-      wrap(
-        client,
-        <ThreadShell
-          session={null}
-          title="nanobot"
-          onToggleSidebar={() => {}}
-          onCreateChat={onCreateChat}
-        />,
-      ),
-    );
-
-    fireEvent.change(screen.getByLabelText("Message input"), {
-      target: { value: "start for real" },
-    });
+    const scope = { project_path: "/srv/alpha", access_mode: "restricted" as const };
+    let finishCreate!: (id: string | null) => void;
+    const onCreateChat = vi.fn(() => new Promise<string | null>(resolve => { finishCreate = resolve; }));
+    const shell = (id: string | null) => wrap(client, <ThreadShell
+      session={id ? { ...session(id), projectLocked: false } : null} title="nanobot"
+      onToggleSidebar={() => {}} onCreateChat={onCreateChat} workspaceScope={scope}
+      workspaceDefaultScope={scope} onWorkspaceScopeChange={vi.fn()} />);
+    const view = render(shell(null));
+    const picker = () => screen.queryByRole("button", { name: "Switch directory" });
+    expect(picker()).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "start for real" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onCreateChat).toHaveBeenCalledWith(scope, "start for real", null);
+    expect(picker()).not.toBeInTheDocument();
 
-    await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
-    expect(onCreateChat).toHaveBeenCalledWith(null, "start for real", null);
+    await act(async () => { finishCreate(null); });
+    expect(picker()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await act(async () => { finishCreate("chat-new"); });
+    view.rerender(shell("chat-new"));
+    await screen.findByText("start for real");
+    expect(picker()).not.toBeInTheDocument();
+    await act(async () => { view.rerender(shell("another-draft")); });
+    expect(picker()).toBeEnabled();
   });
 
   it("sends the first prompt only after the selected preset takes effect", async () => {
@@ -2624,6 +2627,8 @@ describe("ThreadShell", () => {
         onCreateChat={(scope, _message, preset) => createChat(scope, preset)} />;
     }
     render(wrap(client, <Chat />), { wrapper: ToastProvider });
+    // Initial composer autofocus would otherwise dismiss the newly opened preset menu.
+    await waitFor(() => expect(screen.getByLabelText("Message input")).toHaveFocus());
 
     fireEvent.click(await screen.findByRole("button", { name: "Default" }));
     fireEvent.click(await screen.findByRole("option", { name: /^fast\b/i }));
