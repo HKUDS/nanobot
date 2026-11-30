@@ -1270,34 +1270,7 @@ function ProjectSection({
           const isSelected = selectedKeys.has(item.session.key);
           const isRecentlyGrouped = recentlyGroupedKeys.has(item.session.key);
           const hasSelection = selectedKeys.size > 0;
-
-          const selectCircle = (
-            <button
-              type="button"
-              onClick={() => onToggleSelect(item.session.key)}
-              aria-pressed={isSelected}
-              aria-label={t("missionControl.selectNamed", { title: item.title })}
-              className="group/check relative inline-flex h-4 w-4 shrink-0 items-center justify-center before:absolute before:-inset-2 before:content-[''] focus-visible:outline-none"
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "inline-flex h-4 w-4 items-center justify-center rounded-full border transition-all duration-150 group-active/check:scale-95 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
-                  isSelected
-                    ? "border-foreground bg-foreground text-background"
-                    : "border-foreground/25 bg-transparent text-transparent group-hover/check:border-foreground/55 group-hover/check:bg-foreground/[0.04] group-hover/check:text-foreground/65 dark:border-white/25 dark:group-hover/check:border-white/55",
-                )}
-              >
-                <Check
-                  className={cn(
-                    "h-2.5 w-2.5 transition-transform duration-150",
-                    isSelected ? "scale-100" : "scale-75 group-hover/check:scale-100",
-                  )}
-                  strokeWidth={2.75}
-                />
-              </span>
-            </button>
-          );
+          const showStatus = !hasSelection && (isLive || item.attention === "updated");
 
           return (
             <li key={item.session.key}>
@@ -1309,26 +1282,46 @@ function ProjectSection({
                   completing && "zen-completing",
                 )}
               >
-                {/* Left slot: 16px box aligns SessionStatusDot and selection circle on the exact same optical axis */}
-                <div className="flex h-4 w-4 shrink-0 items-center justify-center">
-                  {isSelected || hasSelection ? (
-                    selectCircle
-                  ) : isLive || item.attention === "updated" ? (
-                    <div className="relative flex h-4 w-4 items-center justify-center">
-                      <span className="inline-flex h-4 w-4 items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
+                <div className="flex min-w-0 flex-1 items-baseline gap-3">
+                  {/* An out-of-flow indicator leaves the slot's bottom edge on the title baseline. */}
+                  <div className="relative h-3.5 w-4 shrink-0">
+                    {showStatus && (
+                      <span className="absolute inset-0 flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
                         <SessionStatusDot state={item.attention} size="md" />
                       </span>
-                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                        {selectCircle}
-                      </div>
-                    </div>
-                  ) : (
-                    selectCircle
-                  )}
-                </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onToggleSelect(item.session.key)}
+                      aria-pressed={isSelected}
+                      aria-label={t("missionControl.selectNamed", { title: item.title })}
+                      className={cn(
+                        "group/check absolute bottom-0 left-0 inline-flex size-4 items-end justify-center before:absolute before:-inset-2 before:content-[''] focus-visible:outline-none",
+                        showStatus && "pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                      )}
+                    >
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "inline-flex size-3.5 items-center justify-center rounded-full border transition-all duration-150 group-active/check:scale-95 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
+                          isSelected
+                            ? "border-foreground bg-foreground text-background"
+                            : "border-foreground/25 bg-transparent text-transparent group-hover/check:border-foreground/55 group-hover/check:bg-foreground/[0.04] group-hover/check:text-foreground/65 dark:border-white/25 dark:group-hover/check:border-white/55",
+                        )}
+                      >
+                        {/* Center the check stroke (y = 6…17), not just its SVG element. */}
+                        <Check
+                          viewBox="0 -0.5 24 24"
+                          className={cn(
+                            "size-2.5 transition-transform duration-150",
+                            isSelected ? "scale-100" : "scale-75 group-hover/check:scale-100",
+                          )}
+                          strokeWidth={2.75}
+                        />
+                      </span>
+                    </button>
+                  </div>
 
-                {/* Single Clean Title Line */}
-                <div className="min-w-0 flex-1">
                   {isRenaming ? (
                     <SidebarTopicRename
                       title={item.title}
@@ -1352,7 +1345,7 @@ function ProjectSection({
                         event.preventDefault();
                         onBeginRename(item);
                       }}
-                      className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
                     >
                       <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
                         {item.title}
