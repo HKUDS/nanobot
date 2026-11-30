@@ -432,7 +432,7 @@ export function WorkspaceTopBar({
         {(view === "settings" || view === "apps" || view === "automations") ? (
           <nav
             aria-label={isZh ? "导航路径" : "Breadcrumb"}
-            className="flex min-w-0 items-center gap-0.5 text-[13px]"
+            className="flex min-w-0 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none"
           >
             <DropdownMenu modal={false} open={rootMenuOpen} onOpenChange={setRootMenuOpen}>
               <DropdownMenuTrigger asChild>
@@ -462,7 +462,7 @@ export function WorkspaceTopBar({
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <nav
             aria-label={isZh ? "导航路径" : "Breadcrumb"}
-            className="hidden min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[13px] md:flex"
+            className="hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 overflow-hidden text-[13px] leading-none md:flex"
           >
             {activeSession ? (
               <>
@@ -646,7 +646,7 @@ export function WorkspaceTopBar({
           <div
             ref={onThreadActionsHostChange}
             data-testid="topbar-thread-actions"
-            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.05] [&_button:hover]:text-foreground [&_svg]:h-4 [&_svg]:w-4"
+            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.05] [&_button:hover]:text-foreground [&_svg]:h-[15.5px] [&_svg]:w-[15.5px] [&_svg]:stroke-[1.75]"
           />
 
           {canMarkActiveDone && activeSession ? (
@@ -660,7 +660,7 @@ export function WorkspaceTopBar({
                 onClick={() => onDoneSession(activeSession.session.key)}
                 className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground sm:inline-flex"
               >
-                <ArchiveIcon className="h-4 w-4" />
+                <ArchiveIcon className="h-[15px] w-[15px]" />
               </Button>
             </HoverHint>
           ) : null}
@@ -697,7 +697,7 @@ export function WorkspaceTopBar({
                 inChat && "hidden sm:inline-flex",
               )}
             >
-              <ComposeIcon className="h-4 w-4" />
+              <ComposeIcon className="h-[14px] w-[14px]" />
             </Button>
           </HoverHint>
 
@@ -722,7 +722,7 @@ export function WorkspaceTopBar({
               onClick={onOpenSearch}
               className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
             >
-              <SearchIcon className="h-4 w-4" />
+              <SearchIcon className="h-[15.5px] w-[15.5px]" />
             </Button>
           </HoverHint>
 
@@ -753,7 +753,7 @@ export function WorkspaceTopBar({
           <HostSwitcher
             collapsed
             menuSide="bottom"
-            className="!min-h-0 !min-w-0 h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground [&_span[aria-hidden]]:ring-background"
+            className="!min-h-0 !min-w-0 h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground [&_span[aria-hidden]]:ring-background [&_svg]:h-[15.5px] [&_svg]:w-[15.5px] [&_svg]:stroke-[1.75]"
           />
 
           {/* Mobile (< sm) overflow menu so Chat actions + Apps, Automations, Settings & Theme stay uncluttered */}
@@ -835,7 +835,7 @@ export function WorkspaceTopBar({
                     : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
                 )}
               >
-                <AppsIcon className="h-4 w-4" />
+                <AppsIcon className="h-[14.5px] w-[14.5px]" />
               </Button>
             </HoverHint>
 
@@ -867,7 +867,7 @@ export function WorkspaceTopBar({
                     : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
                 )}
               >
-                <AutomationsIcon className="h-4 w-4" />
+                <AutomationsIcon className="h-[15px] w-[15px]" />
               </Button>
             </HoverHint>
 
@@ -912,7 +912,7 @@ export function WorkspaceTopBar({
                 onClick={onToggleTheme}
                 className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
               >
-                <ThemeToggleIcon theme={theme} />
+                <ThemeToggleIcon theme={theme} className="h-[16.5px] w-[16.5px] [stroke-width:1.75]" />
               </Button>
             </HoverHint>
           </div>

@@ -41,6 +41,7 @@ import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
 import { displayTitle } from "@/lib/chat-groups";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { fmtDateTime, relativeTime } from "@/lib/format-time";
@@ -928,9 +929,53 @@ export function AutomationDeleteDialog({
   onConfirm: (job: SessionAutomationJob) => void | Promise<void>;
 }) {
   const dialogFocus = useAutomationDialogFocus();
+  const showToast = useToast();
   const { t } = useTranslation();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
+  const latestCallbacks = useRef({ onOpenChange, onConfirm, tx });
+  latestCallbacks.current = { onOpenChange, onConfirm, tx };
+  const lastToastedJobIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!showToast) return;
+    if (!job) {
+      lastToastedJobIdRef.current = null;
+      return;
+    }
+    if (error) {
+      showToast({
+        dedupeKey: `automation-delete:${job.id}`,
+        tone: "error",
+        message: error,
+      });
+      latestCallbacks.current.onOpenChange(false);
+      return;
+    }
+    if (lastToastedJobIdRef.current === job.id) return;
+    lastToastedJobIdRef.current = job.id;
+    const { tx: translate } = latestCallbacks.current;
+    showToast({
+      dedupeKey: `automation-delete:${job.id}`,
+      tone: "pending",
+      message: translate("settings.automations.deleteTitle", "Delete automation"),
+      action: {
+        label: translate("settings.automations.delete", "Delete"),
+        tone: "destructive",
+        run: () => {
+          void latestCallbacks.current.onConfirm(job);
+        },
+      },
+      secondaryAction: {
+        label: translate("settings.automations.cancel", "Cancel"),
+        run: () => latestCallbacks.current.onOpenChange(false),
+      },
+      onExpire: () => latestCallbacks.current.onOpenChange(false),
+    });
+  }, [error, job, showToast]);
+
+  if (showToast) return null;
+
   return (
     <Dialog open={Boolean(job)} onOpenChange={(open) => { if (open || !deleting) onOpenChange(open); }}>
       <DialogContent {...dialogFocus} showCloseButton={!deleting} className="w-[min(calc(100vw-2rem),26rem)]">
