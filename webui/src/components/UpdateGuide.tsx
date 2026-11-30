@@ -1,78 +1,84 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Disclosure } from "@/components/ui/disclosure";
 import { fetchSettings, type UpdateGuide as Guide } from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
 
-function Command({ command, label, collapsed = false }: { command: string; label: string; collapsed?: boolean }) {
+function CopyCommandBlock({ command, label }: { command: string; label: string }) {
   const { t } = useTranslation();
   const [copy, setCopy] = useState<"idle" | "pending" | "copied" | "failed">("idle");
-  const content = <div className="space-y-1.5">
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-xs font-medium">{label}</span>
-      <Button size="sm" variant="ghost" disabled={copy === "pending"} aria-busy={copy === "pending"} className="h-7 px-2 text-xs" onClick={async () => {
-        setCopy("pending");
-        setCopy(await copyTextToClipboard(command) ? "copied" : "failed");
-      }}>{t(copy === "copied" ? "remote.pair.copied" : "remote.pair.copy")}</Button>
+  return <div className="space-y-1">
+    <div className="overflow-hidden rounded-xl bg-muted/50">
+      <div className="flex items-center justify-between gap-2 border-b border-border/40 px-3.5 py-1.5">
+        <span className="text-[11.5px] font-medium text-muted-foreground">{label}</span>
+        <button type="button" disabled={copy === "pending"} aria-busy={copy === "pending"} onClick={async () => {
+          setCopy("pending");
+          setCopy(await copyTextToClipboard(command) ? "copied" : "failed");
+        }} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+          {copy === "copied" ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+          {t(copy === "copied" ? "remote.pair.copied" : "remote.pair.copy")}
+        </button>
+      </div>
+      <pre aria-label={label} className="select-all overflow-x-auto whitespace-pre-wrap break-all px-3.5 py-2.5 font-mono text-xs leading-5 text-foreground">
+        <code>{command}</code>
+      </pre>
     </div>
-    <Textarea aria-label={label} readOnly value={command} rows={Math.min(5, command.split("\n").length + 1)}
-      onFocus={event => event.currentTarget.select()} className="resize-none font-mono text-xs leading-5" />
-    <p role="status" className="text-xs text-muted-foreground">{copy === "failed" ? t("remote.pair.copyFailed") : copy === "copied" ? t("remote.pair.copied") : ""}</p>
+    {copy === "failed" && <p role="status" className="text-xs text-destructive">{t("remote.pair.copyFailed")}</p>}
   </div>;
-  return collapsed ? <Disclosure summaryClassName="flex min-h-9 items-center gap-2 rounded-control text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    summary={<><ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 transition-transform group-data-[state=open]/disclosure:rotate-180 motion-reduce:transition-none" />{label}</>}>
-    {content}
-  </Disclosure> : content;
 }
 
 /** Display and copy only. The package manager/deployment remains the owner. */
-export function UpdateGuide({ guide, token, targetVersion }: { guide: Guide; token: string; targetVersion: string }) {
+export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose }: {
+  guide: Guide;
+  token: string;
+  targetVersion: string;
+  docsHref: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const active = useRef(true);
   const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState("");
+  const [status, setStatus] = useState<{ text: string; tone: "ok" | "muted" | "error" } | null>(null);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+
   const check = async () => {
     if (checking) return;
     setChecking(true);
-    setResult("");
-    const feedback = new Promise(resolve => setTimeout(resolve, 600));
+    setStatus(null);
+    const feedback = new Promise(resolve => setTimeout(resolve, 400));
     try {
       const settings = await fetchSettings(token).finally(() => feedback);
       const version = settings.version?.current;
       if (!version) throw new Error("No running version");
-      if (active.current) setResult(t(version === targetVersion ? "updates.guide.verified" : "updates.guide.observed", { version, target: targetVersion }));
+      if (active.current) {
+        const matched = version === targetVersion;
+        setStatus({ text: t(matched ? "updates.guide.verified" : "updates.guide.observed", { version, target: targetVersion }), tone: matched ? "ok" : "muted" });
+      }
     } catch {
-      if (active.current) setResult(t("updates.guide.checkFailed"));
+      if (active.current) setStatus({ text: t("updates.guide.checkFailed"), tone: "error" });
     } finally { if (active.current) setChecking(false); }
   };
-  return <div className="mt-4 space-y-4 text-sm leading-6">
-    <div className="rounded-control bg-muted/50 p-3">
-      <p className="break-words font-medium">{t("updates.guide.host", { host: guide.host })}</p>
-      <p className="mt-1 text-xs leading-5 text-muted-foreground">{t(guide.method === "container" ? "updates.guide.containerHost" : "updates.guide.where")}</p>
-      <p className="mt-2 break-all font-mono text-xs text-muted-foreground">{guide.environment}</p>
+
+  return <div className="mt-4 flex flex-col gap-3.5 text-[13px] leading-5">
+    <div className="rounded-xl bg-muted/45 px-3.5 py-2.5">
+      <p className="truncate text-xs font-medium text-foreground">{t("updates.guide.host", { host: guide.host })}</p>
+      <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">{guide.environment}</p>
     </div>
-    <ol className="list-decimal space-y-4 ps-5 marker:text-muted-foreground">
-      <li className="ps-1"><p className="font-medium">{t("updates.guide.beforeTitle")}</p>
-        <p className="text-muted-foreground">{t("updates.guide.before")}</p></li>
-      <li className="space-y-2 ps-1"><p className="font-medium">{t("updates.guide.installTitle", { shell: guide.shell === "powershell" ? "PowerShell" : "sh / bash / zsh" })}</p>
-        <p className="text-muted-foreground">{t(`updates.guide.reasons.${guide.reason}`)}</p>
-        {guide.inspect_command && <Command command={guide.inspect_command} label={t("updates.guide.inspectCommand")} collapsed />}
-        {guide.update_command && <Command command={guide.update_command} label={t("updates.guide.updateCommand")} />}
-      </li>
-      <li className="space-y-2 ps-1"><p className="font-medium">{t("updates.guide.verifyTitle")}</p>
-        <p className="text-muted-foreground">{t("updates.guide.verify", { version: targetVersion })}</p>
-        {guide.verify_command && <Command command={guide.verify_command} label={t("updates.guide.versionCommand")} collapsed />}
-        <Button size="sm" variant="outline" aria-disabled={checking} aria-busy={checking}
-          className={checking ? "opacity-50" : undefined} onClick={() => void check()}>
+    {guide.update_command && <CopyCommandBlock command={guide.update_command} label={t("updates.guide.updateCommand")} />}
+    {status && <p role="status" className={`text-xs leading-5 ${status.tone === "error" ? "text-destructive" : status.tone === "ok" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>{status.text}</p>}
+    <div className="flex items-center justify-between gap-2 pt-1">
+      <a href={docsHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {t("updates.ownerGuide")}<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+      </a>
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="secondary" aria-disabled={checking} aria-busy={checking} className={`h-9 rounded-full px-4 text-[13px] ${checking ? "opacity-60" : ""}`} onClick={() => void check()}>
+          {checking && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />}
           {t(checking ? "settings.about.checking" : "updates.guide.check")}
         </Button>
-        <p role="status" className="text-xs text-muted-foreground">{result}</p>
-      </li>
-    </ol>
+        <Button size="sm" variant="default" className="h-9 rounded-full px-4 text-[13px]" onClick={onClose}>{t("updates.close")}</Button>
+      </div>
+    </div>
   </div>;
 }

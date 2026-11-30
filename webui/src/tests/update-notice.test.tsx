@@ -16,7 +16,6 @@ const available = (version = "0.3.6") => ({ updateAvailable: { currentVersion: "
 
 it.each([
   ["uv", "Update via uv"], ["pipx", "Update via pipx"], ["pip", "Update via pip"],
-  ["source", "Update via source checkout"], ["container", "Update via container deployment"],
   ["managed", "Update"], ["future-owner", "Update"],
 ])("labels the update entry with the detected owner (%s)", async (method, label) => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...available(), installation_method: method })));
@@ -26,6 +25,19 @@ it.each([
   fireEvent.click(entry);
   expect(request).toHaveBeenCalledOnce();
 });
+
+it.each(["source", "container", "system"] as const)(
+  "keeps non-actionable %s installations on About without an empty update dialog entry",
+  async (method) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...available(), installation_method: method })));
+    const request = vi.fn();
+    render(<ClientProvider token="test" client={client}><AboutSettings settings={settingsPayload()} onRequestUpdate={request} /></ClientProvider>);
+    expect(await screen.findByText("v0.3.6")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Update/ })).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+  },
+);
 
 function Surface() {
   const update = useVersionCheck();

@@ -26,10 +26,8 @@ const review: api.UpdateReviewResponse = {
 const externalReview: api.UpdateReviewResponse = {
   ...review, execution_available: false,
   plan: { ...review.plan, execution_blocked_reason: "installation_owner", guide: {
-    method: "pipx", host: "remote-server", environment: "/server/pipx/venvs/nanobot-ai-work", shell: "sh", reason: "registry",
-    inspect_command: "env PIPX_HOME=/server/pipx pipx list",
+    method: "pipx", host: "remote-server", environment: "/server/pipx/venvs/nanobot-ai-work", reason: "registry",
     update_command: "env PIPX_HOME=/server/pipx pipx upgrade nanobot-ai-work",
-    verify_command: "/server/pipx/venvs/nanobot-ai-work/bin/python -I -m nanobot --version",
   } },
 };
 const job = (phase: api.UpdateJobPhase, confirmation: string | null = null): api.UpdateJob => ({
@@ -76,17 +74,13 @@ describe("Real update consent and recovery", () => {
     fireEvent.click(screen.getByText("Update entry"));
     await screen.findByRole("heading", { name: "Update via pipx" });
     expect(screen.getByText("Gateway: remote-server")).toBeVisible();
-    expect(screen.getByText(/connect by SSH or its server console/)).toBeVisible();
-    expect(screen.getByLabelText("Update command")).toHaveValue(externalReview.plan.guide!.update_command);
+    expect(screen.getByText("/server/pipx/venvs/nanobot-ai-work")).toBeVisible();
+    expect(screen.getByLabelText("Update command")).toHaveTextContent(externalReview.plan.guide!.update_command!);
     fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
     await screen.findByText("Could not copy. Select and copy the command above.");
     fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
     await screen.findByRole("button", { name: "Copied" });
     expect(copyTextToClipboard).toHaveBeenLastCalledWith(externalReview.plan.guide!.update_command);
-    fireEvent.click(screen.getByRole("button", { name: "Inspect this installation" }));
-    expect(screen.getByRole("button", { name: "Inspect this installation" })).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Inspect this installation" }));
-    expect(screen.getByRole("button", { name: "Inspect this installation" })).toHaveAttribute("aria-expanded", "false");
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
   });
@@ -97,13 +91,13 @@ describe("Real update consent and recovery", () => {
       .mockResolvedValueOnce({ ...settingsPayload(), version: { current: "0.3.6" } });
     render(view());
     fireEvent.click(screen.getByText("Update entry"));
-    const check = await screen.findByRole("button", { name: "Check running gateway" });
+    const check = await screen.findByRole("button", { name: "Check version" });
     fireEvent.click(check);
-    await screen.findByText(/reports v0.3.5, not the notice’s v0.3.6/);
+    await screen.findByText(/Still running v0.3.5 \(expected v0.3.6\)/);
     fireEvent.click(check);
-    await screen.findByText(/Could not read the running version/);
+    await screen.findByText(/Could not check the running version/);
     fireEvent.click(check);
-    await screen.findByText("Confirmed: this gateway is running v0.3.6.");
+    await screen.findByText("Running v0.3.6.");
     expect(api.fetchSettings).toHaveBeenLastCalledWith("gateway-a");
     expect(api.executeUpdate).not.toHaveBeenCalled();
   });
@@ -113,10 +107,10 @@ describe("Real update consent and recovery", () => {
     vi.mocked(api.fetchSettings).mockImplementation(() => new Promise(done => { resolve = done; }));
     const mounted = render(view());
     fireEvent.click(screen.getByText("Update entry"));
-    fireEvent.click(await screen.findByRole("button", { name: "Check running gateway" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check version" }));
     mounted.rerender(view("gateway-b"));
     await act(async () => { resolve({ ...settingsPayload(), version: { current: "0.3.6" } }); });
-    expect(screen.queryByText(/Confirmed: this gateway/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Running v0.3.6.")).not.toBeInTheDocument();
     expect(screen.queryByText("Gateway: remote-server")).not.toBeInTheDocument();
   });
   it("retains the safe fallback for an older host without optional guidance", async () => {
@@ -124,18 +118,18 @@ describe("Real update consent and recovery", () => {
       plan: { ...review.plan, execution_blocked_reason: "installation_owner" } });
     render(view());
     fireEvent.click(screen.getByText("Update entry"));
-    await screen.findByRole("link", { name: "Update instructions for your installation" });
+    await screen.findByRole("link", { name: "Update docs" });
     expect(screen.queryByRole("button", { name: "Update & restart" })).not.toBeInTheDocument();
     expect(api.executeUpdate).not.toHaveBeenCalled();
   });
   it("guides an already installed target through restart without offering another installation", async () => {
     vi.mocked(api.createUpdateReview).mockResolvedValue({ ...externalReview,
       plan: { ...externalReview.plan, action: "restart", execution_blocked_reason: "not_upgrade",
-        guide: { ...externalReview.plan.guide!, reason: "restart", update_command: null, inspect_command: null } } });
+        guide: { ...externalReview.plan.guide!, reason: "restart", update_command: null } } });
     render(view());
     fireEvent.click(screen.getByText("Update entry"));
-    await screen.findByRole("heading", { name: "Restart and verify" });
-    expect(screen.getByRole("button", { name: "Check running gateway" })).toBeVisible();
+    await screen.findByRole("heading", { name: "Restart to finish updating" });
+    expect(screen.getByRole("button", { name: "Check version" })).toBeVisible();
     expect(screen.queryByLabelText("Update command")).not.toBeInTheDocument();
     expect(api.prepareUpdate).not.toHaveBeenCalled();
   });
@@ -198,7 +192,8 @@ describe("Real update consent and recovery", () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Update & restart" }));
     await act(async () => {});
-    expect(screen.getByRole("button", { name: "Please wait" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Update & restart" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Review update" })).not.toBeInTheDocument();
     mounted.unmount();
 
@@ -216,7 +211,8 @@ describe("Real update consent and recovery", () => {
     vi.mocked(api.createUpdateReview).mockResolvedValue({ ...review, plan: { ...review.plan, id: nextId, target_version: "0.3.7" } });
     fireEvent.click(screen.getByRole("button", { name: "Review update" }));
     await act(async () => {});
-    expect(screen.getByRole("button", { name: "Please wait" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Review update" })).not.toBeInTheDocument();
     expect(api.createUpdateReview).toHaveBeenCalledOnce();
     expect(sessionStorage.getItem("nanobot.pending-update.v1")).toBe(id);
     await act(async () => resolveSettlement({ job: job("preparation_failed") }));
@@ -421,7 +417,7 @@ describe("Real update consent and recovery", () => {
     render(view());
     await waitFor(() => expect(api.readUpdateReview).toHaveBeenCalledWith("gateway-a", id));
     expect(screen.queryByRole("button", { name: "Update & restart" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Please wait" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
     expect(screen.getByText("Checking the update…")).toBeVisible();
     await act(async () => resolveReview(review));
     expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
@@ -482,8 +478,9 @@ describe("Real update consent and recovery", () => {
     await waitFor(() => expect(api.readUpdateJob).toHaveBeenCalledTimes(2));
     expect(api.executeUpdate).toHaveBeenCalledOnce();
     expect(api.createUpdateReview).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "Checking..." })).toBeDisabled();
-    expect(await screen.findByRole("button", { name: "Please wait" })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Checking..." })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Updating nanobot…" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
   });
   it("does not report completion until the actual running version matches", async () => {
     sessionStorage.setItem("nanobot.pending-update.v1", id);
@@ -571,7 +568,8 @@ describe("Real update consent and recovery", () => {
     fireEvent.click(screen.getByText("Update entry"));
     await act(async () => resolve({ job: job("preparing") }));
     await act(async () => { await vi.advanceTimersByTimeAsync(123_000); });
-    expect(screen.getByRole("button", { name: "Please wait" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hide" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Update & restart" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Review update" })).not.toBeInTheDocument();
     expect(api.settleUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
@@ -594,7 +592,8 @@ describe("Real update consent and recovery", () => {
     fireEvent.click(retry);
     fireEvent.click(retry);
     await act(async () => { await vi.advanceTimersByTimeAsync(599); });
-    expect(screen.getByRole("button", { name: "Checking..." })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Checking..." })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
     expect(api.readUpdateJob).toHaveBeenCalledTimes(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled();
