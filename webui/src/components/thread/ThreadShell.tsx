@@ -35,7 +35,7 @@ import {
   toModelBadgeInfo,
 } from "@/components/thread/model-preset";
 import { ThreadHeader, ThreadHeaderActions } from "@/components/thread/ThreadHeader";
-import { GoalIsland } from "@/components/thread/GoalIsland";
+import { GoalIsland, useNarrowGoalViewport } from "@/components/thread/GoalIsland";
 import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton";
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
 import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
@@ -232,6 +232,7 @@ interface ThreadShellProps {
   headerActions?: ReactNode;
   headerPortalTarget?: HTMLElement | null;
   actionsPortalTarget?: HTMLElement | null;
+  goalPortalTarget?: HTMLElement | null;
   headerActive?: boolean;
   composerPortalTarget?: HTMLElement | null;
   navigationFrame?: HTMLElement | null;
@@ -379,6 +380,7 @@ function ThreadShellContent({
   headerActions,
   headerPortalTarget,
   actionsPortalTarget,
+  goalPortalTarget,
   headerActive = true,
   composerPortalTarget,
   navigationFrame,
@@ -1284,6 +1286,7 @@ function ThreadShellContent({
           onInspectAttachment={inspectAttachment}
           onTranscribeAudio={transcribeAudio}
           goalState={currentGoalState}
+          footerGoal={footerGoalElement}
           onFavoriteWorkspaceProject={favoriteWorkspaceProject}
           onResolveWorkspaceProject={resolveWorkspaceProject}
           onLoadWorkspaceProjects={loadWorkspaceProjects}
@@ -1341,6 +1344,7 @@ function ThreadShellContent({
           onInspectAttachment={inspectAttachment}
           onTranscribeAudio={transcribeAudio}
           goalState={currentGoalState}
+          footerGoal={footerGoalElement}
           onFavoriteWorkspaceProject={favoriteWorkspaceProject}
           onResolveWorkspaceProject={resolveWorkspaceProject}
           onLoadWorkspaceProjects={loadWorkspaceProjects}
@@ -1384,10 +1388,16 @@ function ThreadShellContent({
     />
   ) : undefined;
 
-  const goalElement = currentGoalState && (currentGoalState.active || currentGoalState.status === "blocked")
-    ? <GoalIsland key={historyKey} goal={currentGoalState} cancelDisabled={!online} onCancel={cancelGoal} />
+  const narrowGoalViewport = useNarrowGoalViewport();
+  const hasVisibleGoal = Boolean(currentGoalState && (currentGoalState.active || currentGoalState.status === "blocked"));
+  const goalElement = hasVisibleGoal && !narrowGoalViewport
+    ? <GoalIsland key={historyKey} goal={currentGoalState!} cancelDisabled={!online} onCancel={cancelGoal} />
+    : undefined;
+  const footerGoalElement = hasVisibleGoal && narrowGoalViewport
+    ? <GoalIsland key={historyKey} goal={currentGoalState!} cancelDisabled={!online} onCancel={cancelGoal} placement="footer" />
     : undefined;
   const actionsPortaled = actionsPortalTarget !== undefined;
+  const goalPortaled = goalPortalTarget !== undefined;
   const threadHeaderActions = (
     <ThreadHeaderActions
       sessionInfoAction={sessionInfoAction}
@@ -1401,7 +1411,7 @@ function ThreadShellContent({
     />
   );
 
-  const threadHeader = !hideHeader && (!actionsPortaled || Boolean(goalElement)) ? (
+  const threadHeader = !hideHeader && (!actionsPortaled || (Boolean(goalElement) && !goalPortaled)) ? (
     <ThreadHeader
       className={previewOpen ? "h-10" : undefined}
       title={title}
@@ -1561,6 +1571,9 @@ function ThreadShellContent({
         : null}
       {actionsPortalTarget && headerActive && !hideHeader
         ? createPortal(threadHeaderActions, actionsPortalTarget)
+        : null}
+      {goalPortalTarget && goalElement && headerActive && !hideHeader
+        ? createPortal(goalElement, goalPortalTarget)
         : null}
       <ComposerUsagePopover
         sessionKey={previewSessionKey}

@@ -109,6 +109,11 @@ export function MissionControlView({
   const [tab, setTab] = useState<MissionControlTab>(initialTab);
   const [localProjectFilter, setLocalProjectFilter] = useState<string | null>(selectedProjectId);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [recentlyGroupedKeys, setRecentlyGroupedKeys] = useState<Set<string>>(() => new Set());
+  const [recentlyUpdatedGroupKey, setRecentlyUpdatedGroupKey] = useState<string | null>(null);
+  const [recentlyCreatedGroupKeys, setRecentlyCreatedGroupKeys] = useState<Set<string>>(() => new Set());
+  const prevGroupKeysRef = useRef<Set<string> | null>(null);
+  const groupFeedbackTimersRef = useRef<number[]>([]);
   const hasSelection = selectedKeys.size > 0;
   const [doneFilter, setDoneFilter] = useState("");
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
@@ -398,18 +403,133 @@ export function MissionControlView({
   );
 
   const tabRailRef = useRef<HTMLDivElement | null>(null);
+  const [tabRailFade, setTabRailFade] = useState<"none" | "left" | "right" | "both">("none");
+
+  const centerTabInRail = useCallback((button: HTMLElement | null) => {
+    const rail = tabRailRef.current;
+    if (!rail || !button || rail.scrollWidth <= rail.clientWidth) return;
+    const targetLeft = button.offsetLeft + button.offsetWidth / 2 - rail.clientWidth / 2;
+    const clamped = Math.max(0, Math.min(targetLeft, rail.scrollWidth - rail.clientWidth));
+    rail.scrollTo?.({ left: clamped, behavior: "smooth" });
+  }, []);
+
   useEffect(() => {
     const rail = tabRailRef.current;
     if (!rail) return;
+    const updateFade = () => {
+      const canLeft = rail.scrollLeft > 2;
+      const canRight = rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
+      setTabRailFade(canLeft && canRight ? "both" : canLeft ? "left" : canRight ? "right" : "none");
+    };
     const onWheel = (event: WheelEvent) => {
       if (rail.scrollWidth <= rail.clientWidth) return;
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
       rail.scrollLeft += event.deltaY;
     };
+    updateFade();
+    rail.addEventListener("scroll", updateFade, { passive: true });
     rail.addEventListener("wheel", onWheel, { passive: false });
-    return () => rail.removeEventListener("wheel", onWheel);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateFade) : null;
+    observer?.observe(rail);
+    return () => {
+      rail.removeEventListener("scroll", updateFade);
+      rail.removeEventListener("wheel", onWheel);
+      observer?.disconnect();
+    };
+  }, [projectTabs.length]);
+
+  useEffect(() => {
+    const rail = tabRailRef.current;
+    if (!rail) return;
+    const selected = rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (selected) centerTabInRail(selected);
+  }, [projectFilter, centerTabInRail]);
+
+  useEffect(() => () => {
+    for (const timer of groupFeedbackTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    groupFeedbackTimersRef.current = [];
   }, []);
+
+  // Detect newly created groups so their row animates in smoothly.
+  useEffect(() => {
+    const nextKeys = new Set(intelligence.workbenchGroups.map((group) => group.tabKey));
+    const prevKeys = prevGroupKeysRef.current;
+    prevGroupKeysRef.current = nextKeys;
+    if (!prevKeys) return;
+    const added = [...nextKeys].filter((key) => !prevKeys.has(key));
+    if (added.length === 0) return;
+    setRecentlyCreatedGroupKeys((current) => {
+      const next = new Set(current);
+      for (const key of added) next.add(key);
+      return next;
+    });
+    const timer = window.setTimeout(() => {
+      setRecentlyCreatedGroupKeys((current) => {
+        const next = new Set(current);
+        for (const key of added) next.delete(key);
+        return next;
+      });
+    }, 800);
+    groupFeedbackTimersRef.current.push(timer);
+  }, [intelligence.workbenchGroups]);
+
+  const pulseGroupedFeedback = useCallback((paneKeys: string[], targetTabKey?: string) => {
+    if (paneKeys.length > 0) {
+      setRecentlyGroupedKeys((current) => {
+        const next = new Set(current);
+        for (const key of paneKeys) next.add(key);
+        return next;
+      });
+      const rowTimer = window.setTimeout(() => {
+        setRecentlyGroupedKeys((current) => {
+          const next = new Set(current);
+          for (const key of paneKeys) next.delete(key);
+          return next;
+        });
+      }, 760);
+      groupFeedbackTimersRef.current.push(rowTimer);
+    }
+    if (targetTabKey) {
+      setRecentlyUpdatedGroupKey(null);
+      const frameTimer = window.setTimeout(() => {
+        setRecentlyUpdatedGroupKey(targetTabKey);
+      }, 16);
+      const clearTimer = window.setTimeout(() => {
+        setRecentlyUpdatedGroupKey((current) => (current === targetTabKey ? null : current));
+      }, 820);
+      groupFeedbackTimersRef.current.push(frameTimer, clearTimer);
+    }
+  }, []);
+
+  const attachPanesWithFeedback = useCallback(
+    (tabKey: string, paneKeys: string[]) => {
+      if (!onAttachPanesToTab) return;
+      onAttachPanesToTab(tabKey, paneKeys);
+      pulseGroupedFeedback(paneKeys, tabKey);
+    },
+    [onAttachPanesToTab, pulseGroupedFeedback],
+  );
+
+  const createGroupWithFeedback = useCallback(
+    (paneKeys: string[]) => {
+      if (!onCreateGroup) return;
+      onCreateGroup(paneKeys);
+      pulseGroupedFeedback(paneKeys);
+    },
+    [onCreateGroup, pulseGroupedFeedback],
+  );
+
+  const createTabWithFeedback = useCallback(
+    (paneKey: string) => {
+      if (!onCreateTab) return;
+      onCreateTab(paneKey);
+      pulseGroupedFeedback([paneKey]);
+    },
+    [onCreateTab, pulseGroupedFeedback],
+  );
 
   const handleEmptyNewChat = () => {
     if (selectedProject && !selectedProject.project.isGeneral && selectedProject.project.path) {
@@ -432,13 +552,21 @@ export function MissionControlView({
             ref={tabRailRef}
             role="tablist"
             aria-label={isZh ? "项目" : "Projects"}
-            className="zen-no-scrollbar zen-scroll-fade-x flex min-w-0 flex-1 items-center gap-4 overflow-x-auto pr-7 text-[13.5px] leading-5 sm:gap-5 sm:pr-5"
+            className={cn(
+              "zen-no-scrollbar relative flex min-w-0 flex-1 items-center gap-4 overflow-x-auto text-[13.5px] leading-5 sm:gap-5",
+              tabRailFade === "right" && "zen-scroll-fade-right pr-6",
+              tabRailFade === "left" && "zen-scroll-fade-left",
+              tabRailFade === "both" && "zen-scroll-fade-both pr-6",
+            )}
           >
             <button
               type="button"
               role="tab"
               aria-selected={projectFilter === null}
-              onClick={() => setProjectFilter(null)}
+              onClick={(event) => {
+                setProjectFilter(null);
+                centerTabInRail(event.currentTarget);
+              }}
               className={cn(
                 "relative shrink-0 pb-2.5 transition-colors sm:pb-3",
                 projectFilter === null
@@ -450,27 +578,23 @@ export function MissionControlView({
             </button>
             {projectTabs.map((group) => {
               const selected = projectFilter === group.project.id;
-              const hasRecovery = tab !== "done" && group.recoveryCount > 0;
-              const hasRunning = tab !== "done" && group.runningCount > 0;
               return (
                 <button
                   key={group.project.id}
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  onClick={() => setProjectFilter(selected ? null : group.project.id)}
+                  onClick={(event) => {
+                    setProjectFilter(selected ? null : group.project.id);
+                    centerTabInRail(event.currentTarget);
+                  }}
                   className={cn(
-                    "relative inline-flex shrink-0 items-center gap-1.5 pb-2.5 transition-colors sm:pb-3",
+                    "relative inline-flex shrink-0 items-center pb-2.5 transition-colors sm:pb-3",
                     selected
                       ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:rounded-full after:bg-foreground"
                       : "text-muted-foreground/65 hover:text-foreground",
                   )}
                 >
-                  {hasRecovery ? (
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
-                  ) : hasRunning ? (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
-                  ) : null}
                   <span className="max-w-[9.5rem] truncate">{group.project.name}</span>
                 </button>
               );
@@ -528,38 +652,55 @@ export function MissionControlView({
 
         {tab === "open" ? (
           <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-9 sm:gap-10", hasSelection && "pb-16")}>
-            {/* Live Now — ultra-minimal 2-line tiles for actively running / waiting items ONLY */}
+            {/* Running / Waiting — same serene flat editorial list as projects */}
             {liveNowItems.length > 0 ? (
-              <section aria-label={isZh ? "运行中" : "Running"} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {liveNowItems.map((item) => (
-                  <LiveTile
-                    key={item.session.key}
-                    item={item}
-                    isFocused={item.session.key === focusedKey}
-                    isZh={isZh}
-                    nowMs={nowMs}
-                    locale={i18n.resolvedLanguage}
-                    onOpen={() => onSelectSession(item.session.key)}
-                  />
-                ))}
+              <section aria-label={isZh ? "进行中" : "Active"} className="space-y-1">
+                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+                  <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
+                    {isZh ? "进行中" : "Active"}
+                  </h2>
+                </div>
+                <ul>
+                  {liveNowItems.map((item) => (
+                    <LiveSessionRow
+                      key={item.session.key}
+                      item={item}
+                      showProject={projectFilter === null}
+                      isFocused={item.session.key === focusedKey}
+                      isZh={isZh}
+                      nowMs={nowMs}
+                      locale={i18n.resolvedLanguage}
+                      onOpen={() => onSelectSession(item.session.key)}
+                    />
+                  ))}
+                </ul>
               </section>
             ) : null}
 
-            {/* Compact Split Workspace Chips (desktop only; mobile workbench disables split) */}
+            {/* Split Workspace Groups — same serene flat editorial list as projects (desktop only) */}
             {filteredWorkbenchGroups.length > 0 ? (
-              <div className={cn("hidden flex-wrap items-center gap-2 md:flex", liveNowItems.length > 0 && "-mt-5")}>
-                {filteredWorkbenchGroups.map((group) => (
-                  <SplitChip
-                    key={group.tabKey}
-                    group={group}
-                    isZh={isZh}
-                    onOpen={() => onSelectWorkbenchGroup(group.tabKey)}
-                    onDetachPane={onDetachPaneFromTab ? (paneKey) => onDetachPaneFromTab(group.tabKey, paneKey) : undefined}
-                    onRename={onRequestRenameTab ? () => onRequestRenameTab(group.tabKey, group.title) : undefined}
-                    onDissolve={onDissolveTab ? () => onDissolveTab(group.tabKey) : undefined}
-                  />
-                ))}
-              </div>
+              <section aria-label={isZh ? "分组" : "Groups"} className="hidden space-y-1 md:block">
+                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+                  <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
+                    {isZh ? "分组" : "Groups"}
+                  </h2>
+                </div>
+                <ul>
+                  {filteredWorkbenchGroups.map((group) => (
+                    <GroupSessionRow
+                      key={group.tabKey}
+                      group={group}
+                      isZh={isZh}
+                      isNewlyCreated={recentlyCreatedGroupKeys.has(group.tabKey)}
+                      isRecentlyUpdated={recentlyUpdatedGroupKey === group.tabKey}
+                      onOpen={() => onSelectWorkbenchGroup(group.tabKey)}
+                      onDetachPane={onDetachPaneFromTab ? (paneKey) => onDetachPaneFromTab(group.tabKey, paneKey) : undefined}
+                      onRename={onRequestRenameTab ? () => onRequestRenameTab(group.tabKey, group.title) : undefined}
+                      onDissolve={onDissolveTab ? () => onDissolveTab(group.tabKey) : undefined}
+                    />
+                  ))}
+                </ul>
+              </section>
             ) : null}
 
             {/* Temporary Chats (ephemeral, unpersisted) */}
@@ -666,10 +807,11 @@ export function MissionControlView({
                     onCompleteSession={completeSessionWithRitual}
                     onRequestDeleteMany={onRequestDeleteMany}
                     onRequestRenameProject={onRequestRenameProject}
-                    onCreateTab={onCreateTab}
+                    onCreateTab={onCreateTab ? createTabWithFeedback : undefined}
                     joinableGroups={joinableGroups}
-                    onAttachPaneToTab={onAttachPanesToTab ? (tabKey, paneKey) => onAttachPanesToTab(tabKey, [paneKey]) : undefined}
+                    onAttachPaneToTab={onAttachPanesToTab ? (tabKey, paneKey) => attachPanesWithFeedback(tabKey, [paneKey]) : undefined}
                     onDetachPaneFromTab={onDetachPaneFromTab}
+                    recentlyGroupedKeys={recentlyGroupedKeys}
                   />
                 ))}
               </div>
@@ -834,7 +976,7 @@ export function MissionControlView({
             <button
               type="button"
               onClick={() => {
-                onCreateGroup?.(selectedKeysList);
+                createGroupWithFeedback(selectedKeysList);
                 setSelectedKeys(new Set());
               }}
               className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
@@ -860,11 +1002,10 @@ export function MissionControlView({
                   <DropdownMenuItem
                     key={group.tabKey}
                     onSelect={() => {
-                      onAttachPanesToTab?.(group.tabKey, selectedKeysList);
+                      attachPanesWithFeedback(group.tabKey, selectedKeysList);
                       setSelectedKeys(new Set());
                     }}
                   >
-                    <Columns2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     <span className="min-w-0 flex-1 truncate">{group.title}</span>
                   </DropdownMenuItem>
                 ))}
@@ -912,9 +1053,10 @@ export function MissionControlView({
   );
 }
 
-/** Ultra-clean 2-line monochrome live tile: dot + project + elapsed on line 1, crisp title on line 2. */
-function LiveTile({
+/** Flat editorial single-line row for actively running or waiting sessions, aligned 1:1 with project rows. */
+function LiveSessionRow({
   item,
+  showProject,
   isFocused,
   isZh,
   nowMs,
@@ -922,6 +1064,7 @@ function LiveTile({
   onOpen,
 }: {
   item: EnrichedSession;
+  showProject: boolean;
   isFocused: boolean;
   isZh: boolean;
   nowMs: number;
@@ -930,41 +1073,49 @@ function LiveTile({
 }) {
   const relativeTime = formatCompactRelativeTime(item.updatedMs, locale, nowMs);
   return (
-    <button
-      type="button"
-      data-mission-session-row={item.session.key}
-      onClick={onOpen}
-      className={cn(
-        "group flex w-full flex-col gap-2 rounded-2xl border border-border/50 bg-foreground/[0.02] px-4 py-3.5 text-left transition-all duration-200 hover:border-border/80 hover:bg-foreground/[0.035] hover:shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] active:scale-[0.995] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20 dark:border-white/[0.07] dark:bg-white/[0.025] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.045] dark:hover:shadow-[0_4px_14px_-4px_rgba(0,0,0,0.4)]",
-        isFocused && "border-foreground/25 bg-foreground/[0.04] ring-1 ring-foreground/20 dark:border-white/25 dark:bg-white/[0.055] dark:ring-white/20",
-      )}
-    >
-      <div className="flex w-full items-center justify-between gap-2">
-        <span className="inline-flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground/75">
-          <SessionStatusDot state={item.attention} />
-          <span className="truncate">{item.project.name}</span>
-        </span>
+    <li data-mission-session-row={item.session.key}>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={cn(
+          "group -mx-3 flex h-11 w-[calc(100%+1.5rem)] items-center justify-between gap-4 rounded-xl px-3 text-left transition-colors duration-150 hover:bg-foreground/[0.032] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/20 dark:hover:bg-white/[0.035]",
+          isFocused && "bg-foreground/[0.045] ring-1 ring-inset ring-foreground/15 dark:bg-white/[0.06] dark:ring-white/15",
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+            <SessionStatusDot state={item.attention} size="md" />
+          </span>
+          <span className="flex min-w-0 flex-1 items-baseline gap-2.5">
+            <span className="min-w-0 truncate text-[13.5px] font-medium leading-[1.3] text-foreground">
+              {item.title}
+            </span>
+            {showProject ? (
+              <span className="max-w-[8rem] shrink-0 truncate text-[12px] text-muted-foreground/55">
+                {item.project.name}
+              </span>
+            ) : null}
+          </span>
+        </div>
         {item.attention === "running" ? (
           <LiveElapsedBadge startedAtSec={item.session.runStartedAt} nowMs={nowMs} />
         ) : (
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-amber-600/90 dark:text-amber-400/90">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums text-amber-600/90 dark:text-amber-400/90">
             <span className="font-medium">{isZh ? "待确认" : "Waiting"}</span>
-            {relativeTime ? (
-              <span className="opacity-80">{relativeTime}</span>
-            ) : null}
+            {relativeTime ? <span className="opacity-75">{relativeTime}</span> : null}
           </span>
         )}
-      </div>
-      <p className="line-clamp-1 text-[14px] font-medium text-foreground">
-        {item.title}
-      </p>
-    </button>
+      </button>
+    </li>
   );
 }
 
-function SplitChip({
+/** Flat editorial single-line row for split workspace groups, aligned 1:1 with project rows. */
+function GroupSessionRow({
   group,
   isZh,
+  isNewlyCreated,
+  isRecentlyUpdated,
   onOpen,
   onDetachPane,
   onRename,
@@ -972,68 +1123,95 @@ function SplitChip({
 }: {
   group: DecoupledWorkbenchGroup;
   isZh: boolean;
+  isNewlyCreated: boolean;
+  isRecentlyUpdated: boolean;
   onOpen: () => void;
   onDetachPane?: (paneKey: string) => void;
   onRename?: () => void;
   onDissolve?: () => void;
 }) {
   const { t } = useTranslation();
+  const paneCountLabel = isZh ? `${group.panes.length} 窗格` : `${group.panes.length} ${group.panes.length === 1 ? "pane" : "panes"}`;
   return (
-    <div className="group inline-flex items-center gap-1 rounded-full border border-border/50 bg-foreground/[0.025] py-1 pl-3 pr-1.5 text-[12px] transition-all duration-150 hover:border-border/80 hover:bg-foreground/[0.05] dark:border-white/[0.08] dark:bg-white/[0.03] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.055]">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="inline-flex items-center gap-1.5 text-foreground/85 hover:text-foreground focus-visible:outline-none focus-visible:text-foreground"
+    <li>
+      <div
+        className={cn(
+          "group -mx-3 flex h-11 items-center justify-between gap-4 rounded-xl px-3 transition-colors duration-150 hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]",
+          isNewlyCreated && "zen-group-enter",
+          !isNewlyCreated && isRecentlyUpdated && "zen-group-receive",
+        )}
       >
-        <Columns2 className="h-3.5 w-3.5 text-muted-foreground/65" strokeWidth={1.75} aria-hidden />
-        <span className="max-w-[12rem] truncate font-medium">{group.title}</span>
-        <span className="text-[11px] tabular-nums text-muted-foreground/60">{group.panes.length}</span>
-      </button>
-      {onDetachPane || onRename || onDissolve ? (
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={t("chat.actions", { title: group.title })}
-              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground/65 opacity-60 transition-opacity hover:bg-foreground/[0.06] hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
-            >
-              <MoreHorizontal className="h-3 w-3" aria-hidden />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            {onDetachPane && group.panes.length > 0 ? (
-              <>
-                {group.panes.map((pane) => (
-                  <DropdownMenuItem
-                    key={pane.session.key}
-                    onSelect={() => onDetachPane(pane.session.key)}
-                    className="justify-between gap-2"
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none"
+        >
+          <span
+            className={cn(
+              "inline-flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground/60 transition-colors group-hover:text-foreground/80",
+              (isNewlyCreated || isRecentlyUpdated) && "zen-done-pop text-foreground/85",
+            )}
+          >
+            <Columns2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+          </span>
+          <span className="min-w-0 truncate text-[14px] leading-[1.3] text-foreground/90 transition-colors group-hover:text-foreground">
+            {group.title}
+          </span>
+        </button>
+
+        <div className="relative flex h-7 shrink-0 items-center gap-1">
+          <span className="text-[12px] tabular-nums text-muted-foreground/50 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0 media-hover:group-has-[[data-state=open]]:opacity-0">
+            <span key={group.panes.length} className={cn(isRecentlyUpdated && "zen-count-bump text-foreground/80")}>
+              {paneCountLabel}
+            </span>
+          </span>
+          {onDetachPane || onRename || onDissolve ? (
+            <div className="flex items-center transition-all duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:translate-x-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:translate-x-0 media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:translate-x-0 media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:translate-x-0 media-hover:group-has-[[data-state=open]]:opacity-100">
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t("chat.actions", { title: group.title })}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
                   >
-                    <span className="min-w-0 flex-1 truncate">{pane.title}</span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
-                      {isZh ? "移出" : "Remove"}
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-                {onRename || onDissolve ? <DropdownMenuSeparator /> : null}
-              </>
-            ) : null}
-            {onRename ? (
-              <DropdownMenuItem onSelect={onRename}>
-                <Pencil className="h-3.5 w-3.5" aria-hidden />
-                {t("chat.rename")}
-              </DropdownMenuItem>
-            ) : null}
-            {onDissolve ? (
-              <DropdownMenuItem onSelect={onDissolve}>
-                <Ungroup className="h-3.5 w-3.5" aria-hidden />
-                {t("workbench.dissolveTab")}
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-    </div>
+                    <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  {onDetachPane && group.panes.length > 0 ? (
+                    <>
+                      {group.panes.map((pane) => (
+                        <DropdownMenuItem
+                          key={pane.session.key}
+                          onSelect={() => onDetachPane(pane.session.key)}
+                          className="justify-between gap-2"
+                        >
+                          <span className="min-w-0 flex-1 truncate">{pane.title}</span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                            {isZh ? "移出" : "Remove"}
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
+                      {onRename || onDissolve ? <DropdownMenuSeparator /> : null}
+                    </>
+                  ) : null}
+                  {onRename ? (
+                    <DropdownMenuItem onSelect={onRename}>
+                      {t("chat.rename")}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onDissolve ? (
+                    <DropdownMenuItem onSelect={onDissolve}>
+                      {t("workbench.dissolveTab")}
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </li>
   );
 }
 
@@ -1063,6 +1241,7 @@ function ProjectSection({
   joinableGroups,
   onAttachPaneToTab,
   onDetachPaneFromTab,
+  recentlyGroupedKeys,
 }: {
   group: ProjectWorkspaceGroup;
   isFilteredProject: boolean;
@@ -1089,6 +1268,7 @@ function ProjectSection({
   joinableGroups: DecoupledWorkbenchGroup[];
   onAttachPaneToTab?: (tabKey: string, paneKey: string) => void;
   onDetachPaneFromTab?: (tabKey: string, paneKey: string) => void;
+  recentlyGroupedKeys: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
   const { project } = group;
@@ -1168,6 +1348,7 @@ function ProjectSection({
           const canArchive = item.session.projectLocked !== false;
           const isLive = item.attention === "running" || item.attention === "recovery";
           const isSelected = selectedKeys.has(item.session.key);
+          const isRecentlyGrouped = recentlyGroupedKeys.has(item.session.key);
           const hasSelection = selectedKeys.size > 0;
 
           const selectCircle = (
@@ -1206,6 +1387,7 @@ function ProjectSection({
                   "group relative -mx-3 flex h-11 items-center gap-3 rounded-xl px-3 transition-all duration-150 hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]",
                   isSelected && "bg-foreground/[0.038]",
                   isFocused && "bg-foreground/[0.04] ring-1 ring-foreground/20 dark:bg-white/[0.05] dark:ring-white/20",
+                  isRecentlyGrouped && "zen-row-grouped",
                   completing && "zen-completing",
                 )}
               >
@@ -1258,7 +1440,7 @@ function ProjectSection({
                       </span>
                       {item.pinned ? <SubtlePinMark /> : null}
                       <AutomationProtectedBadge count={item.automationCount} compact />
-                      <SplitGroupBadge title={item.workbenchTabTitle} />
+                      <SplitGroupBadge title={item.workbenchTabTitle} className={cn(isRecentlyGrouped && "zen-done-pop text-foreground/80")} />
                     </button>
                   )}
                 </div>
@@ -1309,48 +1491,37 @@ function ProjectSection({
                           </button>
                         </HoverHint>
                       ) : onCreateTab && !item.workbenchTabKey ? (
-                        joinableGroups.length > 0 && onAttachPaneToTab ? (
-                          <DropdownMenu modal={false}>
-                            <HoverHint content={isZh ? "分组" : "Group"} side="top">
-                              <DropdownMenuTrigger asChild>
-                                <button
-                                  type="button"
-                                  aria-label={`${t("workbench.createGroup")}: ${item.title}`}
-                                  className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
-                                >
-                                  <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
-                                </button>
-                              </DropdownMenuTrigger>
-                            </HoverHint>
-                            <DropdownMenuContent align="end" className="w-48">
-                              <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
-                                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                                {t("workbench.createGroup")}
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              {joinableGroups.map((group) => (
-                                <DropdownMenuItem
-                                  key={group.tabKey}
-                                  onSelect={() => onAttachPaneToTab(group.tabKey, item.session.key)}
-                                >
-                                  <Columns2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                                  <span className="min-w-0 flex-1 truncate">{group.title}</span>
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        ) : (
-                          <HoverHint content={t("workbench.createGroup")} side="top">
-                            <button
-                              type="button"
-                              aria-label={`${t("workbench.createGroup")}: ${item.title}`}
-                              onClick={() => onCreateTab(item.session.key)}
-                              className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
-                            >
-                              <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
-                            </button>
+                        <DropdownMenu modal={false}>
+                          <HoverHint content={isZh ? "分组" : "Group"} side="top">
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label={`${isZh ? "分组" : "Group"}: ${item.title}`}
+                                className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
+                              >
+                                <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
+                              </button>
+                            </DropdownMenuTrigger>
                           </HoverHint>
-                        )
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
+                              {t("workbench.createGroup")}
+                            </DropdownMenuItem>
+                            {joinableGroups.length > 0 && onAttachPaneToTab ? (
+                              <>
+                                <DropdownMenuSeparator />
+                                {joinableGroups.map((group) => (
+                                  <DropdownMenuItem
+                                    key={group.tabKey}
+                                    onSelect={() => onAttachPaneToTab(group.tabKey, item.session.key)}
+                                  >
+                                    <span className="min-w-0 flex-1 truncate">{group.title}</span>
+                                  </DropdownMenuItem>
+                                ))}
+                              </>
+                            ) : null}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       ) : null}
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>

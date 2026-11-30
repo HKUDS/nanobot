@@ -471,6 +471,7 @@ function Shell({
     useState<SettingsSectionKey>(initialRouteRef.current.settingsSection);
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRouteRef.current.settingsFocus);
   const [topBarThreadActionsHost, setTopBarThreadActionsHost] = useState<HTMLDivElement | null>(null);
+  const [topBarGoalHost, setTopBarGoalHost] = useState<HTMLDivElement | null>(null);
   const [overviewTab, setOverviewTab] = useState<"open" | "done">("open");
   const [overviewProjectId, setOverviewProjectId] = useState<string | null>(null);
   const landingConsumedRef = useRef(false);
@@ -2109,6 +2110,7 @@ function Shell({
           onSettingsIntent={onSettingsIntent}
           onToggleTheme={toggle}
           onThreadActionsHostChange={setTopBarThreadActionsHost}
+          onGoalHostChange={setTopBarGoalHost}
         />
 
         <div className="relative flex min-h-0 flex-1 w-full overflow-hidden">
@@ -2244,6 +2246,7 @@ function Shell({
                               hideHeaderTitle
                               hideHeader={false}
                               actionsPortalTarget={topBarThreadActionsHost}
+                              goalPortalTarget={topBarGoalHost}
                               headerActive={view === "chat"}
                               workspaceScope={activeWorkspaceScope}
                               workspaceDefaultScope={workspaces?.default_scope ?? null}
@@ -2296,6 +2299,7 @@ function Shell({
                             headerActions={context.headerActions}
                             headerPortalTarget={context.headerPortalTarget}
                             actionsPortalTarget={topBarThreadActionsHost}
+                            goalPortalTarget={topBarGoalHost}
                             headerActive={view === "chat" && context.active}
                             composerPortalTarget={context.composerPortalTarget}
                             navigationFrame={context.navigationFrame}

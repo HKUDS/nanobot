@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowRight,
   ArrowUpCircle,
   Check,
   MoreHorizontal,
@@ -36,7 +35,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   formatCompactRelativeTime,
   type DecoupledWorkbenchGroup,
@@ -102,6 +100,7 @@ export interface WorkspaceTopBarProps {
   onSettingsIntent?: () => void;
   onToggleTheme: () => void;
   onThreadActionsHostChange?: (element: HTMLDivElement | null) => void;
+  onGoalHostChange?: (element: HTMLDivElement | null) => void;
 }
 
 export function WorkspaceTopBar({
@@ -127,6 +126,7 @@ export function WorkspaceTopBar({
   onSettingsIntent,
   onToggleTheme,
   onThreadActionsHostChange,
+  onGoalHostChange,
 }: WorkspaceTopBarProps) {
   const { t, i18n } = useTranslation();
   const isZh = Boolean(i18n.resolvedLanguage?.startsWith("zh"));
@@ -212,10 +212,10 @@ export function WorkspaceTopBar({
             onSelect={() => onSelectSession(item.session.key)}
             className={cn(isCurrent && "font-medium text-foreground")}
           >
+            <span className="min-w-0 flex-1 truncate">{item.title}</span>
             {item.attention !== "idle" ? (
               <SessionStatusDot state={item.attention} size="sm" />
             ) : null}
-            <span className="min-w-0 flex-1 truncate">{item.title}</span>
             {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
           </DropdownMenuItem>
         );
@@ -294,10 +294,10 @@ export function WorkspaceTopBar({
                         isCurrentSession ? "font-medium text-foreground" : "text-foreground/70 focus:text-foreground",
                       )}
                     >
+                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
                       {item.attention !== "idle" ? (
                         <SessionStatusDot state={item.attention} size="sm" />
                       ) : null}
-                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
                       {isCurrentSession ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
                     </DropdownMenuItem>
                   );
@@ -353,6 +353,13 @@ export function WorkspaceTopBar({
         hostChromeInset && "host-drag-region pl-[4.75rem]",
       )}
     >
+      {/* Center: Widescreen Goal Island portal slot (avoids taking vertical space in conversation shell) */}
+      <div
+        ref={onGoalHostChange}
+        data-testid="topbar-goal-slot"
+        className="host-no-drag thread-header-container pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-10 md:block"
+      />
+
       {/* Left: Cat Mark + Interactive Arrow Breadcrumb */}
       <div className="flex min-w-0 flex-1 items-center gap-0.5">
         <HoverHint
@@ -373,19 +380,19 @@ export function WorkspaceTopBar({
             aria-keyshortcuts={sidebarShortcutAria("overview")}
             aria-current={view === "overview" ? "page" : undefined}
             onClick={() => onOpenOverview(null)}
-            className="host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-none"
+            className="host-no-drag inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-none"
           >
-            <span className="relative h-5 w-5 shrink-0">
+            <span className="relative h-[25px] w-[25px] shrink-0">
               <img
                 src="/brand/nanobot_mark.svg"
                 alt=""
-                className="h-5 w-5 select-none object-contain dark:opacity-0"
+                className="h-[25px] w-[25px] select-none object-contain dark:opacity-0"
                 draggable={false}
               />
               <img
                 src="/brand/nanobot_mark_night.svg"
                 alt=""
-                className="absolute inset-0 h-5 w-5 select-none object-contain opacity-0 dark:opacity-100"
+                className="absolute inset-0 h-[25px] w-[25px] select-none object-contain opacity-0 dark:opacity-100"
                 draggable={false}
               />
             </span>
@@ -547,15 +554,15 @@ export function WorkspaceTopBar({
       </div>
 
       {/* Right: Quiet Live Pulse (only shown when something actually needs attention outside Overview) + Optically Aligned Action Groups */}
-      <div className="flex h-7 shrink-0 items-center">
+      <div className="flex h-7 shrink-0 items-center gap-0.5">
         {view !== "overview" && attentionCount > 0 ? (
-        <Popover open={pulseOpen} onOpenChange={setPulseOpen}>
-          <PopoverTrigger asChild>
+        <DropdownMenu modal={false} open={pulseOpen} onOpenChange={setPulseOpen}>
+          <DropdownMenuTrigger asChild>
             <button
               type="button"
               data-testid="live-pulse-trigger"
               aria-label={pulseSummary}
-              className="host-no-drag mr-1 inline-flex h-7 items-center gap-1.5 rounded-full bg-foreground/[0.035] px-2 text-[12px] font-medium leading-none text-foreground/85 transition-all duration-150 hover:bg-foreground/[0.065] dark:bg-white/[0.05] dark:hover:bg-white/[0.09] sm:mr-1.5 sm:gap-2 sm:px-2.5"
+              className="host-no-drag mr-1 inline-flex h-7 items-center gap-1.5 rounded-full bg-foreground/[0.035] px-2 text-[12px] font-medium leading-none text-foreground/85 transition-all duration-150 hover:bg-foreground/[0.065] data-[state=open]:bg-foreground/[0.07] dark:bg-white/[0.05] dark:hover:bg-white/[0.09] sm:mr-1.5 sm:gap-2 sm:px-2.5"
             >
               <SessionStatusDot state={primaryPulseState} size="sm" />
               <span className={cn("tabular-nums", isSplitChat ? "xl:hidden" : "sm:hidden")}>
@@ -570,109 +577,46 @@ export function WorkspaceTopBar({
                 {pulseSummary}
               </span>
             </button>
-          </PopoverTrigger>
+          </DropdownMenuTrigger>
 
-          <PopoverContent
+          <DropdownMenuContent
             align="end"
-            sideOffset={10}
-            className="w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border/60 bg-popover/95 p-0 shadow-[0_16px_48px_rgba(15,23,42,0.12)] backdrop-blur-xl dark:border-white/[0.08] dark:shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
+            sideOffset={8}
+            className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]"
           >
-            <div className="flex items-center justify-between border-b border-border/35 px-4 py-3 dark:border-white/[0.06]">
-              <span className="text-[12.5px] font-medium text-foreground/85">
-                {isZh ? "运行状态" : "Activity"}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setPulseOpen(false);
-                  onOpenOverview(null);
-                }}
-                className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <span>{isZh ? "查看全部" : "View all"}</span>
-                <ArrowRight className="h-3 w-3" aria-hidden />
-              </button>
-            </div>
-
-            <div
-              className={cn(
-                "zen-no-scrollbar max-h-[22rem] overflow-y-auto overscroll-contain px-2 py-1.5",
-                attentionCount > 5 && "pb-4 [mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
-              )}
-            >
-              {attentionCount === 0 ? (
-                <div className="px-4 py-8 text-center">
-                  <p className="text-[13px] text-foreground/80">
-                    {isZh ? "暂无运行中的任务" : "No active tasks"}
-                  </p>
-                </div>
-              ) : (
-                <ul className="space-y-0.5">
-                  {intelligence.attention.map((item) => {
-                    const isCurrent = activeSession?.session.key === item.session.key;
-                    const canDone = item.attention === "updated" && item.session.projectLocked !== false;
-                    return (
-                      <li key={item.session.key}>
-                        <div
-                          className={cn(
-                            "group flex items-start gap-2.5 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-foreground/[0.04]",
-                            isCurrent && "bg-foreground/[0.045]",
-                          )}
-                        >
-                          <div className="mt-[3px] shrink-0">
-                            <SessionStatusDot state={item.attention} />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPulseOpen(false);
-                              onSelectSession(item.session.key);
-                            }}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <p className="line-clamp-2 text-[13px] font-medium leading-[1.4] text-foreground">
-                              {item.title}
-                            </p>
-                            <div className="mt-1 flex items-center gap-2 text-[11.5px] text-muted-foreground/75">
-                              <span className="max-w-[8rem] truncate">{item.project.name}</span>
-                              {item.attention !== "running" ? (
-                                <span>
-                                  {item.attention === "recovery"
-                                    ? (isZh ? "待确认" : "Waiting")
-                                    : formatCompactRelativeTime(item.updatedMs, i18n.resolvedLanguage, nowMs)}
-                                </span>
-                              ) : null}
-                            </div>
-                          </button>
-                          <div className="flex shrink-0 items-center gap-2 pt-0.5">
-                            {item.attention === "running" ? (
-                              <LiveElapsedBadge
-                                startedAtSec={item.session.runStartedAt}
-                                nowMs={nowMs}
-                              />
-                            ) : null}
-                            {canDone ? (
-                              <HoverHint content={isZh ? "归档" : "Archive"} side="top">
-                                <button
-                                  type="button"
-                                  aria-label={isZh ? `归档：${item.title}` : `Archive: ${item.title}`}
-                                  onClick={() => onDoneSession(item.session.key)}
-                                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-                                >
-                                  <ArchiveIcon className="h-3.5 w-3.5" aria-hidden />
-                                </button>
-                              </HoverHint>
-                            ) : null}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </PopoverContent>
-        </Popover>
+            {intelligence.attention.map((item) => {
+              const isCurrent = activeSession?.session.key === item.session.key;
+              return (
+                <DropdownMenuItem
+                  key={item.session.key}
+                  onSelect={() => onSelectSession(item.session.key)}
+                  className={cn("justify-between gap-2", isCurrent && "font-medium text-foreground")}
+                >
+                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                  {item.attention === "running" ? (
+                    <LiveElapsedBadge
+                      startedAtSec={item.session.runStartedAt}
+                      nowMs={nowMs}
+                      className="text-[11.5px]"
+                    />
+                  ) : item.attention === "recovery" ? (
+                    <span className="shrink-0 text-[11.5px] font-medium text-amber-600/90 dark:text-amber-400/90">
+                      {isZh ? "待确认" : "Waiting"}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/60">
+                      {formatCompactRelativeTime(item.updatedMs, i18n.resolvedLanguage, nowMs)}
+                    </span>
+                  )}
+                </DropdownMenuItem>
+              );
+            })}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onOpenOverview(null)}>
+              <span className="truncate">{isZh ? "查看全部" : "View all"}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         ) : null}
 
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
@@ -787,7 +731,7 @@ export function WorkspaceTopBar({
           <HostSwitcher
             collapsed
             menuSide="bottom"
-            className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground [&_span[aria-hidden]]:ring-background"
+            className="!min-h-0 !min-w-0 h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground [&_span[aria-hidden]]:ring-background"
           />
 
           {/* Mobile (< sm) overflow menu so Chat actions + Apps, Automations, Settings & Theme stay uncluttered */}

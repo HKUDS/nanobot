@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { AutomationsIcon } from "@/components/icons/product-icons";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import {
   formatElapsedDuration,
   type SessionAttentionState,
@@ -77,19 +78,9 @@ export function SessionStatusDot({
         <span
           role="img"
           aria-label={label}
-          className={cn("relative inline-flex shrink-0 items-center justify-center", box, className)}
+          className={cn("inline-flex shrink-0 items-center justify-center text-foreground/70", box, className)}
         >
-          <span
-            aria-hidden
-            className="zen-breathe-halo absolute h-3 w-3 rounded-full bg-emerald-500/25 dark:bg-emerald-400/25"
-          />
-          <span
-            aria-hidden
-            className={cn(
-              "relative rounded-full bg-emerald-500/90 dark:bg-emerald-400",
-              size === "md" ? "h-2 w-2" : "h-[7px] w-[7px]",
-            )}
-          />
+          <LoadingRing className={size === "md" ? "h-3.5 w-3.5" : "h-3 w-3"} />
         </span>
       </HoverHint>
     );
@@ -143,7 +134,7 @@ export function ZenDoneCircle({
         className={cn(
           "group/done relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-all duration-150 before:absolute before:-inset-1.5 before:content-[''] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-1",
           completed
-            ? "zen-done-pop border-emerald-500 bg-emerald-500 text-white"
+            ? "zen-done-pop border-foreground bg-foreground text-background"
             : "border-foreground/25 bg-transparent text-transparent hover:border-foreground/55 hover:bg-foreground/[0.04] hover:text-foreground/75 dark:border-white/25 dark:hover:border-white/55",
           className,
         )}
@@ -176,7 +167,7 @@ export function LiveElapsedBadge({
   return (
     <span
       className={cn(
-        "shrink-0 font-mono text-[11px] font-normal tabular-nums text-emerald-700/90 dark:text-emerald-300/90",
+        "shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground/60",
         className,
       )}
     >
@@ -249,9 +240,11 @@ export function AutomationProtectedBadge({
 
 export function SplitGroupBadge({
   title,
+  className,
 }: {
   title: string | null;
   compact?: boolean;
+  className?: string;
 }) {
   const { i18n } = useTranslation();
   if (!title) return null;
@@ -261,7 +254,7 @@ export function SplitGroupBadge({
     <HoverHint content={label} side="top">
       <span
         aria-label={label}
-        className="inline-flex shrink-0 items-center text-muted-foreground/55"
+        className={cn("inline-flex shrink-0 items-center text-muted-foreground/55", className)}
       >
         <Columns2 className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden />
       </span>

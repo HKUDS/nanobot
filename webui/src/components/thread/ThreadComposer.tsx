@@ -16,6 +16,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 
@@ -176,6 +177,7 @@ interface ThreadComposerProps {
   onModelBadgeClick?: () => void;
   onManageModels?: () => void;
   renderContextUsage?: ComposerUsageControl;
+  footerGoal?: ReactNode;
   variant?: "thread" | "hero";
   slashCommands?: SlashCommand[];
   onMentionSearch?: () => void;
@@ -456,6 +458,7 @@ export function ThreadComposer({
   onModelBadgeClick,
   onManageModels,
   renderContextUsage,
+  footerGoal,
   variant = "thread",
   slashCommands = [],
   onMentionSearch,
@@ -2294,7 +2297,7 @@ export function ThreadComposer({
           </div>
         </div>
       </div>
-      {workspaceControl || mobileWorkspaceControls && accessControl || usageInMeta && usageControl ? (
+      {workspaceControl || footerGoal || mobileWorkspaceControls && accessControl || usageInMeta && usageControl ? (
         <div className={cn(
           "thread-composer-meta mx-auto mt-1 flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",
           mobileWorkspaceControls ? "flex-nowrap gap-x-1 pr-0" : "flex-wrap gap-y-1",
@@ -2303,6 +2306,7 @@ export function ThreadComposer({
         )}>
           <div className={cn("thread-composer-workspace-group flex min-w-0 items-center gap-1", mobileWorkspaceControls ? "flex-1" : "flex-auto max-[359px]:flex-wrap")}>
             {workspaceControl}
+            {footerGoal}
           </div>
           {usageInMeta && usageControl || mobileWorkspaceControls && accessControl ? (
             <div className={cn("ml-auto flex shrink-0 items-center gap-1", mobileWorkspaceControls && "h-11 max-w-[calc(100%-3rem)]")}>
