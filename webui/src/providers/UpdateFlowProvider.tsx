@@ -275,7 +275,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
   const description = delayed ? t(automaticRecovery ? "updates.automaticRecovery" : "updates.delayed") : error || (restored ? t("updates.restoredDescription", { version: job?.previous_version }) : done ? t("updates.doneDescription", { version: job?.target_version })
     : offline || awaitingRestart ? t("updates.reconnectingDescription") : reviewing ? t("updates.reviewing")
     : reviewAgain ? t("updates.reviewAgainDescription") : failed ? t(job?.mutation_started ? "updates.repairRequired" : needsRecovery ? "updates.recoveryBeforeInstall" : "updates.preparationFailed")
-    : busy ? t("updates.workingDescription") : guide?.reason === "restart" ? t("updates.guide.reasons.restart") : blocked ? t(`updates.blocked.${blocked}`)
+    : busy ? t("updates.workingDescription") : guide ? t(`updates.guide.reasons.${guide.reason}`) : blocked ? t(`updates.blocked.${blocked}`)
     : review ? t("updates.confirmDescription", { version: review.plan.target_version, host: review.plan.host }) : t("updates.reviewing"));
   const startAgain = !pendingId || (failed && !needsRecovery && !job?.execution_confirmation_id);
   const primary = () => {
@@ -289,21 +289,25 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
     } else void confirm();
   };
   const close = () => { setOpen(false); if (done) { remember(null); setPendingId(null); window.location.reload(); } };
-  const ownerInstructions = <a className="mt-3 block rounded-control text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://github.com/HKUDS/nanobot/blob/main/docs/updating.md#installation-owners"
+  const docsHref = "https://github.com/HKUDS/nanobot/blob/main/docs/updating.md#installation-owners";
+  const ownerInstructions = <a className="mt-3 inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={docsHref}
     target="_blank" rel="noreferrer">{t("updates.ownerGuide")}</a>;
 
   return <UpdateFlowContext.Provider value={{ open: enabled ? show : undefined, pending: enabled && !!pendingId }}>
     {children}
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogContent className={`max-h-[calc(100dvh-2rem)] ${guide ? "flex max-w-lg flex-col overflow-hidden" : "max-w-[384px] overflow-y-auto"} gap-0 rounded-panel p-6 motion-reduce:animate-none`}
+      <AlertDialogContent className={`max-h-[calc(100dvh-2rem)] ${guide ? "flex max-w-md flex-col overflow-hidden" : "max-w-[384px] overflow-y-auto"} gap-0 rounded-panel p-6 motion-reduce:animate-none`}
         onOpenAutoFocus={(event) => { event.preventDefault(); heading.current?.focus(); }}
         onCloseAutoFocus={(event) => { event.preventDefault(); if (trigger.current?.isConnected) trigger.current.focus(); }}>
-        <div aria-live="polite" aria-atomic="true">
-          <img src="/brand/nanobot_mark.svg" alt="" draggable={false} className="mb-4 h-11 w-11 select-none" />
-          <AlertDialogTitle ref={heading} tabIndex={-1} className="text-lg font-semibold leading-7 tracking-tight outline-none">{guide
-            ? guide.reason === "restart" ? t("updates.guide.verifyTitle") : t("updates.guide.entry", { method: t(`updates.guide.methods.${guide.method}`) })
-            : t(checkingStatus ? "settings.about.checking" : `updates.${title}`)}</AlertDialogTitle>
-          <AlertDialogDescription className="mt-2 text-sm leading-6">{description}</AlertDialogDescription>
+        <div aria-live="polite" aria-atomic="true" aria-busy={busy}>
+          <img src="/brand/nanobot_mark.svg" alt="" draggable={false} className="mb-3 h-9 w-9 select-none" />
+          <AlertDialogTitle ref={heading} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold leading-7 tracking-tight outline-none">
+            {busy && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />}
+            <span>{guide
+              ? guide.reason === "restart" ? t("updates.guide.verifyTitle") : t("updates.guide.entry", { method: t(`updates.guide.methods.${guide.method}`) })
+              : t(checkingStatus ? "settings.about.checking" : `updates.${title}`)}</span>
+          </AlertDialogTitle>
+          <AlertDialogDescription className="mt-1.5 text-[13px] leading-5">{description}</AlertDialogDescription>
           {review?.plan.automatic_recovery && !pendingId && !busy && !blocked && !error &&
             <p className="mt-2 text-xs leading-5 text-muted-foreground">{t("updates.automaticRecovery")}</p>}
           {review && !busy && !blocked && !done && !failed && !error && /\.dev\d+$/.test(review.plan.target_version) &&
@@ -316,22 +320,31 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
           <p className="text-xs leading-5 text-muted-foreground">{t("updates.recoveryDescription")}</p>
           <Textarea aria-label={t("updates.recoveryTitle")} readOnly value={recovery} rows={4}
             onFocus={event => event.currentTarget.select()}
-            className="resize-none font-mono text-xs leading-5" />
+            className="resize-none rounded-xl border-border/50 bg-muted/40 font-mono text-xs leading-5" />
         </div>}
-        {guide && review ? <div className="min-h-0 overflow-y-auto overscroll-contain">
-          <UpdateGuide key={`${token}:${review.plan.id}`} guide={guide} token={token} targetVersion={review.plan.target_version} />
-          {ownerInstructions}
-        </div> : blocked ? ownerInstructions : null}
-        <div className={`mt-6 grid shrink-0 ${done || blocked ? "grid-cols-1" : "grid-cols-2"} gap-2.5`}>
-          {!done && !blocked && <Button variant="secondary" onClick={close}>
-            {t(failed || error ? "updates.close" : busy ? "updates.hide" : "updates.cancel")}
-          </Button>}
-          <Button variant="accent" className="min-w-0 whitespace-normal" disabled={!blocked && busy} aria-busy={busy}
-            onClick={blocked ? close : primary}>
-            {busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />}
-            {t(checkingStatus ? "settings.about.checking" : blocked ? "updates.close" : done ? "updates.return" : busy ? "updates.wait" : error ? "updates.checkAgain" : reviewAgain ? "updates.reviewAgain" : failed ? "updates.checkAgain" : "updates.apply")}
-          </Button>
-        </div>
+        {guide && review ? (
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            <UpdateGuide
+              key={`${token}:${review.plan.id}`}
+              guide={guide}
+              token={token}
+              targetVersion={review.plan.target_version}
+              docsHref={docsHref}
+              onClose={close}
+            />
+          </div>
+        ) : <>
+          {blocked ? ownerInstructions : null}
+          <div className={`mt-5 grid shrink-0 ${done || blocked || busy ? "grid-cols-1" : "grid-cols-2"} gap-2.5`}>
+            {!done && !blocked && <Button variant="secondary" className="rounded-full" onClick={close}>
+              {t(failed || error ? "updates.close" : busy ? "updates.hide" : "updates.cancel")}
+            </Button>}
+            {!busy && <Button variant={blocked ? "secondary" : "accent"} className="min-w-0 whitespace-normal rounded-full"
+              onClick={blocked ? close : primary}>
+              {t(blocked ? "updates.close" : done ? "updates.return" : error ? "updates.checkAgain" : reviewAgain ? "updates.reviewAgain" : failed ? "updates.checkAgain" : "updates.apply")}
+            </Button>}
+          </div>
+        </>}
       </AlertDialogContent>
     </AlertDialog>
   </UpdateFlowContext.Provider>;

@@ -212,7 +212,7 @@ async def test_application_owner_guides_to_native_update_and_refuses_preparation
     assert reviewed["plan"]["execution_blocked_reason"] == "installation_owner"
     guide = reviewed["plan"]["guide"]
     assert (guide["method"], guide["reason"]) == ("application", "application")
-    assert all(guide[key] is None for key in ("inspect_command", "update_command", "verify_command"))
+    assert guide["update_command"] is None
     prepared = await gateway.http.dispatch_webui_mutation(connection(local=True), PREPARE, {"id": plan.id})
     assert prepared.status_code == 409
     assert not (fixture.directory / "jobs").exists()

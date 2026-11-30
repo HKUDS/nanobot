@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import type { UpdateMethod } from "@/lib/api";
+import { hasInteractiveUpdateDialog, type UpdateMethod } from "@/lib/api";
 
 export function UpdateNotice({ version, collapsed = false, onOpen, onDismiss, onRequestUpdate, installationMethod }: {
   version: string;
@@ -20,10 +20,11 @@ export function UpdateNotice({ version, collapsed = false, onOpen, onDismiss, on
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const titleId = useId();
-  const methodLabel = installationMethod && installationMethod !== "managed"
+  const directUpdate = hasInteractiveUpdateDialog(installationMethod) ? onRequestUpdate : undefined;
+  const methodLabel = directUpdate && installationMethod && installationMethod !== "managed"
     ? t("updates.guide.entry", { method: t(`updates.guide.methods.${installationMethod}`) }) : null;
   const label = [t("settings.about.updateAvailable", { version }), methodLabel].filter(Boolean).join(" · ");
-  const button = <Button type="button" variant="ghost" aria-label={label} onClick={onRequestUpdate}
+  const button = <Button type="button" variant="ghost" aria-label={label} onClick={directUpdate}
     className={cn(
       "touch-target h-8 min-w-0 gap-2 rounded-control text-blue-600 shadow-none hover:bg-blue-500/[0.08] data-[state=open]:bg-blue-500/[0.08] focus-visible:ring-blue-500 dark:text-blue-400 dark:hover:bg-blue-400/10 dark:data-[state=open]:bg-blue-400/10",
       collapsed ? "w-8 p-0" : "w-full justify-start px-2 text-[13px] font-medium",
@@ -33,7 +34,7 @@ export function UpdateNotice({ version, collapsed = false, onOpen, onDismiss, on
   </Button>;
 
   return <div className={cn("flex shrink-0 items-center", collapsed ? "w-14 justify-center pb-1" : "px-2.5")}>
-    {onRequestUpdate ? <TooltipProvider><Tooltip>
+    {directUpdate ? <TooltipProvider><Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
       <TooltipContent side="right">{label}</TooltipContent>
     </Tooltip></TooltipProvider> : <Popover open={open} onOpenChange={setOpen}>
