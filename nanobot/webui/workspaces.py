@@ -554,6 +554,9 @@ class WebUIWorkspaceController:
                 self._draft_scopes.popitem(last=False)
             return scope
 
+    def staged_chat_keys(self) -> set[str]:
+        return set(self._draft_scopes)
+
     def discard_draft_scope(self, session_key: str) -> bool:
         """Discard the staged scope for a chat that has not persisted yet."""
         return self._draft_scopes.pop(session_key, None) is not None

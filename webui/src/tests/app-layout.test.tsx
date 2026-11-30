@@ -2979,8 +2979,8 @@ describe("App layout", () => {
         tabs: {
           "tab:saved": {
             explicit: true, title: "Saved group",
-            paneKeys: ["websocket:chat-a", "websocket:chat-b", "websocket:deleted"],
-            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a", "websocket:deleted"],
+            paneKeys: ["websocket:chat-a", "websocket:chat-b", "websocket:unsent", "websocket:deleted"],
+            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a", "websocket:unsent", "websocket:deleted"],
             layout: "columns", splitRatios: [0.4, 0.6],
           },
         },
@@ -2994,6 +2994,10 @@ describe("App layout", () => {
     let sessionsFail = true;
     let serverSessions = sessions;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/sessions?view=workbench-keys") {
+        // Another window still owns the empty pane; only the gateway knows that it exists.
+        return jsonResponse({ keys: serverSessions.length ? [...serverSessions.map(row => row.key), "websocket:unsent"] : [] });
+      }
       if (String(input).split("?")[0] === "/api/sessions") {
         return sessionsFail
           ? Response.json({}, { status: 503 })
@@ -3036,8 +3040,8 @@ describe("App layout", () => {
         tabs: {
           "tab:saved": {
             ...saved.workbench.tabs["tab:saved"],
-            paneKeys: ["websocket:chat-a", "websocket:chat-b"],
-            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a"],
+            paneKeys: ["websocket:chat-a", "websocket:chat-b", "websocket:unsent"],
+            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a", "websocket:unsent"],
             splitRatios: [],
           },
         },

@@ -99,7 +99,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
-import { fetchSettings, fetchWorkspaces } from "@/lib/api";
+import { fetchSettings, fetchWorkbenchKeys, fetchWorkspaces } from "@/lib/api";
 import { isNativeRuntime } from "@/lib/runtime";
 import { projectNameFromPath, scopeWithAccessMode } from "@/lib/workspace";
 import {
@@ -840,9 +840,22 @@ function Shell({
     const missingPane = Object.values(workbenchState.tabs).some(({ paneKeys }) => !paneKeys.every(active));
     setIncludeArchived(sidebarState.view.show_archived || sessionSearchOpen || view === "overview" || missingPane
       || Boolean(activeKey && !temporarySessions[activeKey] && !active(activeKey)));
-    if (archivesLoaded) updateWorkbenchState(current => reconcileWorkbench(current, validKeys));
-  }, [activeKey, archivedPaneKeys, archivesLoaded, sessionSearchOpen, sessions, sessionsLoaded, sidebarState.view.show_archived,
-    sidebarStateLoading, temporarySessions, updateWorkbenchState, view, workbenchState]);
+  }, [activeKey, archivedPaneKeys, sessionSearchOpen, sessions, sessionsLoaded, sidebarState.view.show_archived,
+    sidebarStateLoading, temporarySessions, view, workbenchState]);
+
+  useEffect(() => {
+    if (!catalogLoaded || sidebarStateLoading) return;
+    const listed = new Set(sessions.map(session => session.key));
+    if (Object.values(workbenchState.tabs).every(tab => tab.paneKeys.every(key => listed.has(key)))) return;
+    // Other windows' unsent panes are not in the session list. Confirm before pruning shared layout.
+    let cancelled = false;
+    void fetchWorkbenchKeys(getToken()).then(keys => {
+      if (cancelled) return;
+      for (const key of keys) listed.add(key);
+      updateWorkbenchState(current => current === workbenchState ? reconcileWorkbench(current, listed) : current);
+    }).catch(() => { /* A failed read cannot confirm deletion. */ });
+    return () => { cancelled = true; };
+  }, [catalogLoaded, getToken, sessions, sidebarStateLoading, updateWorkbenchState, workbenchState]);
 
   useEffect(() => {
     if (loading) return;

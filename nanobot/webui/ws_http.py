@@ -935,7 +935,17 @@ class GatewayHTTPHandler:
             return _http_error(401, "Unauthorized")
         if self.session_manager is None:
             return _http_error(503, "session manager unavailable")
-        values = parse_qs(urlsplit(request.path).query, keep_blank_values=True).get("archived")
+        query_params = parse_qs(urlsplit(request.path).query, keep_blank_values=True)
+        if query_params.get("view") == ["workbench-keys"]:
+            # Capture drafts first: accepting their first message moves them into the store.
+            keys = self.workspaces.staged_chat_keys()
+            manager = self.session_manager
+            keys.update(await manager.state.query_metadata(lambda rows: [
+                row["key"] for row in rows
+                if is_webui_session_key(row["key"]) and manager.types.public_history(row["metadata"])
+            ]))
+            return _http_json_response({"keys": sorted(keys)}, extra_headers=_NO_STORE_HEADERS)
+        values = query_params.get("archived")
         if values is not None and values not in (["true"], ["false"]):
             return _http_error(400, "archived must be true or false")
         archived = None if values is None else values == ["true"]
