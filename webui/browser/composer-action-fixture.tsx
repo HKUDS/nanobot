@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { MessageBubble } from "@/components/MessageBubble";
 import { ComposerDraftStore } from "@/lib/composer-draft";
@@ -22,6 +23,7 @@ export function ComposerActionFixture({ parameters }: { parameters: URLSearchPar
   const simulateSetup = parameters.has("modelSetup");
   const [needsModel, setNeedsModel] = useState(simulateSetup);
   return <ToastProvider><main className="mx-auto w-full max-w-5xl px-4" style={{ paddingTop: "6rem" }}>
+    {simulateSetup && <div className="mb-4 flex justify-end"><LanguageSwitcher className="w-auto" /></div>}
     {message && <MessageBubble message={message} />}
     <ThreadComposer
       variant={parameters.get("composerVariant") === "thread" ? "thread" : "hero"}
