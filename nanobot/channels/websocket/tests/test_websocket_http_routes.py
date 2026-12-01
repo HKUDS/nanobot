@@ -2460,6 +2460,10 @@ async def test_sessions_list_only_returns_websocket_sessions_by_default(
         token = channel.gateway.tokens.issue_api_token(300)
         auth = {"Authorization": f"Bearer {token}"}
 
+        await channel.gateway.workspaces.stage_scope("unsent", channel.gateway.workspaces.default_scope())
+        pane_keys = await _http_get("http://127.0.0.1:29906/api/sessions?view=workbench-keys", headers=auth)
+        assert pane_keys.json()["keys"] == ["websocket:alpha", "websocket:beta", "websocket:unsent"]
+
         listing = await _http_get(
             "http://127.0.0.1:29906/api/sessions", headers=auth
         )

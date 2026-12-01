@@ -194,6 +194,14 @@ function normalizeSessionHandle(value: unknown): SessionHandle | null {
   return { id, name };
 }
 
+export async function fetchWorkbenchKeys(token: string): Promise<string[]> {
+  const { keys } = await request<{ keys: unknown }>("/api/sessions?view=workbench-keys", token, undefined, API_READ_TIMEOUT_MS);
+  if (!Array.isArray(keys) || !keys.every((key): key is string => typeof key === "string")) {
+    throw new Error("Invalid workbench key list");
+  }
+  return keys;
+}
+
 export async function listSessions(
   token: string,
   archived?: boolean,
