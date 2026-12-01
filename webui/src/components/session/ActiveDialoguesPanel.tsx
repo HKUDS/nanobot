@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { GripVertical, Pin, PinOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -91,8 +91,7 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Acti
   </>;
 }
 
-function FloatingPanel({ id, position, onMove, onUnpin, gripRef, ...actions }: Actions & {
-  id: string;
+function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actions & {
   position: PanelPoint | null;
   onMove(point: PanelPoint): void;
   onUnpin(): void;
@@ -101,7 +100,7 @@ function FloatingPanel({ id, position, onMove, onUnpin, gripRef, ...actions }: A
   const { t } = useTranslation();
   const { panel, style, dragHandle, onGripKeyDown } = usePanelPosition(position, onMove);
   return createPortal(
-    <section ref={panel} id={id} aria-label={t("chat.activePanel.title")} style={style}
+    <section ref={panel} aria-label={t("chat.activePanel.title")} style={style}
       className={cn(floatingSurfaceVisualClassName, floatingPanelClassName, "host-no-drag fixed z-40 max-h-[min(20rem,calc(100dvh-1rem))]")}>
       <header
         className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
@@ -128,7 +127,6 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [open, setOpen] = useState(false);
   const pinned = prefs.pinned && !mobile;
-  const id = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -148,25 +146,20 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
     }
   }, [pinned]);
 
-  if (!items.length && !pinned && !open) return null;
+  if (pinned) return <FloatingPanel position={prefs.position} onMove={position => save({ ...prefs, position })}
+    onUnpin={togglePin} gripRef={gripRef} items={items} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onOpenOverview={onOpenOverview} />;
+  if (!items.length && !open) return null;
   const count = t("chat.activePanel.count", { count: items.length });
   const reasons = new Set(items.map(item => item.reason));
   const dot = reasons.has("recovery") ? "bg-amber-500 dark:bg-amber-400"
     : reasons.has("updated") && !reasons.has("running") && !reasons.has("queued") ? "bg-[#d97742]/85 dark:bg-[#ea8c55]/85"
     : "bg-foreground/45 dark:bg-foreground/50";
   const trigger = <button type="button" ref={triggerRef} data-testid="live-pulse-trigger" aria-label={count}
-    {...(pinned && { "aria-expanded": true, "aria-controls": id, onClick: () => gripRef.current?.focus({ preventScroll: true }) })}
-    className={cn(
-      "host-no-drag mr-0.5 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-normal leading-none text-muted-foreground/80 transition-colors duration-150 hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground sm:mr-1",
-      pinned && "bg-foreground/[0.06] text-foreground",
-    )}>
+    className="host-no-drag mr-0.5 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-normal leading-none text-muted-foreground/80 transition-colors duration-150 hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground sm:mr-1">
     <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
     <span className={cn("tabular-nums", !mobile && "lg:hidden")}>{items.length}</span>
     {!mobile && <span className="hidden max-w-[14rem] truncate tabular-nums lg:inline">{count}</span>}
   </button>;
-
-  if (pinned) return <>{trigger}<FloatingPanel id={id} position={prefs.position} onMove={position => save({ ...prefs, position })}
-    onUnpin={togglePin} gripRef={gripRef} items={items} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onOpenOverview={onOpenOverview} /></>;
 
   return <Popover modal={false} open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>{trigger}</PopoverTrigger>
