@@ -526,7 +526,7 @@ export function ThreadComposer({
   const scopeIdentity = `${workspaceScope?.project_path ?? ""}:${workspaceScope?.access_mode ?? ""}`;
   pathCheckScope.current = scopeIdentity;
   useEffect(() => () => { pathCheckGeneration.current += 1; }, []);
-  const [attemptedWithoutModel, setAttemptedWithoutModel] = useState(false);
+  const [modelSetupAttempt, setModelSetupAttempt] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaId = useId();
   const [draftExpanded, setDraftExpanded] = useState(false);
@@ -799,7 +799,7 @@ export function ThreadComposer({
     && !hasErrors
     && hasComposerContent;
   const missingModelForDraft = requiresModelSetup && hasComposerContent;
-  useEffect(() => setAttemptedWithoutModel(false), [draftKey, missingModelForDraft]);
+  useEffect(() => setModelSetupAttempt(0), [draftKey, missingModelForDraft]);
   const canQueueGuidance =
     isStreaming
     && !isUserShell
@@ -1499,7 +1499,7 @@ export function ThreadComposer({
   const submit = useCallback(() => {
     if (requiresModelSetup) {
       if (hasComposerContent) {
-        setAttemptedWithoutModel(true);
+        setModelSetupAttempt(attempt => attempt + 1);
       }
       return;
     }
@@ -1748,7 +1748,7 @@ export function ThreadComposer({
         }
         return;
       }
-      submit();
+      if (!requiresModelSetup || !e.repeat) submit();
     }
   };
 
@@ -1892,6 +1892,7 @@ export function ThreadComposer({
       provider={modelProvider}
       providerLabel={modelProviderLabel}
       needsSetup={modelNeedsSetup}
+      setupAttempt={missingModelForDraft ? modelSetupAttempt : 0}
       isHero={isHero && !compactControls}
       onClick={modelNeedsSetup ? onModelBadgeClick : undefined}
     />
@@ -2153,8 +2154,8 @@ export function ThreadComposer({
           />
         </div>
         {requiresModelSetup && (
-          <p role="status" className="px-[var(--composer-footer-inset)] text-end text-caption text-muted-foreground [&:not(:empty)]:pb-1">
-            {attemptedWithoutModel && hasComposerContent ? t("thread.composer.setupBeforeSending") : null}
+          <p role="status" className="sr-only">
+            {modelSetupAttempt > 0 && hasComposerContent ? t("thread.composer.setupBeforeSending") : null}
           </p>
         )}
         <div

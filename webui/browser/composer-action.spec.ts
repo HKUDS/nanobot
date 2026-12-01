@@ -8,7 +8,7 @@ test("a missing model keeps the draft until setup and an explicit send", async (
   await draft.fill("Hello");
   await expect(send).toBeDisabled();
   await draft.press("Enter");
-  await expect(page.getByText("Set up a model before sending.")).toBeVisible();
+  await expect(page.locator("form").getByRole("status")).toHaveText("Set up a model before sending.");
   await expect(draft).toBeFocused();
   await page.getByRole("button", { name: "Set up model" }).press("Enter");
   await expect(draft).toHaveValue("Hello");
@@ -18,6 +18,37 @@ test("a missing model keeps the draft until setup and an explicit send", async (
   await expect(draft).toHaveValue("");
   await expect(page.getByText("Hello", { exact: true })).toBeVisible();
 });
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`missing-model feedback stays on the setup control (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.goto("/browser/fixture.html?case=composer-action&modelSetup");
+    const draft = page.getByRole("textbox");
+    const badge = page.getByRole("button", { name: "Set up model" });
+    const pill = badge.locator("[data-needs-setup]");
+    await draft.fill("Hello");
+    await page.evaluate(() => document.fonts.ready);
+    const form = page.locator("form");
+    const bounds = await form.boundingBox();
+    const baselineBorder = await pill.evaluate(el => getComputedStyle(el).borderTopColor);
+    await badge.evaluate(button => button.addEventListener("animationstart", event => {
+      if (!(event instanceof AnimationEvent)) return;
+      const el = event.target as HTMLElement;
+      const animation = el.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === event.animationName)!;
+      animation.pause();
+      animation.currentTime = Number(animation.effect!.getTiming().duration) * 0.25;
+    }, { once: true }));
+    await draft.press("Enter");
+    if (reducedMotion === "reduce") {
+      await expect(pill).not.toHaveCSS("border-top-color", baselineBorder);
+      await expect(pill).toHaveCSS("transform", "none");
+    } else {
+      await expect(pill).toHaveCSS("transform", "matrix(1, 0, 0, 1, -3, 0)");
+    }
+    expect(await form.boundingBox()).toEqual(bounds);
+    await expect(draft).toBeFocused();
+  });
+}
 
 test("missing microphone uses a short toast without resizing the mobile composer", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });

@@ -100,6 +100,7 @@ interface ModelPresetBadgeProps {
   provider?: string | null;
   providerLabel?: string | null;
   needsSetup?: boolean;
+  setupAttempt?: number;
   isHero: boolean;
   onClick?: () => void;
 }
@@ -118,6 +119,7 @@ export function ModelPresetBadge({
   provider,
   providerLabel,
   needsSetup = false,
+  setupAttempt = 0,
   isHero,
   onClick,
 }: ModelPresetBadgeProps) {
@@ -289,6 +291,7 @@ export function ModelPresetBadge({
 
   const pill = (
     <PresetPill
+      key={needsSetup ? setupAttempt : undefined}
       label={label}
       modelDetail={modelDetail}
       provider={provider}
@@ -301,6 +304,7 @@ export function ModelPresetBadge({
   const badge = !canOpenPicker ? (
     <TooltipTrigger asChild>
       <Container
+        data-setup-feedback={needsSetup && setupAttempt > 0 || undefined}
         aria-label={label}
         tabIndex={opensSetup ? undefined : 0}
         type={opensSetup ? "button" : undefined}
