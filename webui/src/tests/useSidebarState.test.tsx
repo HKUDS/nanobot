@@ -84,6 +84,8 @@ describe("useSidebarState", () => {
     await act(async () => {});
     expect(fetch).toHaveBeenCalled();
     await act(async () => {
+      await expect(result.current.updateConfirmed((current) => ({ ...current, session_order: [] })))
+        .rejects.toThrow("Sidebar state is not loaded");
       await expect(result.current.rename("websocket:old", "New title"))
         .rejects.toThrow("Sidebar state is not loaded");
       await result.current.update((current) => ({ ...current, pinned_keys: ["websocket:new"] }));
@@ -187,6 +189,57 @@ describe("useSidebarState", () => {
       unmount?.();
       vi.useRealTimers();
     }
+  });
+
+  it("confirms each optimistic update only after its snapshot is acknowledged", async () => {
+    const { result, writes } = await renderLoadedSidebarState();
+    const finished: string[] = [];
+    act(() => {
+      void result.current.updateConfirmed(current => ({ ...current, pinned_keys: ["a"] }))
+        .then(() => finished.push("first"));
+      void result.current.updateConfirmed(current => ({ ...current, session_order: ["b"] }))
+        .then(() => finished.push("second"));
+      result.current.update(current => ({ ...current, collapsed_groups: { c: true } }));
+    });
+    await result.current.updateConfirmed(current => ({ ...current }));
+    expect(result.current.state.session_order).toEqual(["b"]);
+    expect(finished).toEqual([]);
+    expect(writes).toHaveLength(1);
+    await act(async () => { writes[0].resolve(); });
+    expect(finished).toEqual(["first"]);
+    expect(writes[1].state).toEqual(result.current.state);
+    expect(writes[1].state.collapsed_groups).toEqual({ c: true });
+    await act(async () => { writes[1].resolve(); });
+    expect(finished).toEqual(["first", "second"]);
+    await result.current.updateConfirmed(current => ({ ...current }));
+    expect(writes).toHaveLength(2);
+  });
+
+  it("rejects active and queued confirmations on save failure and leaves rollback to the caller", async () => {
+    const { result, writes } = await renderLoadedSidebarState();
+    await act(async () => {
+      const first = result.current.updateConfirmed(current => ({ ...current, pinned_keys: ["a"] }));
+      const second = result.current.updateConfirmed(current => ({ ...current, session_order: ["b"] }));
+      writes[0].reject(new Error("Save failed"));
+      await Promise.all([first, second].map(p => expect(p).rejects.toThrow("Save failed")));
+    });
+    expect(result.current.state.pinned_keys).toEqual(["a"]);
+    expect(result.current.state.session_order).toEqual(["b"]);
+    expect(writes).toHaveLength(1);
+  });
+
+  it("rejects an in-flight confirmation on disconnect and refuses new offline edits", async () => {
+    const { result, writes, setStatus } = await renderLoadedSidebarState();
+    await act(async () => {
+      const pending = result.current.updateConfirmed(current => ({ ...current, pinned_keys: ["a"] }));
+      setStatus("closed");
+      await expect(pending).rejects.toThrow("WebUI connection is not open");
+      await expect(result.current.updateConfirmed(current => ({ ...current, pinned_keys: [] })))
+        .rejects.toThrow("WebUI connection is not open");
+      writes[0].resolve();
+    });
+    expect(result.current.state.pinned_keys).toEqual(["a"]);
+    expect(writes).toHaveLength(1);
   });
 
   it("keeps queued rename titles hidden until each acknowledgement", async () => {

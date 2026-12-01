@@ -46,6 +46,7 @@ import {
   addWorkbenchPane,
   attachWorkbenchPane,
   createWorkbenchTab,
+  detachArchivePanes,
   detachWorkbenchPane,
   dissolveWorkbenchTab,
   reconcileWorkbench,
@@ -446,6 +447,7 @@ function Shell({
     state: sidebarState,
     loading: sidebarStateLoading,
     update: updateSidebarState,
+    updateConfirmed: saveSidebarState,
     rename: onRequestRename,
   } =
     useSidebarState(sessions, catalogLoaded);
@@ -1261,19 +1263,28 @@ function Shell({
     || deriveTitle(session.preview, t("chat.newChat"))
   ), [sidebarState.title_overrides, t]);
 
-  const commitArchive = useCallback(async (keys: string[], archived: boolean, onSaved: () => void) => {
+  const commitArchive = useCallback(async (
+    keys: string[], archived: boolean, onSaved: (restore: ReturnType<typeof detachArchivePanes>["restore"]) => void,
+  ) => {
+    let restore: ReturnType<typeof detachArchivePanes>["restore"] = current => current;
     for (const key of keys) archivePending.current.add(key);
     try {
+      if (archived) await saveSidebarState(current => {
+        const detached = detachArchivePanes(current.workbench, keys);
+        restore = detached.restore;
+        return detached.state === current.workbench ? current : { ...current, workbench: detached.state };
+      });
       await client.archiveSessions(keys, archived);
     } catch {
+      updateWorkbenchState(current => restore(current, keys));
       showToast({ message: t("toast.archiveFailed"), tone: "error", dedupeKey: "archive-failed" });
       return;
     } finally {
       for (const key of keys) archivePending.current.delete(key);
     }
-    onSaved();
+    onSaved(restore);
     void refresh();
-  }, [client, refresh, showToast, t]);
+  }, [client, refresh, saveSidebarState, showToast, t, updateWorkbenchState]);
 
   const onArchiveMany = useCallback(
     (keys: string[], archive: boolean) => {
@@ -1310,23 +1321,19 @@ function Shell({
             const forgotten = forgetOptimisticChats(unsent);
             for (const key of forgotten) draftStore.delete(key);
             updateSidebarState(current => {
-              let workbench = current.workbench;
-              for (const [tabKey, tab] of Object.entries(workbench.tabs)) {
-                for (const key of tab.paneKeys) if (forgotten.has(key)) workbench = detachWorkbenchPane(workbench, tabKey, key);
-              }
               const pins = current.pinned_keys.filter(key => !affected.includes(key));
-              return workbench === current.workbench && pins.length === current.pinned_keys.length
-                ? current : { ...current, workbench, pinned_keys: pins };
+              return pins.length === current.pinned_keys.length ? current : { ...current, pinned_keys: pins };
             });
           }).finally(reveal);
         };
         showToast({ ...notice, tone: "pending", action: { label: t("toast.undo"), run: reveal }, onExpire: finish });
         return;
       }
+      if (activeTabState && activeTabState.paneKeys.length > 1) leaveArchivedChat();
       const operation = Symbol();
       const owned = (key: string) => archiveUndoOwners.current.get(key)?.operation === operation;
       const release = () => { for (const key of affected) if (owned(key)) archiveUndoOwners.current.delete(key); };
-      void commitArchive(affected, archive, () => {
+      void commitArchive(affected, archive, restorePanes => {
         let pinOrder: string[] = [];
         updateSidebarState((current) => {
           const pinned = new Set(current.pinned_keys);
@@ -1348,7 +1355,8 @@ function Shell({
           const pins = new Set(restoring.filter(key => archiveUndoOwners.current.get(key)?.pinOrder));
           if (!restoring.length) return release();
           void commitArchive(restoring, !archive, () => updateSidebarState(current => ({
-            ...current, pinned_keys: archive ? restorePinOrder(current.pinned_keys, pinOrder, pins)
+            ...current, workbench: restorePanes(current.workbench, restoring),
+            pinned_keys: archive ? restorePinOrder(current.pinned_keys, pinOrder, pins)
               : current.pinned_keys.filter(key => !restoring.includes(key)),
           }))).finally(release);
         };

@@ -2397,9 +2397,12 @@ describe("App layout", () => {
   }, 15_000);
 
   const topicKey = (id: string) => `websocket:chat-${id}`;
-  async function archiveFixture(ids: string[], pinned: string[], draft?: string) {
-    mockSessions = ids.map(id => ({ key: topicKey(id), channel: "websocket", chatId: `chat-${id}`,
+  function archiveTopics(ids: string[], draft?: string): ChatSummary[] {
+    return ids.map(id => ({ key: topicKey(id), channel: "websocket", chatId: `chat-${id}`,
       createdAt: "2026-04-16T10:00:00Z", updatedAt: "2026-04-16T10:00:00Z", title: `Topic ${id}`, preview: "", projectLocked: id !== draft }));
+  }
+  async function archiveFixture(ids: string[], pinned: string[], draft?: string) {
+    mockSessions = archiveTopics(ids, draft);
     mockFetchRoutes({ "/api/webui/sidebar-state": { pinned_keys: pinned.map(topicKey) } });
     render(<App />);
     await screen.findByTestId("workspace-top-bar");
@@ -2482,6 +2485,56 @@ describe("App layout", () => {
       pinned_keys: [topicKey("a"), topicKey("b")],
     }));
     expect(deleteChatSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(["Undo", "archive rejection"])("detaches the top-bar Archive target from its split group and restores it on %s", async (outcome) => {
+    mockSessions = archiveTopics(["a", "b"]);
+    const [sibling, target] = mockSessions.map(session => session.key);
+    const original = {
+      explicit: true, title: "Research", paneKeys: [sibling, target], layoutPaneKeys: [target, sibling],
+      layout: "columns", splitRatios: [0.4],
+    } satisfies SidebarStatePayload["workbench"]["tabs"][string];
+    let shared: SidebarStatePayload["workbench"] = { version: 1, tabs: { research: original } };
+    mockFetchRoutes({ "/api/webui/sidebar-state": () => ({ workbench: shared }) });
+    setSidebarStateSpy.mockImplementation(async (state: SidebarStatePayload) => {
+      shared = state.workbench;
+      return state;
+    });
+    if (outcome === "archive rejection") archiveSessionsSpy.mockRejectedValueOnce(new Error("Disk full"));
+    window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(target)}`);
+    render(<App />);
+    await screen.findByTestId("workspace-top-bar");
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+    const pane = (name: string) => within(screen.getByTestId("pane-grid")).getByRole("region", { name });
+    fireEvent.pointerDown(pane("Topic b"), { button: 0 });
+    expect(pane("Topic b")).toHaveAttribute("data-active", "true");
+    expect(pane("Topic a")).toBeVisible();
+    let acknowledge!: () => void;
+    setSidebarStateSpy.mockImplementationOnce((state: SidebarStatePayload) => new Promise(resolve => {
+      acknowledge = () => { shared = state.workbench; resolve(state); };
+    }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
+    await act(async () => {});
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    expect(setSidebarStateSpy.mock.lastCall?.[0].workbench.tabs.research).toMatchObject({
+      paneKeys: [sibling], layoutPaneKeys: [sibling],
+    });
+    await act(async () => acknowledge());
+    await waitFor(() => expect(archiveSessionsSpy).toHaveBeenCalledWith([target], true));
+    if (outcome === "Undo") {
+      const undo = await screen.findByRole("button", { name: "Undo" });
+      expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
+      expect(pane("Topic a")).toHaveAttribute("data-active", "true");
+      expect(within(screen.getByTestId("pane-grid")).queryByRole("region", { name: "Topic b" })).not.toBeInTheDocument();
+      fireEvent.click(undo);
+      await waitFor(() => expect(archiveSessionsSpy).toHaveBeenCalledWith([target], false));
+    } else {
+      expect(await screen.findByText("Could not change archive status.")).toBeVisible();
+    }
+    await waitFor(() => expect(shared.tabs.research).toEqual(original));
+    expect(pane("Topic a")).toBeVisible();
+    expect(pane("Topic b")).toBeVisible();
   });
 
   it.each([false, true])("changes rows and pins only after acknowledgement (inverse=%s)", async (inverse) => {

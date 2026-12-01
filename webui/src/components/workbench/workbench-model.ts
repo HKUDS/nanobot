@@ -237,6 +237,26 @@ export function detachWorkbenchPane(
   };
 }
 
+/** Detach archive targets; Undo must not overwrite a group edited or regrouped in the meantime. */
+export function detachArchivePanes(before: WorkbenchState, keys: readonly string[]) {
+  let state = before;
+  const changed = Object.entries(before.tabs).filter(([, tab]) => tab.paneKeys.some(key => keys.includes(key)));
+  for (const [tabKey, tab] of changed) {
+    for (const key of tab.paneKeys) if (keys.includes(key)) state = detachWorkbenchPane(state, tabKey, key);
+  }
+  const restore = (current: WorkbenchState, restoring: readonly string[]): WorkbenchState => {
+    let next = current;
+    for (const [tabKey, tab] of changed) {
+      if (JSON.stringify(next.tabs[tabKey]) !== JSON.stringify(state.tabs[tabKey])) continue;
+      if (tab.paneKeys.some(key => keys.includes(key) && !restoring.includes(key))) continue;
+      if (Object.entries(next.tabs).some(([other, group]) => other !== tabKey && group.paneKeys.some(key => tab.paneKeys.includes(key)))) continue;
+      next = { ...next, tabs: { ...next.tabs, [tabKey]: tab } };
+    }
+    return next;
+  };
+  return { state, restore };
+}
+
 export function dissolveWorkbenchTab(
   state: WorkbenchState,
   tabKey: string,
