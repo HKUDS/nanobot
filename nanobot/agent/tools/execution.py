@@ -28,9 +28,8 @@ _SSRF_MARKERS: tuple[str, ...] = (
     "private address",
 )
 _SSRF_BOUNDARY_NOTE = (
-    "This is a non-bypassable security boundary. Stop trying to access "
-    "private/internal URLs. Do not retry with curl, wget, encoded IPs, "
-    "alternate DNS, redirects, proxies, or another tool. Ask the user for "
+    "The tool blocked this private/internal URL. Do not retry the request "
+    "with another tool or route. Ask the user for "
     "local files, logs, screenshots, or an explicit safe public URL instead. "
     "If the user explicitly trusts this private URL, ask them to whitelist "
     "the exact IP/CIDR via tools.ssrfWhitelist."
