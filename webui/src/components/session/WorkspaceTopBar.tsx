@@ -192,6 +192,23 @@ export function WorkspaceTopBar({
     return match ? match.openSessions : intelligence.open;
   }, [activeSession, intelligence.open, intelligence.projects]);
 
+  const sessionMenuItem = (item: EnrichedSession) => {
+    const isCurrent = item.session.key === activeKey;
+    return (
+      <DropdownMenuItem
+        key={item.session.key}
+        textValue={item.title}
+        onSelect={() => onSelectSession(item.session.key)}
+        className={cn(isCurrent && "font-medium text-foreground")}
+      >
+        <MutedHandleBadge handle={item.session.handle} />
+        <span className="min-w-0 flex-1 truncate">{item.title}</span>
+        {item.attention !== "idle" ? <SessionStatusDot state={item.attention} size="sm" /> : null}
+        {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
+      </DropdownMenuItem>
+    );
+  };
+
   const switcherContent = switcherOpen && (
     <DropdownMenuContent
       align="start"
@@ -225,22 +242,7 @@ export function WorkspaceTopBar({
         </>
       ) : null}
 
-      {currentProjectSessions.slice(0, 20).map((item) => {
-        const isCurrent = item.session.key === activeKey;
-        return (
-          <DropdownMenuItem
-            key={item.session.key}
-            onSelect={() => onSelectSession(item.session.key)}
-            className={cn(isCurrent && "font-medium text-foreground")}
-          >
-            <span className="min-w-0 flex-1 truncate">{item.title}</span>
-            {item.attention !== "idle" ? (
-              <SessionStatusDot state={item.attention} size="sm" />
-            ) : null}
-            {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
-          </DropdownMenuItem>
-        );
-      })}
+      {currentProjectSessions.slice(0, 20).map(sessionMenuItem)}
     </DropdownMenuContent>
   );
 
@@ -304,25 +306,7 @@ export function WorkspaceTopBar({
                 <span className="min-w-0 flex-1 truncate">{group.project.name}</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="zen-no-scrollbar w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]">
-                {group.openSessions.slice(0, 20).map((item) => {
-                  const isCurrentSession = item.session.key === activeKey;
-                  return (
-                    <DropdownMenuItem
-                      key={item.session.key}
-                      onSelect={() => onSelectSession(item.session.key)}
-                      className={cn(
-                        "gap-2 rounded-[9px] py-1.5",
-                        isCurrentSession ? "font-medium text-foreground" : "text-foreground/70 focus:text-foreground",
-                      )}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                      {item.attention !== "idle" ? (
-                        <SessionStatusDot state={item.attention} size="sm" />
-                      ) : null}
-                      {isCurrentSession ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
-                    </DropdownMenuItem>
-                  );
-                })}
+                {group.openSessions.slice(0, 20).map(sessionMenuItem)}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           );
@@ -427,8 +411,9 @@ export function WorkspaceTopBar({
             <button
               type="button"
               onClick={() => onOpenOverview(activeSession?.project.id ?? null)}
-              className="host-no-drag inline-flex min-w-0 items-center py-0.5 font-medium text-foreground/85 transition-colors hover:text-foreground"
+              className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-0.5 font-medium text-foreground/85 transition-colors hover:text-foreground"
             >
+              <MutedHandleBadge handle={activeSession?.session.handle} />
               <span className="truncate">
                 {activeSession ? activeSession.title : activeTemporaryTitle}
               </span>
@@ -541,10 +526,10 @@ export function WorkspaceTopBar({
                   </div>
                 ) : (
                   <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden pl-0.5">
+                    <MutedHandleBadge handle={activeSession.session.handle} />
                     <span className="min-w-0 truncate font-medium text-foreground/90">
                       {activeSession.title}
                     </span>
-                    <MutedHandleBadge handle={activeSession.session.handle} className="hidden lg:inline" />
                   </div>
                 )}
               </>
