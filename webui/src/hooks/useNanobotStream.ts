@@ -1086,7 +1086,7 @@ export function useNanobotStream(
         : wireMedia?.length
           ? client.sendAttachments(chatId, outboundContent, wireMedia, clientOptions)
           : undefined;
-      if (!delivery) client.sendMessage(chatId, outboundContent, undefined, clientOptions);
+      if (!delivery && client.sendMessage(chatId, outboundContent, undefined, clientOptions) === false) return null;
       // Every caller may keep this promise to retain its draft until accepted.
       // Also observe it here for queued/landing sends without an active composer.
       void delivery?.catch(() => {});

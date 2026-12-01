@@ -8,7 +8,7 @@ import { DEFAULT_TRANSCRIPTION_SETTINGS } from "@/components/settings/capabiliti
 import { useSessions } from "@/hooks/useSessions";
 import { clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { TOAST_ACTION_MS } from "@/components/ui/toast";
-import type { NanobotClientOptions, RunState } from "@/lib/nanobot-client";
+import type { NanobotClientOptions, RunState, StreamError } from "@/lib/nanobot-client";
 import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
 import type {
   ChatSummary,
@@ -36,6 +36,9 @@ const newTemporaryChatSpy = vi.fn<() => Promise<string>>();
 const sendMessageSpy = vi.fn();
 const sendSystemCommandSpy = vi.fn().mockResolvedValue(undefined);
 let mockDefaultChatId: string | null = null;
+let mockClientStatus: ConnectionStatus = "idle";
+const setWorkspaceScopeSpy = vi.fn();
+const errorHandlers = new Set<(error: StreamError) => void>();
 const statusHandlers = new Set<(status: ConnectionStatus) => void>();
 const runStatusHandlers = new Set<(chatId: string, state: RunState) => void>();
 const runState = (startedAt: number | null): RunState => ({
@@ -306,7 +309,8 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
   class MockClient {
     constructor(options: NanobotClientOptions) { clientOptions = options; }
     onTaskNotice = () => () => {};
-    status = "idle" as const;
+    get status() { return mockClientStatus; }
+    setWorkspaceScope = setWorkspaceScopeSpy;
     defaultChatId = mockDefaultChatId;
     sendSystemCommand = sendSystemCommandSpy;
     connect = connectSpy;
@@ -323,7 +327,10 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
       readyHandlers.add(handler);
       return () => readyHandlers.delete(handler);
     };
-    onError = () => () => {};
+    onError = (handler: (error: StreamError) => void) => {
+      errorHandlers.add(handler);
+      return () => errorHandlers.delete(handler);
+    };
     onChat = () => () => {};
     onTranscript = () => () => {};
     onSessionUpdate = (handler: (
@@ -414,6 +421,9 @@ describe("App layout", () => {
     sendMessageSpy.mockReset();
     sendSystemCommandSpy.mockReset().mockResolvedValue(undefined);
     mockDefaultChatId = null;
+    mockClientStatus = "idle";
+    setWorkspaceScopeSpy.mockClear();
+    errorHandlers.clear();
     statusHandlers.clear();
     runStatusHandlers.clear();
     sessionUpdateHandlers.clear();
@@ -1319,6 +1329,30 @@ describe("App layout", () => {
     }
     expect(input()).toHaveValue("project topic");
     expect(await screen.findByRole("button", file)).toBeVisible();
+  });
+
+  it("previews a pane permission change without sending under rejected authority", async () => {
+    const confirmed: WorkspaceScopePayload = { project_path: "/repo", project_name: "repo", access_mode: "restricted", restrict_to_workspace: true };
+    mockSessions = [{ key: "websocket:scoped", chatId: "scoped", channel: "websocket", title: "Scoped",
+      createdAt: null, updatedAt: null, preview: "", workspaceScope: confirmed }];
+    mockClientStatus = "open";
+    window.history.replaceState(null, "", "/#/chat/websocket%3Ascoped");
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "keep this draft" } });
+    await user.click(screen.getByRole("button", { name: "Workspace access mode: Default Permission" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Full Access" }));
+    expect(setWorkspaceScopeSpy).toHaveBeenCalledWith("scoped", expect.objectContaining({ access_mode: "full" }));
+    expect(screen.getByRole("button", { name: "Workspace access mode: Full Access" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    act(() => errorHandlers.forEach(handler => handler({ kind: "workspace_scope_rejected", chatId: "scoped" })));
+    expect(await screen.findByRole("button", { name: "Workspace access mode: Default Permission" })).toBeEnabled();
+    expect(input).toHaveValue("keep this draft");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(sendMessageSpy.mock.calls.at(-1)?.[3]?.workspaceScope).toEqual(confirmed));
   });
 
   it("uses the restricted default scope without offering project selection", async () => {

@@ -455,7 +455,9 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const favorites = [{ name: "beta", path: "/srv/beta" }];
-    const onFavorite = vi.fn().mockResolvedValueOnce(favorites).mockRejectedValueOnce(new Error("disk full")).mockResolvedValueOnce([]);
+    let reject!: (error: Error) => void;
+    const onFavorite = vi.fn().mockResolvedValueOnce(favorites)
+      .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; })).mockResolvedValueOnce([]);
     render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue({ ...catalog, controls: { ...catalog.controls, can_manage_favorites: true } })} onFavoriteProject={onFavorite} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("button", { name: "Pin beta" }));
@@ -468,6 +470,9 @@ describe("Workspace project picker", () => {
     expect(screen.getByRole("combobox")).toHaveFocus();
     expect(onChange).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
+    expect(within(recentSection).getByRole("button", { name: "Pin beta" })).toBeDisabled();
+    expect(within(favoriteSection).queryByRole("button", { name: "/srv/beta" })).not.toBeInTheDocument();
+    await act(async () => reject(new Error("disk full")));
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
     expect(await screen.findByRole("button", { name: "Pin beta" })).toHaveAttribute("aria-pressed", "false");

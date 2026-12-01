@@ -473,7 +473,12 @@ function Shell({
     });
   }, [updateSidebarState]);
   const lastActivePaneByTabRef = useRef(new Map<string, string>());
-  const [creatingPane, setCreatingPane] = useState(false);
+  const [creatingPaneKey, setCreatingPaneKey] = useState<string | null>(null);
+  const creatingPane = creatingPaneKey !== null;
+  const [forkingChatId, setForkingChatId] = useState<string | null>(null);
+  // Creation replies may populate the catalog, but only the initiating visit may navigate.
+  const creationNavigation = useRef(0);
+  useEffect(() => () => { creationNavigation.current++; }, [localActive, managingConnections]);
   const [deletingKeys, setDeletingKeys] = useState<Set<string>>(() => new Set());
   const { sessions: archiveSessions, archivedKeys, pins: archivePins, start: startArchive } = useOptimisticArchive(
     sessions, serverArchivedKeys, archivesLoaded, sessionsLoaded, sidebarState.pinned_keys, updateSidebarState, refresh,
@@ -524,6 +529,21 @@ function Shell({
     useState<WorkspaceScopePayload | null>(null);
   const [workspaceOverrides, setWorkspaceOverrides] =
     useState<Record<string, WorkspaceScopePayload>>({});
+  // Pending selections are presentation only, never used to build a send or file request.
+  const [scopeEdits, setScopeEdits] = useState<Record<string, { pending?: WorkspaceScopePayload; error?: string }>>({});
+  const requestWorkspaceScope = useCallback((chatId: string, next: WorkspaceScopePayload) => {
+    if (client.status !== "open") {
+      setScopeEdits(current => ({ ...current, [chatId]: { error: t("connection.closed") } }));
+      return;
+    }
+    setScopeEdits(current => ({ ...current, [chatId]: { pending: next } }));
+    client.setWorkspaceScope(chatId, next);
+  }, [client, t]);
+  useEffect(() => client.onStatus(status => {
+    if (status !== "open") setScopeEdits(current => Object.values(current).some(edit => edit.pending)
+      ? Object.fromEntries(Object.entries(current).map(([id, edit]) => [id, edit.pending ? { error: t("connection.closed") } : edit]))
+      : current);
+  }), [client, t]);
   const runningChatIdsRef = useRef<Set<string>>(new Set());
   const visibleChatIdsRef = useRef<ReadonlySet<string>>(new Set());
   const pendingCreatedSessionKeyRef = useRef<string | null>(null);
@@ -570,6 +590,7 @@ function Shell({
   }, [temporaryChatIds, threadMessageCache, filePreviewStore, draftStore]);
 
   const commitNavigation = useCallback((route: ShellRoute, options?: { replace?: boolean }) => {
+    creationNavigation.current++;
     // The visible sidebar always belongs to its existing host. Navigation
     // dismisses global management without switching to a different host.
     if (remoteConnectionsRef.current?.managing) remoteConnectionsRef.current.closeManagement();
@@ -600,6 +621,7 @@ function Shell({
   }, [changesVisibleSession]);
   const navigate = useCallback(
     (route: ShellRoute, options?: { replace?: boolean; animate?: boolean }) => {
+      creationNavigation.current++;
       setPendingLanding(false);
       const current = currentShellRouteRef.current;
       const transitionKind = shellTransitionFor(current, route);
@@ -617,6 +639,7 @@ function Shell({
 
   useEffect(() => {
     const applyRoute = () => {
+      creationNavigation.current++;
       const route = readShellRoute();
       setPendingLanding(Boolean(route.landing));
       if (route.view === "remote") setSessionSearchOpen(false);
@@ -871,6 +894,12 @@ function Shell({
         });
       }
       if (!workspaceScope) return;
+      setScopeEdits(current => {
+        if (!current[chatId]) return current;
+        const next = { ...current };
+        delete next[chatId];
+        return next;
+      });
       const next = normalizeWorkspaceScope(workspaceScope);
       setWorkspaceOverrides((current) => ({
         ...current,
@@ -885,6 +914,12 @@ function Shell({
   useEffect(() => {
     return client.onError((error) => {
       if (error.kind !== "workspace_scope_rejected") return;
+      if (error.chatId && !error.turnId) {
+        const id = error.chatId;
+        setScopeEdits(current => ({ ...current, [id]: { error: t("errors.workspaceScopeRejected.body") } }));
+        void refreshWorkspaces();
+        return;
+      }
       if (error.chatId && error.chatId !== activeChatId) return;
       setWorkspaceError(t("errors.workspaceScopeRejected.body"));
       void refreshWorkspaces();
@@ -926,13 +961,13 @@ function Shell({
             };
           });
         } else if (!activeChatRunning) {
-          client.setWorkspaceScope(activeChatId, next);
+          requestWorkspaceScope(activeChatId, next);
         }
         return;
       }
       setDraftWorkspaceScope(next);
     },
-    [activeChatId, activeChatRunning, activeKey, client, temporaryChatActive],
+    [activeChatId, activeChatRunning, activeKey, requestWorkspaceScope, temporaryChatActive],
   );
 
   const onCreateChat = useCallback(async (
@@ -940,16 +975,18 @@ function Shell({
     _initialMessage?: string,
     modelPreset?: string | null,
   ) => {
+    const visit = ++creationNavigation.current;
     try {
       const scope = workspaceScope ?? activeWorkspaceScope;
       const chatId = await createChat(scope, modelPreset);
+      if (visit !== creationNavigation.current) return null;
       const key = `websocket:${chatId}`;
       pendingCreatedSessionKeyRef.current = key;
       navigate({
         view: "chat",
         activeKey: key,
         settingsSection: "overview",
-      });
+      }, { animate: false });
       if (scope) {
         setWorkspaceOverrides((current) => ({
           ...current,
@@ -958,6 +995,7 @@ function Shell({
       }
       return chatId;
     } catch (e) {
+      if (visit !== creationNavigation.current) return null;
       if (e instanceof Error && e.message.startsWith("workspace_scope_rejected:")) {
         setWorkspaceError(t("errors.workspaceScopeRejected.body"));
         return null;
@@ -998,11 +1036,16 @@ function Shell({
       initialMessage?: string,
       modelPreset?: string | null,
     ) => {
+      const visit = ++creationNavigation.current;
       const chatId = await client.newTemporaryChat();
       const confirmedPreset = modelPreset ? await switchModelPreset(client, chatId, modelPreset).catch((error: unknown) => {
         client.discardTemporaryChat(chatId);
         throw error;
       }) : null;
+      if (visit !== creationNavigation.current) {
+        client.discardTemporaryChat(chatId);
+        return null;
+      }
       const session = createTemporaryChatSession(chatId);
       const restrictedScope = workspaceScope
         ? normalizeWorkspaceScope(scopeWithAccessMode(workspaceScope, "restricted"))
@@ -1025,7 +1068,7 @@ function Shell({
         activeKey: nextSession.key,
         settingsSection: "overview",
         temporary: true,
-      });
+      }, { animate: false });
       return nextSession.chatId;
     },
     [client, navigate],
@@ -1035,6 +1078,9 @@ function Shell({
     sourceChatId: string,
     beforeUserIndex: number,
   ) => {
+    if (forkingChatId) return null;
+    const visit = ++creationNavigation.current;
+    setForkingChatId(sourceChatId);
     try {
       const sourceSession = sessions.find((session) => session.chatId === sourceChatId);
       const sourceTitle = sourceSession
@@ -1045,6 +1091,7 @@ function Shell({
         beforeUserIndex,
         t("chat.forkTitle", { title: sourceTitle }),
       );
+      if (visit !== creationNavigation.current) return chatId;
       navigate({
         view: "chat",
         activeKey: `websocket:${chatId}`,
@@ -1052,10 +1099,12 @@ function Shell({
       });
       return chatId;
     } catch (e) {
-      console.error("Failed to fork chat", e);
+      showToast({ message: t("message.forkFromHere"), detail: e instanceof Error ? e.message : String(e), tone: "error" });
       return null;
+    } finally {
+      setForkingChatId(null);
     }
-  }, [forkChat, navigate, sessions, sidebarState.title_overrides, t]);
+  }, [forkChat, forkingChatId, navigate, sessions, showToast, sidebarState.title_overrides, t]);
 
   const onNewChat = useCallback(() => {
     navigate(defaultShellRoute());
@@ -1296,6 +1345,8 @@ function Shell({
     setSessionSearchOpen(true);
   }, []);
 
+  const paneOrigins = useRef({ sessionsByKey, archivedPaneKeys, workbenchState });
+  paneOrigins.current = { sessionsByKey, archivedPaneKeys, workbenchState };
   const onAddPane = useCallback(async () => {
     const tabKey = activeTabKey;
     if (
@@ -1307,13 +1358,20 @@ function Shell({
       || temporarySessionsRef.current[activeKey]
     ) return;
     setSessionSearchOpen(false);
-    setCreatingPane(true);
+    const visit = ++creationNavigation.current;
+    setCreatingPaneKey(activeKey);
     try {
       const scope = activeWorkspaceScope;
       const chatId = await createChat(scope);
       const paneKey = `websocket:${chatId}`;
-      pendingCreatedSessionKeyRef.current = paneKey;
+      const origin = paneOrigins.current;
+      const target = workbenchTabForPane(origin.workbenchState, activeKey);
+      if (!origin.sessionsByKey.has(activeKey) || origin.archivedPaneKeys.has(activeKey)
+        || target.tabKey !== tabKey || target.tab.paneKeys.length >= MAX_WORKBENCH_PANES) return;
+      // A late success still belongs to the original group, not the current view.
       updateWorkbenchState((current) => addWorkbenchPane(current, activeKey, paneKey));
+      if (visit !== creationNavigation.current) return;
+      pendingCreatedSessionKeyRef.current = paneKey;
       navigate({
         view: "chat",
         activeKey: paneKey,
@@ -1326,12 +1384,11 @@ function Shell({
         }));
       }
     } catch (error) {
-      console.error("Failed to create pane", error);
-      if (error instanceof Error && error.message.startsWith("workspace_scope_rejected:")) {
-        setWorkspaceError(t("errors.workspaceScopeRejected.body"));
-      }
+      const detail = error instanceof Error ? error.message : String(error);
+      showToast({ message: t("workbench.addPane"), tone: "error",
+        detail: detail.startsWith("workspace_scope_rejected:") ? t("errors.workspaceScopeRejected.body") : detail });
     } finally {
-      setCreatingPane(false);
+      setCreatingPaneKey(null);
     }
   }, [
     activeKey,
@@ -1342,6 +1399,7 @@ function Shell({
     createChat,
     creatingPane,
     navigate,
+    showToast,
     t,
     updateWorkbenchState,
   ]);
@@ -1972,6 +2030,12 @@ function Shell({
               >
                 <ThreadVisibilityContext.Provider key={blankRestoreRevision} value={chatVisible}>
                   <Suspense fallback={<StartupShell embedded surface="chat" sidebarExpanded={false} />}>
+                    {chatVisible && renderedWorkbenchPanes.some(pane => pane.key === creatingPaneKey || pane.key === `websocket:${forkingChatId}`) && (
+                      <div role="status" className="pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto flex w-fit items-center gap-2 rounded-full border bg-background px-3 py-1 text-sm shadow-sm">
+                        <LoadingRing className="size-3.5" />
+                        {t(creatingPane ? "workbench.addPane" : "message.forkFromHere")}
+                      </div>
+                    )}
                     <PaneWorkbench
                       panes={renderedWorkbenchPanes}
                       activePaneKey={renderedActivePaneKey}
@@ -2029,7 +2093,7 @@ function Shell({
                               }
                               pendingFirstMessage={pendingAutomationMessage}
                               onPendingFirstMessageConsumed={onPendingAutomationMessageConsumed}
-                              onForkChat={temporaryChatActive ? undefined : onForkChat}
+                              onForkChat={temporaryChatActive || forkingChatId ? undefined : onForkChat}
                               onTurnEnd={onTurnEnd}
                               theme={theme}
                               onToggleTheme={toggle}
@@ -2044,7 +2108,8 @@ function Shell({
                               workspaceDefaultScope={workspaces?.default_scope ?? null}
                               workspaceControls={workspaces?.controls ?? null}
                               workspaceScopeDisabled={activeChatRunning}
-                              workspaceError={workspaceError}
+                              pendingWorkspaceScope={activeChatId ? scopeEdits[activeChatId]?.pending : undefined}
+                              workspaceError={(activeChatId && scopeEdits[activeChatId]?.error) || workspaceError}
                               onWorkspaceScopeChange={applyWorkspaceScope}
                               settingsSnapshot={settingsSnapshot}
                               settingsLoading={settingsLoading}
@@ -2079,7 +2144,7 @@ function Shell({
                             onCreateChat={onCreateChat}
                             pendingFirstMessage={pendingAutomationMessage}
                             onPendingFirstMessageConsumed={onPendingAutomationMessageConsumed}
-                            onForkChat={onForkChat}
+                            onForkChat={forkingChatId ? undefined : onForkChat}
                             onTurnEnd={context.active ? onTurnEnd : () => void refresh()}
                             theme={theme}
                             onToggleTheme={toggle}
@@ -2103,16 +2168,12 @@ function Shell({
                             workspaceDefaultScope={workspaces?.default_scope ?? null}
                             workspaceControls={workspaces?.controls ?? null}
                             workspaceScopeDisabled={paneRunning}
-                            workspaceError={context.active ? workspaceError : null}
+                            pendingWorkspaceScope={scopeEdits[paneSession.chatId]?.pending}
+                            workspaceError={scopeEdits[paneSession.chatId]?.error ?? (context.active ? workspaceError : null)}
                             onWorkspaceScopeChange={(scope) => {
                               if (paneRunning) return;
-                              const next = normalizeWorkspaceScope(scope);
                               setWorkspaceError(null);
-                              setWorkspaceOverrides((current) => ({
-                                ...current,
-                                [paneSession.chatId]: next,
-                              }));
-                              client.setWorkspaceScope(paneSession.chatId, next);
+                              requestWorkspaceScope(paneSession.chatId, normalizeWorkspaceScope(scope));
                             }}
                             settingsSnapshot={settingsSnapshot}
                             settingsLoading={settingsLoading}

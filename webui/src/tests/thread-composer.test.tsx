@@ -4174,6 +4174,9 @@ describe("ThreadComposer", () => {
       fireEvent.mouseDown(screen.getByRole("option", { name: /\/stop/i }));
     }
     expect(onStop).toHaveBeenCalledTimes(1);
+    view.rerender(<ThreadComposer onSend={onSend} onStop={onStop} isStreaming stopPending activeTurnId="turn-a" pendingQueueKey="chat-a" />);
+    expect(screen.getByRole("button", { name: "Stop response" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
     view.unmount();
     const returned = render(
       <ThreadComposer onSend={onSend} pendingQueueKey="chat-a" completedTurnIds={["turn-a"]} />,
