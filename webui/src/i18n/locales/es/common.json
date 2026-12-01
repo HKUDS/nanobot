@@ -2686,6 +2686,7 @@
     "undo": "Deshacer",
     "pendingDeleteSingle": "La conversación se eliminará",
     "archivedSingle": "Conversación archivada",
+    "archiveDraft": "Envía o borra el borrador antes de archivar este tema.",
     "archiveFailed": "No se pudo cambiar el estado de archivado.",
     "unarchivedSingle": "Conversación desarchivada",
     "deleteFailedSingle": "No se pudo eliminar la conversación",

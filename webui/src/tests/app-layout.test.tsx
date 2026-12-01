@@ -21,7 +21,7 @@ import type {
 
 const connectSpy = vi.fn();
 let clientOptions: NanobotClientOptions | undefined;
-const archiveSessionsSpy = vi.fn<(keys: string[], archived: boolean) => Promise<{ ok: true }>>();
+const archiveSessionsSpy = vi.fn<(keys: string[], archived: boolean) => Promise<{ ok: true; discarded_keys?: string[] }>>();
 const createChatSpy = vi.fn().mockResolvedValue("chat-1");
 const deleteChatSpy = vi.fn();
 const getSessionAutomationsSpy = vi.fn<(key: string) => Promise<SessionAutomationJob[]>>().mockResolvedValue([]);
@@ -253,6 +253,7 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
           return chatId;
         },
         forkChat: async () => "fork-chat",
+        forgetOptimisticChats: (keys: string[]) => setSessions(prev => prev.filter(s => s.projectLocked !== false || !keys.includes(s.key))),
         deleteChat: async (key: string, options?: { deleteAutomations?: boolean }) => {
           const result = options === undefined ? await deleteChatSpy(key) : await deleteChatSpy(key, options);
           if (result && !result.deleted) return result;
@@ -2408,6 +2409,33 @@ describe("App layout", () => {
     return { drawer, menu };
   }
 
+  it("removes an unsent topic without an archived entry or an undo action", async () => {
+    const { drawer, menu } = await archiveFixture(["a", "b"], ["a"], "a");
+    archiveSessionsSpy.mockResolvedValueOnce({ ok: true, discarded_keys: [topicKey("a")] });
+    await menu("a", "Archive");
+    await waitFor(() => expect(queryDrawerButton(drawer, "Topic a")).not.toBeInTheDocument());
+    expect(archiveSessionsSpy).toHaveBeenCalledWith([topicKey("a")], true);
+    expect(getDrawerButton(drawer, "Topic b")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { text: "Not sent", attachments: [] },
+    { text: "", attachments: [{ path: "/notes.txt", name: "notes.txt", size: 40, mime: "text/plain", kind: "file", url: "" }] },
+  ])("keeps an unsent draft when archiving a new topic", async (content) => {
+    const { drawer, menu } = await archiveFixture(["a"], [], "a");
+    const key = `nanobot.composer-draft.v1.${topicKey("a")}`;
+    const draft = JSON.stringify({ ...content, sessionMentions: [], quotedContext: null });
+    localStorage.setItem(key, draft);
+    try {
+      await menu("a", "Archive");
+      expect(await screen.findByText("Send or clear your draft before archiving this topic.")).toBeVisible();
+      expect(getDrawerButton(drawer, "Topic a")).toBeVisible();
+      expect(localStorage.getItem(key)).toBe(draft);
+      expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    } finally { localStorage.removeItem(key); }
+  });
+
   it("archives a persisted topic from the top bar and restores pin order on undo", async () => {
     mockSessions = ["a", "b"].map((id) => ({
       key: topicKey(id), channel: "websocket", chatId: `chat-${id}`,
@@ -4426,7 +4454,7 @@ describe("App layout", () => {
     expect(within(dialog).getByText("Hidden target")).toBeInTheDocument();
   });
 
-  it("opens a blank start page without creating an empty chat", async () => {
+  it("opens and dismisses a blank start page without creating an empty chat", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -4460,8 +4488,19 @@ describe("App layout", () => {
 
     fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     expect(createChatSpy).not.toHaveBeenCalled();
-    expect(screen.getByTestId("thread-welcome-mark")).toBeInTheDocument();
+    expect(await screen.findByTestId("thread-welcome-mark", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(within(topBar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    const input = screen.getByRole("textbox", { name: /^Message / });
+    fireEvent.change(input, { target: { value: "Still writing" } });
+    const archive = within(topBar).getByRole("button", { name: "Archive session" });
+    fireEvent.click(archive);
+    expect(input).toHaveValue("Still writing");
+    expect(window.location.hash).toBe("#/new");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(archive);
+    await waitFor(() => expect(window.location.hash).toBe("#/overview"));
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    expect(createChatSpy).not.toHaveBeenCalled();
 
     const drawer = openDrawer();
     expect(within(drawer).getByText("Existing chat")).toBeInTheDocument();

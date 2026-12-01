@@ -2686,6 +2686,7 @@
     "undo": "Annuler",
     "pendingDeleteSingle": "La conversation va être supprimée",
     "archivedSingle": "Conversation archivée",
+    "archiveDraft": "Envoyez ou effacez votre brouillon avant d’archiver ce sujet.",
     "archiveFailed": "Impossible de modifier le statut d’archivage.",
     "unarchivedSingle": "Conversation désarchivée",
     "deleteFailedSingle": "Impossible de supprimer la conversation",

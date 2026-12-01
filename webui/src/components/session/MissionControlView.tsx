@@ -53,7 +53,7 @@ import "./session-zen.css";
 export type MissionControlTab = "open" | "done";
 
 function canArchiveSession(item: EnrichedSession) {
-  return !item.archived && item.session.projectLocked !== false && item.attention !== "running" && item.attention !== "recovery";
+  return !item.archived && item.attention !== "running" && item.attention !== "recovery";
 }
 
 type Selection = Map<string, "manual" | "stale">;

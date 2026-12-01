@@ -130,6 +130,74 @@ async def test_preset_draft_appears_in_history_only_after_the_first_prompt(runti
     assert await send("/model missing", "webui-system:existing") == ["websocket:draft"]
 
 
+async def test_bulk_archive_discards_unsent_topics_but_preserves_an_empty_fork(runtime: _Runtime) -> None:
+    gateway = runtime.channel.gateway
+    state = runtime.sessions.state
+    staged, missing, preset, fork = (f"websocket:{name}" for name in ("staged", "missing", "preset", "fork"))
+    await gateway.workspaces.stage_scope("staged", gateway.workspaces.default_scope())
+    await runtime.execute(await runtime.message("preset", "/model default", turn_id="webui-system:picker"))
+    assert staged in gateway.workspaces.staged_chat_keys()
+    assert await state.read(preset) is not None
+    assert list_webui_sessions(runtime.sessions) == []
+
+    saved = await state.fork(preset, fork, 0)
+    assert saved is not None and saved.messages == []
+    result = await gateway.http.dispatch_webui_mutation(runtime.connection, "sessions.archive", {
+        "keys": [staged, missing, preset, fork], "archived": True,
+    })
+
+    assert result.result == {"ok": True, "discarded_keys": [staged, missing, preset]}
+    assert staged not in gateway.workspaces.staged_chat_keys()
+    for key in (staged, missing, preset):
+        assert await state.read(key) is None
+    assert await state.archived_keys() == [fork]
+    assert [row["key"] for row in list_webui_sessions(runtime.sessions)] == [fork]
+
+
+async def test_scope_edit_racing_archive_cannot_resurrect_preset_draft(
+    runtime: _Runtime, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspaces = runtime.channel.gateway.workspaces
+    state = runtime.sessions.state
+    key = "websocket:draft"
+    scope = workspaces.default_scope()
+    await workspaces.persist_scope("draft", scope, model_control=True)
+    read_metadata = state.read_metadata
+    scope_read, archive_started = asyncio.Event(), asyncio.Event()
+
+    async def pause_after_read(session_key: str) -> dict[str, Any] | None:
+        snapshot = await read_metadata(session_key)
+        scope_read.set()
+        await archive_started.wait()
+        return snapshot
+
+    async def archive() -> list[str]:
+        await scope_read.wait()
+        archive_started.set()
+        return await workspaces.archive_topics([key])
+
+    monkeypatch.setattr(state, "read_metadata", pause_after_read)
+    _, discarded = await asyncio.gather(workspaces.stage_scope("draft", scope), archive())
+    assert discarded == [key]
+    assert await state.read(key) is None
+    assert key not in workspaces.staged_chat_keys()
+
+
+async def test_archive_after_first_prompt_admission_preserves_queued_turn(runtime: _Runtime) -> None:
+    await runtime.execute(await runtime.message("draft", "/model default", turn_id="webui-system:picker"))
+    message = await runtime.message("draft", "first prompt", turn_id="prompt")
+    result = await runtime.channel.gateway.http.dispatch_webui_mutation(runtime.connection, "sessions.archive", {
+        "keys": [message.session_key], "archived": True,
+    })
+
+    assert result.result == {"ok": True}
+    await runtime.execute(message)
+    assert await runtime.sessions.state.archived_keys() == [message.session_key]
+    saved = await runtime.sessions.state.read(message.session_key)
+    assert saved is not None
+    assert [public_history_message(item)["content"] for item in saved.messages if item["role"] == "user"] == ["first prompt"]
+
+
 async def test_existing_session_preview_ignores_picker_but_includes_typed_model_command(runtime: _Runtime) -> None:
     chat = "existing"
     key = f"websocket:{chat}"

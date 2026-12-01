@@ -927,7 +927,12 @@ class GatewayHTTPHandler:
         if self.session_manager is None:
             return MutationResult.failure(503, "session manager unavailable")
         await ensure_webui_archives_imported(self.session_manager.state)
-        await self.session_manager.state.set_archived(keys, archived)
+        if archived:
+            discarded = await self.workspaces.archive_topics(keys)
+            if discarded:
+                return MutationResult.success({"ok": True, "discarded_keys": discarded})
+        else:
+            await self.session_manager.state.set_archived(keys, False)
         return MutationResult.success({"ok": True})
 
     async def _handle_sessions_list(self, request: WsRequest) -> Response:

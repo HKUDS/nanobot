@@ -2686,6 +2686,7 @@
     "undo": "Hoàn tác",
     "pendingDeleteSingle": "Sắp xóa cuộc trò chuyện",
     "archivedSingle": "Đã lưu trữ cuộc trò chuyện",
+    "archiveDraft": "Hãy gửi hoặc xóa bản nháp trước khi lưu trữ chủ đề này.",
     "archiveFailed": "Không thể thay đổi trạng thái lưu trữ.",
     "unarchivedSingle": "Đã bỏ lưu trữ cuộc trò chuyện",
     "deleteFailedSingle": "Không thể xóa cuộc trò chuyện",

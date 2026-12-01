@@ -9,6 +9,7 @@ import time
 import weakref
 from collections import OrderedDict
 from collections.abc import Mapping
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -222,16 +223,19 @@ class WebUIWorkspaceController:
         default_restrict_to_workspace: bool,
     ) -> None:
         self._sessions = session_manager
+        if session_manager is not None:
+            # A fork or reset is a saved conversation, not its source's unsent draft.
+            session_manager.exclude_generation_metadata(frozenset({WEBUI_PRESET_DRAFT_KEY}))
         self._default_workspace = default_workspace
         self._default_restrict_to_workspace = default_restrict_to_workspace
         self._draft_scopes: OrderedDict[str, WorkspaceScope] = OrderedDict()
         self._scope_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
-    def _scope_lock(self, chat_id: str) -> asyncio.Lock:
-        lock = self._scope_locks.get(chat_id)
+    def _scope_lock(self, session_key: str) -> asyncio.Lock:
+        lock = self._scope_locks.get(session_key)
         if lock is None:
             lock = asyncio.Lock()
-            self._scope_locks[chat_id] = lock
+            self._scope_locks[session_key] = lock
         return lock
 
     def default_scope(self) -> WorkspaceScope:
@@ -495,9 +499,10 @@ class WebUIWorkspaceController:
         expected_generation: str | None = None,
         model_control: bool = False,
     ) -> tuple[str | None, bool]:
-        async with self._scope_lock(chat_id):
+        session_key = webui_session_key(chat_id)
+        async with self._scope_lock(session_key):
             return await self._persist_scope(
-                webui_session_key(chat_id), scope, expected_generation,
+                session_key, scope, expected_generation,
                 admission="model_control" if model_control else "message",
             )
 
@@ -537,10 +542,10 @@ class WebUIWorkspaceController:
 
     async def stage_scope(self, chat_id: str, scope: WorkspaceScope) -> WorkspaceScope:
         """Keep a new chat's scope transient until its first accepted message."""
-        async with self._scope_lock(chat_id):
+        session_key = webui_session_key(chat_id)
+        async with self._scope_lock(session_key):
             if latest_live_websocket_turn(chat_id) is not None:
                 raise WorkspaceScopeError("chat_running", status=409)
-            session_key = webui_session_key(chat_id)
             if (
                 self._sessions is not None
                 and await self._sessions.state.read_metadata(session_key) is not None
@@ -553,6 +558,17 @@ class WebUIWorkspaceController:
             while len(self._draft_scopes) > _MAX_DRAFT_SCOPES:
                 self._draft_scopes.popitem(last=False)
             return scope
+
+    async def archive_topics(self, keys: list[str]) -> list[str]:
+        """Serialize draft removal with scope staging and first-message admission."""
+        assert self._sessions is not None  # Validated at the mutation boundary.
+        async with AsyncExitStack() as locks:
+            for key in sorted(set(keys)):
+                await locks.enter_async_context(self._scope_lock(key))
+            discarded = await self._sessions.state.archive_or_discard_drafts(keys, WEBUI_PRESET_DRAFT_KEY)
+            for key in discarded:
+                self.discard_draft_scope(key)
+            return discarded
 
     def staged_chat_keys(self) -> set[str]:
         return set(self._draft_scopes)

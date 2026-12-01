@@ -115,6 +115,7 @@ export interface WorkspaceTopBarProps {
   onCloseTemporaryChat?: (key: string) => void;
   onNewChat: () => void;
   onDoneSession: (key: string) => void;
+  onDismissNewChat?: () => void;
   onOpenSearch: () => void;
   onOpenApps: () => void;
   onOpenAutomations: () => void;
@@ -141,6 +142,7 @@ export function WorkspaceTopBar({
   onCloseTemporaryChat,
   onNewChat,
   onDoneSession,
+  onDismissNewChat,
   onOpenSearch,
   onOpenApps,
   onOpenAutomations,
@@ -172,14 +174,9 @@ export function WorkspaceTopBar({
   const updatedCount = backgroundAttention.filter((item) => item.attention === "updated").length;
   const attentionCount = backgroundAttention.length;
 
-  const canMarkActiveDone = Boolean(
-    inChat
-    && activeSession
-    && !activeSession.archived
-    && activeSession.session.projectLocked !== false
-    && activeSession.attention !== "running"
-    && activeSession.attention !== "recovery",
-  );
+  const archiveActive = inChat && activeSession && !activeSession.archived
+    && activeSession.attention !== "running" && activeSession.attention !== "recovery"
+    ? () => onDoneSession(activeSession.session.key) : onDismissNewChat;
 
   const homeHintLabel = t("workspace.navigation.home");
   const themeToggleLabel = theme === "dark"
@@ -632,7 +629,7 @@ export function WorkspaceTopBar({
             className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.05] [&_button:hover]:text-foreground [&_svg]:h-[15.5px] [&_svg]:w-[15.5px] [&_svg]:stroke-[1.75]"
           />}
 
-          {canMarkActiveDone && activeSession ? (
+          {archiveActive ? (
             <HoverHint content={t("workspace.navigation.archiveSession")} side="bottom">
               <Button
                 type="button"
@@ -640,7 +637,7 @@ export function WorkspaceTopBar({
                 size="icon"
                 data-testid="topbar-done-button"
                 aria-label={t("workspace.navigation.archiveSession")}
-                onClick={() => onDoneSession(activeSession.session.key)}
+                onClick={archiveActive}
                 className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground sm:inline-flex"
               >
                 <ArchiveIcon className="h-[15px] w-[15px]" />
@@ -739,8 +736,8 @@ export function WorkspaceTopBar({
                       <ComposeIcon className="h-3.5 w-3.5" />
                       {t("sidebar.newChat")}
                     </DropdownMenuItem>
-                    {canMarkActiveDone && activeSession ? (
-                      <DropdownMenuItem onSelect={() => onDoneSession(activeSession.session.key)}>
+                    {archiveActive ? (
+                      <DropdownMenuItem onSelect={archiveActive}>
                         <ArchiveIcon className="h-3.5 w-3.5" />
                         {t("workspace.navigation.archiveSession")}
                       </DropdownMenuItem>

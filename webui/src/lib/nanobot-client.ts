@@ -928,7 +928,7 @@ export class NanobotClient {
     });
   }
 
-  archiveSessions(keys: string[], archived: boolean): Promise<{ ok: true }> {
+  archiveSessions(keys: string[], archived: boolean): Promise<{ ok: true; discarded_keys?: string[] }> {
     return this.requestMutation("sessions.archive", { keys, archived });
   }
 

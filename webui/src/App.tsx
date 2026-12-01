@@ -436,6 +436,7 @@ function Shell({
     createChat,
     forkChat,
     deleteChat,
+    forgetOptimisticChats,
     getSessionAutomations,
   } = useSessions(includeArchived);
   // Failed reads retain an empty list or partial reload cache, not proof of deletion.
@@ -1223,34 +1224,47 @@ function Shell({
     || deriveTitle(session.preview, t("chat.newChat"))
   ), [sidebarState.title_overrides, t]);
 
-  const commitArchive = useCallback(async (keys: string[], archived: boolean, onSaved: () => void) => {
+  const commitArchive = useCallback(async (keys: string[], archived: boolean, onSaved: (discarded: Set<string>) => void) => {
+    let discarded: Set<string>;
     for (const key of keys) archivePending.current.add(key);
     try {
-      await client.archiveSessions(keys, archived);
+      discarded = new Set((await client.archiveSessions(keys, archived)).discarded_keys);
     } catch {
       showToast({ message: t("toast.archiveFailed"), tone: "error", dedupeKey: "archive-failed" });
       return;
     } finally {
       for (const key of keys) archivePending.current.delete(key);
     }
-    onSaved();
+    onSaved(discarded);
     void refresh();
   }, [client, refresh, showToast, t]);
+
+  const keepDraft = useCallback((key: string) => {
+    if (!draftStore.get(key, true)) return false;
+    showToast({ message: t("toast.archiveDraft"), tone: "error", dedupeKey: "archive-draft" });
+    return true;
+  }, [draftStore, showToast, t]);
 
   const onArchiveMany = useCallback(
     (keys: string[], archive: boolean) => {
       if (sidebarStateLoading) return;
       const candidates = new Set(keys);
       const selected = topicSessions.filter((session) => candidates.has(session.key)
-        && session.projectLocked !== false && archivedPaneKeys.has(session.key) !== archive
+        && archivedPaneKeys.has(session.key) !== archive
+        && !(archive && session.projectLocked === false && keepDraft(session.key))
         && !archivePending.current.has(session.key)
         && archiveUndoOwners.current.get(session.key)?.archived !== archive);
       if (!selected.length) return;
-      const affected = selected.map((session) => session.key);
+      const requested = selected.map((session) => session.key);
       const operation = Symbol();
       const owned = (key: string) => archiveUndoOwners.current.get(key)?.operation === operation;
-      const release = () => { for (const key of affected) if (owned(key)) archiveUndoOwners.current.delete(key); };
-      void commitArchive(affected, archive, () => {
+      void commitArchive(requested, archive, discarded => {
+        // A user may start typing while the archive request is in flight.
+        const affected = requested.filter(key => !discarded.has(key) || !keepDraft(key));
+        if (!affected.length) return;
+        const restorable = affected.filter(key => !discarded.has(key));
+        if (archive) forgetOptimisticChats(affected);
+        const release = () => { for (const key of restorable) if (owned(key)) archiveUndoOwners.current.delete(key); };
         let pinOrder: string[] = [];
         updateSidebarState((current) => {
           const pinned = new Set(current.pinned_keys);
@@ -1262,13 +1276,13 @@ function Shell({
               if (previous.pinOrder) pinOrder = restorePinOrder(pinOrder, previous.pinOrder, new Set([key]));
             }
           }
-          for (const key of affected) archiveUndoOwners.current.set(key, {
+          for (const key of restorable) archiveUndoOwners.current.set(key, {
             operation, archived: archive, observed: false, pinOrder: removed.has(key) ? pinOrder : undefined,
           });
           return removed.size ? { ...current, pinned_keys: [...pinned] } : current;
         });
         const undo = () => {
-          const restoring = affected.filter(key => owned(key) && !archivePending.current.has(key));
+          const restoring = restorable.filter(key => owned(key) && !archivePending.current.has(key));
           const pins = new Set(restoring.filter(key => archiveUndoOwners.current.get(key)?.pinOrder));
           if (!restoring.length) return release();
           void commitArchive(restoring, !archive, () => updateSidebarState(current => ({
@@ -1276,12 +1290,12 @@ function Shell({
               : current.pinned_keys.filter(key => !restoring.includes(key)),
           }))).finally(release);
         };
-        showToast({
+        if (restorable.length) showToast({
           tone: "success",
           detail: selected.length === 1 ? titleForSession(selected[0]) : undefined,
           message: archive
-            ? t(selected.length === 1 ? "toast.archivedSingle" : "toast.archived", { count: selected.length })
-            : t(selected.length === 1 ? "toast.unarchivedSingle" : "toast.unarchived", { count: selected.length }),
+            ? t(restorable.length === 1 ? "toast.archivedSingle" : "toast.archived", { count: restorable.length })
+            : t(restorable.length === 1 ? "toast.unarchivedSingle" : "toast.unarchived", { count: restorable.length }),
           onExpire: release,
           action: { label: t("toast.undo"), run: undo },
         });
@@ -1289,7 +1303,7 @@ function Shell({
         const live = archiveNavigation.current;
         if (archive && live && route.view === "chat" && route.activeKey && affected.includes(route.activeKey)) {
           const siblingPaneKey = activeTabState?.paneKeys.find(
-            (key) => key !== route.activeKey
+            (key) => !affected.includes(key)
               && !archiveUndoOwners.current.get(key)?.archived
               && !live.archivedPaneKeys.has(key),
           );
@@ -1299,7 +1313,7 @@ function Shell({
         }
       });
     },
-    [activeTabState, archivedPaneKeys, commitArchive, navigate, showToast, sidebarStateLoading, t, titleForSession, topicSessions, updateSidebarState],
+    [activeTabState, archivedPaneKeys, commitArchive, forgetOptimisticChats, keepDraft, navigate, showToast, sidebarStateLoading, t, titleForSession, topicSessions, updateSidebarState],
   );
 
   const onOpenOverview = useCallback((projectId?: string | null, tab: "open" | "done" = "open") => {
@@ -1995,6 +2009,9 @@ function Shell({
           onCloseTemporaryChat={onCloseTemporaryChat}
           onNewChat={onNewChat}
           onDoneSession={(key) => onArchiveMany([key], true)}
+          onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections ? () => {
+            if (!keepDraft("new:chat")) navigate(overviewShellRoute(null), { animate: false });
+          } : undefined}
           onOpenSearch={onOpenSessionSearch}
           onOpenApps={() => (!managingConnections && view === "apps" ? onBackToChat() : onOpenApps())}
           onOpenAutomations={() => (!managingConnections && view === "automations" ? onBackToChat() : onOpenAutomations())}
