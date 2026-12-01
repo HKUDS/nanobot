@@ -799,6 +799,7 @@ async def test_recovered_file_read_results_survive_session_replay(
     manager.save(session)
     reopened = SessionManager(workspace, sessions_root=tmp_path / "sessions").get_existing(session.key)
     assert reopened is not None
+    reopened.add_message("user", "which files are still pending?")
     replayed = [message for message in reopened.get_history() if message["role"] == "tool"]
     assert replayed == delivered
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="ready"))
@@ -807,7 +808,7 @@ async def test_recovered_file_read_results_survive_session_replay(
         provider, tools=tools, model="test-model", workspace=workspace,
         initial_messages=None,
         transcript_input=TranscriptInput(
-            history=reopened.get_history(), current_message="which files are still pending?",
+            history=reopened.get_history(), current_message=None,
             session_summary=reopened.metadata["_last_summary"],
         ),
         transcript_builder=_build_transcript,

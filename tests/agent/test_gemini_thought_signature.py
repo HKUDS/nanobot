@@ -13,7 +13,6 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from nanobot.providers.base import ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ProviderSpec
-from nanobot.session.manager import Session
 
 GEMINI_EXTRA = {"google": {"thought_signature": "sig-abc-123"}}
 
@@ -295,28 +294,6 @@ def _tool_call(tc_id: str, name: str, *, signed: bool = False) -> dict:
     return tc
 
 
-def test_gemini_replay_opens_mid_turn_checkpoint_before_signed_call() -> None:
-    session = Session(key="cli:gemini")
-    session.add_message("user", "check the sensor")
-    call = _tool_call("sensor", "read_sensor", signed=True)
-    session.add_message("assistant", "", tool_calls=[call])
-    session.add_message("tool", "25 C", tool_call_id="sensor")
-    session.commit_summary_checkpoint("Checking sensor", insert_at=1)
-
-    system = {"role": "system", "content": "Checking sensor"}
-    body = _gemini_provider()._build_kwargs(
-        [system, *session.get_history()], tools=None, model="gemini", max_tokens=100,
-        temperature=0.5, reasoning_effort=None, tool_choice=None,
-    )
-
-    assert body["messages"] == [
-        system,
-        {"role": "user", "content": "(conversation continued)"},
-        {"role": "assistant", "content": None, "tool_calls": [call]},
-        {"role": "tool", "content": "25 C", "tool_call_id": "sensor"},
-    ]
-
-
 def test_gemini_backfills_unsigned_tool_calls_and_keeps_results() -> None:
     provider = _gemini_provider()
     messages = [
@@ -432,7 +409,7 @@ def test_gemini_requires_signature_on_first_parallel_call() -> None:
 def test_gemini_replay_preserves_signed_tool_calls() -> None:
     provider = _gemini_provider()
     messages = [
-        {"role": "user", "content": "hi"},
+        {"role": "system", "content": "Working-memory checkpoint"},
         {
             "role": "assistant",
             "content": None,
@@ -444,11 +421,11 @@ def test_gemini_replay_preserves_signed_tool_calls() -> None:
 
     sanitized = provider._sanitize_messages(messages)
 
-    assert [m["role"] for m in sanitized] == ["user", "assistant", "tool", "user"]
-    calls = sanitized[1]["tool_calls"]
+    assert [m["role"] for m in sanitized] == ["system", "user", "assistant", "tool", "user"]
+    calls = sanitized[2]["tool_calls"]
     assert len(calls) == 1
     assert calls[0]["extra_content"] == GEMINI_EXTRA
-    assert sanitized[2]["tool_call_id"] == calls[0]["id"]
+    assert sanitized[3]["tool_call_id"] == calls[0]["id"]
 
 
 def test_non_gemini_provider_keeps_unsigned_tool_calls() -> None:
@@ -456,7 +433,7 @@ def test_non_gemini_provider_keeps_unsigned_tool_calls() -> None:
         provider = OpenAICompatProvider()
 
     messages = [
-        {"role": "user", "content": "hi"},
+        {"role": "system", "content": "Working-memory checkpoint"},
         {
             "role": "assistant",
             "content": None,

@@ -376,7 +376,7 @@ class LLMResponse:
         return self.finish_reason in ("tool_calls", "function_call", "stop")
 
 
-_SYNTHETIC_USER_CONTENT = "(conversation continued)"
+SYNTHETIC_USER_CONTENT = "(conversation continued)"
 
 
 class LLMProvider(ABC):
@@ -941,9 +941,7 @@ class LLMProvider(ABC):
         return [{"type": "text", "text": str(content)}]
 
     @staticmethod
-    def _enforce_role_alternation(
-        messages: list[dict[str, Any]], *, require_user_before_tool_calls: bool = False,
-    ) -> list[dict[str, Any]]:
+    def _enforce_role_alternation(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Merge consecutive same-role messages and drop trailing assistant messages.
 
         Some providers (OpenAI-compat, Azure, vLLM, Ollama, etc.) reject requests
@@ -1005,13 +1003,14 @@ class LLMProvider(ABC):
             recovered["role"] = "user"
             merged.append(recovered)
 
-        # GLM rejects a bare assistant opener; Gemini also rejects an opening tool call.
+        # Safety net: ensure the first non-system message is not a bare
+        # ``assistant`` message.  Providers like GLM reject system→assistant
+        # with error 1214.  Insert a synthetic user message to keep the
+        # sequence valid when replayed history starts at an assistant turn.
         for i, msg in enumerate(merged):
             if msg.get("role") != "system":
-                if msg.get("role") == "assistant" and (
-                    require_user_before_tool_calls or not msg.get("tool_calls")
-                ):
-                    merged.insert(i, {"role": "user", "content": _SYNTHETIC_USER_CONTENT})
+                if msg.get("role") == "assistant" and not msg.get("tool_calls"):
+                    merged.insert(i, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
                 break
 
         return merged

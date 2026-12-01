@@ -198,11 +198,7 @@ class Session:
         view: Literal["model", "text", "public"],
     ) -> list[dict[str, Any]]:
         include_runtime_context = view != "public"
-        # Neither a shortcut command nor a summary boundary is a replayable user turn.
-        replayable = [
-            message for message in self.messages[self.last_archived:]
-            if not message.get("_command") and not is_summary_checkpoint(message)
-        ]
+        replayable = self.messages[self.last_archived:]
         if max_messages <= 0:
             start_idx = 0
         else:
@@ -216,7 +212,8 @@ class Session:
         # Avoid starting mid-turn when possible, except for proactive
         # assistant deliveries that the user may be replying to.
         for i, message in enumerate(sliced):
-            if message.get("role") == "user":
+            # A checkpoint anchors its unsummarized suffix; a shortcut does not.
+            if message.get("role") == "user" and not message.get("_command"):
                 start = i
                 if i > 0 and sliced[i - 1].get("_channel_delivery"):
                     start = i - 1
@@ -229,6 +226,8 @@ class Session:
 
         out: list[dict[str, Any]] = []
         for message in sliced:
+            if message.get("_command") or is_summary_checkpoint(message):
+                continue
             has_persisted_runtime_context = isinstance(
                 message.get(RUNTIME_CONTEXT_HISTORY_META),
                 dict,
