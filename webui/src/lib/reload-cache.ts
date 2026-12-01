@@ -41,6 +41,7 @@ export function clearReloadCache(): void {
   scope = null;
   removeReloadCache("sessions");
   removeReloadCache("activeSessions");
+  removeReloadCache("dialogueViews");
   removeReloadCache("thread");
 }
 

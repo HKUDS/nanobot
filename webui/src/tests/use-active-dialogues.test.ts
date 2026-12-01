@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useQueuedPrompt } from "@/components/thread/useQueuedPrompt";
-import { RECENT_CONVERSATION_MS, useActiveDialogues, type DialogueCandidate } from "@/hooks/use-active-dialogues";
+import { activateReloadCache, clearReloadCache } from "@/lib/reload-cache";
+import { RECENT_CONVERSATION_MS, RECENT_VIEW_MS, useActiveDialogues, useDialogueViews, type DialogueCandidate } from "@/hooks/use-active-dialogues";
 import type { TaskNotice } from "@/lib/nanobot-client";
 
 function host() {
@@ -22,7 +23,7 @@ function candidate(chatId: string, attention: DialogueCandidate["attention"] = "
 const savedData = () => [localStorage, sessionStorage].map(store =>
   Array.from({ length: store.length }, (_, i) => [store.key(i), store.getItem(store.key(i)!)]));
 
-afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); clearReloadCache(); localStorage.clear(); vi.useRealTimers(); });
 
 it("preserves positions across rank, title and status changes, appending after archive and re-entry", () => {
   const client = host();
@@ -37,7 +38,7 @@ it("preserves positions across rank, title and status changes, appending after a
   expect(labels()).toEqual(["b:updated", "c:recovery", "a:running"]);
 });
 
-it("expires genuine activity without a render from the shell; visits, metadata and stale attach hints do not keep it alive", () => {
+it("expires recent messages without a shell render; metadata and stale attach hints do not keep them active", () => {
   vi.useFakeTimers();
   const client = host();
   const now = Date.now();
@@ -90,4 +91,37 @@ it.each([false, true])("follows real composer queue membership, temporary=%s", t
     act(() => remountedPane.result.current.clear());
     expect(reopened.result.current).toEqual([]);
   }
+});
+
+it("renews explicit views, retaining only durable visits on same-gateway reload", () => {
+  vi.useFakeTimers();
+  const local = "ws://localhost:8765/ws";
+  activateReloadCache(local);
+  const client = host();
+  const a = candidate("report", "idle", Date.now()), b = candidate("private");
+  const mount = () => renderHook(() => {
+    const { views, recordView } = useDialogueViews();
+    const rows = useActiveDialogues(client, [a, b], views);
+    return { recordView, reasons: rows.map(row => row.reason) };
+  });
+  let shell = mount();
+  act(() => shell.result.current.recordView(a.session.key, false));
+  const saved = savedData();
+  act(() => shell.result.current.recordView(b.session.key, true));
+  expect(shell.result.current.reasons).toEqual(["recent", "viewed"]);
+  expect(savedData()).toEqual(saved);
+  act(() => vi.advanceTimersByTime(RECENT_CONVERSATION_MS));
+  expect(shell.result.current.reasons).toEqual(["viewed", "viewed"]);
+  act(() => shell.result.current.recordView(a.session.key, false));
+  shell.unmount();
+  activateReloadCache("ws://localhost:9876/ws");
+  shell = mount();
+  expect(shell.result.current.reasons).toEqual([]);
+  shell.unmount();
+  activateReloadCache(local);
+  act(() => vi.advanceTimersByTime(RECENT_VIEW_MS - 1));
+  shell = mount();
+  expect(shell.result.current.reasons).toEqual(["viewed"]);
+  act(() => vi.advanceTimersByTime(1));
+  expect(shell.result.current.reasons).toEqual([]);
 });
