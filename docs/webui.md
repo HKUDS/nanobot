@@ -82,7 +82,7 @@ Selecting a pane targets the composer at that topic. Grouping only arranges pane
 
 ### Active conversations
 
-Use **Active conversations** to return to a conversation, even one already visible in a pane. Each row shows why it is there, such as a reply in progress or a new reply waiting. Status changes keep a conversation in place; new entries appear at the bottom. Archiving a conversation removes it from the list.
+Use **Active conversations** to return to a conversation, even one already visible in a pane. Each row shows why it is there, such as a reply in progress or a new reply waiting. Status changes keep a conversation in place; new entries appear at the bottom. Archiving a conversation removes it from the list. When you archive the conversation you're viewing, you stay in the same split group if another pane remains. Otherwise, nanobot opens the first conversation in panel order from the same project that needs attention or has a new reply. If none qualifies, you return to Overview.
 
 Selecting a conversation keeps it on the list for 8 hours after your last selection (**Recently viewed**). Refreshing the page or leaving the conversation open in the background does not restart those 8 hours. Messaging has a separate 30-minute window (**Recently active**) measured from the last message, not the last selection.
 
