@@ -66,6 +66,7 @@ class ProviderSpec:
     request_apis: tuple[ProviderAPI, ...]
     display_name: str = ""  # shown in `nanobot status`
     model_catalog: str = "auto"  # WebUI model-list source, including builtin/hybrid
+    model_catalog_types: tuple[str, ...] = ()  # supported types in the provider's /models response
     builtin_models: tuple[ProviderModelSpec, ...] = ()
     settings_alias_for: str = ""  # compatibility alias grouped under this provider in Settings
 
@@ -329,6 +330,20 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_gateway=True,
         detect_by_base_keyword="edenai",
         default_api_base="https://api.edenai.run/v3",
+    ),
+    # Keep the built-in key distinct from existing custom providers named aimlapi.
+    # The gateway's catalog IDs, including aimlapi/dynamic-router, are sent unchanged.
+    ProviderSpec(
+        name="aimlapi_gateway",
+        keywords=("aimlapi_gateway",),
+        env_key="AIMLAPI_API_KEY",
+        request_apis=("chat_completions",),
+        display_name="aimlapi.com",
+        backend="openai_compat",
+        is_gateway=True,
+        default_api_base="https://api.aimlapi.com/v1",
+        strip_model_prefixes=("aimlapi_gateway",),
+        model_catalog_types=("openai/chat-completions",),
     ),
     # OpenCode Zen: OpenAI-compatible chat-completions gateway for coding models.
     # models.dev/OpenCode use provider id "opencode" and model ids like

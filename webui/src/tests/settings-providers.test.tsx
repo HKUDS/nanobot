@@ -21,6 +21,18 @@ async function chooseProviderToConfigure(label: string) {
 describe("Settings providers", () => {
   installSettingsViewTestHooks();
 
+  it("offers AI/ML API in the provider picker", async () => {
+    const user = userEvent.setup();
+    const payload = settingsPayload();
+    payload.providers = [{ name: "aimlapi_gateway", label: "aimlapi.com", configured: false }];
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
+    await user.type(screen.getByRole("combobox", { name: "Search providers" }), "AI/ML API");
+    await user.click(screen.getByRole("option", { name: "aimlapi.com" }));
+    expect(screen.getByRole("dialog", { name: "aimlapi.com" })).toBeVisible();
+    expect(screen.getByPlaceholderText("Enter API key")).toBeInTheDocument();
+  });
+
   it("manages providers unused by presets and returns focus through the manager", async () => {
     const user = userEvent.setup();
     const payload = settingsPayload();
