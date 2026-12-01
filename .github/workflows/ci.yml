@@ -417,7 +417,7 @@ jobs:
 
       - name: Install browser for layout regressions
         working-directory: webui
-        run: bun x playwright install --with-deps chromium
+        run: bun x playwright install --with-deps --only-shell chromium
 
       - name: Test full-suite browser shard with real layout and motion
         working-directory: webui
@@ -564,12 +564,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image with default channel dependencies
-        run: docker build -t nanobot:test .
-
-      - name: Verify first-boot gateway and WebUI
-        run: python scripts/docker_compose_smoke.py --image nanobot:test
-
       - name: Check out the real previous release for retained-volume acceptance
         uses: actions/checkout@v4
         with:
@@ -577,9 +571,20 @@ jobs:
           path: .docker-baseline
           persist-credentials: false
 
+      - name: Build both images and verify first-boot gateway and WebUI
+        run: |
+          # Keep the previous release outside the candidate build context. Both
+          # branches must succeed before either image is used for the upgrade.
+          mv .docker-baseline "$RUNNER_TEMP/docker-baseline"
+          docker build -t nanobot:baseline "$RUNNER_TEMP/docker-baseline" &
+          baseline_pid=$!
+          status=0
+          docker build -t nanobot:test . && python scripts/docker_compose_smoke.py --image nanobot:test || status=$?
+          wait "$baseline_pid" || status=$?
+          exit "$status"
+
       - name: Verify old-image upgrade without replacing user data
         run: |
-          docker build -t nanobot:baseline .docker-baseline
           python scripts/docker_upgrade_smoke.py --baseline-image nanobot:baseline \
             --image nanobot:test --version "$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" \
             --source-commit "$GITHUB_SHA" \
