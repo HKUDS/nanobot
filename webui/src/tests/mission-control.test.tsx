@@ -366,7 +366,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     return <WorkspaceTopBar view="chat" intelligence={intelligence} theme="light"
       activeSession={activeSession} activeTemporaryTitle={null} mobile={false} activeDialogues={[]}
       visibleSessionKeys={new Set([activeSession.session.key])} onOpenOverview={vi.fn()}
-      onSelectSession={vi.fn()} onNewChat={vi.fn()} onDoneSession={vi.fn()} onOpenSearch={vi.fn()}
+      onSelectSession={vi.fn()} onRequestRename={vi.fn()} onNewChat={vi.fn()} onDoneSession={vi.fn()} onOpenSearch={vi.fn()}
       onOpenApps={vi.fn()} onOpenAutomations={vi.fn()} onOpenSettings={vi.fn()} onToggleTheme={vi.fn()}
       {...overrides} />;
   }

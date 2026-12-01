@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Check,
   MoreHorizontal,
+  Pencil,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +16,7 @@ import {
   SettingsIcon,
 } from "@/components/icons/product-icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
+import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostSwitcher } from "@/components/remote/HostSwitcher";
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
@@ -87,6 +89,7 @@ export interface WorkspaceTopBarProps {
   onOpenOverview: (projectId?: string | null) => void;
   onSelectSession: (key: string) => void;
   onCloseTemporaryChat?: (key: string) => void;
+  onRequestRename: (key: string, title: string) => Promise<void>;
   onNewChat: () => void;
   onDoneSession: (key: string) => void;
   onDismissNewChat?: () => void;
@@ -116,6 +119,7 @@ export function WorkspaceTopBar({
   onOpenOverview,
   onSelectSession,
   onCloseTemporaryChat,
+  onRequestRename,
   onNewChat,
   onDoneSession,
   onDismissNewChat,
@@ -138,6 +142,30 @@ export function WorkspaceTopBar({
   const visiblePanes = Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);
   const isSplitChat = inChat && visiblePanes.length > 1;
   const activeKey = activeSession?.session.key ?? null;
+
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const pendingMenuRename = useRef<string | null>(null);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  if (editingKey && (!inChat || editingKey !== activeKey)) setEditingKey(null);
+  const editing = editingKey !== null && editingKey === activeKey;
+  const editor = editing && activeSession && (
+    <div className="host-no-drag relative min-w-0 max-w-md flex-1 leading-normal [&_[role=alert]]:absolute [&_[role=alert]]:rounded-md [&_[role=alert]]:bg-background">
+      <SidebarTopicRename key={editingKey} title={activeSession.title}
+        onSave={title => onRequestRename(editingKey, title)}
+        onClose={() => {
+          setEditingKey(current => current === editingKey ? null : current);
+          requestAnimationFrame(() => (mobile ? mobileMenuButton : renameButton).current?.focus());
+        }} />
+    </div>
+  );
+  const renameAction = <HoverHint content={t("chat.rename")} side="bottom">
+    <button ref={renameButton} type="button" aria-label={t("chat.rename")}
+      onClick={() => setEditingKey(activeKey)}
+      className="host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:bg-muted hover:text-foreground">
+      <Pencil className="h-3 w-3" aria-hidden />
+    </button>
+  </HoverHint>;
 
   const archiveActive = inChat && activeSession && !activeSession.archived
     && activeSession.attention !== "running" && activeSession.attention !== "recovery"
@@ -353,7 +381,7 @@ export function WorkspaceTopBar({
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <div className="flex min-w-0 flex-1 items-center gap-0.5 text-[13px] md:hidden">
             <BreadcrumbChevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
-            <button
+            {mobile && editor ? editor : <button
               type="button"
               onClick={() => onOpenOverview(activeSession?.project.id ?? null)}
               className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-0.5 font-medium text-foreground/85 transition-colors hover:text-foreground"
@@ -362,7 +390,7 @@ export function WorkspaceTopBar({
               <span className="truncate">
                 {activeSession ? activeSession.title : activeTemporaryTitle}
               </span>
-            </button>
+            </button>}
           </div>
         ) : null}
 
@@ -400,7 +428,7 @@ export function WorkspaceTopBar({
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <nav
             aria-label={t("workspace.navigation.breadcrumb")}
-            className="hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 overflow-hidden text-[13px] leading-none md:flex"
+            className={cn("hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none md:flex", !editing && "overflow-hidden")}
           >
             {activeSession ? (
               <>
@@ -443,12 +471,12 @@ export function WorkspaceTopBar({
                   {switcherContent}
                 </DropdownMenu>
 
-                {isSplitChat ? (
+                {isSplitChat && !mobile && editor ? editor : isSplitChat ? (
                   <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-0.5">
                     {visiblePanes.map((pane) => {
                       const paneActive = pane.session.key === activeSession.session.key;
                       return (
-                        <span key={pane.session.key} className="inline-flex min-w-0 shrink items-center">
+                        <span key={pane.session.key} className="group/title inline-flex min-w-0 shrink items-center">
                           <button
                             type="button"
                             aria-current={paneActive ? "page" : undefined}
@@ -465,16 +493,18 @@ export function WorkspaceTopBar({
                             ) : null}
                             <span className="truncate">{pane.title}</span>
                           </button>
+                          {paneActive && renameAction}
                         </span>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden pl-0.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                     <MutedHandleBadge handle={activeSession.session.handle} />
-                    <span className="min-w-0 truncate font-medium text-foreground/90">
-                      {activeSession.title}
-                    </span>
+                    {!mobile && editor ? editor : <span className="group/title inline-flex min-w-0 items-center gap-0.5">
+                      <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
+                      {renameAction}
+                    </span>}
                   </div>
                 )}
               </>
@@ -527,7 +557,7 @@ export function WorkspaceTopBar({
                 data-testid="topbar-done-button"
                 aria-label={t("workspace.navigation.archiveSession")}
                 onClick={archiveActive}
-                className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground sm:inline-flex"
+                className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground md:inline-flex"
               >
                 <ArchiveIcon className="h-[15px] w-[15px]" />
               </Button>
@@ -563,7 +593,7 @@ export function WorkspaceTopBar({
               onClick={onNewChat}
               className={cn(
                 "host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
-                inChat && "hidden sm:inline-flex",
+                inChat && "hidden md:inline-flex",
               )}
             >
               <ComposeIcon className="h-[14px] w-[14px]" />
@@ -605,12 +635,13 @@ export function WorkspaceTopBar({
             className="!min-h-0 !min-w-0 h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground [&_span[aria-hidden]]:ring-background [&_svg]:h-[15.5px] [&_svg]:w-[15.5px] [&_svg]:stroke-[1.75]"
           />
 
-          {/* Mobile (< sm) overflow menu so Chat actions + Apps, Automations, Settings & Theme stay uncluttered */}
-          <div className="flex items-center sm:hidden">
+          {/* Mobile (< md) overflow menu so Chat actions + Apps, Automations, Settings & Theme stay uncluttered */}
+          <div className="flex items-center md:hidden">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
+                  ref={mobileMenuButton}
                   data-testid="topbar-mobile-menu"
                   aria-label={t("common.more")}
                   className="host-no-drag inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:data-[state=open]:bg-white/[0.10]"
@@ -618,13 +649,23 @@ export function WorkspaceTopBar({
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuContent align="end" className="w-44" onCloseAutoFocus={event => {
+                if (pendingMenuRename.current) {
+                  event.preventDefault();
+                  setEditingKey(pendingMenuRename.current);
+                  pendingMenuRename.current = null;
+                }
+              }}>
                 {inChat ? (
                   <>
                     <DropdownMenuItem onSelect={onNewChat}>
                       <ComposeIcon className="h-3.5 w-3.5" />
                       {t("sidebar.newChat")}
                     </DropdownMenuItem>
+                    {activeKey && <DropdownMenuItem onSelect={() => { pendingMenuRename.current = activeKey; }}>
+                      <Pencil className="h-3.5 w-3.5" />
+                      {t("chat.rename")}
+                    </DropdownMenuItem>}
                     {archiveActive ? (
                       <DropdownMenuItem onSelect={archiveActive}>
                         <ArchiveIcon className="h-3.5 w-3.5" />
@@ -655,7 +696,7 @@ export function WorkspaceTopBar({
             </DropdownMenu>
           </div>
 
-          <div className="hidden h-7 items-center gap-0.5 sm:flex">
+          <div className="hidden h-7 items-center gap-0.5 md:flex">
             <HoverHint
               side="bottom"
               content={
