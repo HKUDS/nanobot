@@ -548,6 +548,32 @@ async def test_task_changes_use_parent_chat_events_and_saved_child_observations(
 
 
 @pytest.mark.asyncio
+async def test_restart_recovers_task_with_integer_telegram_origin_message_id(tmp_path):
+    workspace, root = tmp_path / "agent", tmp_path / "sessions"
+    owner, task_id = "telegram:123", "inspect"
+    sessions = SessionManager(workspace, sessions_root=root)
+    await sessions.state.create_child(
+        owner, SubagentSessions.key(task_id), content="Inspect", policy=SessionPolicy(),
+        metadata={SESSION_TYPE_KEY: SUBAGENT.name, TASK_METADATA_KEY: {
+            "owner": owner, "task_id": task_id, "label": "inspect", "task_description": "Inspect",
+            "state": "running", "elapsed_seconds": 1.0, "origin_message_id": 3710,
+        }},
+    )
+    await sessions.state.aclose()
+
+    manager, reopened, _ = manager_with_storage(workspace, root)
+    try:
+        await manager.recover_interrupted()
+        status = manager.check(task_id, owner)
+        assert status.state == "interrupted"
+        assert status.stop_reason == "host_restarted"
+        assert status.origin_message_id == "3710"
+    finally:
+        await manager.close()
+        await reopened.state.aclose()
+
+
+@pytest.mark.asyncio
 async def test_abrupt_process_exit_preserves_terminal_records_and_interrupts_pending_work(tmp_path):
     workspace, sessions_root = tmp_path / "agent", tmp_path / "sessions"
     script = tmp_path / "host.py"

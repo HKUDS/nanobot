@@ -103,10 +103,13 @@ class SubagentSessions:
         if (not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool)
                 or not math.isfinite(elapsed) or elapsed < 0):
             raise SubagentSessionError("invalid task duration")
+        # Telegram persists its native integer message ID in the task header.
+        origin_id = value.get("origin_message_id")
         now = time.monotonic()
         try:
             status = _STATUS.validate_python({
                 **value, "started_at": now - elapsed,
+                "origin_message_id": str(origin_id) if type(origin_id) is int else origin_id,
                 "finished_at": now if value.get("completed_at") is not None else None,
             })
         except ValidationError as exc:
