@@ -2538,6 +2538,17 @@ describe("App layout", () => {
     await act(async () => { await import("@/components/thread/ThreadShell"); });
   }
 
+  it("unarchives the open topic from the top bar without leaving the chat", async () => {
+    const key = topicKey("a");
+    mockArchivedKeys = [key];
+    await openArchiveTarget(key, {});
+    const topBar = within(getTopBar());
+    fireEvent.click(await topBar.findByRole("button", { name: "Unarchive" }));
+    expect(archiveSessionsSpy).toHaveBeenCalledWith([key], false);
+    expect(await topBar.findByRole("button", { name: "Archive session" })).toBeVisible();
+    expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(key)}`);
+  });
+
   it("archives a persisted topic from the top bar and restores pin order on undo", async () => {
     await openArchiveTarget(topicKey("a"), { pinned_keys: [topicKey("a"), topicKey("b")] });
     const archiveButton = await within(getTopBar()).findByTestId("topbar-done-button");

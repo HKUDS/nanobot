@@ -383,7 +383,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     return <WorkspaceTopBar view="chat" intelligence={intelligence} theme="light"
       activeSession={activeSession} activeTemporaryTitle={null} mobile={false} activeDialogues={[]}
       visibleSessionKeys={new Set([activeSession.session.key])} onOpenOverview={vi.fn()}
-      onSelectSession={vi.fn()} onRequestRename={vi.fn()} onNewChat={vi.fn()} onDoneSession={vi.fn()} onOpenSearch={vi.fn()}
+      onSelectSession={vi.fn()} onRequestRename={vi.fn()} onNewChat={vi.fn()} onArchiveSession={vi.fn()} onOpenSearch={vi.fn()}
       onOpenApps={vi.fn()} onOpenAutomations={vi.fn()} onOpenSettings={vi.fn()} onToggleTheme={vi.fn()}
       {...overrides} />;
   }
@@ -392,10 +392,10 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await i18n.changeLanguage("fr");
     const user = userEvent.setup();
     const key = "websocket:alpha-run";
-    const onDoneSession = vi.fn();
+    const onArchiveSession = vi.fn();
     const view = (options: Partial<SessionIntelligenceOptions>) => {
       const intelligence = buildFixture([], { activeKey: key, ...options });
-      return topBar({ intelligence, activeSession: intelligence.byKey.get(key)!, visibleSessionKeys: new Set([key]), onDoneSession });
+      return topBar({ intelligence, activeSession: intelligence.byKey.get(key)!, visibleSessionKeys: new Set([key]), onArchiveSession });
     };
     const mounted = render(view({ runningChatIds: ["alpha-run"] }));
     const archive = { name: "Archiver la session" };
@@ -414,7 +414,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(screen.getByRole("button", archive)).toBeVisible();
     await openOverflow();
     await user.click(screen.getByRole("menuitem", archive));
-    expect(onDoneSession).toHaveBeenCalledWith(key);
+    expect(onArchiveSession).toHaveBeenCalledWith(key, true);
   });
 
   it("keeps the same active conversations reachable in both split and single-pane chat", async () => {
