@@ -24,6 +24,7 @@ import type { SidebarDeleteItem } from "@/components/ChatList";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { StartupShell } from "@/components/StartupShell";
 import { ComposerDraftStore } from "@/lib/composer-draft";
+import { LazyThreadShell as ThreadShell, preloadThreadShell } from "@/components/thread/lazy-thread-shell";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import {
@@ -108,10 +109,6 @@ import {
 
 const SESSION_UPDATES_STORAGE_KEY = "nanobot-webui.sidebar.session-updates.v1";
 const LEGACY_COMPLETED_RUNS_STORAGE_KEY = "nanobot-webui.sidebar.completed-runs.v1";
-const loadThreadShell = () => import("@/components/thread/ThreadShell");
-const ThreadShell = lazy(() => loadThreadShell().then(
-  (module) => ({ default: module.ThreadShell }),
-));
 let settingsViewLoaded = false;
 const loadSettingsView = () => import("@/components/settings/SettingsView").then((module) => {
   settingsViewLoaded = true;
@@ -323,7 +320,7 @@ function normalizeWorkspaceScope(scope: WorkspaceScopePayload): WorkspaceScopePa
 
 function prefetchChat() {
   const route = readShellRoute();
-  if (route.view === "chat" && !route.landing) void loadThreadShell().catch(() => {});
+  if (route.view === "chat" && !route.landing) preloadThreadShell();
 }
 
 export default function App() {

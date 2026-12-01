@@ -6,6 +6,8 @@ vi.mock("@/components/remote/HostSwitcher", () => ({
   HostSwitcher: () => <button type="button" aria-label="Switch host">Host</button>,
 }));
 
+vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIntent: vi.fn() }));
+import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { MissionControlView, type MissionControlViewProps } from "@/components/session/MissionControlView";
 import { WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
 import i18n from "@/i18n";
@@ -96,6 +98,21 @@ function buildFixture(extra: ChatSummary[] = [], options: Partial<SessionIntelli
 describe("MissionControlView & WorkspaceTopBar", () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it("warms the shared chat view on navigation intent without opening or selecting the session", async () => {
+    const props = missionProps();
+    const user = userEvent.setup();
+    vi.mocked(preloadThreadShellOnIntent).mockClear();
+    render(<MissionControlView {...props} />);
+    const row = screen.getByRole("button", { name: /^Fix arm64 cache/ });
+    expect(preloadThreadShellOnIntent).not.toHaveBeenCalled();
+    await user.hover(row);
+    fireEvent.focus(row);
+    expect(preloadThreadShellOnIntent).toHaveBeenCalledTimes(2);
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+    await user.click(row);
+    expect(props.onSelectSession).toHaveBeenCalledWith("websocket:alpha-ready");
   });
 
   it("surfaces running & ready-to-review attention cards, smart cleanup archive, and separate Done tab", async () => {
