@@ -1134,17 +1134,19 @@ class TelegramChannel(BaseChannel):
 
         progress_event = msg.event if isinstance(msg.event, ProgressEvent) else None
 
+        reply_to_message_id = None
+        if raw_id := msg.metadata.get("message_id"):
+            with suppress(ValueError):
+                reply_to_message_id = int(raw_id)
         if progress_event is None:
             self._stop_typing(msg.chat_id)
-            if reply_to_message_id := msg.metadata.get("message_id"):
-                with suppress(ValueError):
-                    await self._remove_reaction(msg.chat_id, int(reply_to_message_id))
+            if reply_to_message_id is not None:
+                await self._remove_reaction(msg.chat_id, reply_to_message_id)
 
         try:
             chat_id = int(msg.chat_id)
         except ValueError:
             raise DeliveryRejectedError("Invalid Telegram chat_id") from None
-        reply_to_message_id = msg.metadata.get("message_id")
         message_thread_id = msg.metadata.get("message_thread_id")
         if message_thread_id is None and reply_to_message_id is not None:
             message_thread_id = self._message_threads.get((msg.chat_id, reply_to_message_id))
@@ -1719,7 +1721,7 @@ class TelegramChannel(BaseChannel):
         """Build common Telegram inbound metadata payload."""
         reply_to = getattr(message, "reply_to_message", None)
         return {
-            "message_id": message.message_id,
+            "message_id": str(message.message_id),
             "user_id": user.id,
             "username": user.username,
             **({"locale": locale} if isinstance(locale := getattr(user, "language_code", None), str) else {}),

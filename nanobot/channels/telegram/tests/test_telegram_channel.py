@@ -1942,7 +1942,7 @@ async def test_send_reply_infers_topic_from_message_id_cache() -> None:
             channel="telegram",
             chat_id="123",
             content="hello",
-            metadata={"message_id": 10},
+            metadata={"message_id": "10"},
         )
     )
 
@@ -2225,6 +2225,7 @@ async def test_on_message_includes_reply_context() -> None:
     await channel._on_message(update, None)
 
     assert len(handled) == 1
+    assert handled[0]["metadata"]["message_id"] == "1"
     assert handled[0]["content"].startswith("[Reply to: Hello]")
     assert "translate this" in handled[0]["content"]
 
