@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
@@ -75,9 +76,9 @@ def test_windows_installer_matrix_has_an_independent_required_job():
     assert "windows_installers" in jobs["required"]["needs"]
 
 
-def test_windows_gateway_stop_checks_run_serially_without_losing_coverage():
+@pytest.mark.parametrize("path", ["tests/test_update_stop.py", "tests/session/test_sqlite_storage.py"])
+def test_windows_coordination_checks_run_serially_without_losing_coverage(path):
     job = workflow("ci.yml")["jobs"]["test"]
-    path = "tests/test_update_stop.py"
     for item in job["strategy"]["matrix"]["include"]:
         assert (f"--ignore={path}" in item["pytest_args"]) == (item["os"] == "windows-latest")
     steps = [step for step in job["steps"] if path in step.get("run", "").split()]

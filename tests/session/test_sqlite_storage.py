@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import tomllib
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -365,35 +366,37 @@ async def test_database_lock_does_not_block_event_loop(tmp_path):
         await state.aclose()
 
 
-async def test_existing_reads_do_not_wait_for_another_sessions_write_lock(tmp_path):
+async def test_existing_reads_do_not_wait_for_another_sessions_write_lock(tmp_path, monkeypatch):
     manager = SessionManager(tmp_path)
     state = manager.state
     await state.get("chat:write")
     await state.get("chat:read")
     await state.update_metadata("chat:read", {"title": "committed"})
-    ready, release = threading.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    writing = asyncio.Event()
+    run_write = manager._store.run_write
 
-    def hold():
-        with sqlite3.connect(manager._store.path) as db:
-            db.execute("BEGIN IMMEDIATE")
-            ready.set()
-            assert release.wait(5)
+    def signal_write(operation):
+        loop.call_soon_threadsafe(writing.set)
+        return run_write(operation)
 
-    thread = threading.Thread(target=hold)
-    thread.start()
-    await asyncio.to_thread(ready.wait, 2)
-    write = asyncio.create_task(state.update_metadata("chat:write", {"title": "waiting"}))
+    monkeypatch.setattr(manager._store, "run_write", signal_write)
     try:
-        await asyncio.sleep(0)
-        metadata = await asyncio.wait_for(state.read_metadata("chat:read"), timeout=2)
-        draft = await asyncio.wait_for(state.get("chat:read"), timeout=2)
-        header = await asyncio.wait_for(state.get_header("chat:read"), timeout=2)
-        assert metadata["metadata"]["title"] == draft.metadata["title"] == header.metadata["title"] == "committed"
-        assert not write.done()
+        with closing(sqlite3.connect(manager._store.path)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            write = asyncio.create_task(state.update_metadata("chat:write", {"title": "waiting"}))
+            try:
+                await asyncio.wait_for(writing.wait(), timeout=2)
+                metadata = await asyncio.wait_for(state.read_metadata("chat:read"), timeout=2)
+                draft = await asyncio.wait_for(state.get("chat:read"), timeout=2)
+                header = await asyncio.wait_for(state.get_header("chat:read"), timeout=2)
+                assert metadata["metadata"]["title"] == draft.metadata["title"] == header.metadata["title"] == "committed"
+                assert not write.done()
+            finally:
+                lock.rollback()
+                await write
+        assert (await state.read_metadata("chat:write"))["metadata"]["title"] == "waiting"
     finally:
-        release.set()
-        await write
-        thread.join()
         await state.aclose()
 
 
