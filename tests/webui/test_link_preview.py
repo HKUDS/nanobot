@@ -29,7 +29,7 @@ def site(monkeypatch):
         assert socket.getaddrinfo(host, 443)[0][4][0] == previous[0]
         records[host] = previous
         status, headers, data = routes[str(request.url)]
-        return httpx.Response(status, headers=headers, stream=httpx.ByteStream(data))
+        return httpx.Response(status, headers=headers, stream=httpx.ByteStream(data) if isinstance(data, bytes) else data)
 
     monkeypatch.setattr(socket, "getaddrinfo", dns)
     monkeypatch.setattr(network, "_allowed_networks", [ipaddress.ip_network("127.0.0.0/8")])
@@ -56,6 +56,21 @@ async def test_preview_uses_final_page_standard_metadata_and_reencoded_image(sit
     with Image.open(io.BytesIO(base64.b64decode(image.split(",")[1]))) as thumbnail:
         assert (thumbnail.format, thumbnail.size) == ("JPEG", (640, 400))
     assert opened == list(routes)
+
+
+@pytest.mark.parametrize("boundary", [b"</head>", b"<body>"])
+async def test_preview_ready_before_slow_body(site, boundary):
+    class SlowPage(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"<head><title>Caf\xc3"
+            yield b"\xa9</title>" + boundary[:3]
+            yield boundary[3:]
+            raise httpx.ReadTimeout("Body stalled after metadata was available")
+
+    routes, _, _ = site
+    routes["https://page.test/"] = 200, {"content-type": "text/html"}, SlowPage()
+    preview = await link_preview.fetch_link_preview("https://page.test/")
+    assert preview["title"] == "Café"
 
 
 @pytest.mark.parametrize("entry", ["initial", "redirect", "image", "image-redirect"])

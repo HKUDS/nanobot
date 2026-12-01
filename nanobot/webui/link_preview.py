@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import codecs
 import io
 import json
+from contextlib import asynccontextmanager
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urljoin
@@ -20,7 +22,7 @@ from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.http_utils import bearer_token, trusted_proxy_peer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable, Collection
 
     from nanobot.channels.websocket.runtime import WebSocketConfig
 
@@ -81,23 +83,47 @@ def _check_url(value: str) -> tuple[bool, str]:
     return False, "Expected a public HTTP(S) URL"
 
 
-async def _read(client: httpx.AsyncClient, url: str, *, image: bool) -> tuple[httpx.URL, str, bytes, str]:
-    limit = _MAX_IMAGE_BYTES if image else _MAX_HTML_BYTES
+@asynccontextmanager
+async def _open_preview(client: httpx.AsyncClient, url: str, types: Collection[str]) -> AsyncIterator[tuple[httpx.Response, str]]:
     async with open_redirected_get(client, url, check_target=_check_url) as (response, _):
         response.raise_for_status()
         mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
-        if mime not in (_IMAGE_FORMATS if image else {"text/html", "application/xhtml+xml"}):
+        if mime not in types:
             raise ValueError("Unsupported preview media type")
         if response.headers.get("content-encoding", "identity").lower() != "identity":
             raise ValueError("Compressed preview not supported")
+        yield response, mime
+
+
+async def _read_metadata(client: httpx.AsyncClient, url: str) -> tuple[httpx.URL, _Metadata]:
+    async with _open_preview(client, url, {"text/html", "application/xhtml+xml"}) as (response, _):
+        parser = _Metadata()
+        encoding = response.encoding or "utf-8"
+        try:
+            b" ".decode(encoding, errors="replace")  # Reject non-text codecs before creating a stream decoder.
+        except (LookupError, UnicodeError):
+            encoding = "utf-8"
+        decoder = codecs.getincrementaldecoder(encoding)(errors="replace")
+        remaining = _MAX_HTML_BYTES
+        async for chunk in response.aiter_raw():
+            part = chunk[:remaining]
+            parser.feed(decoder.decode(part))
+            remaining -= len(part)
+            if parser.finished or not remaining:
+                break
+        parser.feed(decoder.decode(b"", final=True))
+        parser.close()
+        return response.url, parser
+
+
+async def _read_thumbnail(client: httpx.AsyncClient, url: str) -> str:
+    async with _open_preview(client, url, _IMAGE_FORMATS) as (response, mime):
         body = bytearray()
         async for chunk in response.aiter_raw():
-            if image and len(body) + len(chunk) > limit:
+            if len(body) + len(chunk) > _MAX_IMAGE_BYTES:
                 raise ValueError("Image too large")
-            body.extend(chunk[:limit - len(body)])
-            if not image and len(body) == limit:
-                break  # Metadata is in the head. Do not download the rest of a large page.
-        return response.url, mime, bytes(body), response.encoding or "utf-8"
+            body.extend(chunk)
+    return await asyncio.to_thread(_thumbnail, bytes(body), mime)
 
 
 def _thumbnail(data: bytes, mime: str) -> str:
@@ -119,13 +145,7 @@ async def fetch_link_preview(url: str, *, proxy: str | None = None) -> dict[str,
     async with httpx.AsyncClient(transport=transport, trust_env=False, timeout=4,
                                  headers={"Accept-Encoding": "identity"}) as client:
         async with asyncio.timeout(8):
-            page, _, data, encoding = await _read(client, url, image=False)
-        metadata = _Metadata()
-        try:
-            text = data.decode(encoding, errors="replace")
-        except LookupError:
-            text = data.decode("utf-8", errors="replace")
-        metadata.feed(text)
+            page, metadata = await _read_metadata(client, url)
         title = metadata.first("og:title", "twitter:title") or "".join(metadata.title)
         description = metadata.first("og:description", "twitter:description", "description")
         if not (title.strip() or description):
@@ -138,8 +158,7 @@ async def fetch_link_preview(url: str, *, proxy: str | None = None) -> dict[str,
             try:
                 async with asyncio.timeout(5):
                     image = urljoin(urljoin(str(page), metadata.base), image)
-                    _, mime, data, _ = await _read(client, image, image=True)
-                    preview["image"] = await asyncio.to_thread(_thumbnail, data, mime)
+                    preview["image"] = await _read_thumbnail(client, image)
             except (ValueError, httpx.HTTPError, httpx.InvalidURL, TimeoutError, OSError, Image.DecompressionBombError):
                 pass  # An unavailable or unsafe thumbnail does not invalidate text metadata.
         return preview

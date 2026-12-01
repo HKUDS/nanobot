@@ -30,6 +30,20 @@ it("shares a recent preview between a bare URL and a named link, preserving the 
   expect(fetchLinkPreview).toHaveBeenCalledWith("tok", href);
 });
 
+it("links ordinary chat text but leaves URLs in inline and fenced code alone", () => {
+  const text = [
+    "好呀~~~ 看 https://example.org/one",
+    "单个 ` 也行 https://example.org/two",
+    "``示例 https://example.org/inline``",
+    "~~~sh", "curl https://example.org/fenced", "~~~~",
+    "https://example.org/three",
+  ].join("\n");
+  render(<LinkPreviewProvider token="tok"><UserMessageText text={text} cliApps={[]} mcpPresets={[]} /></LinkPreviewProvider>);
+  expect(screen.getAllByRole("link").map(link => link.textContent)).toEqual([
+    "https://example.org/one", "https://example.org/two", "https://example.org/three",
+  ]);
+});
+
 it("keeps the original link usable when the gateway cannot preview it", async () => {
   vi.mocked(fetchLinkPreview).mockRejectedValue(new Error("Unavailable"));
   render(<LinkPreviewProvider token="tok"><WebLink href="https://example.org/">Open page</WebLink></LinkPreviewProvider>);
