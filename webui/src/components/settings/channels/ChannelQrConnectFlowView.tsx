@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Check, CircleAlert, Clock, RotateCcw, X } from "lucide-react";
+import { Check, CircleAlert, Clock, RotateCcw, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";

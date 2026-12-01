@@ -5,8 +5,8 @@ import {
   PanelsTopLeft,
   Plus,
   Rows2,
-  type LucideIcon,
-} from "lucide-react";
+  type IconComponent,
+} from "@/icons";
 import {
   type CSSProperties,
   type FocusEvent,
@@ -81,7 +81,7 @@ const EMPTY_SPLIT_RATIOS: number[] = [];
 const IGNORE_SPLIT_RATIO_CHANGE = () => {};
 
 const LAYOUT_CONTROLS: Array<{
-  icon: LucideIcon;
+  icon: IconComponent;
   layout: WorkbenchLayout;
   label: string;
 }> = [
@@ -166,7 +166,7 @@ function HeaderIconButton({
 }: {
   disabled?: boolean;
   disabledLabel?: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   label: string;
   onClick: () => void;
 }) {

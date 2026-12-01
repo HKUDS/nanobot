@@ -1,8 +1,6 @@
 import { ModelOptionsControl, type ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
 import { formatModelContextWindow } from "@/lib/model-context-format";
-import {
-  ModelsIcon,
-} from "@/components/icons/product-icons";
+import { Check, ModelsIcon } from "@/icons";
 import {
   useEffect,
   useLayoutEffect,
@@ -11,7 +9,6 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -488,7 +485,7 @@ export function ModelPresetBadge({
                 "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11",
               )}
             >
-              <ModelsIcon className="size-4 shrink-0" strokeWidth={1.75} />
+              <ModelsIcon className="size-4 shrink-0" />
               <span>{t("thread.composer.manageModels")}</span>
             </button>
           </div>

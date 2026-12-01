@@ -1,21 +1,20 @@
 import { useMemo, useRef, useState } from "react";
-import {
-  ArchiveRestore,
-  Check,
-  MoreHorizontal,
-  Pencil,
-  X,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
   AppsIcon,
   ArchiveIcon,
+  ArchiveRestore,
   AutomationsIcon,
+  Check,
+  ChevronRight,
   ComposeIcon,
+  MoreHorizontal,
+  Pencil,
   SearchIcon,
   SettingsIcon,
-} from "@/components/icons/product-icons";
+  X,
+} from "@/icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
@@ -52,22 +51,8 @@ function isApplePlatform(): boolean {
   return /mac|iphone|ipad|ipod/i.test(platform);
 }
 
-/** Centroid-locked right chevron: vertices (10,6)-(16,12)-(10,18) have centroid at exact (12,12) so 90° rotation never wobbles. */
 function BreadcrumbChevron({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M10 6L16 12L10 18" />
-    </svg>
-  );
+  return <ChevronRight className={className} />;
 }
 
 export interface WorkspaceTopBarProps {
@@ -163,7 +148,7 @@ export function WorkspaceTopBar({
   const renameAction = <HoverHint content={t("chat.rename")} side="bottom">
     <button ref={renameButton} type="button" aria-label={t("chat.rename")}
       onClick={() => setEditingKey(activeKey)}
-      className="host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:bg-muted hover:text-foreground">
+      className="icon-action host-no-drag relative inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:text-foreground">
       <Pencil className="h-3 w-3" aria-hidden />
     </button>
   </HoverHint>;
@@ -544,11 +529,11 @@ export function WorkspaceTopBar({
           onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />}
 
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
-        <div className="flex h-7 shrink-0 items-center gap-0.5">
+        <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
           {inChat && <div
             ref={onThreadActionsHostChange}
             data-testid="topbar-thread-actions"
-            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.05] [&_button:hover]:text-foreground [&_svg]:h-[15.5px] [&_svg]:w-[15.5px] [&_svg]:stroke-[1.75]"
+            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-transparent [&_button:hover]:text-foreground [&_svg]:h-4 [&_svg]:w-4"
           />}
 
           {archiveActive ? (
@@ -560,19 +545,21 @@ export function WorkspaceTopBar({
                 data-testid="topbar-done-button"
                 aria-label={archiveLabel}
                 onClick={archiveActive}
-                className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground md:inline-flex"
+                className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:text-foreground md:inline-flex"
               >
-                <ArchiveActionIcon className="h-[15px] w-[15px]" aria-hidden />
+                <ArchiveActionIcon className="h-4 w-4" aria-hidden />
               </Button>
             </HoverHint>
           ) : null}
+
+          <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 sm:inline-block" />
         </div>
 
         {/* Quiet utility controls — gently recessed during active reading/chat on hover-capable devices */}
         <div
           className={cn(
             "flex h-7 items-center gap-0.5 transition-opacity duration-200",
-            inChat && "sm:ml-2 media-hover:opacity-60 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
+            inChat && "media-hover:opacity-60 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
           )}
         >
           <HoverHint
@@ -595,11 +582,11 @@ export function WorkspaceTopBar({
               aria-keyshortcuts={sidebarShortcutAria("newChat")}
               onClick={onNewChat}
               className={cn(
-                "host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                "host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground",
                 inChat && "hidden md:inline-flex",
               )}
             >
-              <ComposeIcon className="h-[14px] w-[14px]" />
+              <ComposeIcon className="h-4 w-4" />
             </Button>
           </HoverHint>
 
@@ -622,9 +609,9 @@ export function WorkspaceTopBar({
               aria-label={t("sidebar.searchAria")}
               aria-keyshortcuts={sidebarShortcutAria("search")}
               onClick={onOpenSearch}
-              className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+              className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground"
             >
-              <SearchIcon className="h-[15.5px] w-[15.5px]" />
+              <SearchIcon className="h-4 w-4" />
             </Button>
           </HoverHint>
 
@@ -635,7 +622,7 @@ export function WorkspaceTopBar({
           <HostSwitcher
             collapsed
             menuSide="bottom"
-            className="!min-h-0 !min-w-0 h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground [&_span[aria-hidden]]:ring-background [&_svg]:h-[15.5px] [&_svg]:w-[15.5px] [&_svg]:stroke-[1.75]"
+            className="!min-h-0 !min-w-0 h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-transparent hover:text-foreground [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
           />
 
           {/* Mobile (< md) overflow menu so Chat actions + Apps, Automations, Settings & Theme stay uncluttered */}
@@ -647,7 +634,7 @@ export function WorkspaceTopBar({
                   ref={mobileMenuButton}
                   data-testid="topbar-mobile-menu"
                   aria-label={t("common.more")}
-                  className="host-no-drag inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:data-[state=open]:bg-white/[0.10]"
+                  className="icon-action host-no-drag relative inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
                 </button>
@@ -724,11 +711,11 @@ export function WorkspaceTopBar({
                 className={cn(
                   "host-no-drag h-7 w-7 rounded-lg p-0",
                   view === "apps"
-                    ? "bg-foreground/[0.07] text-foreground dark:bg-white/[0.10]"
-                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <AppsIcon className="h-[14.5px] w-[14.5px]" />
+                <AppsIcon className="h-4 w-4" />
               </Button>
             </HoverHint>
 
@@ -756,11 +743,11 @@ export function WorkspaceTopBar({
                 className={cn(
                   "host-no-drag h-7 w-7 rounded-lg p-0",
                   view === "automations"
-                    ? "bg-foreground/[0.07] text-foreground dark:bg-white/[0.10]"
-                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <AutomationsIcon className="h-[15px] w-[15px]" />
+                <AutomationsIcon className="h-4 w-4" />
               </Button>
             </HoverHint>
 
@@ -788,8 +775,8 @@ export function WorkspaceTopBar({
                 className={cn(
                   "host-no-drag h-7 w-7 rounded-lg p-0",
                   view === "settings"
-                    ? "bg-foreground/[0.07] text-foreground dark:bg-white/[0.10]"
-                    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <SettingsIcon className="h-4 w-4" />
@@ -803,9 +790,9 @@ export function WorkspaceTopBar({
                 size="icon"
                 aria-label={themeToggleLabel}
                 onClick={onToggleTheme}
-                className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"
+                className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground"
               >
-                <ThemeToggleIcon theme={theme} className="h-[16.5px] w-[16.5px] [stroke-width:1.75]" />
+                <ThemeToggleIcon theme={theme} className="h-4 w-4" />
               </Button>
             </HoverHint>
           </div>

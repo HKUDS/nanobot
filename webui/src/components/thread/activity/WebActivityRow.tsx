@@ -1,4 +1,4 @@
-import { Globe2 } from "lucide-react";
+import { Globe2 } from "@/icons";
 import { useMemo } from "react";
 
 import { ActivityStep, type ActivityStepTone } from "@/components/thread/activity/ActivityStep";

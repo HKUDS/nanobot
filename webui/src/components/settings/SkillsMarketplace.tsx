@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import {
-  Check,
-  Info,
-  ExternalLink,
-  PackagePlus,
-  ShieldAlert,
-} from "lucide-react";
+import { Check, ExternalLink, Info, PackagePlus, ShieldAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";

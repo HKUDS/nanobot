@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Download } from "lucide-react";
+import { Download } from "@/icons";
 
 import { cn } from "@/lib/utils";
 import type { LinkedAttachment } from "@/lib/inline-attachments";
@@ -76,7 +76,7 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
   const download = available ? <a href={attachment.url} download={name} title={name}
     aria-label={t("message.downloadAttachment", { name })}
     className={cn(attachmentCardActionClassName, "text-muted-foreground hover:text-foreground")}>
-    <Download aria-hidden strokeWidth={1.75} className="size-4" />
+    <Download aria-hidden className="size-4" />
   </a> : undefined;
 
   return <span data-file-attachment className={cn("not-prose inline-flex w-24 max-w-full shrink-0 flex-col gap-1 align-top", className)}>

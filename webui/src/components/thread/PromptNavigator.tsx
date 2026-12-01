@@ -1,8 +1,5 @@
-import {
-  PromptNavigationIcon,
-} from "@/components/icons/product-icons";
+import { PromptNavigationIcon, Search, X } from "@/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";

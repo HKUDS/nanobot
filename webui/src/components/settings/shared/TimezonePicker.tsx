@@ -1,5 +1,5 @@
 import { useMemo, useState, type ComponentProps } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";

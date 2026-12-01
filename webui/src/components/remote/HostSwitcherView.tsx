@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronUp, CircleAlert, Laptop, Search, Server, Settings2, X } from "lucide-react";
+import {
+  Check,
+  ChevronUp,
+  CircleAlert,
+  Laptop,
+  Search,
+  Server,
+  Settings2,
+  X,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -128,7 +137,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
   const identity = picker.name === picker.hostname ? picker.name : `${picker.name}, ${picker.hostname}`;
   const current = `${identity}, ${currentLabel}`;
   const detail = pendingName ? `${current}. ${t("remote.preparing", { name: pendingName })}` : current;
-  const button = <Button ref={buttonRef} variant="ghost" size="sm" aria-label={t("remote.switchHost")}
+  const button = <Button ref={buttonRef} variant="ghost" size={collapsed ? "icon" : "sm"} aria-label={t("remote.switchHost")}
     data-host-switcher data-theme-surface data-theme-ink className={cn("host-no-drag touch-target h-8 min-w-0 gap-2 rounded-xl px-2 text-xs font-normal text-sidebar-content/75 hover:text-sidebar-content",
       collapsed ? "w-8 justify-center px-0" : "max-w-full flex-1 justify-start", className)}
     onClick={picker.kind === "embedded" ? () => {
@@ -138,7 +147,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
     <span className="relative flex shrink-0 items-center justify-center">
       {waiting ? <LoadingRing className="h-4 w-4" /> : failed ? <CircleAlert className="h-4 w-4" />
         : remote ? <Server className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}
-      {!waiting && !failed && <span aria-hidden className={cn("absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full ring-2 ring-sidebar", currentStatus === "open" ? "bg-emerald-500" : "bg-muted-foreground")} />}
+      {!waiting && !failed && <span aria-hidden className={cn("absolute bottom-[1px] right-[0.5px] h-[5px] w-[5px] rounded-full ring-[1.5px] ring-sidebar", currentStatus === "open" ? "bg-emerald-500" : "bg-muted-foreground")} />}
     </span>
     {!collapsed && <><span className="truncate" data-sidebar-host-label>{label}</span><ChevronUp className="ml-auto h-3 w-3 shrink-0 opacity-60" data-sidebar-host-label /></>}
     <span className="sr-only" role="status">{detail}</span>

@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react";
-import { Columns2, Pin } from "lucide-react";
+import { AutomationsIcon, Columns2, Pin } from "@/icons";
 import { useTranslation } from "react-i18next";
 
-import { AutomationsIcon } from "@/components/icons/product-icons";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import {
@@ -197,7 +196,7 @@ export function SplitGroupBadge({
         aria-label={label}
         className={cn("inline-flex shrink-0 items-center text-muted-foreground/55", className)}
       >
-        <Columns2 className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden />
+        <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
       </span>
     </HoverHint>
   );
@@ -207,7 +206,6 @@ export function SubtlePinMark() {
   return (
     <Pin
       className="h-3 w-3 shrink-0 text-muted-foreground/50"
-      strokeWidth={1.75}
       aria-hidden
     />
   );

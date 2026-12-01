@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";

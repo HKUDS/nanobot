@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { CircleAlert } from "@/icons";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -154,7 +154,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
             >
               {!isFooter ? <span className="goal-island-surface" aria-hidden /> : null}
               {status === "blocked"
-                ? <CircleAlert className="goal-island-status-icon h-3.5 w-3.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+                ? <CircleAlert className="goal-island-status-icon h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 : <LoadingRing className={isFooter ? "h-3.5 w-3.5 shrink-0 text-muted-foreground" : "h-3 w-3 shrink-0 text-muted-foreground"} />}
               {collapsedLabel ? (
                 <span className={status === "blocked" ? "goal-island-label goal-island-reason min-w-0 truncate" : "goal-island-label min-w-0 truncate"}>
@@ -193,7 +193,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
               <div className="goal-island-document">
                 {status === "blocked" ? (
                   <div className="goal-island-blocked">
-                    <CircleAlert className="goal-island-status-icon" strokeWidth={2.2} aria-hidden="true" />
+                    <CircleAlert className="goal-island-status-icon" aria-hidden="true" />
                     <span className="sr-only">{t("thread.composer.goalBlocked")}</span>
                     {recap ? <MarkdownText className="goal-island-reason flex-1">{recap}</MarkdownText> : null}
                   </div>

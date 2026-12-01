@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Check, CircleAlert, ExternalLink } from "lucide-react";
+import { Check, CircleAlert, ExternalLink } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";

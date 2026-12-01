@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { CatalogControls, CatalogToggle, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";

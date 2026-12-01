@@ -43,7 +43,8 @@ Bundled channel marks in `public/brand/channels/` use the SVG paths and brand co
 | `src/components/remote/` | Host selection and connection interfaces | Host switcher, pairing and remote connections |
 | `src/components/pairing/` | Chat-channel pairing requests, approval lifecycle, and code input | `ChannelPairing`, `PairingCodePopup` |
 | `src/components/workbench/` | Pane layout and its interaction model | `PaneWorkbench` |
-| `src/components/icons/` | Product-specific icon vocabulary | `product-icons.tsx` |
+| `src/icons/` | Bespoke nanobot icon system (`16×16` and `24×24` SVGs and React components) | `index.tsx`, `factory.tsx`, `svg/*.svg` |
+| `src/components/icons/` | Stateful animated icon wrappers | `ThemeToggleIcon.tsx` |
 | `nanobot/channels/<channel>/webui/` | Channel-owned screens, components, and translations | Feishu assistants, Linear setup, Weixin connection |
 
 Supporting hooks and display-model helpers stay near the feature that owns them. Keep a component’s styles next to its owner, including responsive, reduced-motion, and forced-color variants. Import standalone CSS from the component. For Tailwind 3 `@layer` rules and overrides that must follow generated utilities, import the owner stylesheet once from [`src/globals.css`](src/globals.css) so the app, gallery, and browser fixtures compile the same cascade. Shared theme tokens live in [`styles/tokens.css`](src/styles/tokens.css); document defaults stay in the entry. The component inventory lists `.tsx` modules; pure `.ts` helpers remain discoverable through their callers and source imports.

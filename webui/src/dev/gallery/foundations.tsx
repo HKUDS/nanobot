@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
-import { Plus } from "lucide-react";
+import { Plus } from "@/icons";
 
 import { Button } from "@/components/ui/button";
 import { CodexSpeedControl } from "@/components/ui/codex-speed-control";

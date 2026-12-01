@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { PlugZap } from "lucide-react";
+import { PlugZapLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { groupRemoteProfiles, isCompatibilityError, needsRemoteSetup } from "@/lib/remote-instances";
@@ -179,7 +179,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             </ThemeProvider>
           </main>}
           {!managing && selected && (offline || !activeFrame?.loaded) && <div role="region" aria-label={t(offline ? recoveryTitle : "remote.opening")} className="absolute inset-0 overflow-y-auto bg-background p-6 text-center"><div className="flex min-h-full flex-col items-center justify-center gap-3">
-            {offline ? <PlugZap className="h-7 w-7 text-muted-foreground" /> : <LoadingRing className="h-6 w-6 text-muted-foreground" />}
+            {offline ? <PlugZapLargeIcon className="h-7 w-7 text-muted-foreground" /> : <LoadingRing className="h-6 w-6 text-muted-foreground" />}
             <p className="max-w-full text-pretty text-xs text-muted-foreground [overflow-wrap:anywhere]"><span className="block font-medium">{selected.name}</span>{" "}
               {selected.hostname !== selected.name ? <span className="block">{selected.hostname}</span> : null}</p>
             <p className="font-medium">{t(offline ? recoveryTitle : "remote.opening")}</p>

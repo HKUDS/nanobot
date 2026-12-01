@@ -5,14 +5,14 @@ import {
   ChevronDown,
   ChevronLeft,
   Clipboard,
+  ExternalLink,
   Eye,
   EyeOff,
-  ExternalLink,
   Globe2,
   Pencil,
   Plus,
   Zap,
-} from "lucide-react";
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import type { ProviderOperation } from "@/components/settings/models/useModelSettingsState";

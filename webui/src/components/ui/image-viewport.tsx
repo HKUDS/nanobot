@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { markKeyboardFocus } from "@/lib/focus-modality";

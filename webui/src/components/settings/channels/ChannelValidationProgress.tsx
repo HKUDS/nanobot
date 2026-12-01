@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Check, CircleAlert, ExternalLink, X } from "lucide-react";
+import { Check, CircleAlert, ExternalLink, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";

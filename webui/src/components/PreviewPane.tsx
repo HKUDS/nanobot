@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type PointerEvent, type ReactNode, type Ref } from "react";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
-import { PanelRightClose, X } from "lucide-react";
+import { PanelRightClose, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { FileReferenceIcon, fileKindForPath, splitFilePath } from "@/components/FileReferenceChip";
 import { FileActions } from "@/components/FileActions";

@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { useMessageEditing } from "@/components/thread/MessageEditing";

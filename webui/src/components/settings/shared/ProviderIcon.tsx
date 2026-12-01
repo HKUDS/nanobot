@@ -1,4 +1,4 @@
-import { Hexagon } from "lucide-react";
+import { Hexagon } from "@/icons";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { providerBrand } from "@/lib/provider-brand";
 import { PROVIDER_ICONS } from "@/lib/provider-icons";
@@ -41,7 +41,7 @@ export function ProviderIcon({
       >
         {showBrandLogos && brand
           ? brand.initials
-          : <Icon className={fill ? "h-full w-full" : "h-5 w-5"} strokeWidth={2} />}
+          : <Icon className={fill ? "h-full w-full" : "h-5 w-5"} />}
       </span>
       {showRemoteLogo ? (
         <img

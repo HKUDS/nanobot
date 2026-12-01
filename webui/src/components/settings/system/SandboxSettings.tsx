@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { CircleAlert, ShieldCheck } from "lucide-react";
+import { CircleAlert, ShieldCheck } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";

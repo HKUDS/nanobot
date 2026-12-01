@@ -13,7 +13,7 @@ import { StartupShell } from "@/components/StartupShell";
 import "@/components/startup-skeleton.css";
 import "@/components/startup-conversation.css";
 import { UserMessageText } from "@/components/UserMessageText";
-import * as ProductIcons from "@/components/icons/product-icons";
+import * as NanobotIcons from "@/icons";
 import { HostCompatibilityDialog } from "@/components/remote/HostCompatibilityDialog";
 import { HostConnectionStatus } from "@/components/remote/HostConnectionStatus";
 import type { HostConnectionState } from "@/components/remote/remote-context";
@@ -118,13 +118,14 @@ function CapabilityTokensPreview() {
 
 function ProductIconsPreview() {
   const { t } = useGalleryTranslation();
-  const [size, setSize] = useState<"16" | "20" | "24">("20");
+  const [size, setSize] = useState<"16" | "20" | "24">("16");
   const [selected, setSelected] = useState("ConversationIcon");
+  const entries = Object.entries(NanobotIcons).filter(([, value]) => typeof value === "object" && value !== null);
   return <>
     <StatePicker label={t("previews.productIcons.size")} value={size} options={["16", "20", "24"]} onChange={setSize} />
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{Object.entries(ProductIcons).map(([name, Icon]) =>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{entries.map(([name, Icon]) =>
       <button key={name} type="button" aria-pressed={selected === name} onClick={() => setSelected(name)}
-        className={cn("flex min-w-0 flex-col items-center gap-2 rounded-control p-3 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected === name && "bg-muted text-foreground")}>
+        className={cn("icon-action relative flex min-w-0 flex-col items-center gap-2 rounded-control p-3 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected === name && "text-foreground")}>
         <Icon size={Number(size)} /><span className="max-w-full break-all text-center text-[10px] leading-4">{name.replace(/Icon$/, "")}</span>
       </button>)}</div>
     <p role="status" className="mt-4 text-xs text-muted-foreground">{t("previews.productIcons.selected", { name: selected })}</p>
@@ -230,9 +231,9 @@ export const shellExamples: ComponentExample[] = [
   { title: "previews.capabilityTokens.title", files: ["CliAppMentionText"], Preview: CapabilityTokensPreview,
     description: "previews.capabilityTokens.description", options: "previews.capabilityTokens.options",
     code: '<CapabilityMentionToken segment={{ kind: "cli", text: "@nanobot", app }} variant="message" />' },
-  { title: "previews.productIcons.title", files: ["icons/product-icons"], Preview: ProductIconsPreview,
+  { title: "previews.productIcons.title", files: ["../icons/index"], Preview: ProductIconsPreview,
     description: "previews.productIcons.description", options: "previews.productIcons.options",
-    code: '<ConversationIcon size={20} />\n<SettingsIcon className="text-muted-foreground" />' },
+    code: '<ConversationIcon className="h-4 w-4" />\n<SettingsIcon className="h-4 w-4 text-muted-foreground" />' },
   { title: "previews.startup.title", files: ["StartupShell"], Preview: StartupPreview,
     description: "previews.startup.description", options: "previews.startup.options",
     code: '<StartupShell embedded surface="overview" />' },
@@ -248,4 +249,9 @@ export const shellExamples: ComponentExample[] = [
   { title: "previews.compatibility.title", files: ["remote/HostCompatibilityDialog"], Preview: CompatibilityPreview,
     description: "previews.compatibility.description", options: "previews.compatibility.options",
     code: '<HostCompatibilityDialog profile={selectedProfile} clientVersion="0.3.0" onClose={close} />' },
-].map((example) => ({ ...example, files: example.files.map((file) => `${components}${file}.tsx`) }));
+].map((example) => ({
+  ...example,
+  files: example.files.map((file) =>
+    file.startsWith("../") ? `webui/src/${file.slice(3)}.tsx` : `${components}${file}.tsx`,
+  ),
+}));

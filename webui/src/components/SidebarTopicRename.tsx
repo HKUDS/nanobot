@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";

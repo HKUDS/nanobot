@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRightLeft, Hexagon } from "lucide-react";
+import { ArrowRightLeft, Hexagon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";

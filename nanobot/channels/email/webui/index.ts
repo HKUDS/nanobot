@@ -1,4 +1,4 @@
-import { Mail } from "lucide-react";
+import { MailLargeIcon } from "@/icons";
 
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import {
@@ -38,7 +38,7 @@ const EMAIL_PROVIDER_PRESETS: ChannelProviderPresetDefinition[] = [
 
 export default {
   presentation: {
-    icon: Mail,
+    icon: MailLargeIcon,
     displayName: "Email",
     initials: "EM",
     color: "#64748B",

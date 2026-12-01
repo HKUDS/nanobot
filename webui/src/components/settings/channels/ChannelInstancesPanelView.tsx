@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
@@ -378,7 +378,7 @@ function ChannelInstanceAvatar({
           onError={onLogoError}
         />
       ) : Icon ? (
-        <Icon className="h-5 w-5" strokeWidth={2.25} />
+        <Icon className="h-5 w-5" />
       ) : (
         initials
       )}

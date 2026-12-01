@@ -11,9 +11,9 @@ import {
 } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import {
+  AlertTriangle,
   Archive,
   ArchiveRestore,
-  AlertTriangle,
   ChevronDown,
   ListChecks,
   MessageCircleDashed,
@@ -31,7 +31,7 @@ import {
   Ungroup,
   Unplug,
   X,
-} from "lucide-react";
+} from "@/icons";
 import { useSidebarGroupMotion } from "@/hooks/useSidebarGroupMotion";
 import { useTranslation } from "react-i18next";
 
@@ -1854,7 +1854,7 @@ function SessionActivityIndicator({
           aria-label={label}
           className="grid h-4 w-4 shrink-0 place-items-center text-[#ff8a3d]"
         >
-          <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+          <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
         </span>
       </HoverHint>
     );

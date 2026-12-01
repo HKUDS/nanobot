@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Download, RotateCcw } from "lucide-react";
+import { Download, RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import type { ChannelFeatureAction } from "@/channel-plugins/types";

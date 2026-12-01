@@ -9,9 +9,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import {
-  Plus,
-} from "lucide-react";
+import { Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiContribution } from "@/channel-plugins/registry";

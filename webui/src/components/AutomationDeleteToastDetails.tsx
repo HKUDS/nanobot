@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { MessageSquare } from "lucide-react";
+import { MessageSquare } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,6 @@ export function AutomationDeleteToastDetails({
               <MessageSquare
                 aria-hidden="true"
                 className="h-3.5 w-3.5 shrink-0 text-muted-foreground/80"
-                strokeWidth={1.8}
               />
               <span className="min-w-0 truncate text-[13px] font-medium leading-5 text-foreground">
                 {item.label}

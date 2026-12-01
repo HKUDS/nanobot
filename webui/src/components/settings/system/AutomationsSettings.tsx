@@ -4,12 +4,12 @@ import type { FormEvent, ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
   Check,
-  Info,
   CircleAlert,
   Clipboard,
+  Info,
   ListFilter,
   MoreHorizontal,
-} from "lucide-react";
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
@@ -207,7 +207,7 @@ export function AutomationsSettings({
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={filterLabel} title={filter === "all" ? filterLabel : undefined}
           className={cn("h-8 text-[12px]", filter === "all" ? "w-8 p-0 text-muted-foreground" : "gap-1.5 bg-background text-foreground")}>
-          <ListFilter className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+          <ListFilter className="h-4 w-4" aria-hidden />
           {filter !== "all" ? filterLabel : null}
         </Button>
       </DropdownMenuTrigger>
@@ -516,7 +516,7 @@ function AutomationDetailPanel({
                 <PopoverTrigger asChild>
                   <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 rounded-full text-muted-foreground"
                     aria-label={tx("settings.automations.taskInfo", "Task information")}>
-                    <Info className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+                    <Info className="h-3.5 w-3.5" aria-hidden />
                   </Button>
                 </PopoverTrigger>
               </TooltipTrigger>

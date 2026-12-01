@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore } from "lucide-react";
+import { ArchiveLargeIcon, ArchiveRestoreLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -24,7 +24,7 @@ export function ArchiveConfirm({
   onConfirm: () => void;
 }) {
   const { t } = useTranslation();
-  const Icon = archive ? Archive : ArchiveRestore;
+  const Icon = archive ? ArchiveLargeIcon : ArchiveRestoreLargeIcon;
   const titleKey = archive
     ? count > 1 ? "archiveConfirm.titleMany" : "archiveConfirm.title"
     : count > 1 ? "archiveConfirm.unarchiveTitleMany" : "archiveConfirm.unarchiveTitle";
@@ -35,7 +35,7 @@ export function ArchiveConfirm({
         onEscapeKeyDown={(event) => event.stopPropagation()}
       >
         <AlertDialogHeader className="items-center space-y-0 text-center">
-          <Icon className="mb-4 h-6 w-6 text-muted-foreground" strokeWidth={1.8} aria-hidden />
+          <Icon className="mb-4 h-6 w-6 text-muted-foreground" aria-hidden />
           <AlertDialogTitle className="text-center text-[20px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
             {t(titleKey, { count })}
           </AlertDialogTitle>

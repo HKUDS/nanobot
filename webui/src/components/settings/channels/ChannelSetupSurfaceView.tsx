@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Check, ChevronDown, Clipboard } from "lucide-react";
+import { Check, ChevronDown, Clipboard } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ToggleButton } from "@/components/ui/toggle-button";

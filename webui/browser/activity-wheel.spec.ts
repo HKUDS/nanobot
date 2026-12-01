@@ -152,7 +152,7 @@ test("the activity disclosure stays anchored through resize and expansion", asyn
     await expect(page.locator("[data-message-mobile-actions]")).toBeVisible();
     const mobile = width < 640;
     const toggle = page.getByRole("button", { name: mobile ? /^正在处理/ : /^处理中 \d/ });
-    const anchor = toggle.locator(mobile ? "svg.lucide-activity" : "[data-sheen-text]");
+    const anchor = toggle.locator(mobile ? 'svg[data-icon="activity"]' : "[data-sheen-text]");
     const labelPosition = async () => (await anchor.boundingBox())!;
     const collapsed = await labelPosition();
     await toggle.click();

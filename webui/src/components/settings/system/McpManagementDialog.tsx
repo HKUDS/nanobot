@@ -1,9 +1,15 @@
 import {
   AppActionsIcon,
-} from "@/components/icons/product-icons";
+  Check,
+  ExternalLink,
+  RotateCcw,
+  Search,
+  Server,
+  Trash2,
+  X,
+} from "@/icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Check, ExternalLink, RotateCcw, Search, Server, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
@@ -515,7 +521,7 @@ function ToolsPanel({
                       : "border-border bg-background text-transparent",
                   )}
                 >
-                  <Check className="h-3 w-3" strokeWidth={2.75} />
+                  <Check className="h-3 w-3" />
                 </span>
               </span>
               <code className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">

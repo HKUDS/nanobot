@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";

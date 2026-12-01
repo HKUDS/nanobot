@@ -1,7 +1,4 @@
-import {
-  TemporaryChatIcon,
-} from "@/components/icons/product-icons";
-import { Menu } from "lucide-react";
+import { Menu, TemporaryChatIcon } from "@/icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

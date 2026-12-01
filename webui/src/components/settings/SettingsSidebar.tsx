@@ -1,17 +1,22 @@
 import {
-  OverviewIcon,
   AboutIcon,
-  RestartIcon,
-  CapabilitiesIcon,
-  AppearanceIcon,
-  SystemIcon,
   AdvancedIcon,
+  AppearanceIcon,
+  Bell,
+  CapabilitiesIcon,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  LogOut,
   ModelsIcon,
-} from "@/components/icons/product-icons";
+  OverviewIcon,
+  RestartIcon,
+  SystemIcon,
+  type IconComponent,
+} from "@/icons";
 import { useContext, useRef, useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { HostNavigationContext, HostSwitcher } from "@/components/remote/HostSwitcher";
-import { Bell, Check, ChevronDown, ChevronLeft, LogOut, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -32,7 +37,7 @@ import { cn } from "@/lib/utils";
 
 const SIDEBAR_ROW = "touch-target flex h-9 w-full items-center justify-start gap-2 rounded-xl px-2.5 text-left text-ui font-normal";
 
-const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: LucideIcon; fallback: string }> = [
+const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
   { key: "overview", icon: OverviewIcon, fallback: "Overview" },
   { key: "appearance", icon: AppearanceIcon, fallback: "Appearance" },
   { key: "notifications", icon: Bell, fallback: "Notifications" },
@@ -146,7 +151,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
                     : "text-sidebar-content settings-hover hover:text-foreground",
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                <Icon className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="truncate">
                   {t(`settings.nav.${key}`, { defaultValue: fallback })}
                 </span>

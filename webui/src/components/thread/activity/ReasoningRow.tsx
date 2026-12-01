@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleDashed } from "lucide-react";
+import { Check, CircleDashed } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/lib/utils";
@@ -62,7 +62,6 @@ function ReasoningMarker({ streaming }: { streaming: boolean }) {
         data-testid="activity-reasoning-marker"
         data-state="thinking"
         className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground/55"
-        strokeWidth={1.8}
         aria-hidden
       />
     );
@@ -81,7 +80,7 @@ function ReasoningMarker({ streaming }: { streaming: boolean }) {
     >
       <Check
         className={cn(
-          "h-2.5 w-2.5 stroke-[2.4]",
+          "h-2.5 w-2.5",
           justCompleted && "animate-in fade-in-0 zoom-in-50 duration-300 motion-reduce:animate-none",
         )}
       />

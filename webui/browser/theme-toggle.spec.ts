@@ -37,18 +37,24 @@ test("morphs in place, ignores rapid reversals, and stays keyboard accessible", 
       transition.pause();
       transition.currentTime = 100;
     }
-    const core = getComputedStyle(node.querySelector(":scope > circle")!);
-    const rays = getComputedStyle(node.querySelector(".theme-toggle-rays")!);
-    const result = { radius: parseFloat(core.r), opacity: parseFloat(rays.opacity), count: transitions.length };
+    const moon = getComputedStyle(node.querySelector(".theme-toggle-moon")!);
+    const sun = getComputedStyle(node.querySelector(".theme-toggle-sun")!);
+    const result = {
+      moonOpacity: parseFloat(moon.opacity),
+      sunOpacity: parseFloat(sun.opacity),
+      sunTransform: sun.transform,
+      count: transitions.length,
+    };
     for (const transition of transitions) transition.play();
     return result;
   });
   await expect(page.locator("html")).toHaveClass(/dark/);
   expect(intermediate.count).toBeGreaterThan(0);
-  expect(intermediate.radius).toBeGreaterThan(5);
-  expect(intermediate.radius).toBeLessThan(8);
-  expect(intermediate.opacity).toBeGreaterThan(0);
-  expect(intermediate.opacity).toBeLessThan(1);
+  expect(intermediate.moonOpacity).toBeGreaterThan(0);
+  expect(intermediate.moonOpacity).toBeLessThan(1);
+  expect(intermediate.sunOpacity).toBeGreaterThan(0);
+  expect(intermediate.sunOpacity).toBeLessThan(1);
+  expect(intermediate.sunTransform).not.toBe("none");
   expect(await toggle.boundingBox()).toEqual(initialBox);
 
   const toggleBox = (await toggle.boundingBox())!;
@@ -80,8 +86,10 @@ test("reduced motion keeps the canvas fade but switches the icon directly", asyn
   await page.goto("/browser/fixture.html?case=theme-toggle");
   const toggle = page.getByRole("button", { name: themeActionName });
   const icon = toggle.locator("svg");
-  const core = icon.locator(":scope > circle");
-  await expect(core).toHaveCSS("r", "5px");
+  const moon = icon.locator(".theme-toggle-moon");
+  const sun = icon.locator(".theme-toggle-sun");
+  await expect(sun).toHaveCSS("opacity", "1");
+  await expect(moon).toHaveCSS("opacity", "0");
   const capture = await page.locator(".workbench-pane").evaluateHandle(node => {
     const sample = { transitions: 0, middle: "" };
     const observer = new MutationObserver(() => {
@@ -103,7 +111,8 @@ test("reduced motion keeps the canvas fade but switches the icon directly", asyn
   });
   await toggle.click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await expect(core).toHaveCSS("r", "8px");
+  await expect(sun).toHaveCSS("opacity", "0");
+  await expect(moon).toHaveCSS("opacity", "1");
   expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
   const sample = await capture.jsonValue();
   await capture.dispose();
@@ -113,7 +122,8 @@ test("reduced motion keeps the canvas fade but switches the icon directly", asyn
   expect(red).toBeLessThan(255);
   await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
   await toggle.click();
-  await expect(core).toHaveCSS("r", "5px");
+  await expect(sun).toHaveCSS("opacity", "1");
+  await expect(moon).toHaveCSS("opacity", "0");
   expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
 });
 

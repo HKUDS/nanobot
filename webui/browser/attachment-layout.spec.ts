@@ -116,7 +116,7 @@ for (const width of [1024, 360]) {
         expect(target.x + target.width).toBeLessThanOrEqual(box.x + box.width);
         expect(target.y).toBeGreaterThanOrEqual(box.y);
         expect(target.y + target.height).toBeLessThanOrEqual(box.y + box.height);
-        const icon = download.locator("svg.lucide-download");
+        const icon = download.locator('svg[data-icon="download"]');
         await expect(icon).toBeVisible();
         const iconBox = await bounds(icon);
         expect(iconBox.width).toBeGreaterThanOrEqual(12);

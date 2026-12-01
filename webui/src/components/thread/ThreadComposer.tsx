@@ -2,10 +2,16 @@ import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsC
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
-  ToolRunIcon,
   AttachIcon,
+  CornerDownRight,
   EditIcon,
-} from "@/components/icons/product-icons";
+  Maximize2,
+  Minimize2,
+  Quote,
+  ToolRunIcon,
+  Trash2,
+  X,
+} from "@/icons";
 import {
   useCallback,
   useEffect,
@@ -38,14 +44,6 @@ import {
 } from "@/lib/composer-mention-text";
 import { INLINE_REFERENCE_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
 import { SlashCommandText } from "@/components/SlashCommandText";
-import {
-  CornerDownRight,
-  Maximize2,
-  Minimize2,
-  Quote,
-  Trash2,
-  X,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { commandLabel } from "../../../../packages/client-events/command-result";
 

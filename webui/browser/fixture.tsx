@@ -207,7 +207,7 @@ async function loadFixture() {
     case "settings-icon": {
       const [{ Button }, { SettingsIcon }] = await Promise.all([
         import("@/components/ui/button"),
-        import("@/components/icons/product-icons"),
+        import("@/icons"),
       ]);
       return <Button variant="icon" size="icon" aria-label="Settings"><SettingsIcon className="h-4 w-4" /></Button>;
     }

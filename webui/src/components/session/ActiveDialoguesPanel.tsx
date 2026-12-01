@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { GripVertical, Pin, PinOff } from "lucide-react";
+import { GripVertical, Pin, PinOff } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {

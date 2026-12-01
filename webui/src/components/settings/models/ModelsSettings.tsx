@@ -12,11 +12,7 @@ import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import {
-  GripVertical,
-  ListOrdered,
-  Pencil,
-} from "lucide-react";
+import { GripVertical, ListOrdered, Pencil } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {

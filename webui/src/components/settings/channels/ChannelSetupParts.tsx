@@ -1,4 +1,4 @@
-import { Clipboard } from "lucide-react";
+import { Clipboard } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";

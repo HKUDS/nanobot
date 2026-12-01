@@ -449,7 +449,7 @@ describe("AgentActivityCluster", () => {
     const content = screen.getByTestId("agent-activity-content");
 
     expect(header).toHaveClass("h-7", "gap-1.5", "px-1.5");
-    expect(header.querySelector("svg")).toHaveClass("lucide-activity");
+    expect(header.querySelector("svg")).toHaveAttribute("data-icon", "activity");
     expect(header).toHaveAttribute("aria-expanded", "true");
     expect(view.container.querySelector("[data-contextual-activity-guide]")).toBeInTheDocument();
     expect(content).toHaveClass("ps-6");
@@ -1131,7 +1131,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
       expect(screen.getByRole("img", { name: "Created" }).querySelector("svg"))
-        .toHaveClass("lucide-file-text");
+        .toHaveAttribute("data-icon", "file-text");
       expect(screen.getByLabelText("Created tmp.txt")).toBeInTheDocument();
       expect(screen.queryByRole("img", { name: "Edited" })).not.toBeInTheDocument();
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("tmp.txt");
@@ -1170,7 +1170,7 @@ describe("AgentActivityCluster", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
 
     expect(screen.getByRole("img", { name: "Deleted" }).querySelector("svg"))
-      .toHaveClass("lucide-file-code2");
+      .toHaveAttribute("data-icon", "file-code");
     expect(screen.queryByRole("img", { name: "Edited" })).not.toBeInTheDocument();
   });
 
@@ -1205,7 +1205,7 @@ describe("AgentActivityCluster", () => {
     expect(screen.queryByTestId("agent-activity-content")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Edited" })).toBeInTheDocument();
     const marker = screen.getByRole("img", { name: "Edited" });
-    expect(marker.querySelector("svg")).toHaveClass("lucide-file-code2");
+    expect(marker.querySelector("svg")).toHaveAttribute("data-icon", "file-code");
     expect(marker.closest('[data-testid="activity-step"]')?.querySelectorAll("svg")).toHaveLength(1);
     expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("src/app.tsx");
     expect(screen.getByText("+12")).toBeInTheDocument();

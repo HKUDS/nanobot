@@ -1,9 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import {
-  CalendarClock,
-  ChevronRight,
-  CircleAlert,
-} from "lucide-react";
+import { CalendarClock, ChevronRight, CircleAlert } from "@/icons";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
@@ -207,7 +203,7 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
               "hover:text-foreground",
             )}
           >
-            <CalendarClock className="h-4 w-4 stroke-[1.75]" />
+            <CalendarClock className="h-4 w-4" />
           </Button>
         </PopoverTrigger>
         <PopoverContent

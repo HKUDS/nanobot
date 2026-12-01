@@ -1,8 +1,11 @@
 import {
+  Clock3,
   CompletedTaskIcon,
-  WebSearchIcon,
+  Layers,
+  Terminal,
   ToolRunIcon,
-} from "@/components/icons/product-icons";
+  WebSearchIcon,
+} from "@/icons";
 import {
   Fragment,
   memo,
@@ -13,7 +16,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Clock3, Layers, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";

@@ -9,7 +9,17 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Activity, Check, ChevronRight, CircleAlert, Copy, Quote, Wrench } from "lucide-react";
+import {
+  Activity,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  Copy,
+  EditIcon,
+  ForkArrow,
+  Quote,
+  Wrench,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -31,7 +41,6 @@ import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNo
 import { UserMessageText } from "@/components/UserMessageText";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
 import { HoverHint } from "@/components/ui/tooltip";
-import { EditIcon } from "@/components/icons/product-icons";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -63,23 +72,7 @@ interface MessageBubbleProps {
 }
 
 function ForkArrowIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden
-    >
-      <path d="M16 3h5v5" />
-      <path d="M8 3H3v5" />
-      <path d="m21 3-7.536 7.536A5 5 0 0 0 12 14.07V21" />
-      <path d="m3 3 7.536 7.536A5 5 0 0 1 12 14.07V15" />
-    </svg>
-  );
+  return <ForkArrow className={className} />;
 }
 
 function useMessageCopy(content: string) {
@@ -124,13 +117,13 @@ export function MessageCopyButton({ message, className }: { message: UIMessage; 
   return <HoverHint content={label} side="top" align="center"><button type="button" data-message-block-copy-action
     onClick={onCopy} aria-label={label}
     className={cn(
-      "inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control",
+      "icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control",
       "text-muted-foreground transition-[color] hover:text-foreground",
       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none",
       className,
     )}>
-    {copied ? <Check className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-      : <Copy className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />}
+    {copied ? <Check className="h-3.5 w-3.5" aria-hidden />
+      : <Copy className="h-3.5 w-3.5" aria-hidden />}
   </button></HoverHint>;
 }
 
@@ -204,7 +197,7 @@ export function MessageBlockMenuActions({
       aria-expanded={activity.expanded} aria-controls={activity.controls} aria-label={activity.label}
       className={cn("inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         sheet && "w-full justify-start gap-2 px-2 text-sm hover:bg-muted/70")}>
-      <Activity className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+      <Activity className="h-3.5 w-3.5" aria-hidden />
       {sheet ? activity.label : null}
     </button>
   );
@@ -223,9 +216,9 @@ export function MessageBlockMenuActions({
             >
               <button type="button" data-message-block-edit-action onClick={onEdit}
                 disabled={!!editDisabledReason} aria-label={t("message.editMessage")}
-                className={cn("inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                className={cn("icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
                   sheet && "w-full justify-start gap-2 px-2 text-sm hover:bg-muted/70 disabled:hover:bg-transparent")}>
-                <EditIcon className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                <EditIcon className="h-3.5 w-3.5" aria-hidden />
                 {sheet ? t("message.editMessage") : null}
               </button>
               {sheet && editDisabledReason ? <span className="block px-2 pb-2 text-left text-xs text-muted-foreground">{editDisabledReason}</span> : null}
