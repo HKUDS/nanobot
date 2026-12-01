@@ -169,6 +169,15 @@ export function useModelSettingsActions({
     setError((reason as Error).message);
   };
 
+  // A display-only snapshot of the submitted fields, not a settings payload:
+  // provider credentials, request overrides and runtime facts stay with their owners.
+  const previewPreset = (previousName: string | null) => state.setPresetPreview({ previousName, preset: {
+    name: form.modelPreset.trim(), provider: form.provider, model: form.model,
+    context_window_tokens: form.contextWindowTokens, max_tokens: form.maxTokens,
+    temperature: form.temperature, reasoning_effort: form.reasoningEffort || null,
+    is_default: false, active: false,
+  } });
+
   const saveModelSettings = async () => {
     if (
       !settings ||
@@ -203,6 +212,7 @@ export function useModelSettingsActions({
       }
       setModelPresetNameError(null);
       setModelConfigurationSaving(true);
+      previewPreset(null);
       try {
         const result = await createModelConfiguration(client, {
           name,
@@ -241,6 +251,7 @@ export function useModelSettingsActions({
       } catch (err) {
         handlePresetSaveError(err);
       } finally {
+        state.setPresetPreview(null);
         setModelConfigurationSaving(false);
       }
       return false;
@@ -259,6 +270,7 @@ export function useModelSettingsActions({
     }
     setModelPresetNameError(null);
     const reasoningEffort = form.reasoningEffort || null;
+    previewPreset(selectedPreset.name);
     setSaving(true);
     try {
       const result = await updateModelConfiguration(client, {
@@ -305,6 +317,7 @@ export function useModelSettingsActions({
       handlePresetSaveError(err);
       return false;
     } finally {
+      state.setPresetPreview(null);
       setSaving(false);
     }
   };
@@ -435,6 +448,7 @@ export function useModelSettingsActions({
     }
     setSaving(true);
     setModelPresetDeleteError(null);
+    state.setPresetPreview({ previousName: modelPresetPendingDelete.name, preset: null });
     try {
       const payload = await deleteModelConfiguration(client, modelPresetPendingDelete.name);
       applyPayload(payload, { preserveCapabilityForms: true });
@@ -444,6 +458,7 @@ export function useModelSettingsActions({
       setModelPresetDeleteError(err instanceof Error ? err.message : String(err));
       return false;
     } finally {
+      state.setPresetPreview(null);
       setSaving(false);
     }
   };

@@ -645,7 +645,8 @@ describe("Settings models", () => {
   it("maps a server-side name conflict back to the preset name field", async () => {
     const payload = settingsPayload();
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
-    requestMutationMock.mockRejectedValueOnce({ status: 409 });
+    let rejectRename!: (reason: unknown) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise((_, reject) => { rejectRename = reject; }));
 
     renderSettingsView({ initialSection: "models", initialSettings: payload });
     await togglePresetEditor();
@@ -656,9 +657,12 @@ describe("Settings models", () => {
     await returnToPresetEditor();
     fireEvent.click(presetSaveButton());
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "A preset with this name already exists.",
-    );
+    expect(await screen.findByTestId("model-call-order-row-Codex")).toBeInTheDocument();
+    expect(screen.queryByTestId("model-call-order-row-primary")).not.toBeInTheDocument();
+    await act(async () => { rejectRename({ status: 409 }); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("A preset with this name already exists.");
+    expect(screen.getByTestId("model-call-order-row-primary")).toBeInTheDocument();
+    expect(nameInput).toHaveValue("Codex");
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
     expect(nameInput).toHaveFocus();
   });
@@ -855,6 +859,7 @@ describe("Settings models", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.model_configuration.delete", { name: "backup" }, 20_000,
     ));
+    expect(screen.queryByTestId("model-call-order-row-backup")).not.toBeInTheDocument();
     expect(within(confirmation).getByRole("button", { name: /Deleting/ })).toBeDisabled();
     fireEvent.keyDown(confirmation, { key: "Escape" });
     expect(confirmation).toBeVisible();
@@ -871,6 +876,7 @@ describe("Settings models", () => {
     } else {
       await act(async () => failDelete(new Error("Delete failed")));
       expect(await within(confirmation).findByRole("alert")).toHaveTextContent("Delete failed");
+      expect(screen.getByTestId("model-call-order-row-backup")).toBeInTheDocument();
       expect(within(confirmation).getByRole("button", { name: "Delete" })).toBeEnabled();
       expect(screen.getByTestId("model-preset-editor")).toBeInTheDocument();
     }
@@ -1273,7 +1279,8 @@ describe("Settings models", () => {
       return { ok: false, status: 404, json: async () => ({}) } as Response;
     });
     vi.stubGlobal("fetch", fetchMock);
-    requestMutationMock.mockResolvedValueOnce(createdPayload);
+    let ackCreate!: (payload: SettingsPayload) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise(resolve => { ackCreate = resolve; }));
     if (!optimized) requestMutationMock.mockResolvedValueOnce(orderedPayload);
 
     renderSettingsView({ initialSection: "models", initialSettings: payload, onSettingsChange,
@@ -1303,6 +1310,10 @@ describe("Settings models", () => {
     const saveButton = presetSaveButton();
     expect(saveButton).toBeEnabled();
     fireEvent.click(saveButton);
+    const projected = await screen.findByTestId("model-call-order-row-Writer");
+    expect(within(projected).getByText("openai/gpt-4o-mini")).toBeInTheDocument();
+    expect(onSettingsChange.mock.calls.at(-1)?.[0]?.model_call_order ?? []).not.toContain("Writer");
+    await act(async () => { ackCreate(createdPayload); });
 
     await waitFor(() => {
       expect(requestMutationMock).toHaveBeenCalledWith(
