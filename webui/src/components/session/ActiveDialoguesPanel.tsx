@@ -126,7 +126,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [open, setOpen] = useState(false);
-  const pinned = prefs.pinned && !mobile;
+  const pinned = !mobile && (prefs.pinned ?? items.length > 0);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);

@@ -29,6 +29,8 @@ test("keeps a movable desktop list while switching conversations; mobile uses th
     turn_id: `run-${i}`, status: "running", started_at: Date.now() / 1000 - 60 }));
   start(0); start(1);
   const trigger = (count: number) => page.getByRole("button", { name: `Active conversations: ${count}` });
+  await page.getByRole("button", { name: "Unpin panel" }).click();
+  await expect(trigger(2)).toBeFocused();
   await trigger(2).click();
   await page.getByRole("button", { name: "Pin panel" }).click();
   const grip = page.getByRole("button", { name: "Move panel" });

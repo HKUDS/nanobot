@@ -3424,7 +3424,6 @@ describe("App layout", () => {
     const afterReading = openDrawer();
     expect(within(afterReading).queryByRole("img", { name: "New activity" })).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(getDrawerButton(afterReading, "Open chat")); });
-    await userEvent.click(screen.getByRole("button", { name: "Active conversations: 2" }));
     expect(screen.getByRole("button", { name: /Scheduled update target.*Recently viewed/ })).toBeVisible();
   });
 

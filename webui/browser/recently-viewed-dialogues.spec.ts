@@ -46,13 +46,11 @@ test("reading idle conversations keeps them active in this tab until eight hours
   const viewed = (title: string) => panel.getByRole("button", { name: `${title} Recently viewed` });
   await page.goto("/#/chat/websocket%3Arelease");
   await read(release);
-  await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0); // Deep link alone is not a selection.
+  await expect(panel).toHaveCount(0); // Deep link alone is not a selection.
   await select(guide);
-  await expect(page.getByRole("button", { name: "Active conversations: 1" })).toBeVisible();
+  await expect(viewed(guide.title)).toBeVisible();
   await page.clock.fastForward("01:00:00");
   await select(release);
-  await page.getByRole("button", { name: "Active conversations: 2" }).click();
-  await page.getByRole("button", { name: "Pin panel" }).click();
   await expect(viewed(guide.title)).toBeVisible();
   await expect(viewed(release.title)).toHaveAttribute("aria-current", "page");
   await page.clock.fastForward("06:59:00");
@@ -63,12 +61,12 @@ test("reading idle conversations keeps them active in this tab until eight hours
   const freshTab = await context.newPage();
   await freshTab.goto(page.url());
   await expect(freshTab.getByText(release.answer, { exact: true })).toBeVisible();
-  await expect(freshTab.getByRole("button", { name: /Active conversations: [1-9]/ })).toHaveCount(0);
+  await expect(freshTab.getByRole("region", { name: "Active conversations" })).toHaveCount(0);
   await freshTab.close();
   await page.clock.fastForward("00:02:00");
   await expect(viewed(guide.title)).toHaveCount(0);
   await expect(viewed(release.title)).toBeVisible();
   await page.clock.fastForward("01:00:00");
-  await expect(panel.getByRole("listitem")).toHaveCount(0); // Refresh did not renew even the open thread.
+  await expect(panel).toHaveCount(0); // Refresh did not renew even the open thread.
   await read(release);
 });
