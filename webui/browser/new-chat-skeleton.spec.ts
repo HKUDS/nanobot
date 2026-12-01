@@ -101,13 +101,31 @@ for (const width of [390, 1440]) {
       sameBox(await box(page.locator(".startup-send")), send);
     });
 
-    test("reserves the overview rail, project heading and first session row", async ({ page }) => {
+    test("aligns the overview skeleton with the live row and centers its selection mark", async ({ page }) => {
       const url = "/browser/fixture.html?case=new-chat-skeleton&overview";
       await page.goto(url);
       const rail = await box(page.locator("[data-testid=mission-control-view] header"));
       const project = page.locator("section").filter({ has: page.locator("[data-mission-session-row]") });
       const heading = await box(project.locator(":scope > div").first());
-      const row = await box(project.locator("li").first());
+      const firstRow = project.getByRole("listitem").first();
+      const row = await box(firstRow);
+      const select = firstRow.getByRole("button", { name: /^Select:/ });
+      if (width === 390) {
+        await select.tap();
+        await page.mouse.move(0, 0);
+        await expect(select).toHaveAttribute("aria-pressed", "true");
+      } else {
+        await select.hover();
+      }
+      const ring = await box(select.locator("span"));
+      const mark = select.locator("svg path");
+      await expect(mark).not.toHaveCSS("stroke", "rgba(0, 0, 0, 0)");
+      await expect(async () => {
+        const tick = await box(mark);
+        expect(tick.width).toBeGreaterThanOrEqual(ring.width / 2);
+        expect(Math.abs(tick.x + tick.width / 2 - ring.x - ring.width / 2)).toBeLessThan(0.5);
+        expect(Math.abs(tick.y + tick.height / 2 - ring.y - ring.height / 2)).toBeLessThan(0.5);
+      }).toPass({ timeout: 2000 });
       await page.goto(`${url}&loading`);
       sameBox(await box(page.locator(".startup-overview-tabs")), rail);
       sameBox(await box(page.locator(".conversation-project-heading")), heading);
