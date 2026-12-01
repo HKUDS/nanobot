@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "사이드바 너비 조절",
-    "navigation": "사이드바 탐색",
-    "collapse": "사이드바 접기",
     "newChat": "새 주제",
     "searchAria": "검색",
     "searchPlaceholder": "불러온 내용 검색",
-    "searchResults": "결과",
     "noSearchResults": "일치하는 주제가 없습니다.",
-    "recent": "최근 주제",
     "settings": "설정",
     "language": {
       "label": "언어",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "확인 대기 중",
       "viewing": "보는 중",
-      "runningCount": "실행 중 {{count}}개",
-      "waitingCount": "확인 대기 {{count}}개",
-      "readyCount": "새 결과 {{count}}개",
       "linkedAutomations_one": "연결된 자동화 {{count}}개",
       "linkedAutomations_other": "연결된 자동화 {{count}}개",
       "running": "에이전트 실행 중",
@@ -1939,8 +1932,6 @@
     "renameFailed": "이름을 저장하지 못했습니다. 다시 시도하세요.",
     "archive": "보관",
     "unarchive": "보관 해제",
-    "showArchived": "보관된 항목 표시",
-    "hideArchived": "보관된 항목 숨기기",
     "select": "선택",
     "selectedCount": "{{count}}개 선택됨",
     "delete": "삭제",
@@ -2729,7 +2720,6 @@
     "retry": "다시 시도",
     "dismiss": "닫기",
     "close": "닫기",
-    "current": "현재",
     "cancel": "취소"
   },
   "errors": {

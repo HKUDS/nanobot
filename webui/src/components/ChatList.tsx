@@ -94,13 +94,7 @@ interface SidebarActionMenuController {
 
 const SidebarActionMenuEscapeContext = createContext<(() => void) | undefined>(undefined);
 
-function SidebarActionMenuContent({
-  children,
-  portalContainer,
-}: {
-  children: ReactNode;
-  portalContainer?: HTMLElement | null;
-}) {
+function SidebarActionMenuContent({ children }: { children: ReactNode }) {
   const restoreFocusOnEscape = useRef(false);
   const markEscape = () => { restoreFocusOnEscape.current = true; };
   return (
@@ -108,7 +102,6 @@ function SidebarActionMenuContent({
       <DropdownMenuContent
         align="end"
         className={ACTION_MENU_CONTENT_CLASS}
-        portalContainer={portalContainer}
         onEscapeKeyDown={markEscape}
         onCloseAutoFocus={(event) => {
           // Actions can open a dialog or remove the trigger. Only Escape returns
@@ -225,7 +218,6 @@ function isWorkbenchTabSurface(target: EventTarget | null): boolean {
 }
 
 interface ChatListProps {
-  listHeader?: ReactNode;
   sessions: ChatSummary[];
   temporarySessions?: ChatSummary[];
   activeKey: string | null;
@@ -265,13 +257,11 @@ interface ChatListProps {
   sort?: SidebarSortMode;
   showArchived?: boolean;
   defaultWorkspacePath?: string | null;
-  actionMenuPortalContainer?: HTMLElement | null;
   loading?: boolean;
   initialLoading?: boolean;
 }
 
 export const ChatList = memo(function ChatList({
-  listHeader,
   sessions,
   temporarySessions = [],
   activeKey,
@@ -308,7 +298,6 @@ export const ChatList = memo(function ChatList({
   sort = "updated_desc",
   showArchived = false,
   defaultWorkspacePath,
-  actionMenuPortalContainer,
   loading,
   initialLoading = loading,
 }: ChatListProps) {
@@ -316,7 +305,6 @@ export const ChatList = memo(function ChatList({
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_SESSIONS);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
   const selectionBarRef = useRef<HTMLDivElement>(null);
-  const hasListHeader = Boolean(listHeader);
   useLayoutEffect(() => {
     const viewport = scrollViewportRef.current;
     if (!viewport) return;
@@ -343,7 +331,7 @@ export const ChatList = memo(function ChatList({
       delete viewport.dataset.scrolling;
       observer?.disconnect();
     };
-  }, [hasListHeader, loading, sessions.length, temporarySessions.length]);
+  }, [loading, sessions.length, temporarySessions.length]);
   const [collapsedPaneGroups, setCollapsedPaneGroups] = useState<Set<string>>(
     readCollapsedPaneGroups,
   );
@@ -650,7 +638,6 @@ export const ChatList = memo(function ChatList({
     && selectedArchiveKeys.every((key) => archivedPanes.has(key) || archived.has(key));
   return (
     <div ref={scrollViewportRef} className="sidebar-scroll-fade sidebar-scrollbar h-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain pb-2">
-      {listHeader}
       <SidebarSelectionHighlight
         scope="chats"
         activeId={activeKey}
@@ -769,7 +756,6 @@ export const ChatList = memo(function ChatList({
                           ? () => onNewChatInProject(group.projectPath ?? "", group.label)
                           : undefined
                       }
-                      actionMenuPortalContainer={actionMenuPortalContainer}
                     />
                   ) : (
                     <ChatsGroupHeader label={group.label} />
@@ -896,7 +882,6 @@ export const ChatList = memo(function ChatList({
                                   ? () => onDissolveTab(resolvedPaneGroup.tabKey)
                                   : undefined}
                                 onRequestDelete={() => requestDeleteKeys(tabDeleteKeys)}
-                                actionMenuPortalContainer={actionMenuPortalContainer}
                               />
                               {!paneGroupCollapsed ? (
                                 <ActivePaneRows
@@ -927,7 +912,6 @@ export const ChatList = memo(function ChatList({
                                   selectedDeleteKeys={selectedDeleteKeys}
                                   onToggleDeleteSelection={toggleDeleteSelection}
                                   onBeginDeleteSelection={beginDeleteSelection}
-                                  actionMenuPortalContainer={actionMenuPortalContainer}
                                   actionMenus={actionMenus}
                                 />
                               ) : null}
@@ -1045,9 +1029,7 @@ export const ChatList = memo(function ChatList({
                             >
                               <MoreHorizontal className="h-3.5 w-3.5" />
                             </DropdownMenuTrigger>
-                            <SidebarActionMenuContent
-                              portalContainer={actionMenuPortalContainer}
-                            >
+                            <SidebarActionMenuContent>
                               <TopicMenuItems pinned={isPinned} archived={isArchived} canArchive={s.projectLocked !== false}
                                 onPin={() => onTogglePin(s.key)} onRename={() => beginRename(s.key)}
                                 onArchive={() => onToggleArchive(s.key)} />
@@ -1194,7 +1176,6 @@ function WorkbenchTabHeader({
   onRequestRename,
   onDissolve,
   onRequestDelete,
-  actionMenuPortalContainer,
 }: {
   active: boolean;
   title: string;
@@ -1210,7 +1191,6 @@ function WorkbenchTabHeader({
   onRequestRename?: () => void;
   onDissolve?: () => void;
   onRequestDelete: () => void;
-  actionMenuPortalContainer?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const disclosureLabel = t(
@@ -1296,9 +1276,7 @@ function WorkbenchTabHeader({
             >
               <MoreHorizontal className="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
-            <SidebarActionMenuContent
-              portalContainer={actionMenuPortalContainer}
-            >
+            <SidebarActionMenuContent>
               {onRequestRename ? (
                 <DropdownMenuItem onSelect={onRequestRename}>
                   <Pencil className="h-4 w-4 shrink-0" />
@@ -1374,7 +1352,6 @@ function ActivePaneRows({
   selectedDeleteKeys,
   onToggleDeleteSelection,
   onBeginDeleteSelection,
-  actionMenuPortalContainer,
   actionMenus,
 }: {
   id: string;
@@ -1409,7 +1386,6 @@ function ActivePaneRows({
     targetKey?: string,
   ) => void;
   onBeginDeleteSelection: (keys: string[]) => void;
-  actionMenuPortalContainer?: HTMLElement | null;
   actionMenus: SidebarActionMenuController;
 }) {
   const { t } = useTranslation();
@@ -1522,9 +1498,7 @@ function ActivePaneRows({
                 >
                   <MoreHorizontal className="h-3.5 w-3.5" />
                 </DropdownMenuTrigger>
-                <SidebarActionMenuContent
-                  portalContainer={actionMenuPortalContainer}
-                >
+                <SidebarActionMenuContent>
                   <TopicMenuItems pinned={isPinned} archived={isArchived} canArchive={pane.projectLocked === true}
                     onPin={() => onTogglePin(pane.key)} onRename={() => onBeginRename(pane.key)}
                     onArchive={() => onToggleArchive(pane.key)} />
@@ -1707,7 +1681,6 @@ function ProjectGroupHeader({
   onToggle,
   onRequestRename,
   onNewChat,
-  actionMenuPortalContainer,
 }: {
   active: boolean;
   label: string;
@@ -1718,7 +1691,6 @@ function ProjectGroupHeader({
   onToggle: () => void;
   onRequestRename?: () => void;
   onNewChat?: () => void;
-  actionMenuPortalContainer?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const projectButton = (
@@ -1789,9 +1761,7 @@ function ProjectGroupHeader({
             >
               <MoreHorizontal className="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
-            <SidebarActionMenuContent
-              portalContainer={actionMenuPortalContainer}
-            >
+            <SidebarActionMenuContent>
               {onNewChat ? (
                 <DropdownMenuItem onSelect={onNewChat}>
                   <Plus className="h-4 w-4 shrink-0" aria-hidden />

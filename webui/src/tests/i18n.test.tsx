@@ -271,8 +271,6 @@ const LOCALIZED_NEW_SURFACE_KEYS = [
   "chat.renameSave",
   "chat.archive",
   "chat.unarchive",
-  "chat.showArchived",
-  "chat.hideArchived",
   "chat.groups.pinned",
   "chat.groups.projects",
   "chat.groups.today",

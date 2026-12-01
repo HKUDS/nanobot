@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { Check, Columns2, Pin } from "lucide-react";
+import { Columns2, Pin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AutomationsIcon } from "@/components/icons/product-icons";
@@ -33,7 +33,7 @@ function clock(interval: number) {
 const seconds = clock(1000);
 const minutes = clock(60_000);
 
-export function useLiveClock(showSeconds: boolean): number {
+function useLiveClock(showSeconds: boolean): number {
   const source = showSeconds ? seconds : minutes;
   useSyncExternalStore(source.subscribe, source.snapshot);
   return Date.now();
@@ -126,89 +126,14 @@ export function SessionStatusDot({
   return null;
 }
 
-/** Tactile circular completion button inspired by Things 3 — crisp feedback on hover & completion. */
-export function ZenDoneCircle({
-  completed = false,
-  label,
-  onClick,
-  className,
-}: {
-  completed?: boolean;
-  label: string;
-  onClick: () => void;
-  className?: string;
-}) {
-  return (
-    <HoverHint content={label} side="top">
-      <button
-        type="button"
-        aria-label={label}
-        onClick={(event) => {
-          event.stopPropagation();
-          onClick();
-        }}
-        className={cn(
-          "group/done relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-all duration-150 before:absolute before:-inset-1.5 before:content-[''] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-1",
-          completed
-            ? "zen-done-pop border-foreground bg-foreground text-background"
-            : "border-foreground/25 bg-transparent text-transparent hover:border-foreground/55 hover:bg-foreground/[0.04] hover:text-foreground/75 dark:border-white/25 dark:hover:border-white/55",
-          className,
-        )}
-      >
-        <Check
-          className={cn(
-            "h-2.5 w-2.5 transition-transform duration-150",
-            completed ? "scale-100" : "scale-75 group-hover/done:scale-100",
-          )}
-          strokeWidth={2.75}
-          aria-hidden
-        />
-      </button>
-    </HoverHint>
-  );
-}
-
 export function RunningSessionElapsed({ startedAtSec }: { startedAtSec: number | null | undefined }) {
   const nowMs = useLiveClock(Boolean(startedAtSec));
-  return <LiveElapsedBadge startedAtSec={startedAtSec} nowMs={nowMs} />;
-}
-
-/** Calm tabular elapsed time — pure typography without loud pill chrome. */
-export function LiveElapsedBadge({
-  startedAtSec,
-  nowMs,
-  className,
-}: {
-  startedAtSec: number | null | undefined;
-  nowMs: number;
-  className?: string;
-}) {
   const elapsed = formatElapsedDuration(startedAtSec, nowMs);
   if (!elapsed) return null;
   return (
-    <span
-      className={cn(
-        "shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground/60",
-        className,
-      )}
-    >
+    <span className="shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground/60">
       {elapsed}
     </span>
-  );
-}
-
-/** Ultra-quiet neutral project mark (keeps chromatic budget strictly for runtime states). */
-export function ProjectDot({
-  className,
-}: {
-  color?: string;
-  className?: string;
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cn("inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-foreground/25", className)}
-    />
   );
 }
 
@@ -261,7 +186,6 @@ export function SplitGroupBadge({
   className,
 }: {
   title: string | null;
-  compact?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation();

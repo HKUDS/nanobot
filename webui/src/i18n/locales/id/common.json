@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "Ubah lebar bilah samping",
-    "navigation": "Navigasi bilah samping",
-    "collapse": "Ciutkan sidebar",
     "newChat": "Topik baru",
     "searchAria": "Cari",
     "searchPlaceholder": "Cari di konten yang sudah dimuat",
-    "searchResults": "Hasil",
     "noSearchResults": "Tidak ada topik yang cocok.",
-    "recent": "Topik terbaru",
     "settings": "Pengaturan",
     "language": {
       "label": "Bahasa",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "Menunggu",
       "viewing": "Sedang dilihat",
-      "runningCount": "Sedang berjalan: {{count}}",
-      "waitingCount": "Menunggu: {{count}}",
-      "readyCount": "Hasil siap: {{count}}",
       "linkedAutomations_one": "{{count}} otomasi tertaut",
       "linkedAutomations_other": "{{count}} otomasi tertaut",
       "running": "Agen sedang berjalan",
@@ -1939,8 +1932,6 @@
     "renameFailed": "Nama tidak dapat disimpan. Coba lagi.",
     "archive": "Arsipkan",
     "unarchive": "Batalkan arsip",
-    "showArchived": "Tampilkan yang diarsipkan",
-    "hideArchived": "Sembunyikan yang diarsipkan",
     "select": "Pilih",
     "selectedCount": "{{count}} dipilih",
     "delete": "Hapus",
@@ -2729,7 +2720,6 @@
     "retry": "Coba lagi",
     "dismiss": "Tutup",
     "close": "Tutup",
-    "current": "Saat ini",
     "cancel": "Batal"
   },
   "errors": {

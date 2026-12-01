@@ -1,5 +1,5 @@
 import { displayTitle } from "@/lib/chat-groups";
-import type { ChatSummary, SidebarDensity } from "@/lib/types";
+import type { ChatSummary } from "@/lib/types";
 import { normalizeWorkspacePath, projectNameFromPath, sameWorkspacePath } from "@/lib/workspace";
 
 export type SessionAttentionState = "recovery" | "running" | "updated" | "idle";
@@ -15,25 +15,12 @@ const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
 
 export const GENERAL_PROJECT_ID = "workspace:general";
 
-/** Curated, distinct low-glare project identity dots (avoiding green/amber/orange status hues). */
-const PROJECT_DOT_PALETTE = [
-  "#64748b", // slate (general fallback)
-  "#6366f1", // indigo
-  "#0284c7", // ocean blue
-  "#9333ea", // royal violet
-  "#0d9488", // deep teal
-  "#db2777", // berry rose
-  "#4f46e5", // cobalt
-  "#7c3aed", // amethyst
-] as const;
-
 export interface ProjectIdentity {
   id: string;
   key: string | null;
   name: string;
   path: string | null;
   isGeneral: boolean;
-  dotColor: string;
 }
 
 export interface EnrichedSession {
@@ -46,7 +33,6 @@ export interface EnrichedSession {
   archived: boolean;
   automationCount: number | null;
   updatedMs: number;
-  createdMs: number;
   cleanupReason: CleanupReason | null;
   workbenchTabKey: string | null;
   workbenchTabTitle: string | null;
@@ -55,8 +41,7 @@ export interface EnrichedSession {
 export interface ProjectWorkspaceGroup {
   project: ProjectIdentity;
   openSessions: EnrichedSession[];
-  archivedSessions: EnrichedSession[];
-  cleanupCandidates: EnrichedSession[];
+  archivedSessionCount: number;
   runningCount: number;
   recoveryCount: number;
   updatedCount: number;
@@ -66,7 +51,6 @@ export interface ProjectWorkspaceGroup {
 export interface DecoupledWorkbenchGroup {
   tabKey: string;
   title: string;
-  activePaneKey: string;
   panes: EnrichedSession[];
   runningCount: number;
   recoveryCount: number;
@@ -86,7 +70,6 @@ export interface SessionIntelligenceOptions {
   paneGroups: Readonly<Record<string, {
     tabKey: string;
     title: string;
-    activePaneKey: string;
     visible: boolean;
     panes: ReadonlyArray<{ key: string }>;
   }>>;
@@ -95,36 +78,19 @@ export interface SessionIntelligenceOptions {
   generalLabel: string;
   fallbackTitle: string;
   nowMs?: number;
-  density?: SidebarDensity;
 }
 
 export interface SessionIntelligenceSnapshot {
   all: EnrichedSession[];
   open: EnrichedSession[];
   archived: EnrichedSession[];
-  archivedCount: number;
   attention: EnrichedSession[];
   recovery: EnrichedSession[];
   running: EnrichedSession[];
-  updated: EnrichedSession[];
   projects: ProjectWorkspaceGroup[];
   cleanupCandidates: EnrichedSession[];
   workbenchGroups: DecoupledWorkbenchGroup[];
   byKey: Map<string, EnrichedSession>;
-}
-
-function hashString(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
-export function projectDotColor(key: string | null): string {
-  if (!key) return PROJECT_DOT_PALETTE[0];
-  return PROJECT_DOT_PALETTE[hashString(key) % PROJECT_DOT_PALETTE.length];
 }
 
 export function resolveProjectIdentity(
@@ -142,7 +108,6 @@ export function resolveProjectIdentity(
       name: generalLabel,
       path: defaultWorkspacePath ?? null,
       isGeneral: true,
-      dotColor: PROJECT_DOT_PALETTE[0],
     };
   }
   const normalized = normalizeWorkspacePath(rawPath);
@@ -155,7 +120,6 @@ export function resolveProjectIdentity(
     name,
     path: rawPath,
     isGeneral: false,
-    dotColor: projectDotColor(normalized),
   };
 }
 
@@ -240,7 +204,6 @@ export function buildSessionIntelligence(
   const visibleTabEntries: Array<{
     tabKey: string;
     title: string;
-    activePaneKey: string;
     paneKeys: string[];
   }> = [];
   const seenTabs = new Set<string>();
@@ -251,7 +214,6 @@ export function buildSessionIntelligence(
     visibleTabEntries.push({
       tabKey: group.tabKey,
       title: group.title,
-      activePaneKey: group.activePaneKey,
       paneKeys,
     });
     for (const paneKey of paneKeys) {
@@ -303,7 +265,6 @@ export function buildSessionIntelligence(
       archived,
       automationCount,
       updatedMs,
-      createdMs,
       cleanupReason,
       workbenchTabKey: wb?.tabKey ?? null,
       workbenchTabTitle: wb?.title ?? null,
@@ -332,8 +293,7 @@ export function buildSessionIntelligence(
       group = {
         project: item.project,
         openSessions: [],
-        archivedSessions: [],
-        cleanupCandidates: [],
+        archivedSessionCount: 0,
         runningCount: 0,
         recoveryCount: 0,
         updatedCount: 0,
@@ -342,13 +302,12 @@ export function buildSessionIntelligence(
       projectMap.set(item.project.id, group);
     }
     if (item.archived) {
-      group.archivedSessions.push(item);
+      group.archivedSessionCount += 1;
     } else {
       group.openSessions.push(item);
       if (item.attention === "running") group.runningCount += 1;
       if (item.attention === "recovery") group.recoveryCount += 1;
       if (item.attention === "updated") group.updatedCount += 1;
-      if (item.cleanupReason !== null) group.cleanupCandidates.push(item);
       if (item.updatedMs > group.latestUpdatedMs) {
         group.latestUpdatedMs = item.updatedMs;
       }
@@ -359,8 +318,6 @@ export function buildSessionIntelligence(
     .map((group) => ({
       ...group,
       openSessions: group.openSessions.sort(compareByAttentionAndRecency),
-      archivedSessions: group.archivedSessions.sort((a, b) => b.updatedMs - a.updatedMs),
-      cleanupCandidates: group.cleanupCandidates.sort((a, b) => a.updatedMs - b.updatedMs),
     }))
     .sort((a, b) => {
       // Keep explicit projects ahead of the catch-all general bucket unless general has urgent activity.
@@ -387,7 +344,6 @@ export function buildSessionIntelligence(
       return {
         tabKey: entry.tabKey,
         title: entry.title,
-        activePaneKey: entry.activePaneKey,
         panes,
         runningCount: panes.filter((pane) => pane.attention === "running").length,
         recoveryCount: panes.filter((pane) => pane.attention === "recovery").length,
@@ -407,11 +363,9 @@ export function buildSessionIntelligence(
     all,
     open,
     archived,
-    archivedCount: Math.max(archived.length, archivedSet.size),
     attention,
     recovery,
     running,
-    updated,
     projects,
     cleanupCandidates,
     workbenchGroups,

@@ -312,7 +312,7 @@ export function MissionControlView({
   const projectTabs = useMemo(
     () => intelligence.projects.filter((group) => {
       if (group.project.id === projectFilter) return true;
-      if (tab === "done") return group.archivedSessions.length > 0;
+      if (tab === "done") return group.archivedSessionCount > 0;
       return group.openSessions.length > 0;
     }),
     [intelligence.projects, projectFilter, tab],

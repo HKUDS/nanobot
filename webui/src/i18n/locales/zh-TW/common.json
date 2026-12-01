@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "調整側欄寬度",
-    "navigation": "側邊欄導覽",
-    "collapse": "收合側邊欄",
     "newChat": "新增話題",
     "searchAria": "搜尋",
     "searchPlaceholder": "搜尋已載入內容",
-    "searchResults": "搜尋結果",
     "noSearchResults": "沒有符合的話題。",
-    "recent": "最近話題",
     "settings": "設定",
     "language": {
       "label": "語言",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "待確認",
       "viewing": "目前檢視中",
-      "runningCount": "{{count}} 個執行中",
-      "waitingCount": "{{count}} 個待確認",
-      "readyCount": "{{count}} 個有新結果",
       "linkedAutomations_one": "已連結 {{count}} 個排程任務",
       "linkedAutomations_other": "已連結 {{count}} 個排程任務",
       "running": "智能體正在執行",
@@ -1939,8 +1932,6 @@
     "renameFailed": "名稱儲存失敗，請重試。",
     "archive": "封存",
     "unarchive": "取消封存",
-    "showArchived": "顯示封存",
-    "hideArchived": "隱藏封存",
     "select": "選取",
     "selectedCount": "已選取 {{count}} 項",
     "delete": "刪除",
@@ -2729,7 +2720,6 @@
     "retry": "重試",
     "dismiss": "關閉",
     "close": "關閉",
-    "current": "目前",
     "cancel": "取消"
   },
   "errors": {

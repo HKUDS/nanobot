@@ -43,11 +43,10 @@ export function StarLinkView({ onActivate, error = false, fullWidth = false }: {
   );
 }
 
-export function StarPromptView({ open, saving, error, starError = false, onOpenChange, onDismissForever, onStar, onCloseAutoFocus }: {
+export function StarPromptView({ open, saving, error, onOpenChange, onDismissForever, onStar, onCloseAutoFocus }: {
   open: boolean;
   saving: boolean;
   error: boolean;
-  starError?: boolean;
   onOpenChange: (open: boolean) => void;
   onDismissForever: () => void;
   onStar: () => void;
@@ -90,7 +89,7 @@ export function StarPromptView({ open, saving, error, starError = false, onOpenC
           <Button variant="outline" className={actionClassName}
             onClick={() => onOpenChange(false)}>{t("starPrompt.later")}</Button>
           <div className="flex min-w-0 flex-col gap-2">
-            <StarLinkView fullWidth error={starError} onActivate={onStar} />
+            <StarLinkView fullWidth onActivate={onStar} />
           </div>
         </div>
         <Button variant="ghost" className="mt-[7px] min-h-11 shrink-0 self-center !whitespace-normal px-4 text-xs font-normal text-muted-foreground" disabled={saving}

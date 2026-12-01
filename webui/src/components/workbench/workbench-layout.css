@@ -31,10 +31,6 @@
       border-bottom-width: 0;
       border-right-width: 1px;
     }
-
-    body:has(> #root.short-visual-viewport) .session-search-label {
-      @apply sr-only;
-    }
   }
 }
 

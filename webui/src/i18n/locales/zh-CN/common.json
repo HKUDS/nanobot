@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "调整侧栏宽度",
-    "navigation": "侧边栏导航",
-    "collapse": "收起侧边栏",
     "newChat": "新建话题",
     "searchAria": "搜索",
     "searchPlaceholder": "搜索已加载内容",
-    "searchResults": "搜索结果",
     "noSearchResults": "没有匹配的话题。",
-    "recent": "最近话题",
     "settings": "设置",
     "language": {
       "label": "语言",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "待确认",
       "viewing": "当前打开",
-      "runningCount": "{{count}} 个运行中",
-      "waitingCount": "{{count}} 个待确认",
-      "readyCount": "{{count}} 个有新结果",
       "linkedAutomations_one": "已关联 {{count}} 个定时任务",
       "linkedAutomations_other": "已关联 {{count}} 个定时任务",
       "running": "智能体正在运行",
@@ -1939,8 +1932,6 @@
     "renameFailed": "名称保存失败，请重试。",
     "archive": "归档",
     "unarchive": "取消归档",
-    "showArchived": "显示归档",
-    "hideArchived": "隐藏归档",
     "select": "选择",
     "selectedCount": "已选择 {{count}} 项",
     "delete": "删除",
@@ -2729,7 +2720,6 @@
     "retry": "重试",
     "dismiss": "关闭",
     "close": "关闭",
-    "current": "当前",
     "cancel": "取消"
   },
   "errors": {

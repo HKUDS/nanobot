@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "Resize sidebar",
-    "navigation": "Sidebar navigation",
-    "collapse": "Collapse sidebar",
     "newChat": "New topic",
     "searchAria": "Search",
     "searchPlaceholder": "Search loaded content",
-    "searchResults": "Results",
     "noSearchResults": "No matching topics.",
-    "recent": "Recent topics",
     "settings": "Settings",
     "language": {
       "label": "Language",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "Waiting",
       "viewing": "Viewing",
-      "runningCount": "{{count}} running",
-      "waitingCount": "{{count}} waiting",
-      "readyCount": "{{count}} ready",
       "linkedAutomations_one": "{{count}} linked automation",
       "linkedAutomations_other": "{{count}} linked automations",
       "running": "Agent running",
@@ -1939,8 +1932,6 @@
     "renameFailed": "Couldn't save the name. Try again.",
     "archive": "Archive",
     "unarchive": "Unarchive",
-    "showArchived": "Show archived",
-    "hideArchived": "Hide archived",
     "select": "Select",
     "selectedCount": "{{count}} selected",
     "delete": "Delete",
@@ -2729,7 +2720,6 @@
     "retry": "Retry",
     "dismiss": "Dismiss",
     "close": "Close",
-    "current": "Current",
     "cancel": "Cancel"
   },
   "errors": {
