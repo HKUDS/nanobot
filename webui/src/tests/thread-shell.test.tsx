@@ -1906,9 +1906,13 @@ describe("ThreadShell", () => {
 
     const badge = await screen.findByRole("button", { name: "Default" });
     expect(badge).toHaveTextContent("Default");
-    client.sendSystemCommand.mockResolvedValueOnce({ text: "Preset unavailable" });
+    let reject!: (error: Error) => void;
+    client.sendSystemCommand.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
     fireEvent.click(badge);
     fireEvent.click(await screen.findByRole("option", { name: /^fast\b/i }));
+    expect(badge).toHaveAccessibleName("fast");
+    expect(badge).toBeDisabled();
+    await act(async () => reject(new Error("Preset unavailable")));
     const toast = await screen.findByRole("alert");
     expect(toast.closest("[data-toast-tone=error]")).not.toBeNull();
     expect(toast).toHaveTextContent("Preset unavailable");

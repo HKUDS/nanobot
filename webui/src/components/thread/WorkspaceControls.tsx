@@ -191,7 +191,8 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [pathError, setPathError] = useState<string | null>(null);
   const [pickingFolder, setPickingFolder] = useState(false);
-  const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const [pendingFavorite, setPendingFavorite] = useState<{ session: number; path: string; pinned: boolean } | null>(null);
+  const favoriteBusy = !!pendingFavorite;
   const [activeIndex, setActiveIndex] = useState(0);
   const [activeColumn, setActiveColumn] = useState(0);
   const [highlightActive, setHighlightActive] = useState(false);
@@ -450,7 +451,10 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     } finally { setPickingFolder(false); }
   }, [applyProjectPath, controls?.can_resolve_project, onResolveProject]);
 
-  const favorites = catalog?.favorite_projects ?? [];
+  const confirmedFavorites = catalog?.favorite_projects ?? [];
+  const favorites = !pendingFavorite || pendingFavorite.session !== pickerSession.current ? confirmedFavorites
+    : pendingFavorite.pinned ? [...confirmedFavorites, { path: pendingFavorite.path, name: projectNameFromPath(pendingFavorite.path) }]
+    : confirmedFavorites.filter(item => !sameWorkspacePath(item.path, pendingFavorite.path));
   const canFavorite = catalog?.controls.can_manage_favorites === true && !!onFavoriteProject;
   const isFavorite = (path: string) => favorites.some(item => sameWorkspacePath(item.path, path));
   function favoriteButton(path: string) {
@@ -461,13 +465,14 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const toggleFavorite = async (path: string) => {
     if (!onFavoriteProject || favoriteBusy) return;
     const session = pickerSession.current;
-    setFavoriteBusy(true); setPathError(null);
+    const pinned = !isFavorite(path);
+    setPendingFavorite({ session, path, pinned }); setPathError(null);
     try {
-      const favorites = await onFavoriteProject(path, !isFavorite(path));
+      const favorites = await onFavoriteProject(path, pinned);
       if (session === pickerSession.current) setCatalog(current => current ? { ...current, favorite_projects: favorites } : current);
     } catch (err) {
       if (session === pickerSession.current) setPathError((err as Error).message);
-    } finally { setFavoriteBusy(false); }
+    } finally { setPendingFavorite(null); }
   };
 
   const recentProjects = [

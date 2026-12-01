@@ -258,9 +258,8 @@ export function MissionControlView({
     const item = latest.current.byKey.get(key);
     if (!item || !canArchiveSession(item) || completingKeys.has(key)) return;
     setCompletingKeys((current) => new Set(current).add(key));
+    onArchiveMany([key], true);
     const timer = window.setTimeout(() => {
-      const currentItem = latest.current.byKey.get(key);
-      if (currentItem && canArchiveSession(currentItem)) onArchiveMany([key], true);
       setCompletingKeys((current) => {
         const next = new Set(current);
         next.delete(key);

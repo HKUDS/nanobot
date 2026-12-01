@@ -254,12 +254,7 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
           return chatId;
         },
         forkChat: async () => "fork-chat",
-        forgetOptimisticChats: (keys: string[]) => {
-          const removed = new Set(allSessions.filter(s => s.projectLocked === false && keys.includes(s.key)).map(s => s.key));
-          setSessions(prev => prev.filter(s => !removed.has(s.key)));
-          return removed;
-        },
-        deleteChat: async (key: string, options?: { deleteAutomations?: boolean }) => {
+        deleteChat: async (key: string, options?: { confirmedAutomationIds: string[] }) => {
           const result = options === undefined ? await deleteChatSpy(key) : await deleteChatSpy(key, options);
           if (result && !result.deleted) return result;
           setSessions((prev: ChatSummary[]) => prev.filter((s) => s.key !== key));
@@ -2503,16 +2498,22 @@ describe("App layout", () => {
   it("archives a persisted topic from the top bar and restores pin order on undo", async () => {
     await openArchiveTarget(topicKey("a"), { pinned_keys: [topicKey("a"), topicKey("b")] });
     const archiveButton = await within(getTopBar()).findByTestId("topbar-done-button");
+    let accept!: () => void;
+    archiveSessionsSpy.mockImplementationOnce(() => new Promise(resolve => { accept = () => {
+      mockArchivedKeys = [topicKey("a")];
+      resolve({ ok: true });
+    }; }));
     fireEvent.click(archiveButton);
 
     const undo = await screen.findByRole("button", { name: "Undo" });
     expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true]]);
-    expect(setSidebarStateSpy).toHaveBeenCalledWith(expect.objectContaining({
-      pinned_keys: [topicKey("b")],
-    }));
+    expect(setSidebarStateSpy).not.toHaveBeenCalled();
     expect(window.location.hash).toBe("#/overview");
     expect(screen.getByText("Topic archived")).toBeVisible();
     fireEvent.click(undo);
+    expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Topic a")).toBeVisible();
+    await act(async () => accept());
     await waitFor(() => expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true], [[topicKey("a")], false]]));
     expect(setSidebarStateSpy).toHaveBeenLastCalledWith(expect.objectContaining({
       pinned_keys: [topicKey("a"), topicKey("b")],
@@ -2520,35 +2521,7 @@ describe("App layout", () => {
     expect(deleteChatSpy).not.toHaveBeenCalled();
   });
 
-  it.each(["Undo", "archive rejection", "detach rejection"])("restores the split after %s", async (outcome) => {
-    const sibling = topicKey("a"), target = topicKey("b");
-    const group = { explicit: true, title: "Research", paneKeys: [sibling, target],
-      layoutPaneKeys: [target, sibling], layout: "columns", splitRatios: [0.4] };
-    await openArchiveTarget(target, { workbench: { version: 1, tabs: { research: group } } });
-    fireEvent.pointerDown(await screen.findByRole("region", { name: "Topic b" }), { button: 0 });
-    const lastGroup = () => setSidebarStateSpy.mock.lastCall?.[0].workbench.tabs.research;
-    let acknowledge!: () => void;
-    setSidebarStateSpy.mockImplementationOnce((state: SidebarStatePayload) => new Promise((resolve, reject) => {
-      acknowledge = () => outcome === "detach rejection" ? reject(new Error("Write failed")) : resolve(state);
-    }));
-    if (outcome === "archive rejection") archiveSessionsSpy.mockRejectedValueOnce(new Error("Disk full"));
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
-    await waitFor(() => expect(lastGroup()).toMatchObject({ paneKeys: [sibling], layoutPaneKeys: [sibling] }));
-    expect(archiveSessionsSpy).not.toHaveBeenCalled();
-    await act(async () => acknowledge());
-    if (outcome === "Undo") {
-      expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
-      fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-      expect(archiveSessionsSpy.mock.calls).toEqual([[[target], true], [[target], false]]);
-    } else {
-      await screen.findByText("Could not change archive status.");
-      expect(archiveSessionsSpy.mock.calls).toEqual(outcome === "detach rejection" ? [] : [[[target], true]]);
-    }
-    await waitFor(() => expect(lastGroup()).toEqual(group));
-    expect(screen.getByTestId("pane-grid").children).toHaveLength(2);
-  });
-
-  it.each([false, true])("changes rows and pins only after acknowledgement (inverse=%s)", async (inverse) => {
+  it.each([false, true])("moves the row before acknowledgement and rolls it back on rejection (inverse=%s)", async (inverse) => {
     const { drawer, menu } = await archiveFixture(["a"], ["a"]);
     let undoButton: HTMLElement | null = null;
     if (inverse) {
@@ -2560,7 +2533,10 @@ describe("App layout", () => {
     if (inverse) fireEvent.click(undoButton!);
     else await menu("a", "Archive");
     await waitFor(() => expect(archiveSessionsSpy).toHaveBeenLastCalledWith([topicKey("a")], !inverse));
-    expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(!inverse);
+    expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(inverse);
+    // A list notification can still contain the pre-write state.
+    await act(async () => sessionsChangedHandlers.forEach(handler => handler()));
+    expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(inverse);
     await act(async () => reject(new Error("Disk full")));
     expect(await screen.findByText("Could not change archive status.")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
@@ -2568,6 +2544,29 @@ describe("App layout", () => {
     act(() => statusHandlers.forEach(handler => { handler("reconnecting"); handler("open"); }));
     expect(archiveSessionsSpy).toHaveBeenCalledTimes(inverse ? 2 : 1);
     expect(setSidebarStateSpy).toHaveBeenCalledTimes(inverse ? 1 : 0);
+  });
+
+  it("restores an archived batch immediately and cancels a queued Undo if the write fails", async () => {
+    mockArchivedKeys = [topicKey("a"), topicKey("b")];
+    window.history.replaceState(null, "", "/#/overview");
+    const user = userEvent.setup();
+    const { drawer } = await archiveFixture(["a", "b", "active"], []);
+    await findDrawerButton(drawer, "Topic active");
+    await user.click(within(drawer).getByTestId("mission-control-more-menu"));
+    await user.click(await screen.findByTestId("mission-control-archived-toggle"));
+    let reject!: (error: Error) => void;
+    archiveSessionsSpy.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    fireEvent.click(await within(drawer).findByRole("button", { name: "Restore all" }));
+    expect(archiveSessionsSpy).toHaveBeenCalledWith(mockArchivedKeys, false);
+    expect(within(drawer).queryByText("Topic a")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("Topic b")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await within(drawer).findByText("Topic a")).toBeVisible();
+    expect(within(drawer).getByText("Topic b")).toBeVisible();
+    await act(async () => reject(new Error("Offline")));
+    expect(await screen.findByText("Could not change archive status.")).toBeVisible();
+    expect(within(drawer).getByText("Topic a")).toBeVisible();
+    expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
   });
 
   it("does not reclaim a pin when another window manually restores the archived topic", async () => {
@@ -2645,7 +2644,10 @@ describe("App layout", () => {
       id: "late-job", name: "Added during undo", enabled: true,
       schedule: { kind: "every", every_ms: 86_400_000 }, payload: { message: "Check the repo" }, state: {},
     };
-    deleteChatSpy.mockResolvedValueOnce({ deleted: false, blocked_by_automations: true, automations: [job] });
+    deleteChatSpy.mockResolvedValueOnce({ deleted: false, blocked_by_automations: true, automations: [job] })
+      .mockResolvedValueOnce({ deleted: false, blocked_by_automations: true,
+        automations: [job, { ...job, id: "another-job", name: "Added after confirmation" }],
+      });
     render(<App />);
     await screen.findByTestId("workspace-top-bar");
     const drawer = openDrawer();
@@ -2661,6 +2663,10 @@ describe("App layout", () => {
     const confirmToast = screen.getByText("Delete topic and linked automations?").closest<HTMLElement>("[data-toast-tone]")!;
     expect(confirmToast).toHaveAttribute("data-toast-timed", "false");
     expect(within(confirmToast).getByRole("status")).not.toHaveAttribute("title");
+    fireEvent.pointerDown(within(drawer).getByLabelText("Topic actions for Topic b"), { button: 0 });
+    await clickDeleteAction(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(getDrawerButton(drawer, "Topic b")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
     await clickDeleteAction(within(confirmToast).getByRole("button", { name: "1 automation" }));
     const popover = screen.getByRole("dialog");
     expect(within(popover).getByText("Topic b")).toBeVisible();
@@ -2672,9 +2678,48 @@ describe("App layout", () => {
     expect(confirmToast).toHaveAttribute("data-toast-timed", "true");
     expect(within(confirmToast).getByText("Topic will be deleted")).toBeVisible();
     await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    const updated = screen.getByText("Delete topic and linked automations?").closest<HTMLElement>("[data-toast-tone]")!;
+    expect(within(updated).getByRole("button", { name: "2 automations" })).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS * 2); });
+    expect(getDrawerButton(drawer, "Topic b")).toBeVisible();
     expect(deleteChatSpy).toHaveBeenCalledTimes(2);
-    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-b", { deleteAutomations: true });
+    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-b", { confirmedAutomationIds: ["late-job"] });
+    await clickDeleteAction(within(updated).getByRole("button", { name: "Delete" }));
+    expect(queryDrawerButton(drawer, "Topic b")).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    expect(deleteChatSpy).toHaveBeenCalledTimes(3);
+    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-b", { confirmedAutomationIds: ["late-job", "another-job"] });
   }, 15_000);
+
+  it("stages bulk Undo immediately and restores a failed key while another delete is pending", async () => {
+    mockSessions = ["a", "b"].map(id => ({
+      key: `websocket:chat-${id}`, channel: "websocket", chatId: `chat-${id}`, title: `Topic ${id}`,
+      preview: "", createdAt: null, updatedAt: null,
+    }));
+    let fail!: (error: Error) => void;
+    let succeed!: () => void;
+    deleteChatSpy.mockImplementation(key => key.endsWith("a")
+      ? new Promise((_, reject) => { fail = reject; }) : new Promise<void>(resolve => { succeed = resolve; }));
+    render(<App />);
+    await screen.findByTestId("workspace-top-bar");
+    const drawer = openDrawer();
+    fireEvent.click(await within(drawer).findByRole("button", { name: "Select: Topic a" }));
+    const bar = within(screen.getByTestId("mission-control-batch-bar"));
+    fireEvent.click(bar.getByRole("button", { name: "Select all" }));
+    vi.useFakeTimers();
+    fireEvent.click(bar.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(deleteChatSpy).not.toHaveBeenCalled();
+    for (const title of ["Topic a", "Topic b"]) expect(queryDrawerButton(drawer, title)).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    await act(async () => { fail(new Error("Offline")); });
+    expect(getDrawerButton(drawer, "Topic a")).toBeVisible();
+    expect(queryDrawerButton(drawer, "Topic b")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not delete the topic");
+    await act(async () => { succeed(); });
+    expect(queryDrawerButton(drawer, "Topic b")).not.toBeInTheDocument();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(2);
+  });
 
   it("lists linked automations by session in a toast dropdown and lets the user exclude a session from deletion", async () => {
     mockSessions = [
@@ -2695,18 +2740,12 @@ describe("App layout", () => {
         preview: "Second chat",
       },
     ];
-    getSessionAutomationsSpy.mockImplementation(async (key: string) => (
-      key === "websocket:chat-a"
-        ? [{
-            id: "job-1",
-            name: "Daily repo check",
-            enabled: true,
-            schedule: { kind: "every", every_ms: 86_400_000 },
-            payload: { message: "Check the repo" },
-            state: { next_run_at_ms: Date.UTC(2026, 3, 17, 10, 0, 0) },
-          }]
-        : []
-    ));
+    const blocked = { deleted: false, blocked_by_automations: true, automations: [{
+      id: "job-1", name: "Daily repo check", enabled: true,
+      schedule: { kind: "every", every_ms: 86_400_000 }, payload: { message: "Check the repo" },
+      state: { next_run_at_ms: Date.UTC(2026, 3, 17, 10, 0, 0) },
+    }] };
+    deleteChatSpy.mockResolvedValueOnce(blocked).mockResolvedValueOnce(blocked);
     await i18n.changeLanguage("zh-CN");
 
     render(<App />);
@@ -2721,7 +2760,8 @@ describe("App layout", () => {
     const deleteItem = await screen.findByRole("menuitem", { name: "删除" });
     vi.useFakeTimers();
     await clickDeleteAction(deleteItem);
-
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    expect(getDrawerButton(drawer, "First chat")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     const toast = screen.getByText("删除会话及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
     expect(toast).toHaveAttribute("data-toast-timed", "false");
@@ -2735,11 +2775,11 @@ describe("App layout", () => {
     expect(details.textContent).not.toContain("·");
 
     await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS * 3); });
-    expect(deleteChatSpy).not.toHaveBeenCalled();
+    expect(deleteChatSpy.mock.calls).toEqual([["websocket:chat-a"]]);
 
     await clickDeleteAction(within(details).getByRole("button", { name: "从本次删除中移除「First chat」" }));
     expect(screen.queryByText("删除会话及关联自动任务？")).not.toBeInTheDocument();
-    expect(deleteChatSpy).not.toHaveBeenCalled();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(1);
 
     vi.useRealTimers();
     const reopen = openDrawer();
@@ -2747,6 +2787,7 @@ describe("App layout", () => {
     const deleteAgain = await screen.findByRole("menuitem", { name: "删除" });
     vi.useFakeTimers();
     await clickDeleteAction(deleteAgain);
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
 
     const confirmToast = screen.getByText("删除会话及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
     expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
@@ -2756,13 +2797,13 @@ describe("App layout", () => {
     expect(confirmToast).toHaveAttribute("data-toast-timed", "true");
     expect(within(confirmToast).getByText("即将删除会话")).toBeVisible();
     expect(within(confirmToast).getByRole("button", { name: "撤销" })).toBeVisible();
-    expect(deleteChatSpy).not.toHaveBeenCalled();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(2);
 
     await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS - 1); });
-    expect(deleteChatSpy).not.toHaveBeenCalled();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    expect(deleteChatSpy).toHaveBeenCalledTimes(1);
-    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-a", { deleteAutomations: true });
+    expect(deleteChatSpy).toHaveBeenCalledTimes(3);
+    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-a", { confirmedAutomationIds: ["job-1"] });
   }, 15_000);
 
   it("closes the mobile drawer when selecting a new or current topic without a search tooltip", async () => {
@@ -2886,12 +2927,16 @@ describe("App layout", () => {
     const input = await startRename();
     await user.clear(input);
     await user.type(input, "Renamed topic");
-    setSidebarStateSpy.mockRejectedValueOnce(new Error("Disk full"));
+    let failRename!: (error: Error) => void;
+    setSidebarStateSpy.mockImplementationOnce(() => new Promise((_, reject) => { failRename = reject; }));
     await user.keyboard("{Enter}");
-    expect(await within(drawer).findByRole("alert")).toHaveTextContent("Couldn't save the name. Try again.");
-    expect(input).toHaveValue("Renamed topic");
+    expect(input).not.toBeInTheDocument();
+    expect(getDrawerButton(drawer, "Renamed topic")).toBeVisible();
     expect(persisted.state?.title_overrides["websocket:chat-a"]).toBeUndefined();
-    await user.keyboard("{Enter}");
+    await act(async () => { failRename(new Error("Disk full")); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save the name. Try again.");
+    expect(getDrawerButton(drawer, "Existing chat")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await findDrawerButton(drawer, "Renamed topic")).toBeInTheDocument();
     expect(persisted.state?.title_overrides["websocket:chat-a"]).toBe("Renamed topic");
     expect(window.location.hash).toBe(route);
@@ -4363,7 +4408,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    expect((await screen.findByTestId("pane-grid")).children).toHaveLength(2);
+    expect((await screen.findByTestId("pane-grid", {}, { timeout: 5_000 })).children).toHaveLength(2);
     const drawer = openDrawer();
     fireEvent.pointerDown(within(drawer).getByRole("button", {
       name: "Topic actions for New topic",

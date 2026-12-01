@@ -572,6 +572,7 @@ function ThreadShellContent({
     messagesKey,
     messagesReady,
     isStreaming,
+    stopPending,
     runStartedAt,
     retryStatus,
     goalState,
@@ -848,6 +849,7 @@ function ThreadShellContent({
   });
   // A receipt for the previous chat must not change the newly opened chat's badge.
   const modelScope = useRef(0);
+  const [requestedModel, setRequestedModel] = useState<{ scope: number; name: string } | null>(null);
   useLayoutEffect(() => () => { modelScope.current++; }, [client, chatId]);
   const handleModelPresetChange = useCallback((name: string) => {
     const select = (preset: string) => {
@@ -855,10 +857,11 @@ function ThreadShellContent({
       setLocalModelPreset(preset);
     };
     if (!chatId) return select(name);
-    const scope = modelScope.current;
+    const request = { scope: modelScope.current, name };
+    setRequestedModel(request);
     return switchModelPreset(client, chatId, name).then((preset) => {
-      if (scope === modelScope.current) select(preset);
-    });
+      if (request.scope === modelScope.current) select(preset);
+    }).finally(() => setRequestedModel(current => current === request ? null : current));
   }, [chatId, client, resetModelOptions]);
   const modelPresetOptions = useMemo(
     () => modelPresetOptionsFromSettings(settings),
@@ -870,9 +873,11 @@ function ThreadShellContent({
       : slashCommands,
     [slashCommands, temporary],
   );
+  // Only the label previews a request: options and payloads use the receipt.
+  const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
   const modelBadge = useMemo(
-    () => toModelBadgeInfo(modelName, settings, activeModelPreset),
-    [activeModelPreset, modelName, settings],
+    () => toModelBadgeInfo(modelName, settings, displayedModelPreset),
+    [displayedModelPreset, modelName, settings],
   );
   const modelBadgeLabel = modelBadge.needsSetup
     ? t("thread.composer.chooseAI", { defaultValue: "Choose your AI" })
@@ -1282,6 +1287,7 @@ function ThreadShellContent({
           sessions={mentionSessions}
           skills={skills}
           onStop={stop}
+          stopPending={stopPending}
           onInspectAttachment={inspectAttachment}
           onTranscribeAudio={transcribeAudio}
           goalState={currentGoalState}
