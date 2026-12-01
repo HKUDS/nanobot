@@ -217,7 +217,17 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const props = missionProps();
     render(<MissionControlView {...props} />);
     await user.keyboard("j");
-    expect(screen.getByRole("button", { name: "Deploy ingress controller infra" })).toHaveFocus();
+    const runningTitle = screen.getByRole("button", { name: "Deploy ingress controller infra" });
+    expect(runningTitle).toHaveFocus();
+    await user.tab({ shift: true });
+    const runningSelect = screen.getByRole("button", { name: "Select: Deploy ingress controller" });
+    await user.keyboard(" ");
+    expect(runningSelect).toHaveFocus();
+    expect(runningSelect).toHaveAttribute("aria-pressed", "true");
+    await user.keyboard(" ");
+    expect(runningSelect).toHaveAttribute("aria-pressed", "false");
+    await user.tab();
+    expect(runningTitle).toHaveFocus();
     await user.keyboard("ej{Enter}");
     expect(props.onSelectSession).toHaveBeenCalledWith("websocket:alpha-ready");
     expect(props.onArchiveMany).not.toHaveBeenCalled();

@@ -1229,6 +1229,7 @@ function SessionRows({
           const isSelected = selectedKeys.has(item.session.key);
           const isRecentlyGrouped = recentlyGroupedKeys.has(item.session.key);
           const hasSelection = selectedKeys.size > 0;
+          const showStatus = !hasSelection && (isLive || item.attention === "updated");
 
           const selectCircle = (
             <button
@@ -1271,21 +1272,15 @@ function SessionRows({
                 )}
               >
                 {/* Left slot: 16px box aligns SessionStatusDot and selection circle on the exact same optical axis */}
-                <div className="flex h-4 w-4 shrink-0 items-center justify-center">
-                  {isSelected || hasSelection ? (
-                    selectCircle
-                  ) : isLive || item.attention === "updated" ? (
-                    <div className="relative flex h-4 w-4 items-center justify-center">
-                      <span className="inline-flex h-4 w-4 items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
-                        <SessionStatusDot state={item.attention} size="md" />
-                      </span>
-                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                        {selectCircle}
-                      </div>
-                    </div>
-                  ) : (
-                    selectCircle
-                  )}
+                <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
+                  {showStatus ? (
+                    <span className="absolute inset-0 inline-flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
+                      <SessionStatusDot state={item.attention} size="md" />
+                    </span>
+                  ) : null}
+                  <div className={cn("flex items-center justify-center", showStatus && "pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100")}>
+                    {selectCircle}
+                  </div>
                 </div>
 
                 {/* Single Clean Title Line */}
