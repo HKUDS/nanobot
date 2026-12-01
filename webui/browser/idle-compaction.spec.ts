@@ -11,6 +11,9 @@ for (const locale of ["en", "zh-CN"]) {
       const toggle = page.getByRole("switch", { name: chinese ? "空闲自动压缩" : "Auto-compact idle sessions" });
       const persisted = page.getByRole("status", { name: "Persisted minutes" });
       await expect(input).toHaveValue("720");
+      const title = (await page.getByText(chinese ? "空闲时限" : "Idle timeout", { exact: true }).boundingBox())!;
+      const field = (await input.boundingBox())!;
+      expect(Math.abs(title.y + title.height / 2 - (field.y + field.height / 2))).toBeLessThan(1);
       for (const draft of ["37", "0"]) {
         await input.fill(draft);
         await page.getByRole("button", { name: chinese ? "取消" : "Cancel", exact: true }).click();
@@ -57,3 +60,18 @@ for (const locale of ["en", "zh-CN"]) {
     });
   }
 }
+
+test("shared settings rows wrap a wider control only when the panel needs the space", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto("/browser/fixture.html?case=skeleton-additions&surface=settings&state=loaded&section=advanced");
+  const label = page.getByRole("button", { name: "Default access", exact: true });
+  const option = page.getByRole("button", { name: "Default Permission", exact: true });
+  await expect(option).toBeVisible();
+  const wide = (await label.boundingBox())!;
+  expect((await option.boundingBox())!.y).toBeLessThan(wide.y + wide.height);
+  await page.setViewportSize({ width: 320, height: 900 });
+  const narrow = (await label.boundingBox())!;
+  expect((await option.boundingBox())!.y).toBeGreaterThanOrEqual(narrow.y + narrow.height);
+  const last = (await page.getByRole("button", { name: "Full Access", exact: true }).boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual(320);
+});

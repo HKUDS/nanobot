@@ -26,9 +26,11 @@ function Row({ control }: { control: Control }) {
       {control === "feature" ? <div className={cn(block, "mr-3 h-3 w-14")} /> : null}
       {control === "status" ? <StatusPill><span className="text-transparent">{t("settings.sandbox.states.off")}</span></StatusPill> : control === "idle-timeout" ? <div className="flex items-center gap-2">
         <div className={cn(block, "h-9 w-28 rounded-full")} /><div className={cn(block, "h-3 w-10")} />
+      </div> : control === "segments" ? <div className={cn(block, "flex h-[34px] items-center gap-1 rounded-full p-1 text-ui-label text-transparent")}>
+        <span className="px-2">{t("settings.values.defaultPermission")}</span><span className="px-2">{t("settings.values.fullAccess")}</span>
       </div> : control === "duration" ? <div className="w-full"><div className={cn(block, "h-9 w-full rounded-full")} /><div className="mt-1.5 flex h-4 items-center"><div className={cn(block, "h-2.5 w-4/5 opacity-60")} /></div></div> : <div data-skeleton-switch={toggle ? "" : undefined} className={cn(block,
         toggle ? "h-5 w-9 shrink-0 rounded-full" : control === "input" ? "h-9 w-full rounded-full"
-          : control === "segments" ? "segmented-control h-[34px] w-44 rounded-full" : control === "edit" ? "ml-auto h-9 w-9 rounded-full" : "h-[1lh] w-24 text-ui",
+          : control === "edit" ? "ml-auto h-9 w-9 rounded-full" : "h-[1lh] w-24 text-ui",
       )} />}
     </div>
   </div>;
@@ -119,7 +121,7 @@ export function SettingsSectionSkeleton({ section, showRestart = false, sandboxS
       </SettingsGroup><div className="settings-footer flex items-center justify-between gap-2"><div className="flex h-11 items-center sm:h-9"><div className={cn(block, "h-3 w-20")} /></div><div className="flex h-11 items-center sm:h-9"><div className={cn(block, "h-3 w-28")} /></div></div></section>;
       break;
     case "runtime":
-      content = <><RuntimeGroups page="runtime" /><Group controls={["input"]} /><Group controls={showRestart ? ["text", "text", "input"] : ["text", "text"]} /></>;
+      content = <><RuntimeGroups page="runtime" /><Group controls={["feature"]} /><Group controls={showRestart ? ["text", "text", "input"] : ["text", "text"]} /></>;
       break;
     case "advanced":
       content = <RuntimeGroups page="advanced" sandboxSupported={sandboxSupported} />;
@@ -128,10 +130,10 @@ export function SettingsSectionSkeleton({ section, showRestart = false, sandboxS
       content = <AboutSettingsLayout starLink={null} versionCheck={
         <SettingsGroup><SettingsRow title={
           <div className="flex h-5 items-center gap-2.5">
-            <div className={cn(block, "h-3.5 w-20")} />
-            <div className={cn(block, "h-3 w-20 opacity-70")} />
+            <span className={cn(block, "h-3.5 text-transparent")}>{t("settings.about.version")}</span>
+            <span className={cn(block, "h-3 text-[13px] font-normal text-transparent opacity-70")}>nanobot</span>
           </div>
-        }><div className={cn(block, "settings-version-actions h-8 w-36 rounded-full")} /></SettingsRow></SettingsGroup>
+        }><div className={cn(block, "h-8 w-36 rounded-full")} /></SettingsRow></SettingsGroup>
       } links={
         <SettingsGroup>{[0, 1, 2].map((index) => <div key={index} className="settings-list-row flex items-center gap-3"><div className={cn(block, "h-4 w-4")} /><div className={cn(block, "h-3.5 w-28")} /></div>)}</SettingsGroup>
       } />;

@@ -60,16 +60,21 @@
   .settings-section-heading > .settings-section-title { margin: 0; padding: 0; }
   .settings-stack > .settings-section-heading + :not([hidden]) { margin-block-start: 20px; }
   .settings-row, .settings-footer, .settings-disclosure-row {
-    display: grid;
-    grid-template-columns: repeat(var(--settings-columns, 4), minmax(0, 1fr));
     column-gap: var(--settings-gutter, 16px);
     row-gap: 12px;
     align-items: center;
     padding: 12px var(--settings-inset, 16px);
     min-block-size: 60px;
   }
-  .settings-row > *, .settings-footer > * { grid-column: 1 / -1; min-inline-size: 0; }
-  .settings-disclosure-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .settings-row { display: flex; flex-wrap: wrap; }
+  .settings-row > * { min-inline-size: 0; max-inline-size: 100%; }
+  .settings-row > :first-child { flex-grow: 1; }
+  .settings-row > .settings-control { margin-inline-start: auto; }
+  /* Fluid editors need a useful line length; compact controls keep their intrinsic width. */
+  .settings-row > .settings-control:has(> .w-full) { inline-size: min(16rem, 100%); }
+  .settings-footer { display: grid; grid-template-columns: repeat(var(--settings-columns, 4), minmax(0, 1fr)); }
+  .settings-footer > * { grid-column: 1 / -1; min-inline-size: 0; }
+  .settings-disclosure-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .settings-control { display: flex; align-items: center; max-inline-size: 100%; }
   .settings-control > * { max-inline-size: 100%; }
   .settings-control input, .settings-control textarea { max-inline-size: 100%; text-align: start; }
@@ -78,12 +83,6 @@
   .settings-footer-auto { min-block-size: 40px; padding-block: 8px; row-gap: 0; }
   .settings-footer-auto > :first-child { grid-column: 1 / -1; font-size: 12px; }
   .settings-footer-auto > :nth-child(2):empty { display: none; }
-  .settings-row:has(> .settings-control > :is([role="switch"], [data-skeleton-switch])) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 24px;
-  }
-  .settings-row:has(> .settings-control > :is([role="switch"], [data-skeleton-switch])) > :first-child { grid-column: 1; }
-  .settings-row:has(> .settings-control > :is([role="switch"], [data-skeleton-switch])) > :nth-child(2) { grid-column: 2; }
   .settings-list-row, .settings-list-inset { padding-inline: var(--settings-inset, 16px); }
   .settings-list-row { min-block-size: 60px; border-radius: var(--radius-control); }
   .settings-list-row:focus-visible { outline: none; }
@@ -93,24 +92,14 @@
     .settings-grid.settings-feature-page { --settings-margin: 1rem; }
   }
   @container (min-width: 640px) {
-    .settings-grid .settings-row, .settings-grid .settings-footer {
+    .settings-grid .settings-footer {
       --settings-columns: 12;
       --settings-gutter: 24px;
     }
     .settings-grid .settings-control { justify-content: flex-end; }
-    .settings-grid .settings-row > :first-child,
     .settings-grid .settings-footer > :first-child { grid-column: 1 / 8; }
-    .settings-grid .settings-row > :nth-child(2),
     .settings-grid .settings-footer > :nth-child(2) { grid-column: 8 / -1; }
     .settings-grid .settings-footer-auto > :first-child { grid-column: 1 / -1; }
-    .settings-grid .settings-row:has(.segmented-control) > :first-child { grid-column: 1 / 7; }
-    .settings-grid .settings-row:has(.segmented-control) > :nth-child(2) { grid-column: 7 / -1; }
-    .settings-grid .settings-row:has(.settings-version-actions) {
-      grid-template-columns: minmax(0, 1fr) auto;
-      column-gap: 16px;
-    }
-    .settings-grid .settings-row:has(.settings-version-actions) > :first-child { grid-column: 1; }
-    .settings-grid .settings-row:has(.settings-version-actions) > :nth-child(2) { grid-column: 2; }
   }
   @media (min-width: 768px) {
     .settings-grid { --settings-inset: 24px; }
