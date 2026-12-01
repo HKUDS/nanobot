@@ -34,10 +34,10 @@
   }
 
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    /* Shared smooth spring transition for bespoke nanobot icon parts */
-    .icon-action svg[data-icon],
-    .icon-action svg[data-icon] > path,
-    .icon-action svg[data-icon] > circle {
+    /* Shared smooth spring transition for bespoke nanobot icon parts (stateful icons like ThemeToggleIcon own their transitions) */
+    .icon-action svg[data-icon]:not(.theme-toggle-icon),
+    .icon-action svg[data-icon]:not(.theme-toggle-icon) > path,
+    .icon-action svg[data-icon]:not(.theme-toggle-icon) > circle {
       transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
 
