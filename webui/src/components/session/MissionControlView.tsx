@@ -1282,13 +1282,15 @@ function ProjectSection({
               <span
                 aria-hidden
                 className={cn(
-                  "inline-flex h-4 w-4 items-center justify-center rounded-full border transition-all duration-150 group-active/check:scale-95 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
+                  "inline-flex size-3.5 items-center justify-center rounded-full border transition-all duration-150 group-active/check:scale-95 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
                   isSelected
                     ? "border-foreground bg-foreground text-background"
                     : "border-foreground/25 bg-transparent text-transparent group-hover/check:border-foreground/55 group-hover/check:bg-foreground/[0.04] group-hover/check:text-foreground/65 dark:border-white/25 dark:group-hover/check:border-white/55",
                 )}
               >
+                {/* Center the check stroke (y = 6…17), not just its SVG element. */}
                 <Check
+                  viewBox="0 -0.5 24 24"
                   className={cn(
                     "h-2.5 w-2.5 transition-transform duration-150",
                     isSelected ? "scale-100" : "scale-75 group-hover/check:scale-100",
