@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "שינוי רוחב סרגל הצד",
-    "navigation": "ניווט בסרגל הצד",
-    "collapse": "כיווץ סרגל הצד",
     "newChat": "נושא חדש",
     "searchAria": "חיפוש",
     "searchPlaceholder": "חיפוש בתוכן שנטען",
-    "searchResults": "תוצאות",
     "noSearchResults": "לא נמצאו נושאים תואמים.",
-    "recent": "נושאים אחרונים",
     "settings": "הגדרות",
     "language": {
       "label": "שפה",
@@ -1920,9 +1916,6 @@
     "activity": {
       "waiting": "בהמתנה",
       "viewing": "מוצג כעת",
-      "runningCount": "בהפעלה: {{count}}",
-      "waitingCount": "בהמתנה: {{count}}",
-      "readyCount": "תוצאות מוכנות: {{count}}",
       "linkedAutomations_one": "אוטומציות מקושרות: {{count}}",
       "linkedAutomations_two": "{{count}} אוטומציות מקושרות",
       "linkedAutomations_other": "{{count}} אוטומציות מקושרות",
@@ -1942,8 +1935,6 @@
     "renameFailed": "שמירת השם נכשלה. נסו שוב.",
     "archive": "העברה לארכיון",
     "unarchive": "הוצאה מהארכיון",
-    "showArchived": "הצגת הארכיון",
-    "hideArchived": "הסתרת הארכיון",
     "select": "בחירה",
     "selectedCount": "נבחרו {{count}}",
     "delete": "מחיקה",
@@ -2737,7 +2728,6 @@
     "retry": "ניסיון חוזר",
     "dismiss": "סגירה",
     "close": "סגירה",
-    "current": "נוכחי",
     "cancel": "ביטול"
   },
   "errors": {

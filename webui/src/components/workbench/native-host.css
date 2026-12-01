@@ -35,8 +35,7 @@
     overflow: hidden;
   }
 
-  .host-window-shell,
-  .host-sidebar-glass {
+  .host-window-shell {
     --host-glass-spot: hsl(var(--background) / 0.42);
     --host-glass-start: hsl(var(--sidebar) / 0.5);
     --host-glass-end: hsl(var(--sidebar) / 0.3);
@@ -54,37 +53,15 @@
     background-attachment: fixed, fixed;
     -webkit-backdrop-filter: saturate(185%) blur(34px);
     backdrop-filter: saturate(185%) blur(34px);
-  }
-
-  .host-window-shell {
     transition: --host-glass-spot var(--theme-paint-duration, 0s) linear,
       --host-glass-start var(--theme-paint-duration, 0s) linear,
       --host-glass-end var(--theme-paint-duration, 0s) linear;
   }
 
-  .host-sidebar-glass {
-    background: hsl(var(--sidebar) / 0.94);
-    -webkit-backdrop-filter: saturate(145%) blur(18px);
-    backdrop-filter: saturate(145%) blur(18px);
-    box-shadow: 14px 0 32px -30px rgb(0 0 0 / 0.12);
-  }
-
-  .dark .host-window-shell,
-  .dark .host-sidebar-glass {
+  .dark .host-window-shell {
     --host-glass-spot: hsl(var(--foreground) / 0.06);
     --host-glass-start: hsl(var(--sidebar) / 0.48);
     --host-glass-end: hsl(var(--sidebar) / 0.3);
-  }
-
-  .dark .host-sidebar-glass {
-    background: hsl(var(--sidebar) / 0.96);
-    box-shadow: 14px 0 34px -30px rgb(0 0 0 / 0.34);
-  }
-
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .host-sidebar-glass {
-      background: hsl(var(--sidebar) / 0.92);
-    }
   }
 
   html.native-host * {

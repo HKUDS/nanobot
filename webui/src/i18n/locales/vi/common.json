@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "Điều chỉnh độ rộng thanh bên",
-    "navigation": "Điều hướng thanh bên",
-    "collapse": "Thu gọn thanh bên",
     "newChat": "Chủ đề mới",
     "searchAria": "Tìm kiếm",
     "searchPlaceholder": "Tìm trong nội dung đã tải",
-    "searchResults": "Kết quả",
     "noSearchResults": "Không có chủ đề phù hợp.",
-    "recent": "Chủ đề gần đây",
     "settings": "Cài đặt",
     "language": {
       "label": "Ngôn ngữ",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "Chờ xác nhận",
       "viewing": "Đang xem",
-      "runningCount": "Đang chạy: {{count}}",
-      "waitingCount": "Đang chờ: {{count}}",
-      "readyCount": "Có kết quả mới: {{count}}",
       "linkedAutomations_one": "{{count}} tác vụ tự động được liên kết",
       "linkedAutomations_other": "{{count}} tác vụ tự động được liên kết",
       "running": "Tác nhân đang chạy",
@@ -1939,8 +1932,6 @@
     "renameFailed": "Không thể lưu tên. Vui lòng thử lại.",
     "archive": "Lưu trữ",
     "unarchive": "Bỏ lưu trữ",
-    "showArchived": "Hiện mục đã lưu trữ",
-    "hideArchived": "Ẩn mục đã lưu trữ",
     "select": "Chọn",
     "selectedCount": "Đã chọn {{count}} mục",
     "delete": "Xóa",
@@ -2729,7 +2720,6 @@
     "retry": "Thử lại",
     "dismiss": "Đóng",
     "close": "Đóng",
-    "current": "Hiện tại",
     "cancel": "Hủy"
   },
   "errors": {

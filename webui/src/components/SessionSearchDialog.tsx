@@ -96,8 +96,6 @@ interface SessionSearchResult {
   attention: SessionAttentionState;
   archived: boolean;
   projectName: string;
-  projectDotColor: string;
-  projectId: string;
   automationCount: number;
   updatedMs: number;
 }
@@ -243,8 +241,6 @@ export function SessionSearchDialog({
         attention: entry.attention,
         archived: entry.archived,
         projectName: entry.project.name,
-        projectDotColor: entry.project.dotColor,
-        projectId: entry.project.id,
         automationCount: entry.automationCount,
         updatedMs: entry.updatedMs,
       });

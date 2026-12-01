@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "Redimensionar a barra lateral",
-    "navigation": "Navegação da barra lateral",
-    "collapse": "Recolher barra lateral",
     "newChat": "Novo tópico",
     "searchAria": "Buscar",
     "searchPlaceholder": "Buscar no conteúdo carregado",
-    "searchResults": "Resultados",
     "noSearchResults": "Nenhum tópico encontrado.",
-    "recent": "Tópicos recentes",
     "settings": "Configurações",
     "language": {
       "label": "Idioma",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "Aguardando",
       "viewing": "Em exibição",
-      "runningCount": "Em execução: {{count}}",
-      "waitingCount": "Aguardando: {{count}}",
-      "readyCount": "Resultados prontos: {{count}}",
       "linkedAutomations_one": "{{count}} automação vinculada",
       "linkedAutomations_other": "{{count}} automações vinculadas",
       "running": "Agente em execução",
@@ -1939,8 +1932,6 @@
     "renameFailed": "Não foi possível salvar o nome. Tente novamente.",
     "archive": "Arquivar",
     "unarchive": "Desarquivar",
-    "showArchived": "Mostrar arquivadas",
-    "hideArchived": "Ocultar arquivadas",
     "select": "Selecionar",
     "selectedCount": "{{count}} selecionados",
     "delete": "Excluir",
@@ -2729,7 +2720,6 @@
     "retry": "Tentar novamente",
     "dismiss": "Descartar",
     "close": "Fechar",
-    "current": "Atual",
     "cancel": "Cancelar"
   },
   "errors": {

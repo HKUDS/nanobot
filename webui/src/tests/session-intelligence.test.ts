@@ -133,7 +133,6 @@ describe("session-intelligence", () => {
         "tab:cross": {
           tabKey: "tab:cross",
           title: "Cross-project debug",
-          activePaneKey: "websocket:alpha-run",
           visible: true,
           panes: [{ key: "websocket:alpha-run" }, { key: "websocket:beta-wait" }],
         },
@@ -156,7 +155,8 @@ describe("session-intelligence", () => {
     const beta = snapshot.projects.find((p) => p.project.name === "beta")!;
     expect(alpha.openSessions.map((s) => s.session.key)).toEqual(["websocket:alpha-run"]);
     expect(alpha.runningCount).toBe(1);
-    expect(alpha.archivedSessions.map((s) => s.session.key)).toEqual(["websocket:done-item"]);
+    expect(alpha.archivedSessionCount).toBe(1);
+    expect(snapshot.archived.map((s) => s.session.key)).toEqual(["websocket:done-item"]);
     expect(beta.openSessions.map((s) => s.session.key)).toContain("websocket:beta-wait");
     expect(beta.recoveryCount).toBe(1);
 

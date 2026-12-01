@@ -1760,9 +1760,8 @@ function Shell({
     const panes = tab.paneKeys.flatMap(key => sessionsByKey.get(key) ?? []);
     if (!panes.length) return [];
     return [[tabKey, { tabKey, title: tab.title ?? titleForSession(panes[0]), panes,
-      activePaneKey: activeKey && tab.paneKeys.includes(activeKey) ? activeKey : panes[0].key,
       visible: tab.explicit || panes.length > 1 }] as const];
-  })), [activeKey, sessionsByKey, titleForSession, workbenchState.tabs]);
+  })), [sessionsByKey, titleForSession, workbenchState.tabs]);
   const activePaneLimitReached = Boolean(
     activeTabState && activeTabState.paneKeys.length >= MAX_WORKBENCH_PANES,
   );

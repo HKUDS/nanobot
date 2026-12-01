@@ -432,14 +432,10 @@
   },
   "sidebar": {
     "resize": "サイドバーの幅を変更",
-    "navigation": "サイドバーのナビゲーション",
-    "collapse": "サイドバーを閉じる",
     "newChat": "新しいトピック",
     "searchAria": "検索",
     "searchPlaceholder": "読み込み済みの内容を検索",
-    "searchResults": "検索結果",
     "noSearchResults": "一致するトピックはありません。",
-    "recent": "最近のトピック",
     "settings": "設定",
     "language": {
       "label": "言語",
@@ -1918,9 +1914,6 @@
     "activity": {
       "waiting": "確認待ち",
       "viewing": "表示中",
-      "runningCount": "実行中 {{count}} 件",
-      "waitingCount": "確認待ち {{count}} 件",
-      "readyCount": "新しい結果 {{count}} 件",
       "linkedAutomations_one": "関連する自動タスク {{count}} 件",
       "linkedAutomations_other": "関連する自動タスク {{count}} 件",
       "running": "エージェント実行中",
@@ -1939,8 +1932,6 @@
     "renameFailed": "名前を保存できませんでした。再試行してください。",
     "archive": "アーカイブ",
     "unarchive": "アーカイブを解除",
-    "showArchived": "アーカイブ済みを表示",
-    "hideArchived": "アーカイブ済みを隠す",
     "select": "選択",
     "selectedCount": "{{count}} 件を選択中",
     "delete": "削除",
@@ -2729,7 +2720,6 @@
     "retry": "再試行",
     "dismiss": "閉じる",
     "close": "閉じる",
-    "current": "現在",
     "cancel": "キャンセル"
   },
   "errors": {
