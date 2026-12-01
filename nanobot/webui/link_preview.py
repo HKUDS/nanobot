@@ -22,7 +22,7 @@ from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.http_utils import bearer_token, trusted_proxy_peer
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Collection
+    from collections.abc import AsyncGenerator, Callable, Collection
 
     from nanobot.channels.websocket.runtime import WebSocketConfig
 
@@ -84,7 +84,7 @@ def _check_url(value: str) -> tuple[bool, str]:
 
 
 @asynccontextmanager
-async def _open_preview(client: httpx.AsyncClient, url: str, types: Collection[str]) -> AsyncIterator[tuple[httpx.Response, str]]:
+async def _open_preview(client: httpx.AsyncClient, url: str, types: Collection[str]) -> AsyncGenerator[tuple[httpx.Response, str], None]:
     async with open_redirected_get(client, url, check_target=_check_url) as (response, _):
         response.raise_for_status()
         mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
