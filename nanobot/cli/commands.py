@@ -159,8 +159,12 @@ def onboard(
     non_interactive_refresh: bool = typer.Option(False, "--refresh", help="Refresh config, preserving existing settings without prompting"),
 ):
     """Initialize nanobot configuration and workspace."""
-    from nanobot.config.loader import get_config_path, load_config, save_config, set_config_path
-    from nanobot.config.schema import Config
+    from nanobot.config.loader import (
+        get_config_path,
+        load_config_for_setup,
+        save_config,
+        set_config_path,
+    )
 
     explicit_config = config is not None
     if config:
@@ -170,19 +174,18 @@ def onboard(
     else:
         config_path = get_config_path()
 
-    existing = config_path.exists()
     overwrite = False
-    if existing and not wizard and not non_interactive_refresh:
+    if not wizard and not non_interactive_refresh and config_path.exists():
         console.print(f"[yellow]Config already exists at {config_path}[/yellow]")
         console.print("  [bold]y[/bold] = overwrite with defaults (existing values will be lost)")
         console.print("  [bold]N[/bold] = refresh config, keeping existing values and adding new fields")
         overwrite = typer.confirm("Overwrite?")
 
-    if existing and not overwrite:
-        loaded_config = load_config(config_path)
+    if overwrite:
+        loaded_config = Config.for_new_profile()
+        created = False
     else:
-        loaded_config = Config()
-        loaded_config.apply_first_run_defaults()
+        loaded_config, created = load_config_for_setup(config_path)
     if workspace:
         loaded_config.agents.defaults.workspace = workspace
 
@@ -206,10 +209,10 @@ def onboard(
         save_config(loaded_config, config_path)
         if overwrite:
             console.print(f"[green]✓[/green] Config reset to defaults at {config_path}")
-        elif existing:
-            console.print(f"[green]✓[/green] Config refreshed at {config_path} (existing values preserved)")
-        else:
+        elif created:
             console.print(f"[green]✓[/green] Created config at {config_path}")
+        else:
+            console.print(f"[green]✓[/green] Config refreshed at {config_path} (existing values preserved)")
     _onboard_plugins(config_path)
 
     workspace_path = get_workspace_path(loaded_config.workspace_path)

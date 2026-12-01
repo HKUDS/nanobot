@@ -1,7 +1,6 @@
 import asyncio
 import json
 import re
-import shutil
 import signal
 import sys
 import urllib.error
@@ -323,38 +322,12 @@ def test_disabled_dream_cursor_only_advances_when_behind(tmp_path) -> None:
 
 
 @pytest.fixture
-def mock_paths():
-    """Mock config/workspace paths for test isolation."""
-    from importlib import import_module
-
-    import_module("nanobot.channels.validation")
-    with patch("nanobot.config.loader.get_config_path") as mock_cp, \
-         patch("nanobot.config.loader.save_config") as mock_sc, \
-         patch("nanobot.config.loader.load_config") as mock_lc, \
-         patch("nanobot.cli.commands.get_workspace_path") as mock_ws:
-        base_dir = Path("./test_onboard_data")
-        if base_dir.exists():
-            shutil.rmtree(base_dir)
-        base_dir.mkdir()
-
-        config_file = base_dir / "config.json"
-        workspace_dir = base_dir / "workspace"
-
-        mock_cp.return_value = config_file
-        mock_ws.return_value = workspace_dir
-        mock_lc.side_effect = lambda _config_path=None: Config()
-
-        def _save_config(config: Config, config_path: Path | None = None):
-            target = config_path or config_file
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps(config.model_dump(by_alias=True)), encoding="utf-8")
-
-        mock_sc.side_effect = _save_config
-
+def mock_paths(tmp_path, monkeypatch):
+    config_file = tmp_path / "config.json"
+    workspace_dir = tmp_path / "workspace"
+    monkeypatch.setattr("nanobot.config.loader.get_config_path", lambda: config_file)
+    with patch("nanobot.cli.commands.get_workspace_path", return_value=workspace_dir) as mock_ws:
         yield config_file, workspace_dir, mock_ws
-
-        if base_dir.exists():
-            shutil.rmtree(base_dir)
 
 
 def test_onboard_fresh_install(mock_paths):
@@ -373,41 +346,33 @@ def test_onboard_fresh_install(mock_paths):
     assert mock_ws.call_args.args == (expected_workspace,)
 
 
-def test_onboard_existing_config_refresh(mock_paths):
+@pytest.mark.parametrize("interactive", [True, False])
+def test_onboard_existing_config_refresh(mock_paths, interactive):
     config_file, workspace_dir, _ = mock_paths
-    config_file.write_text('{"existing": true}')
+    config_file.write_text('{"gateway": {"port": 18888}}', encoding="utf-8")
 
-    result = runner.invoke(app, ["onboard"], input="n\n")
+    result = runner.invoke(
+        app, ["onboard"] if interactive else ["onboard", "--refresh"], input="n\n" if interactive else None,
+    )
 
     assert result.exit_code == 0
-    assert "Config already exists" in result.stdout
+    assert ("Config already exists" in result.stdout) is interactive
     assert "existing values preserved" in result.stdout
-    assert workspace_dir.exists()
-    assert (workspace_dir / "AGENTS.md").exists()
-
-
-def test_onboard_existing_config_refresh_non_interactive(mock_paths):
-    config_file, workspace_dir, _ = mock_paths
-    config_file.write_text('{"existing": true}')
-
-    result = runner.invoke(app, ["onboard", "--refresh"])
-
-    assert result.exit_code == 0
-    assert "Config already exists" not in result.stdout
-    assert "existing values preserved" in result.stdout
+    assert json.loads(config_file.read_text(encoding="utf-8"))["gateway"]["port"] == 18888
     assert workspace_dir.exists()
     assert (workspace_dir / "AGENTS.md").exists()
 
 
 def test_onboard_existing_config_overwrite(mock_paths):
     config_file, workspace_dir, _ = mock_paths
-    config_file.write_text('{"existing": true}')
+    config_file.write_text('{"tools": {"restrictToWorkspace": false}}', encoding="utf-8")
 
     result = runner.invoke(app, ["onboard"], input="y\n")
 
     assert result.exit_code == 0
     assert "Config already exists" in result.stdout
     assert "Config reset to defaults" in result.stdout
+    assert json.loads(config_file.read_text(encoding="utf-8"))["tools"]["restrictToWorkspace"] is True
     assert workspace_dir.exists()
 
 
@@ -2265,6 +2230,28 @@ def test_webui_creates_config_and_enables_local_websocket_with_one_confirmation(
     assert "Ctrl+C" in compact_output
     assert seen["lease_release_wait_for_stop"] is False
     assert "stop_timeout" not in seen
+
+
+def test_webui_keeps_profile_restored_during_setup_confirmation(monkeypatch, tmp_path: Path) -> None:
+    config_file = tmp_path / "config.json"
+    restored = json.dumps({
+        "agents": {"defaults": {"workspace": str(tmp_path / "workspace")}},
+        "channels": {"websocket": {"enabled": True, "tokenIssueSecret": "fixture-secret"}},
+    })
+    _patch_webui_provider_ready(monkeypatch)
+    _patch_gateway_ports_free(monkeypatch)
+    _patch_webui_managed_gateway(monkeypatch)
+    monkeypatch.setattr(cli_webui_support, "_cli_can_prompt", lambda: True)
+
+    def restore_profile(_prompt, *, default):
+        config_file.write_text(restored, encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(cli_webui_support.typer, "confirm", restore_profile)
+    result = runner.invoke(app, ["webui", "--config", str(config_file), "--no-open"])
+
+    assert result.exit_code == 0, result.output
+    assert config_file.read_text(encoding="utf-8") == restored
 
 
 @pytest.mark.parametrize("explicit_config", [True, False])

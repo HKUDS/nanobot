@@ -21,7 +21,6 @@ from nanobot.cli.webui_support import (
     _ensure_local_webui_channel,
     _gateway_health_ready,
     _host_for_local_browser,
-    _load_webui_setup_config,
     _open_webui_browser,
     _prepare_webui_bundle_for_gateway,
     _print_foreground_port_conflict,
@@ -96,7 +95,8 @@ def webui(
     ),
 ) -> None:
     """Prepare the local WebUI, start the gateway, and open the browser workbench."""
-    from nanobot.config.loader import resolve_config_env_vars, save_config
+    from nanobot.config.errors import ConfigLoadError
+    from nanobot.config.loader import load_config_for_setup, resolve_config_env_vars, save_config
     from nanobot.gateway import (
         GatewayClientLease,
         GatewayInstance,
@@ -130,13 +130,13 @@ def webui(
             "  [cyan]nanobot webui --config " + shlex.quote(str(config_path)) + "[/cyan]"
         )
         raise typer.Exit(1)
-    created_config = not config_path.exists()
-    if created_config:
+    if not config_path.exists():
         _confirm_webui_action("Set up nanobot and open WebUI on this device?", yes=yes)
-
-    setup_config = _load_webui_setup_config(config_path)
-    if created_config:
-        setup_config.apply_first_run_defaults()
+    try:
+        setup_config, created_config = load_config_for_setup(config_path)
+    except ConfigLoadError as exc:
+        _print_config_error(exc)
+        raise typer.Exit(1) from exc
     if workspace:
         setup_config.agents.defaults.workspace = workspace
 

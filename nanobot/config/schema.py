@@ -535,10 +535,13 @@ class Config(BaseSettings):
             init_settings, env_settings, dotenv_settings, file_secret_settings,
         ))
 
-    def apply_first_run_defaults(self) -> None:
-        """Choose workspace access for a new profile unless the operator set it."""
-        if "restrict_to_workspace" not in self.tools.model_fields_set:
-            self.tools.restrict_to_workspace = True
+    @classmethod
+    def for_new_profile(cls, settings: dict[str, Any] | None = None) -> Config:
+        """Start in the workspace unless setup or the environment explicitly chose otherwise."""
+        config = cls.model_validate(settings or {})
+        if "restrict_to_workspace" not in config.tools.model_fields_set:
+            config.tools.restrict_to_workspace = True
+        return config
 
     def bind_source_path(self, path: Path) -> None:
         """Record the config file that owns instance-level runtime data."""
