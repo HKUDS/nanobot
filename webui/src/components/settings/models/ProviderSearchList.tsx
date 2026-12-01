@@ -16,6 +16,7 @@ const PROVIDER_GROUPS = [
 
 
 const PROVIDER_SEARCH_ALIASES: Record<string, string> = {
+  aimlapi_gateway: "AI/ML API",
   anthropic: "claude 克劳德 克勞德",
   deepseek: "深度求索 深度探索",
   zhipu: "智谱 智譜 glm z.ai",
