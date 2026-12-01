@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink } from "@/icons";
 
 import { Button } from "@/components/ui/button";
 import { fetchSettings, type UpdateGuide as Guide } from "@/lib/api";

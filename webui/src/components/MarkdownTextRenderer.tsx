@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Globe2 } from "lucide-react";
+import { Check, Globe2 } from "@/icons";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -782,7 +782,7 @@ export default function MarkdownTextRenderer({
               checked && "border-solid border-emerald-500 bg-emerald-500 text-white",
             )}
           >
-            {checked ? <Check className="h-[0.75em] w-[0.75em] stroke-[3]" /> : null}
+            {checked ? <Check className="h-[0.75em] w-[0.75em]" /> : null}
           </span>
         );
       },

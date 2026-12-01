@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { MessageBlockMenuActions, MessageBubble, MessageCopyButton } from "@/components/MessageBubble";
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
@@ -507,7 +507,7 @@ function MessageBlockMenu({
         <DialogTrigger asChild>
           <button type="button" data-message-block-menu-trigger aria-label={label}
             className="inline-flex h-11 w-8 items-center justify-center rounded-control text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
           </button>
         </DialogTrigger>
         <DialogContent placement="bottom" portalContainer={portal} aria-describedby={undefined}

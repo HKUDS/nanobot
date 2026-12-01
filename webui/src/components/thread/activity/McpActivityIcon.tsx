@@ -1,6 +1,6 @@
 import { useContext, useMemo, useReducer } from "react";
 
-import { McpIcon } from "@/components/icons/product-icons";
+import { McpIcon } from "@/icons";
 import { McpCatalogContext } from "@/hooks/useMcpPresetCatalog";
 import { useThemeValue } from "@/hooks/useTheme";
 import type { McpServerIcon } from "@/lib/types";

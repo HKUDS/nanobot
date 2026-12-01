@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
+import { UsageBarsIcon } from "@/icons";
 import { ContextInspector } from "./ContextInspector";
 import type { ContextSnapshot } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -119,15 +120,7 @@ export function ComposerUsagePopover({
         )}
       >
         {contextPercentage === null ? (
-          <svg viewBox="0 0 16 16" aria-hidden="true" className="size-[15px]">
-            <path
-              d="M3 12V9m5 3V5m5 7V2"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
+          <UsageBarsIcon className="size-4" />
         ) : (
           <svg
             viewBox="0 0 16 16"

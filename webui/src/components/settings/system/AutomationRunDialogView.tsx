@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { CircleAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
@@ -57,7 +57,7 @@ export function AutomationRunDialogView({ job, run, locale, open, result, onRetr
             <div className="flex items-start justify-between gap-4">
               <dt className="text-muted-foreground">{t("settings.automations.runDetails.result")}</dt>
               <dd className={cn("flex items-center gap-1.5 text-end", failed && "text-destructive")}>
-                {failed ? <CircleAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden /> : null}
+                {failed ? <CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
                 {status}
               </dd>
             </div>

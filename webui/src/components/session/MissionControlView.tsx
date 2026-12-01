@@ -16,7 +16,7 @@ import {
   Trash2,
   Ungroup,
   X,
-} from "lucide-react";
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { OverviewRowsSkeleton } from "@/components/StartupConversation";
@@ -928,7 +928,7 @@ export function MissionControlView({
               }}
               className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
             >
-              <PanelsTopLeft className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+              <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
               <span>{t("workbench.createGroup")}</span>
             </button>
           ) : null}
@@ -940,7 +940,7 @@ export function MissionControlView({
                   type="button"
                   className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
                 >
-                  <Columns2 className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+                  <Columns2 className="h-3.5 w-3.5" aria-hidden />
                   <span>{t("missionControl.addToGroup")}</span>
                 </button>
               </DropdownMenuTrigger>
@@ -966,7 +966,7 @@ export function MissionControlView({
             onClick={() => void applyBatch("archive")}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
           >
-            <Archive className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+            <Archive className="h-3.5 w-3.5" aria-hidden />
             <span>{t("chat.archive")}</span>
           </button>
 
@@ -975,7 +975,7 @@ export function MissionControlView({
             onClick={() => void applyBatch("delete")}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
           >
-            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
+            <Trash2 className="h-3.5 w-3.5" aria-hidden />
             <span>{t("chat.delete")}</span>
           </button>
 
@@ -1033,7 +1033,7 @@ function GroupSessionRow({
               (isNewlyCreated || isRecentlyUpdated) && "zen-done-pop text-foreground/85",
             )}
           >
-            <Columns2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+            <Columns2 className="h-3.5 w-3.5" aria-hidden />
           </span>
           <span className="min-w-0 truncate text-[14px] leading-[1.3] text-foreground/90 transition-colors group-hover:text-foreground">
             {group.title}
@@ -1260,7 +1260,6 @@ function SessionRows({
                     "h-2.5 w-2.5 transition-transform duration-150",
                     isSelected ? "scale-100" : "scale-75 group-hover/check:scale-100",
                   )}
-                  strokeWidth={2.75}
                 />
               </span>
             </button>

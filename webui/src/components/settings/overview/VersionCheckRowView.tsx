@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Check, ExternalLink, RefreshCw } from "lucide-react";
+import { Check, ExternalLink, RefreshCw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";

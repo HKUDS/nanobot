@@ -106,7 +106,7 @@ describe("channel logos", () => {
   it("uses a generic envelope for Email without requesting a vendor logo", () => {
     const { container } = render(<ChannelLogo feature={feature("email")} showBrandLogos />);
     expectFootprint(container.firstElementChild!);
-    expect(container.querySelector("svg.lucide-mail")).not.toBeNull();
+    expect(container.querySelector('svg[data-icon="mail"]')).not.toBeNull();
     expect(container.querySelector("img")).toBeNull();
     expect(channelUiPresentation("email")?.logoUrl).toBeUndefined();
   });

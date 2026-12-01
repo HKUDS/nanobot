@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { FileText, ImageIcon, Video } from "lucide-react";
 import { useTranslation } from "react-i18next";
+
+import { FileTextLargeIcon, ImageLargeIcon, VideoLargeIcon } from "@/icons";
 
 import { PendingEdgeOverlay, type PendingEdgeState } from "@/components/PendingEdgeOverlay";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -73,9 +74,9 @@ export function AttachmentTypeFace({ name, kind = "file" }: { name: string; kind
   const { t } = useTranslation();
   const type = name.match(/\.(tar\.(?:gz|bz2|xz)|[a-z0-9]{1,12})$/i)?.[1].toUpperCase()
     || t(kind === "image" ? "message.imageAttachment" : kind === "video" ? "message.videoAttachment" : "message.fileAttachment");
-  const Icon = kind === "image" ? ImageIcon : kind === "video" ? Video : FileText;
+  const Icon = kind === "image" ? ImageLargeIcon : kind === "video" ? VideoLargeIcon : FileTextLargeIcon;
   return <span className="flex h-full w-full flex-col items-center justify-center gap-2" aria-hidden>
-    <Icon className="h-7 w-7 text-muted-foreground" strokeWidth={1.25} />
+    <Icon className="h-7 w-7 text-muted-foreground" />
     <span className="max-w-full truncate px-2 text-[10px] font-semibold tracking-wide text-muted-foreground">{type}</span>
   </span>;
 }

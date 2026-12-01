@@ -2,11 +2,21 @@ import "./apps-settings.css";
 import { LoadingRing } from "@/components/ui/loading-ring";
 
 import {
-  ImportIcon,
-  UpdateIcon,
-  McpIcon,
   AppActionsIcon,
-} from "@/components/icons/product-icons";
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clipboard,
+  ExternalLink,
+  ImportIcon,
+  McpIcon,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  Trash2,
+  TriangleAlert,
+  UpdateIcon,
+} from "@/icons";
 import {
   forwardRef,
   useEffect,
@@ -19,18 +29,6 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Clipboard,
-  ExternalLink,
-  PauseCircle,
-  PlayCircle,
-  Plus,
-  TriangleAlert,
-  Trash2,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";

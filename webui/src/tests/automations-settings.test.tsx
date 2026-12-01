@@ -477,7 +477,7 @@ describe("Automation task list and detail sheet", () => {
     const running = screen.getByRole("button", { name: /PR watch.*Running/ });
     const failed = screen.getByRole("button", { name: /Failed check.*Failed/ });
     expect(running.querySelector(".loading-ring-arc")).not.toBeNull();
-    expect(failed.querySelector(".lucide-circle-alert")).not.toBeNull();
+    expect(failed.querySelector('[data-icon="alert-circle"]')).not.toBeNull();
     expect(running.querySelector(".rounded-full")).toBeNull();
     expect(failed.querySelector(".rounded-full")).toBeNull();
   });
@@ -730,7 +730,7 @@ describe("Automation task list and detail sheet", () => {
     render(<Harness />);
     const filterButton = screen.getByRole("button", { name: "Filter" });
     expect(filterButton).toHaveTextContent("");
-    expect(filterButton.querySelector(".lucide-list-filter")).not.toBeNull();
+    expect(filterButton.querySelector('[data-icon="list-filter"]')).not.toBeNull();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     filterButton.focus();
     fireEvent.keyDown(filterButton, { key: "Enter" });
@@ -769,7 +769,7 @@ describe("Automation task list and detail sheet", () => {
     const dialog = screen.getByRole("dialog", { name: "PR watch" });
     expect(within(dialog).queryByText(longTitle)).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Linked chat")).not.toBeInTheDocument();
-    expect(dialog.querySelector(".lucide-chevron-right")).toBeNull();
+    expect(dialog.querySelector('[data-icon="chevron-right"]')).toBeNull();
     rerender(<Harness payload={payload} onAction={action}
       titleOverrides={{ "websocket:demo": "新会话名称" }} />);
     expect(within(dialog).queryByText("新会话名称")).not.toBeInTheDocument();
@@ -846,10 +846,10 @@ describe("Automation task list and detail sheet", () => {
     for (const name of [/PR watch/]) {
       const row = screen.getByRole("button", { name });
       expect(row).toHaveAttribute("aria-haspopup", "dialog");
-      expect(row.querySelector(".lucide-chevron-right, .lucide-chevron-down")).toBeNull();
+      expect(row.querySelector('[data-icon="chevron-right"], [data-icon="chevron-down"]')).toBeNull();
       await user.click(row);
       const details = screen.getByRole("button", { name: "Task information" });
-      expect(details.querySelector("svg")).toHaveClass("lucide-info");
+      expect(details.querySelector("svg")).toHaveAttribute("data-icon", "info");
       expect(details).toHaveTextContent("");
       act(() => details.focus());
       await user.keyboard("{Enter}");

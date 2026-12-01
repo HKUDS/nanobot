@@ -1,7 +1,7 @@
 import { useEditCompletion, type EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { Eye, EyeOff, Pencil } from "lucide-react";
+import { Eye, EyeOff, Pencil } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";

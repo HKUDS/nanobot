@@ -1,4 +1,4 @@
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, X } from "@/icons";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 

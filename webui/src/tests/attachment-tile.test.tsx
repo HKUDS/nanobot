@@ -20,7 +20,7 @@ describe("attachment download cards", () => {
     expect(archive).toHaveAttribute("href", "/api/media/signed/archive");
     expect(archive).toHaveAttribute("title", "猫咪图鉴完整包.zip");
     expect(archive.closest("[data-file-attachment]")).toHaveTextContent("ZIP");
-    expect(archive.querySelector(".lucide-download")).toHaveAttribute("aria-hidden", "true");
+    expect(archive.querySelector('[data-icon="download"]')).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("link", { name: "Download source.tar.gz" }).closest("[data-file-attachment]")).toHaveTextContent("TAR.GZ");
   });
 

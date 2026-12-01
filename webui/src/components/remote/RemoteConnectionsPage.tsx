@@ -1,6 +1,17 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { AlertCircle, ArrowUpRight, Check, ChevronDown, ChevronLeft, FolderOpen, Laptop, MoreHorizontal, Plus, Server } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  FolderOpen,
+  Laptop,
+  MoreHorizontal,
+  Plus,
+  Server,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
 import { CodeBlock } from "@/components/CodeBlock";

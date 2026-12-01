@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Terminal,
   Trash2,
-} from "lucide-react";
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {

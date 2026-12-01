@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Trash2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Trash2, TriangleAlert } from "@/icons";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -131,7 +131,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
           data-toast-tone={tone}
           data-toast-timed={persistent ? "false" : "true"}
         >
-          <Icon aria-hidden="true" size={15} strokeWidth={2} className="shrink-0" />
+          <Icon aria-hidden="true" size={15} className="shrink-0" />
           <div role={tone === "error" ? "alert" : "status"} className="min-w-0 truncate text-sm leading-5">
             <span className={detail ? "text-muted-foreground" : "font-medium"}>{message}</span>
             {detail && <><span className="inline-block w-1.5"> </span><span className="font-medium">{detail}</span></>}

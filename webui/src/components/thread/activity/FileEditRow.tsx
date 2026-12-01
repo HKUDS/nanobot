@@ -2,12 +2,7 @@ import "./file-diff.css";
 
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { DisclosureContent } from "@/components/ui/disclosure";
-import {
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  ExternalLink,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, ExternalLink } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { FileReferenceChip, fileIconForPath } from "@/components/FileReferenceChip";

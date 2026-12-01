@@ -186,7 +186,7 @@ export default defineConfig(({ mode }) => {
       },
       // Channel-owned UI lives beside the Python package, outside webui/.
       // Resolve its shared frontend dependencies from this app's root.
-      dedupe: ["react", "react-dom", "lucide-react", "react-i18next", "qrcode"],
+      dedupe: ["react", "react-dom", "react-i18next", "qrcode"],
     },
     optimizeDeps: {
       // Pre-bundle Dialog up front, including lazy settings/sheets. Excluding

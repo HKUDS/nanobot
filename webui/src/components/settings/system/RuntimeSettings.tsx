@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import type { AgentSettingsDraft } from "@/components/settings/models/ModelsSettings";

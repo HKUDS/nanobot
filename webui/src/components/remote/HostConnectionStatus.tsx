@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { CircleAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { cn } from "@/lib/utils";

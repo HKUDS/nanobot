@@ -171,7 +171,7 @@ export function ChannelLogo({
         "transition-opacity duration-150 motion-reduce:transition-none",
         showLoadedLogo ? "opacity-0" : "opacity-100",
       )}>
-        {Icon ? <Icon className="h-6 w-6" strokeWidth={2} /> : initials}
+        {Icon ? <Icon className="h-6 w-6" /> : initials}
       </span>
       {showLogo ? <img
         src={logoUrl}

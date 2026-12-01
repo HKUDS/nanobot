@@ -1,14 +1,33 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { TFunction } from "i18next";
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  ArchiveIcon,
+  ChevronRight,
+  CompactIcon,
+  DreamIcon,
+  DreamLogIcon,
+  EditIcon,
+  GoalIcon,
+  HelpIcon,
+  HistoryIcon,
+  MemoryIcon,
+  ModelsIcon,
+  NewChatIcon,
+  PairingIcon,
+  PromptTemplateIcon,
+  RestartIcon,
+  RestoreMemoryIcon,
+  RestrictedAccessIcon,
+  SkillsIcon,
+  StatusIcon,
+  StopIcon,
+  ToolRunIcon,
+  TriggerIcon,
+  type IconComponent,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
-import {
-  ActivityIcon, ArchiveIcon, CompactIcon, DreamIcon, DreamLogIcon, EditIcon,
-  GoalIcon, HelpIcon, HistoryIcon, MemoryIcon, ModelsIcon, NewChatIcon,
-  PairingIcon, PromptTemplateIcon, RestartIcon, RestoreMemoryIcon,
-  RestrictedAccessIcon, SkillsIcon, StatusIcon, StopIcon, ToolRunIcon, TriggerIcon,
-} from "@/components/icons/product-icons";
 import { INLINE_REFERENCE_HIGHLIGHT_COLOR, INLINE_TOKEN_HIGHLIGHT_COLOR } from "@/components/InlineTokenHighlight";
 import {
   floatingItemClassName,
@@ -25,7 +44,7 @@ import "./composer-palette.css";
 
 const PALETTE_CHROME_PX = 12;
 
-const COMMAND_ICONS: Record<string, LucideIcon> = {
+const COMMAND_ICONS: Record<string, IconComponent> = {
   activity: ActivityIcon, archive: ArchiveIcon, "book-open": SkillsIcon,
   brain: MemoryIcon, "circle-help": HelpIcon, history: HistoryIcon,
   "rotate-cw": RestartIcon, shield: RestrictedAccessIcon, sparkles: DreamIcon,
@@ -33,7 +52,7 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
   zap: TriggerIcon, "file-text": PromptTemplateIcon, wrench: ToolRunIcon,
 };
 
-const BUILTIN_COMMAND_ICONS: Record<string, LucideIcon> = {
+const BUILTIN_COMMAND_ICONS: Record<string, IconComponent> = {
   "/new": NewChatIcon, "/compact": CompactIcon, "/stop": StopIcon,
   "/restart": RestartIcon, "/status": StatusIcon, "/model": ModelsIcon,
   "/goal": GoalIcon, "/trigger": TriggerIcon,

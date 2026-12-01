@@ -1,12 +1,12 @@
 import {
-  StopIcon,
-  QueuedTaskIcon,
-  StoppingTaskIcon,
   CancelledTaskIcon,
+  ErrorTaskIcon,
   IncompleteTaskIcon,
   InterruptedTaskIcon,
-  ErrorTaskIcon,
-} from "@/components/icons/product-icons";
+  QueuedTaskIcon,
+  StopIcon,
+  StoppingTaskIcon,
+} from "@/icons";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 

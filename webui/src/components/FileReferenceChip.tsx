@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type HTMLAttributes } from "react";
-import { File, FileArchive, FileAudio, FileChartColumn, FileCode2, FileImage, FileJson2, FileSpreadsheet, FileText, FileVideo2, type LucideIcon } from "lucide-react";
+import { File, FileArchive, FileAudio, FileChartColumn, FileCode2, FileImage, FileJson2, FileSpreadsheet, FileText, FileVideo2, type IconComponent } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { FileActions, useFilePreviewLoader } from "@/components/FileActions";
 import { inferMediaKind } from "@/lib/media";
@@ -337,13 +337,13 @@ const FILE_ICONS = {
   text: FileText,
   typescript: FileCode2,
   video: FileVideo2,
-} satisfies Record<FileReferenceKind, LucideIcon>;
+} satisfies Record<FileReferenceKind, IconComponent>;
 
-export function fileIconForPath(path: string): LucideIcon {
+export function fileIconForPath(path: string): IconComponent {
   return FILE_ICONS[fileKindForPath(path)];
 }
 
 export function FileReferenceIcon({ kind, className }: { kind: FileReferenceKind; className?: string }) {
   const Icon = FILE_ICONS[kind];
-  return <Icon aria-hidden strokeWidth={1.75} className={cn("h-[1em] w-[1em] shrink-0", className)} />;
+  return <Icon aria-hidden className={cn("h-[1em] w-[1em] shrink-0", className)} />;
 }

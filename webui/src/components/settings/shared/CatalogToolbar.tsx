@@ -1,5 +1,5 @@
 import { useId, type ComponentPropsWithRef, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { Search } from "@/icons";
 
 import { SearchInput } from "@/components/ui/input";
 import { ToggleButton } from "@/components/ui/toggle-button";

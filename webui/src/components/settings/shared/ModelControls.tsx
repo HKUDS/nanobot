@@ -1,11 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
-import {
-  Check,
-  CircleAlert,
-  Hexagon,
-  Pencil,
-  Plus,
-} from "lucide-react";
+import { Check, CircleAlert, Hexagon, Pencil, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
@@ -603,7 +597,7 @@ export function ProviderPickerIcon({
         className="grid h-5 w-5 shrink-0 place-items-center text-amber-700 dark:text-amber-200"
         aria-hidden
       >
-        <CircleAlert className="h-4 w-4" strokeWidth={1.8} />
+        <CircleAlert className="h-4 w-4" />
       </span>
     );
   }
@@ -664,7 +658,7 @@ export function ProviderPickerIcon({
       className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"
       aria-hidden
     >
-      <Icon className="h-3 w-3" strokeWidth={2} />
+      <Icon className="h-3 w-3" />
     </span>
   );
 }

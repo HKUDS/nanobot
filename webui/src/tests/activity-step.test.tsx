@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FileCode2 } from "lucide-react";
+import { FileCode2 } from "@/icons";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";

@@ -1,9 +1,21 @@
 import "./workspace-controls.css";
 
-import { FullAccessIcon, RestrictedAccessIcon, WorkspaceIcon } from "@/components/icons/product-icons";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FolderSearch,
+  FullAccessIcon,
+  History,
+  RestrictedAccessIcon,
+  Search,
+  Star,
+  WorkspaceIcon,
+} from "@/icons";
 import type { HTMLAttributes, ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderSearch, History, Search, Star } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";

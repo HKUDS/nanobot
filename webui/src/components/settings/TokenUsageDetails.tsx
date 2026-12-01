@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogLayoutContext, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { SettingsPayload } from "@/lib/types";

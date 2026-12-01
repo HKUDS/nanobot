@@ -1,5 +1,5 @@
 import { useId, useRef, type RefObject } from "react";
-import { Check, RefreshCw, Server } from "lucide-react";
+import { Check, RefreshCw, Server } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

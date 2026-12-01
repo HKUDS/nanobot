@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, CircleAlert } from "lucide-react";
+import { Check, CircleAlert } from "@/icons";
 
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { CodeBlock } from "@/components/CodeBlock";

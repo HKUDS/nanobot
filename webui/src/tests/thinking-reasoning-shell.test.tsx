@@ -48,7 +48,7 @@ describe("ThinkingReasoningShell", () => {
     const content = screen.getByTestId("agent-activity-content");
     const headerClass = button.className;
     const contentClass = content.className;
-    expect(button.querySelector("svg")).toHaveClass("lucide-activity");
+    expect(button.querySelector("svg")).toHaveAttribute("data-icon", "activity");
     expect(screen.getByText("Working")).toHaveAttribute("data-sheen-text", "Working");
     expect(view.container.querySelector("[data-contextual-activity-guide]")).toBeInTheDocument();
 
@@ -70,7 +70,7 @@ describe("ThinkingReasoningShell", () => {
     const view = render(shell(false));
     const status = screen.getByRole("status", { name: "Working" });
     expect(status).toHaveClass("touch-target", "h-7", "px-1.5");
-    expect(status.querySelector("svg")).toHaveClass("lucide-activity");
+    expect(status.querySelector("svg")).toHaveAttribute("data-icon", "activity");
     expect(screen.getByText("Working")).toHaveAttribute("data-sheen-text", "Working");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
 

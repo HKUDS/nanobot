@@ -1,4 +1,4 @@
-import { RotateCw } from "lucide-react";
+import { RotateCw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { HoverHint } from "@/components/ui/hover-hint";

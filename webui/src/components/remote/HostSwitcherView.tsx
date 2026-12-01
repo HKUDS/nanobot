@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronUp, CircleAlert, Laptop, Search, Server, Settings2, X } from "lucide-react";
+import {
+  Check,
+  ChevronUp,
+  CircleAlert,
+  Laptop,
+  Search,
+  Server,
+  Settings2,
+  X,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -128,7 +137,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
   const identity = picker.name === picker.hostname ? picker.name : `${picker.name}, ${picker.hostname}`;
   const current = `${identity}, ${currentLabel}`;
   const detail = pendingName ? `${current}. ${t("remote.preparing", { name: pendingName })}` : current;
-  const button = <Button ref={buttonRef} variant="ghost" size="sm" aria-label={t("remote.switchHost")}
+  const button = <Button ref={buttonRef} variant="ghost" size={collapsed ? "icon" : "sm"} aria-label={t("remote.switchHost")}
     data-host-switcher data-theme-surface data-theme-ink className={cn("host-no-drag touch-target h-8 min-w-0 gap-2 rounded-xl px-2 text-xs font-normal text-sidebar-content/75 hover:text-sidebar-content",
       collapsed ? "w-8 justify-center px-0" : "max-w-full flex-1 justify-start", className)}
     onClick={picker.kind === "embedded" ? () => {

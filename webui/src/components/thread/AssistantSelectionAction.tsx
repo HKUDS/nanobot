@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { MessageCircleMore } from "lucide-react";
+import { MessageCircleMore } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";

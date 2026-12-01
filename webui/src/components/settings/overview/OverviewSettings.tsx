@@ -1,14 +1,12 @@
 import {
-  ModelsIcon,
-  WebSearchIcon,
-  ImageGenerationIcon,
-  VoiceIcon,
-} from "@/components/icons/product-icons";
-import { useContext, useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import {
   ChevronRight,
-  type LucideIcon,
-} from "lucide-react";
+  ImageGenerationIcon,
+  ModelsIcon,
+  VoiceIcon,
+  WebSearchIcon,
+  type IconComponent,
+} from "@/icons";
+import { useContext, useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HostNavigationContext } from "@/components/remote/HostSwitcher";
@@ -188,7 +186,7 @@ export function AppearanceSettings({ themePreference, onChangeTheme, localPrefs,
 function OverviewRowIcon({
   icon: Icon,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
 }) {
   return (
     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-muted text-foreground/82 transition-colors dark:bg-muted/70">
@@ -269,7 +267,7 @@ function OverviewListRow({
   showBrandLogos = false,
   onClick,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
   valueLogoProvider?: string | null;
   title: string;
   value: string;

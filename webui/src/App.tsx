@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowRight, CircleHelp, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Trans, useTranslation } from "react-i18next";
 import { ChannelPairing } from "@/components/pairing/ChannelPairing";
@@ -177,7 +177,7 @@ function AuthForm({ onSecret }: {
                 aria-label={helpTitle}
                 className="h-11 w-11 rounded-full text-muted-foreground"
               >
-                <CircleHelp className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden />
+                <CircleHelp className="h-[18px] w-[18px]" aria-hidden />
               </Button>
             </DialogTrigger>
           </HoverHint>
@@ -254,9 +254,9 @@ function AuthForm({ onSecret }: {
                 className="absolute end-0.5 top-1/2 h-11 w-11 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
               >
                 {passwordVisible ? (
-                  <EyeOff className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                  <EyeOff className="h-4 w-4" aria-hidden />
                 ) : (
-                  <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden />
+                  <Eye className="h-4 w-4" aria-hidden />
                 )}
               </Button>
             </div>
@@ -273,7 +273,7 @@ function AuthForm({ onSecret }: {
               {submitting ? (
                 <LoadingRing className="absolute end-4 h-4 w-4" />
               ) : (
-                <ArrowRight className="absolute end-4 h-4 w-4 rtl:rotate-180" strokeWidth={1.75} aria-hidden />
+                <ArrowRight className="absolute end-4 h-4 w-4 rtl:rotate-180" aria-hidden />
               )}
             </Button>
           </form>
