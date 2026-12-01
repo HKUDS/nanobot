@@ -20,6 +20,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import type { SidebarDeleteItem } from "@/components/ChatList";
+import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import {
   AutomationProtectedBadge,
@@ -694,6 +695,8 @@ export function MissionControlView({
                         <button
                           type="button"
                           data-mission-session-row={session.key}
+                          onMouseEnter={preloadThreadShellOnIntent}
+                          onFocus={preloadThreadShellOnIntent}
                           onClick={() => onSelectSession(session.key)}
                           className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                         >
@@ -830,6 +833,8 @@ export function MissionControlView({
                   >
                     <button
                       type="button"
+                      onMouseEnter={preloadThreadShellOnIntent}
+                      onFocus={preloadThreadShellOnIntent}
                       onClick={() => onSelectSession(item.session.key)}
                       className="flex min-w-0 flex-1 items-baseline gap-2.5 text-left"
                     >
@@ -1294,6 +1299,8 @@ function SessionRows({
                     <button
                       data-mission-session-row={item.session.key}
                       type="button"
+                      onMouseEnter={hasSelection ? undefined : preloadThreadShellOnIntent}
+                      onFocus={hasSelection ? undefined : preloadThreadShellOnIntent}
                       onClick={(event) => {
                         if (hasSelection || event.metaKey || event.ctrlKey) {
                           event.preventDefault();
