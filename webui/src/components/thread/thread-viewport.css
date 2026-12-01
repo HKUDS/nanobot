@@ -22,7 +22,7 @@
   }
   @media (min-width: 640px) {
     .thread-layout[data-layout="hero"] {
-      grid-template-rows: minmax(min-content, 1fr) auto 1fr;
+      grid-template-rows: minmax(0, 1fr) auto 1fr;
     }
   }
 
