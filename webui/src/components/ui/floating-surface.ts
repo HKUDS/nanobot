@@ -33,3 +33,24 @@ export const floatingItemClassName =
 
 export const floatingItemFocusClassName =
   "focus:bg-foreground/[0.055] focus:text-foreground dark:focus:bg-white/[0.08]";
+
+export const floatingPanelClassName =
+  "flex w-[17.5rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden p-1.5";
+
+export const floatingPanelHeaderClassName =
+  "mb-1 flex min-h-7 shrink-0 items-center justify-between gap-1 border-b border-border/60 pb-1";
+
+export const floatingPanelTitleClassName =
+  "min-w-0 flex-1 truncate text-[11.5px] font-medium text-muted-foreground";
+
+export const floatingPanelListClassName =
+  "min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none]";
+
+export const floatingPanelRowClassName =
+  "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground";
+
+export const floatingPanelEmptyClassName =
+  "px-2.5 py-3 text-[13px] text-muted-foreground";
+
+export const floatingPanelFooterClassName =
+  "mt-1 shrink-0 border-t border-border/60 pt-1";
