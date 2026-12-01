@@ -34,6 +34,7 @@ def test_first_boot_generates_valid_container_config(tmp_path):
     config = resolve_config_env_vars(load_config(path))
     ws = WebSocketConfig.model_validate(config.channels.model_dump()["websocket"])
     assert config.gateway.host == ws.host == "0.0.0.0"
+    assert config.tools.restrict_to_workspace is True
     assert ws.enabled and ws.websocket_requires_token
     assert len(ws.token_issue_secret) == 32
     assert ws.token_issue_secret in result.stdout

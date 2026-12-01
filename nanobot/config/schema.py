@@ -436,7 +436,7 @@ class ToolsConfig(Base):
         default_factory=ImageGenerationToolConfig,
     )
     max_session_messages_per_minute: int = Field(default=6, ge=1)
-    restrict_to_workspace: bool = False  # policy intent: keep tool access inside workspace when possible
+    restrict_to_workspace: bool = True  # policy intent: keep tool access inside workspace when possible
     webui_allow_local_service_access: bool = Field(
         default=True,
         validation_alias=AliasChoices(
