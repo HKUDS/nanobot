@@ -103,9 +103,6 @@ class SubagentSessions:
         if (not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool)
                 or not math.isfinite(elapsed) or elapsed < 0):
             raise SubagentSessionError("invalid task duration")
-        # Older task headers can contain an integer origin message ID.
-        if type(origin_id := value.get("origin_message_id")) is int:
-            value = {**value, "origin_message_id": str(origin_id)}
         now = time.monotonic()
         try:
             status = _STATUS.validate_python({
