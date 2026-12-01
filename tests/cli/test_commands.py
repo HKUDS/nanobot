@@ -2721,6 +2721,7 @@ def test_webui_foreground_attaches_to_existing_managed_gateway(monkeypatch, tmp_
     _patch_webui_provider_ready(monkeypatch)
     monkeypatch.setattr("nanobot.cli.webui.sync_workspace_templates", lambda _path, **_kwargs: None)
     monkeypatch.setattr("nanobot.cli.webui._wait_for_webui", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(cli_webui, "_tcp_endpoint_reachable", lambda *_args: True)
     monkeypatch.setattr("nanobot.cli.webui._gateway_health_ready", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
         "nanobot.cli.webui_support._gateway_health_ready",
@@ -2919,6 +2920,7 @@ def test_webui_foreground_does_not_claim_unmanaged_gateway(
     config_file.write_text("{}")
     _patch_webui_provider_ready(monkeypatch)
     monkeypatch.setattr("nanobot.cli.webui.sync_workspace_templates", lambda _path, **_kwargs: None)
+    monkeypatch.setattr(cli_webui, "_tcp_endpoint_reachable", lambda *_args: True)
     monkeypatch.setattr("nanobot.cli.webui._gateway_health_ready", lambda *_args: True)
     monkeypatch.setattr("nanobot.cli.webui._webui_endpoint_reachable", lambda *_args: True)
     opened: list[str] = []
@@ -2974,7 +2976,8 @@ def test_webui_foreground_does_not_claim_unmanaged_gateway(
         assert mock_webui_bundle.call_args.kwargs == {"mode": "auto"}
 
 
-def test_webui_foreground_refuses_occupied_webui_port(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("gateway_port_taken", [False, True])
+def test_webui_foreground_refuses_occupied_webui_port(monkeypatch, tmp_path: Path, gateway_port_taken: bool) -> None:
     config_file = tmp_path / "config.json"
     config_file.write_text("{}")
     _patch_webui_provider_ready(monkeypatch)
@@ -2985,7 +2988,7 @@ def test_webui_foreground_refuses_occupied_webui_port(monkeypatch, tmp_path: Pat
         lambda *_args, **_kwargs: False,
     )
     monkeypatch.setattr("nanobot.cli.webui._webui_endpoint_reachable", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr("nanobot.cli.webui._tcp_endpoint_reachable", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(cli_webui, "_tcp_endpoint_reachable", lambda *_args: gateway_port_taken)
     result = runner.invoke(app, ["webui", "--config", str(config_file), "--yes"])
 
     assert result.exit_code == 1
@@ -3011,6 +3014,7 @@ def test_webui_foreground_reports_an_existing_gateway_without_leaking_secret(
         lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr("nanobot.cli.webui._webui_endpoint_reachable", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(cli_webui, "_tcp_endpoint_reachable", lambda *_args: True)
 
     result = runner.invoke(app, ["webui", "--config", str(config_file), "--yes"])
 

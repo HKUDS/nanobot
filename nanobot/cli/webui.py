@@ -224,21 +224,25 @@ def webui(
         if not no_open:
             _open_webui_browser(url, wait=False)
 
-    gateway_ready = _gateway_health_ready(runtime_config.gateway.host, effective_gateway_port)
-    webui_ready = _webui_endpoint_reachable(webui_url)
-    existing_gateway = gateway_ready and webui_ready
-    if not existing_gateway:
-        gateway_port_taken = gateway_ready or _tcp_endpoint_reachable(
-            _host_for_local_browser(runtime_config.gateway.host),
-            effective_gateway_port,
+    from concurrent.futures import ThreadPoolExecutor
+
+    # The two listeners are independent; a cold launch need not wait for both timeouts in series.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        gateway_probe = pool.submit(
+            _tcp_endpoint_reachable, _host_for_local_browser(runtime_config.gateway.host), effective_gateway_port,
         )
-        if gateway_port_taken or webui_ready:
-            _print_foreground_port_conflict(
-                webui_url=webui_url,
-                gateway_host=runtime_config.gateway.host,
-                gateway_port=effective_gateway_port,
-            )
-            raise typer.Exit(1)
+        webui_ready = _webui_endpoint_reachable(webui_url)
+        gateway_port_taken = gateway_probe.result()
+    existing_gateway = gateway_port_taken and webui_ready and _gateway_health_ready(
+        runtime_config.gateway.host, effective_gateway_port,
+    )
+    if not existing_gateway and (gateway_port_taken or webui_ready):
+        _print_foreground_port_conflict(
+            webui_url=webui_url,
+            gateway_host=runtime_config.gateway.host,
+            gateway_port=effective_gateway_port,
+        )
+        raise typer.Exit(1)
 
     if detach:
         status = runtime.status()
