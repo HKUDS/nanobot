@@ -120,6 +120,10 @@ def load_config(config_path: Path | None = None) -> Config:
             issues=issues,
         ) from exc
 
+    # Existing files that omitted the setting meant unrestricted. Check after
+    # validation so an explicit file or environment setting still wins.
+    if "restrict_to_workspace" not in config.tools.model_fields_set:
+        config.tools.restrict_to_workspace = False
     config.bind_source_path(path)
     _apply_ssrf_whitelist(config)
     return config

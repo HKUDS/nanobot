@@ -60,6 +60,41 @@ def test_onboard_refresh_backfills_missing_channel_fields(tmp_path, monkeypatch)
     assert saved["channels"]["qq"]["msgFormat"] == "plain"
 
 
+@pytest.mark.parametrize(
+    ("existing", "restricted"),
+    [
+        (None, True),
+        ({}, False),
+        ({"tools": {"restrictToWorkspace": False}}, False),
+        ({"tools": {"restrictToWorkspace": True}}, True),
+        ({"tools": {"exec": {"restrictToWorkspace": True}}}, True),
+    ],
+)
+def test_workspace_default_survives_onboard_and_refresh(tmp_path, monkeypatch, existing, restricted) -> None:
+    from typer.testing import CliRunner
+
+    from nanobot.cli.commands import app
+
+    path = tmp_path / "config.json"
+    if existing is not None:
+        path.write_text(json.dumps(existing), encoding="utf-8")
+    monkeypatch.setattr("nanobot.config.loader.get_config_path", lambda: path)
+    assert load_config(path).tools.restrict_to_workspace is restricted
+    result = CliRunner().invoke(app, ["onboard", "--refresh", "--workspace", str(tmp_path / "workspace")])
+    assert result.exit_code == 0, result.output
+    assert json.loads(path.read_text(encoding="utf-8"))["tools"]["restrictToWorkspace"] is restricted
+    assert load_config(path).tools.restrict_to_workspace is restricted
+
+
+@pytest.mark.parametrize(("existing", "override"), [(False, False), (True, True)])
+def test_workspace_default_respects_environment(tmp_path, monkeypatch, existing, override) -> None:
+    path = tmp_path / "config.json"
+    if existing:
+        path.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("NANOBOT_TOOLS__RESTRICT_TO_WORKSPACE", json.dumps(override))
+    assert load_config(path).tools.restrict_to_workspace is override
+
+
 def test_save_config_rewrites_legacy_my_tool_keys(tmp_path) -> None:
     config_path = tmp_path / "config.json"
     config_path.write_text(
