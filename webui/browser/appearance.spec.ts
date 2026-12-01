@@ -99,6 +99,10 @@ for (const narrow of [false, true]) {
     await page.getByRole("spinbutton", { name: "自定义字号" }).fill("28");
     await expect(page.locator("[data-reading-preview-content] .markdown-content p").first()).toHaveCSS("font-size", "28px");
     expect(await page.locator("main").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    const label = (await page.getByText("语言", { exact: true }).boundingBox())!;
+    const picker = (await page.getByRole("combobox").boundingBox())!;
+    expect(picker.x).toBeGreaterThan(label.x + label.width);
+    expect(Math.abs(picker.y + picker.height / 2 - (label.y + label.height / 2))).toBeLessThan(1);
     const checkbox = page.getByRole("switch", { name: "品牌图标" });
     await checkbox.click();
     await expect(checkbox).toHaveAttribute("aria-checked", "false");
