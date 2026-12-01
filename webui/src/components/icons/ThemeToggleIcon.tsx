@@ -21,7 +21,7 @@ export function ThemeToggleIcon({ theme, className }: {
     >
       <path
         className="theme-toggle-moon"
-        d="M13.85 9.55A5.55 5.55 0 0 1 6.75 2.45A5.55 5.55 0 1 0 13.85 9.55Z"
+        d="M13.55 9.6A4.85 4.85 0 0 1 7.35 2.45A5.55 5.55 0 1 0 13.55 9.6Z"
       />
       <g className="theme-toggle-sun">
         <circle cx="8" cy="8" r="2.65" />

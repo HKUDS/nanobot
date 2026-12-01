@@ -36,7 +36,7 @@ export function squircle(x, y, w, h, r, smoothing = SQUIRCLE_SMOOTHING) {
   return svgpath(raw).translate(x, y).round(2).toString();
 }
 
-export function gearPath({ cx = 8, cy = 8, teeth = 6, rOuter = 5.85, rInner = 4.45, toothHalfAngle = 0.19, valleyHalfAngle = 0.21, corner = 0.48 } = {}) {
+export function gearPath({ cx = 8, cy = 8, teeth = 6, rOuter = 5.95, rInner = 4.55, toothHalfAngle = 0.23, valleyHalfAngle = 0.19, corner = 0.45 } = {}) {
   const pts = [];
   const step = (Math.PI * 2) / teeth;
   const r3 = (n) => Number(n.toFixed(3));
@@ -80,7 +80,7 @@ export function wrapSvg(body, { size = 16, strokeWidth = size === 24 ? STROKE_24
 
 - **Squircle container (`11×11`):** `squircle(2.5, 2.5, 11, 11, 2.8, 0.7)` — shared by `clock-box` (`automations`), `overview`, `app-actions`, `stop`, `square`.
 - **Document / file page (`16×16`):** folded-corner page spanning `x=3.5..12.5`, `y=2..14`, corner fold from `(9, 2)` to `(12.5, 5.5)` with `M9 2H5.25C4.1 2 3.5 2.6 3.5 3.75V12.25C3.5 13.4 4.1 14 5.25 14H10.75C11.9 14 12.5 13.4 12.5 12.25V5.5L9 2Z` and fold crease `M9 2V4.5C9 5.1 9.4 5.5 10 5.5H12.5` — shared verbatim by every `file-*` icon (`file`, `file-text`, `file-code`, `file-json`, `file-image`, `file-video`, `file-audio`, `file-archive`, `file-spreadsheet`, `file-chart`, `file-search`).
-- **Speech bubble (`16×16`):** `M4.5 2.65H11.5C12.9 2.65 13.5 3.25 13.5 4.65V9.75C13.5 11.15 12.9 11.75 11.5 11.75H6.1L3.1 13.65V11.55C2.7 11.15 2.5 10.55 2.5 9.75V4.65C2.5 3.25 3.1 2.65 4.5 2.65Z` — shared by `conversation`, `new-chat`, `temporary-chat`, `task-message`, `message-more`.
+- **Speech bubble (`16×16`):** `M4.5 2.5H11.5C12.9 2.5 13.5 3.1 13.5 4.5V9.75C13.5 11.15 12.9 11.75 11.5 11.75H6.25L3.35 13.55V11.55C2.8 11.15 2.5 10.55 2.5 9.75V4.5C2.5 3.1 3.1 2.5 4.5 2.5Z` — shared by `conversation`, `new-chat`, `temporary-chat`, `task-message`, `message-more`.
 - **Folder (`16×16`):** `M2.5 4.5C2.5 3.55 3.05 3 4 3H6.4L7.75 4.5H12C12.95 4.5 13.5 5.05 13.5 6V11.5C13.5 12.45 12.95 13 12 13H4C3.05 13 2.5 12.45 2.5 11.5V4.5Z` — shared by `folder`, `folder-open`, `folder-search`, `file-list`.
 - **Status circle (`16×16`):** `circle cx="8" cy="8" r="5.65"` — shared by `about`/`info`, `help`, `task-completed`, `task-cancelled`, `task-interrupted`, `task-error`, `task-queued`, `pause-circle`, `play-circle`, `goal`, `circle`.
 - **Calendar frame (`16×16`):** `x=2.5..13.5`, `y=3.5..13.5`, header divider `y=6.5`, binding pins at `x=5.5` and `x=10.5` (`y=1.8..3.5`) — shared by `calendar` and `calendar-clock`.
@@ -89,7 +89,7 @@ export function wrapSvg(body, { size = 16, strokeWidth = size === 24 ? STROKE_24
 ## Decisions
 
 - **No `<mask>` or `<clipPath>` anywhere (including `ThemeToggleIcon`):** avoids duplicate SVG ID failures when icons inline twice or sit in hidden containers. `ThemeToggleIcon` cross-fades and rotates the `sun` and `moon` paths cleanly on `16×16` at `stroke-width="1.25"`.
-- **Settings gear stays 6-tooth mathematically symmetric `<path>` + independent `<circle cx="8" cy="8" r="1.75">`:** required so `.icon-action:hover [data-product-icon="settings"] > path` rotates smoothly 90° around the fixed center hub without wobble (covered by `webui/browser/product-icons.spec.ts`).
+- **Settings gear stays 6-tooth mathematically symmetric `<path>` + independent `<circle cx="8" cy="8" r="1.8">`:** required so `.icon-action:hover [data-product-icon="settings"] > path` rotates smoothly 90° around the fixed center hub without wobble (covered by `webui/browser/product-icons.spec.ts`).
 - **Official brand marks excluded:** GitHub Invertocat in `AboutSettingsView.tsx`, model provider logos in `webui/src/assets/providers/`, and chat channel brand logos in `webui/public/brand/channels/` remain official marks outside this set.
 - **Merged duplicates:** 20 overlapping `lucide-react` / `product-icons` concepts (`Search`/`SearchIcon`, `Archive`/`ArchiveIcon`, `Pencil`/`EditIcon`, `SquarePen`/`ComposeIcon`, `AlertCircle`/`CircleAlert`/`ErrorTaskIcon`, `Clock`/`Clock3`/`QueuedTaskIcon`, `Layers`/`ModelsIcon`, `Zap`/`TriggerIcon`, `Wrench`/`ToolRunIcon`, `Info`/`AboutIcon`, `CircleHelp`/`HelpIcon`, `History`/`HistoryIcon`, `MessageSquare`/`MessageCircle`/`ConversationIcon`, `MessageCircleDashed`/`TemporaryChatIcon`, `Moon`/`Sun`) resolve to one canonical SVG per concept.
 

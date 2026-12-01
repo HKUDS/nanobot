@@ -529,7 +529,7 @@ export function WorkspaceTopBar({
           onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />}
 
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
-        <div className="flex h-7 shrink-0 items-center gap-0.5">
+        <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
           {inChat && <div
             ref={onThreadActionsHostChange}
             data-testid="topbar-thread-actions"
@@ -551,13 +551,15 @@ export function WorkspaceTopBar({
               </Button>
             </HoverHint>
           ) : null}
+
+          <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 sm:inline-block" />
         </div>
 
         {/* Quiet utility controls — gently recessed during active reading/chat on hover-capable devices */}
         <div
           className={cn(
             "flex h-7 items-center gap-0.5 transition-opacity duration-200",
-            inChat && "sm:ml-2 media-hover:opacity-60 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
+            inChat && "media-hover:opacity-60 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
           )}
         >
           <HoverHint
