@@ -142,6 +142,8 @@ bun run build
 
 ### CI shards
 
+The welcome composer resize regression also runs in WebKit on the first browser shard. To reproduce it locally, run `bun x playwright install webkit`, then `bun run test:browser --browser=webkit browser/welcome-resize.spec.ts`.
+
 CI runs the full selected suite. Static checks and the production build share one checkout and dependency install. Full unit coverage and the four browser shards run in parallel with that job. `CI required` checks all of these results directly. Unit coverage uses the original full-suite configuration and thresholds. Browser shards verify their executed test identities against full discovery. Test isolation, real browser motion, timeouts, and zero retries are unchanged.
 
 To reproduce the coverage gate, run `bun run test:coverage` from `webui/`. For a browser shard, run `bun run typecheck:browser` and then `bun run test:browser:shard --shard=1/4` (repeat with indices 2–4 for the full suite). Use separate checkouts and `NANOBOT_BROWSER_TEST_PORT` values when running browser shards concurrently: each invocation owns its Vite server and clears the browser output directory. JSON results, coverage summaries, and browser failure details are uploaded as CI artifacts.
