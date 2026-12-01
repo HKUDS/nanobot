@@ -1901,6 +1901,19 @@
     "showLess": "收起",
     "actions": "「{{title}}」的話題操作",
     "newInProject": "在 {{project}} 中開始新話題",
+    "activePanel": {
+      "title": "活躍對話",
+      "count": "活躍對話 {{count}}",
+      "pin": "固定面板",
+      "unpin": "取消固定",
+      "move": "移動面板",
+      "empty": "目前沒有活躍對話",
+      "running": "執行中",
+      "queued": "排隊中",
+      "recovery": "需要處理",
+      "updated": "有新回覆",
+      "recent": "最近聊過"
+    },
     "activity": {
       "waiting": "待確認",
       "viewing": "目前檢視中",

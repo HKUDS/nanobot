@@ -1300,6 +1300,7 @@ function ThreadShellContent({
           workspaceError={workspaceError}
           onWorkspaceScopeChange={onWorkspaceScopeChange}
           pendingQueueKey={temporary ? null : chatId}
+          temporaryQueueChatId={temporary ? chatId ?? undefined : undefined}
           transcriptionProvider={settingsSnapshot?.transcription?.provider}
           ingressLimits={ingressLimits}
           quotedContext={quotedContext}

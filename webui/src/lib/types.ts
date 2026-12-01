@@ -513,6 +513,8 @@ export interface ChatSummary {
   chatId: string;
   createdAt: string | null;
   updatedAt: string | null;
+  /** Latest visible message or display thread activity; never a visit or metadata write. */
+  conversationActivityMs?: number | null;
   title?: string;
   preview: string;
   /** Model preset persisted for this session; null means it still follows the global default. */

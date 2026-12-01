@@ -1901,6 +1901,19 @@
     "showLess": "Tampilkan lebih sedikit",
     "actions": "Aksi topik untuk {{title}}",
     "newInProject": "Mulai topik baru di {{project}}",
+    "activePanel": {
+      "title": "Percakapan aktif",
+      "count": "Percakapan aktif: {{count}}",
+      "pin": "Sematkan panel",
+      "unpin": "Lepas sematan panel",
+      "move": "Pindahkan panel",
+      "empty": "Tidak ada percakapan aktif",
+      "running": "Sedang berjalan",
+      "queued": "Dalam antrean",
+      "recovery": "Perlu perhatian",
+      "updated": "Balasan baru",
+      "recent": "Baru-baru ini aktif"
+    },
     "activity": {
       "waiting": "Menunggu",
       "viewing": "Sedang dilihat",

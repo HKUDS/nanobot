@@ -1901,6 +1901,19 @@
     "showLess": "Show less",
     "actions": "Topic actions for {{title}}",
     "newInProject": "Start a new topic in {{project}}",
+    "activePanel": {
+      "title": "Active conversations",
+      "count": "Active conversations: {{count}}",
+      "pin": "Pin panel",
+      "unpin": "Unpin panel",
+      "move": "Move panel",
+      "empty": "No active conversations",
+      "running": "Running",
+      "queued": "Queued",
+      "recovery": "Needs attention",
+      "updated": "New reply",
+      "recent": "Recently active"
+    },
     "activity": {
       "waiting": "Waiting",
       "viewing": "Viewing",

@@ -13,6 +13,7 @@ export function workspaceTopBarProps(sessions: ChatSummary[] = []): WorkspaceTop
   });
   return {
     view: activeKey ? "chat" : "overview", intelligence, theme: "light",
+    activeDialogues: [], mobile: false,
     activeSession: activeKey ? intelligence.byKey.get(activeKey)! : null, activeTemporaryTitle: null,
     visibleSessionKeys: new Set(sessions.map(session => session.key)),
     onOpenOverview: noop, onSelectSession: noop, onNewChat: noop, onDoneSession: noop, onOpenSearch: noop,

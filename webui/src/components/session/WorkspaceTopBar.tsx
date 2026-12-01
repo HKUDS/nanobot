@@ -17,12 +17,9 @@ import {
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostSwitcher } from "@/components/remote/HostSwitcher";
-import {
-  LiveElapsedBadge,
-  MutedHandleBadge,
-  SessionStatusDot,
-  useLiveClock,
-} from "@/components/session/SessionVisuals";
+import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
+import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
+import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -36,7 +33,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
 import {
-  formatCompactRelativeTime,
   type EnrichedSession,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
@@ -71,33 +67,11 @@ function BreadcrumbChevron({ className }: { className?: string }) {
   );
 }
 
-function ActivityMenuItems({ items, onSelectSession }: {
-  items: EnrichedSession[];
-  onSelectSession: (key: string) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const nowMs = useLiveClock(items.some(item => item.attention === "running"));
-  return items.map(item => (
-    <DropdownMenuItem key={item.session.key} onSelect={() => onSelectSession(item.session.key)} className="justify-between gap-2">
-      <span className="min-w-0 flex-1 truncate">{item.title}</span>
-      {item.attention === "running" ? (
-        <LiveElapsedBadge startedAtSec={item.session.runStartedAt} nowMs={nowMs} className="text-[11.5px]" />
-      ) : item.attention === "recovery" ? (
-        <span className="shrink-0 text-[11.5px] font-medium text-amber-600/90 dark:text-amber-400/90">
-          {t("chat.activity.waiting")}
-        </span>
-      ) : (
-        <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/60">
-          {formatCompactRelativeTime(item.updatedMs, i18n.resolvedLanguage, nowMs)}
-        </span>
-      )}
-    </DropdownMenuItem>
-  ));
-}
-
 export interface WorkspaceTopBarProps {
   view: ShellView;
   intelligence: SessionIntelligenceSnapshot;
+  activeDialogues: readonly ActiveDialogue[];
+  mobile: boolean;
   temporarySessions?: ChatSummary[];
   activeSession: EnrichedSession | null;
   activeTemporaryTitle: string | null;
@@ -129,6 +103,8 @@ export interface WorkspaceTopBarProps {
 export function WorkspaceTopBar({
   view,
   intelligence,
+  activeDialogues,
+  mobile,
   temporarySessions = [],
   activeSession,
   activeTemporaryTitle,
@@ -153,7 +129,6 @@ export function WorkspaceTopBar({
 }: WorkspaceTopBarProps) {
   const { t } = useTranslation();
   const apple = isApplePlatform();
-  const [pulseOpen, setPulseOpen] = useState(false);
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
@@ -161,16 +136,6 @@ export function WorkspaceTopBar({
   const visiblePanes = Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);
   const isSplitChat = inChat && visiblePanes.length > 1;
   const activeKey = activeSession?.session.key ?? null;
-
-  const backgroundAttention = useMemo(() => {
-    if (!inChat) return intelligence.attention;
-    return intelligence.attention.filter(item => !visibleSessionKeys.has(item.session.key));
-  }, [visibleSessionKeys, inChat, intelligence.attention]);
-
-  const runningCount = backgroundAttention.filter((item) => item.attention === "running").length;
-  const recoveryCount = backgroundAttention.filter((item) => item.attention === "recovery").length;
-  const updatedCount = backgroundAttention.filter((item) => item.attention === "updated").length;
-  const attentionCount = backgroundAttention.length;
 
   const canMarkActiveDone = Boolean(
     inChat
@@ -245,23 +210,6 @@ export function WorkspaceTopBar({
       {currentProjectSessions.slice(0, 20).map(sessionMenuItem)}
     </DropdownMenuContent>
   );
-
-  // Calm single-line summary for the pulse whisper button
-  const pulseSummary = (() => {
-    const parts: string[] = [];
-    if (runningCount > 0) parts.push(t("chat.activity.runningCount", { count: runningCount }));
-    if (recoveryCount > 0) parts.push(t("chat.activity.waitingCount", { count: recoveryCount }));
-    if (updatedCount > 0) parts.push(t("chat.activity.readyCount", { count: updatedCount }));
-    return parts.join("  ");
-  })();
-
-  const primaryPulseState = recoveryCount > 0
-    ? "recovery"
-    : runningCount > 0
-      ? "running"
-      : updatedCount > 0
-        ? "updated"
-        : "idle";
 
   const projectsMenuContent = rootMenuOpen && inChat && (
     <DropdownMenuContent align="start" sideOffset={8} className="zen-no-scrollbar w-56">
@@ -559,55 +507,9 @@ export function WorkspaceTopBar({
         ) : null}
       </div>
 
-      {/* Right: Quiet background activity button (only for OTHER running/waiting sessions, static & non-distracting) */}
       <div className="flex h-7 shrink-0 items-center gap-0.5">
-        {view !== "overview" && view !== "remote" && attentionCount > 0 ? (
-        <DropdownMenu modal={false} open={pulseOpen} onOpenChange={setPulseOpen}>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              data-testid="live-pulse-trigger"
-              aria-label={pulseSummary}
-              className="host-no-drag mr-0.5 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-normal leading-none text-muted-foreground/80 transition-colors duration-150 hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground sm:mr-1"
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "h-1.5 w-1.5 shrink-0 rounded-full",
-                  primaryPulseState === "recovery"
-                    ? "bg-amber-500 dark:bg-amber-400"
-                    : primaryPulseState === "updated"
-                      ? "bg-[#d97742]/85 dark:bg-[#ea8c55]/85"
-                      : "bg-foreground/45 dark:bg-foreground/50",
-                )}
-              />
-              <span className={cn("tabular-nums", isSplitChat ? "xl:hidden" : "sm:hidden")}>
-                {attentionCount}
-              </span>
-              <span
-                className={cn(
-                  "hidden max-w-[14rem] truncate tabular-nums",
-                  isSplitChat ? "xl:inline" : "sm:inline",
-                )}
-              >
-                {pulseSummary}
-              </span>
-            </button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent
-            align="end"
-            sideOffset={8}
-            className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]"
-          >
-            <ActivityMenuItems items={backgroundAttention} onSelectSession={onSelectSession} />
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => onOpenOverview(null)}>
-              <span className="truncate">{t("common.viewAll")}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        ) : null}
+        {view !== "remote" && <ActiveDialoguesPanel items={activeDialogues} mobile={mobile}
+          onSelectSession={onSelectSession} onOpenOverview={() => onOpenOverview(null)} />}
 
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
         <div className="flex h-7 shrink-0 items-center gap-0.5">
