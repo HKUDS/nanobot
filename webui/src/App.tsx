@@ -1953,17 +1953,6 @@ function Shell({
     () => (activeKey && !temporaryChatActive ? sessionIntelligence.byKey.get(activeKey) ?? null : null),
     [activeKey, sessionIntelligence.byKey, temporaryChatActive],
   );
-  const splitSpansMultipleProjects = useMemo(() => {
-    if (workbenchPaneSessions.length <= 1) return false;
-    const projectIds = new Set(
-      workbenchPaneSessions.map((session) => (
-        sessionIntelligence.byKey.get(session.key)?.project.id
-        ?? session.workspaceScope?.project_path
-        ?? "__general__"
-      )),
-    );
-    return projectIds.size > 1;
-  }, [sessionIntelligence.byKey, workbenchPaneSessions]);
 
   const availableUpdate = localActive && !isNativeRuntime(effectiveRuntimeSurface)
     && versionCheck.result?.type === "update" && versionCheck.result.latestVersion !== versionCheck.dismissedVersion
@@ -2199,8 +2188,6 @@ function Shell({
                             hideSidebarToggle
                             hideThemeButton
                             hideHeaderTitle
-                            inlineHandle={!mobileWorkbench && workbenchPaneSessions.length > 1}
-                            showPaneProject={splitSpansMultipleProjects}
                             headerActions={context.headerActions}
                             headerPortalTarget={context.headerPortalTarget}
                             actionsPortalTarget={topBarThreadActionsHost}

@@ -227,8 +227,6 @@ interface ThreadShellProps {
   hideSidebarToggle?: boolean;
   hideThemeButton?: boolean;
   hideHeaderTitle?: boolean;
-  inlineHandle?: boolean;
-  showPaneProject?: boolean;
   hideHeader?: boolean;
   headerActions?: ReactNode;
   headerPortalTarget?: HTMLElement | null;
@@ -375,8 +373,6 @@ function ThreadShellContent({
   hideSidebarToggle = false,
   hideThemeButton = false,
   hideHeaderTitle = false,
-  inlineHandle = false,
-  showPaneProject = true,
   hideHeader = false,
   headerActions,
   headerPortalTarget,
@@ -1460,60 +1456,14 @@ function ThreadShellContent({
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",
       )}>
-        {hideHeaderTitle && multiplePanes && !temporary ? (
-          <div
-            aria-label={session?.handle ? `Session @${session.handle.name}` : title}
-            className={cn(
-              "flex h-8 shrink-0 items-center gap-2 border-b px-3 text-[12px] transition-colors",
-              composerActive
-                ? "border-border/45 bg-background/90 dark:border-white/[0.08]"
-                : "border-border/30 bg-background/65 dark:border-white/[0.05]",
-            )}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full transition-colors",
-                recoveryNeedsDecision
-                  ? "bg-amber-500 dark:bg-amber-400"
-                  : turnActive
-                    ? "bg-emerald-500/90 dark:bg-emerald-400"
-                    : composerActive
-                      ? "bg-foreground/45 dark:bg-white/50"
-                      : "bg-foreground/15 dark:bg-white/15",
-              )}
-            />
-            {showPaneProject && workspaceScope?.project_name ? (
-              <>
-                <span className="max-w-[8rem] shrink-0 truncate text-muted-foreground/75">
-                  {workspaceScope.project_name}
-                </span>
-                <span aria-hidden className="text-muted-foreground/35">/</span>
-              </>
-            ) : null}
-            <span className={cn("min-w-0 flex-1 truncate", composerActive ? "font-medium text-foreground" : "text-muted-foreground/80")}>
-              {title}
-            </span>
-            {inlineHandle && session?.handle ? (
-              <span className="shrink-0 text-[11px]">
-                <SessionHandleLabel id={session.handle.id}>
-                  @{session.handle.name}
-                </SessionHandleLabel>
-              </span>
-            ) : null}
-          </div>
-        ) : hideHeaderTitle && inlineHandle && !temporary && session?.handle ? (
+        {hideHeaderTitle && multiplePanes && !temporary && session?.handle ? (
           <div
             aria-label={`Session @${session.handle.name}`}
-            className="flex h-8 shrink-0 items-center px-3 text-[12px]"
+            className="flex h-8 shrink-0 items-center justify-end px-3 text-[11px]"
           >
-            <span
-              className="shrink-0"
-            >
-              <SessionHandleLabel id={session.handle.id}>
-                @{session.handle.name}
-              </SessionHandleLabel>
-            </span>
+            <SessionHandleLabel id={session.handle.id}>
+              @{session.handle.name}
+            </SessionHandleLabel>
           </div>
         ) : null}
         {headerPortalTarget === undefined ? threadHeader : null}
