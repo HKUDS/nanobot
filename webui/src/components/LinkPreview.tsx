@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
-import { Globe2 } from "lucide-react";
+import { Globe2 } from "@/icons";
 import { floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip-primitives";
