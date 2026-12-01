@@ -548,32 +548,6 @@ async def test_task_changes_use_parent_chat_events_and_saved_child_observations(
 
 
 @pytest.mark.asyncio
-async def test_restart_recovers_task_with_integer_telegram_origin_message_id(tmp_path):
-    workspace, root = tmp_path / "agent", tmp_path / "sessions"
-    owner, task_id = "telegram:123", "inspect"
-    sessions = SessionManager(workspace, sessions_root=root)
-    await sessions.state.create_child(
-        owner, SubagentSessions.key(task_id), content="Inspect", policy=SessionPolicy(),
-        metadata={SESSION_TYPE_KEY: SUBAGENT.name, TASK_METADATA_KEY: {
-            "owner": owner, "task_id": task_id, "label": "inspect", "task_description": "Inspect",
-            "state": "running", "elapsed_seconds": 1.0, "origin_message_id": 3710,
-        }},
-    )
-    await sessions.state.aclose()
-
-    manager, reopened, _ = manager_with_storage(workspace, root)
-    try:
-        await manager.recover_interrupted()
-        status = manager.check(task_id, owner)
-        assert status.state == "interrupted"
-        assert status.stop_reason == "host_restarted"
-        assert status.origin_message_id == "3710"
-    finally:
-        await manager.close()
-        await reopened.state.aclose()
-
-
-@pytest.mark.asyncio
 async def test_abrupt_process_exit_preserves_terminal_records_and_interrupts_pending_work(tmp_path):
     workspace, sessions_root = tmp_path / "agent", tmp_path / "sessions"
     script = tmp_path / "host.py"
@@ -586,6 +560,7 @@ async def test_abrupt_process_exit_preserves_terminal_records_and_interrupts_pen
         from nanobot.agent.memory import Consolidator
         from nanobot.agent.runner import AgentRunResult
         from nanobot.agent.subagent import SubagentManager
+        from nanobot.agent.subagent_sessions import TASK_METADATA_KEY, SubagentSessions
         from nanobot.bus.queue import MessageBus
         from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse, LLMUsage
         from nanobot.session.manager import SessionManager
@@ -617,6 +592,10 @@ async def test_abrupt_process_exit_preserves_terminal_records_and_interrupts_pen
             statuses = manager.statuses_for_session(parent.key)
             ids = {status.task_description: task_id for task_id, status in statuses.items()}
             await manager.send(ids["running"], parent.key, "Not yet delivered")
+            # Leave a legacy integer origin message ID on disk at shutdown.
+            key = SubagentSessions.key(ids["running"])
+            header = sessions.read_session_metadata(key)["metadata"][TASK_METADATA_KEY]
+            await sessions.state.update_metadata(key, {TASK_METADATA_KEY: {**header, "origin_message_id": 3710}})
             Path(sys.argv[3]).write_text(json.dumps(ids))
             os._exit(0)
         asyncio.run(main())
@@ -639,6 +618,7 @@ async def test_abrupt_process_exit_preserves_terminal_records_and_interrupts_pen
             assert by_id[ids[name]]["state"] == "interrupted"
             assert by_id[ids[name]]["stop_reason"] == "host_restarted"
         assert by_id[ids["running"]]["result"] == "Partial findings"
+        assert by_id[ids["running"]]["origin_message_id"] == "3710"
         assert by_id[ids["running"]]["partial"] is True
         assert by_id[ids["running"]]["usage"]["input_tokens"] == 10
         assert list(by_id[ids["running"]]["receipts"].values()) == ["undelivered"]
