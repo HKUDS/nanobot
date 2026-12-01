@@ -783,25 +783,18 @@ function Shell({
       return next;
     });
   }, [sessionsByKey, temporarySessions, visibleSessionKeys]);
+  const sessionWorkspaceScope = (activeChatId ? workspaceOverrides[activeChatId] : null) ?? activePaneSession?.workspaceScope;
   const activeWorkspaceScope = useMemo<WorkspaceScopePayload | null>(() => {
     if (temporaryChatRequested) {
       return workspaces?.default_scope
         ? normalizeWorkspaceScope(scopeWithAccessMode(workspaces.default_scope, "restricted"))
         : null;
     }
-    if (activeChatId && workspaceOverrides[activeChatId]) {
-      return workspaceOverrides[activeChatId];
-    }
-    if (activePaneSession?.workspaceScope) {
-      return activePaneSession.workspaceScope;
-    }
-    return draftWorkspaceScope ?? workspaces?.default_scope ?? null;
+    return sessionWorkspaceScope ?? draftWorkspaceScope ?? workspaces?.default_scope ?? null;
   }, [
-    activeChatId,
-    activePaneSession?.workspaceScope,
+    sessionWorkspaceScope,
     draftWorkspaceScope,
     temporaryChatRequested,
-    workspaceOverrides,
     workspaces?.default_scope,
   ]);
   const activeChatRunning = activeChatId ? runningChatIds.has(activeChatId) : false;
@@ -1117,13 +1110,22 @@ function Shell({
     }
   }, [forkChat, forkingChatId, navigate, sessions, showToast, sidebarState.title_overrides, t]);
 
-  const onNewChat = useCallback(() => {
+  const onNewChatInProject = useCallback((projectPath?: string, projectName?: string) => {
+    const path = projectPath?.trim();
+    const accessMode = workspaces?.default_scope.access_mode ?? "restricted";
     navigate(defaultShellRoute());
     setTemporaryChatEnabled(false);
-    setDraftWorkspaceScope(null);
+    setDraftWorkspaceScope(path ? normalizeWorkspaceScope({
+      project_path: path, project_name: projectName, access_mode: accessMode,
+    }) : null);
     setWorkspaceError(null);
     setSessionSearchOpen(false);
-  }, [navigate]);
+  }, [navigate, workspaces?.default_scope.access_mode]);
+
+  const onNewChat = useCallback(() => {
+    const source = view === "chat" && !temporaryChatActive ? sessionWorkspaceScope : null;
+    onNewChatInProject(source?.project_path, source?.project_name);
+  }, [onNewChatInProject, sessionWorkspaceScope, temporaryChatActive, view]);
 
   const undoNotice = useCallback((message: string, undo: () => void, onExpire?: () => void): ToastNotice => ({
     message, tone: "success", action: { label: t("toast.undo"), run: undo }, onExpire,
@@ -1166,27 +1168,6 @@ function Shell({
     setDraftWorkspaceScope(null);
     setWorkspaceError(null);
   }, [activeKey, view]);
-
-  const onNewChatInProject = useCallback(
-    (projectPath: string, projectName: string) => {
-      const base = workspaces?.default_scope ?? activeWorkspaceScope;
-      const trimmed = projectPath.trim();
-      if (!base || !trimmed) {
-        onNewChat();
-        return;
-      }
-      setTemporaryChatEnabled(false);
-      navigate(defaultShellRoute());
-      setDraftWorkspaceScope(normalizeWorkspaceScope({
-        project_path: trimmed,
-        project_name: projectName || projectNameFromPath(trimmed),
-        access_mode: base.access_mode,
-        restrict_to_workspace: base.access_mode === "restricted",
-      }));
-      setWorkspaceError(null);
-    },
-    [activeWorkspaceScope, navigate, onNewChat, workspaces?.default_scope],
-  );
 
   const onSelectChat = useCallback(
     (key: string) => {
