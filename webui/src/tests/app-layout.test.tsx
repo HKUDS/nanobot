@@ -257,7 +257,12 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
           return chatId;
         },
         forkChat: async () => "fork-chat",
-        deleteChat: async (key: string, options?: { confirmedAutomationIds: string[] }) => {
+        forgetOptimisticChats: (keys: string[]) => {
+          const removed = new Set(allSessions.filter(s => s.projectLocked === false && keys.includes(s.key)).map(s => s.key));
+          setSessions(prev => prev.filter(s => !removed.has(s.key)));
+          return removed;
+        },
+        deleteChat: async (key: string, options?: { confirmedAutomationIds?: string[] }) => {
           const result = options === undefined ? await deleteChatSpy(key) : await deleteChatSpy(key, options);
           if (result && !result.deleted) return result;
           setSessions((prev: ChatSummary[]) => prev.filter((s) => s.key !== key));
@@ -2549,10 +2554,40 @@ describe("App layout", () => {
     expect(await screen.findByText("Topic a")).toBeVisible();
     await act(async () => accept());
     await waitFor(() => expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true], [[topicKey("a")], false]]));
+    expect(setSidebarStateSpy).toHaveBeenCalledWith(expect.objectContaining({ pinned_keys: [topicKey("b")] }));
     expect(setSidebarStateSpy).toHaveBeenLastCalledWith(expect.objectContaining({
       pinned_keys: [topicKey("a"), topicKey("b")],
     }));
     expect(deleteChatSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(["Undo", "archive rejection", "detach rejection"])("restores the split after %s", async (outcome) => {
+    const sibling = topicKey("a"), target = topicKey("b");
+    const group = { explicit: true, title: "Research", paneKeys: [sibling, target],
+      layoutPaneKeys: [target, sibling], layout: "columns", splitRatios: [0.4] };
+    await openArchiveTarget(target, { workbench: { version: 1, tabs: { research: group } } });
+    fireEvent.pointerDown(await screen.findByRole("region", { name: "Topic b" }), { button: 0 });
+    const lastGroup = () => setSidebarStateSpy.mock.lastCall?.[0].workbench.tabs.research;
+    let acknowledge!: () => void;
+    setSidebarStateSpy.mockImplementationOnce((state: SidebarStatePayload) => new Promise((resolve, reject) => {
+      acknowledge = () => outcome === "detach rejection" ? reject(new Error("Write failed")) : resolve(state);
+    }));
+    if (outcome === "archive rejection") archiveSessionsSpy.mockRejectedValueOnce(new Error("Disk full"));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
+    await waitFor(() => expect(lastGroup()).toMatchObject({ paneKeys: [sibling], layoutPaneKeys: [sibling] }));
+    expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    if (outcome === "Undo") fireEvent.click(undo);
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    await act(async () => acknowledge());
+    if (outcome === "Undo") {
+      await waitFor(() => expect(archiveSessionsSpy.mock.calls).toEqual([[[target], true], [[target], false]]));
+    } else {
+      await screen.findByText("Could not change archive status.");
+      expect(archiveSessionsSpy.mock.calls).toEqual(outcome === "detach rejection" ? [] : [[[target], true]]);
+    }
+    await waitFor(() => expect(lastGroup()).toEqual(group));
+    expect(screen.getByTestId("pane-grid").children).toHaveLength(2);
   });
 
   it.each([false, true])("moves the row before acknowledgement and rolls it back on rejection (inverse=%s)", async (inverse) => {

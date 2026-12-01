@@ -191,6 +191,30 @@ describe("useSidebarState", () => {
     }
   });
 
+  it("confirms each optimistic update only after its snapshot is acknowledged", async () => {
+    const { result, writes } = await renderLoadedSidebarState();
+    const finished: string[] = [];
+    act(() => {
+      void result.current.updateConfirmed(current => ({ ...current, pinned_keys: ["a"] }))
+        .then(() => finished.push("first"));
+      void result.current.updateConfirmed(current => ({ ...current, session_order: ["b"] }))
+        .then(() => finished.push("second"));
+      result.current.update(current => ({ ...current, collapsed_groups: { c: true } }));
+    });
+    await result.current.updateConfirmed(current => ({ ...current }));
+    expect(result.current.state.session_order).toEqual(["b"]);
+    expect(finished).toEqual([]);
+    expect(writes).toHaveLength(1);
+    await act(async () => { writes[0].resolve(); });
+    expect(finished).toEqual(["first"]);
+    expect(writes[1].state).toEqual(result.current.state);
+    expect(writes[1].state.collapsed_groups).toEqual({ c: true });
+    await act(async () => { writes[1].resolve(); });
+    expect(finished).toEqual(["first", "second"]);
+    await result.current.updateConfirmed(current => ({ ...current }));
+    expect(writes).toHaveLength(2);
+  });
+
   it("shows queued rename titles immediately without leaking them into earlier writes", async () => {
     const { result, writes, setSidebarState, receive } = await renderLoadedSidebarState();
     let first!: Promise<void>;

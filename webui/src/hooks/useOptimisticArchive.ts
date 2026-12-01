@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { detachArchivePanes } from "@/components/workbench/workbench-model";
 import type { ChatSummary, SidebarStatePayload } from "@/lib/types";
+
+type SidebarUpdate = (current: SidebarStatePayload) => SidebarStatePayload;
+type RestorePanes = ReturnType<typeof detachArchivePanes>["restore"];
 
 type Entry = {
   session: ChatSummary;
@@ -7,6 +11,7 @@ type Entry = {
   archived: boolean;
   // Only a read issued after the write can retire its optimistic overlay.
   phase: "saving" | "refreshing" | "refreshed" | "observed";
+  dismissed: boolean;
   undoable: boolean;
   restorePin: boolean;
   pinOrder?: string[];
@@ -27,8 +32,8 @@ function restorePinOrder(pins: readonly string[], previous: readonly string[], r
 
 export function useOptimisticArchive(
   sessions: ChatSummary[], archivedKeys: string[], archivesLoaded: boolean, loaded: boolean,
-  pins: string[], updateSidebar: (update: (current: SidebarStatePayload) => SidebarStatePayload) => void,
-  refresh: () => Promise<void>,
+  pins: string[], updateSidebar: (update: SidebarUpdate) => void,
+  updateConfirmed: (update: SidebarUpdate) => Promise<void>, refresh: () => Promise<void>,
 ) {
   const live = useRef(new Map<string, Entry>());
   const [entries, setEntries] = useState(() => new Map(live.current));
@@ -60,8 +65,9 @@ export function useOptimisticArchive(
     let projectedPins = pins;
     for (const entry of overlays) {
       const key = entry.session.key;
-      rows.set(key, { ...(rows.get(key) ?? entry.session), archived: entry.archived });
-      if (entry.archived) archived.add(key); else archived.delete(key);
+      if (entry.dismissed) rows.delete(key);
+      else rows.set(key, { ...(rows.get(key) ?? entry.session), archived: entry.archived });
+      if (entry.archived && !entry.dismissed) archived.add(key); else archived.delete(key);
       if (entry.restorePin && entry.pinOrder) projectedPins = restorePinOrder(projectedPins, entry.pinOrder, new Set([key]));
       else if (!entry.restorePin) projectedPins = projectedPins.filter(pin => pin !== key);
     }
@@ -69,23 +75,47 @@ export function useOptimisticArchive(
   }, [entries, sessions, archivedKeys, pins]);
 
   function start(candidates: ChatSummary[], archived: boolean, save: (keys: string[], value: boolean) => Promise<unknown>,
-    onError: () => void, navigateAway: (keys: string[]) => (() => void) | undefined) {
+    onError: () => void, navigateAway: (keys: string[]) => (() => void) | undefined,
+    discardDrafts: (keys: string[]) => void) {
     const selected = candidates.filter(row => {
       const existing = live.current.get(row.key);
-      return row.projectLocked !== false && existing?.phase !== "saving"
+      return existing?.phase !== "saving"
         && (existing?.archived ?? projection.archivedKeys.includes(row.key)) !== archived;
     });
     if (!selected.length) return;
     const operation = Symbol();
     const keys = selected.map(row => row.key);
+    const unsent = selected.filter(row => row.projectLocked === false).map(row => row.key);
+    // Archiving an unsent topic discards it. Keep the whole batch reversible until expiry.
+    const dismissed = archived && unsent.length > 0;
     const owned = () => keys.filter(key => live.current.get(key)?.operation === operation);
     for (const session of selected) live.current.set(session.key, {
-      session, operation, archived, phase: "saving", undoable: true, restorePin: false,
+      session, operation, archived, dismissed, phase: "saving", undoable: true, restorePin: false,
     });
     publish();
     const rollbackNavigation = archived ? navigateAway(keys) : undefined;
 
-    function writePins(affected: string[], inverse: boolean) {
+    // The shared layout must release these panes before the gateway archives their sessions.
+    async function persist(affected: string[], target: boolean): Promise<RestorePanes | undefined> {
+      if (!target) {
+        await save(affected, false);
+        return;
+      }
+      let restore: RestorePanes = current => current;
+      try {
+        await updateConfirmed(current => {
+          const detached = detachArchivePanes(current.workbench, affected);
+          restore = detached.restore;
+          return detached.state === current.workbench ? current : { ...current, workbench: detached.state };
+        });
+        await save(affected, true);
+        return restore;
+      } catch (error) {
+        updateSidebar(current => ({ ...current, workbench: restore(current.workbench, affected) }));
+        throw error;
+      }
+    }
+    function writeSidebar(affected: string[], inverse: boolean, restore?: RestorePanes) {
       updateSidebar(current => {
         let order = current.pinned_keys;
         if (inverse && archived) {
@@ -105,7 +135,7 @@ export function useOptimisticArchive(
           }
           order = order.filter(key => !affected.includes(key));
         }
-        return { ...current, pinned_keys: order };
+        return { ...current, pinned_keys: order, workbench: restore ? restore(current.workbench, affected) : current.workbench };
       });
     }
     function reconcile(affected: string[], target: boolean) {
@@ -120,8 +150,11 @@ export function useOptimisticArchive(
         publish();
       });
     }
-    const forward = save(keys, archived).then(() => {
-      writePins(owned(), false);
+    let restorePanes: RestorePanes | undefined;
+    const commit = () => persist(keys, archived).then(restore => {
+      restorePanes = restore;
+      if (dismissed) discardDrafts(unsent);
+      writeSidebar(owned(), false);
       reconcile(owned(), archived);
       return true;
     }, () => {
@@ -132,9 +165,15 @@ export function useOptimisticArchive(
       void refresh();
       return false;
     });
+    const forward = dismissed ? undefined : commit();
     function undo() {
       const restoring = owned().filter(key => live.current.get(key)!.undoable);
       if (!restoring.length) return;
+      if (!forward) {
+        for (const key of restoring) live.current.delete(key);
+        publish();
+        return;
+      }
       for (const key of restoring) Object.assign(live.current.get(key)!, {
         archived: !archived, phase: "saving", undoable: false, restorePin: archived,
       });
@@ -144,8 +183,8 @@ export function useOptimisticArchive(
       void forward.then(async saved => {
         if (!saved) return;
         try {
-          await save(restoring, !archived);
-          writePins(restoring, true);
+          await persist(restoring, !archived);
+          writeSidebar(restoring, true, restorePanes);
           reconcile(restoring, !archived);
         } catch {
           for (const key of restoring) Object.assign(live.current.get(key)!, { archived, restorePin: false });
@@ -162,6 +201,7 @@ export function useOptimisticArchive(
         if (entry.phase === "observed") live.current.delete(key);
       }
       publish();
+      if (dismissed) void commit();
     }
     return { selected, undo, expire, forward };
   }

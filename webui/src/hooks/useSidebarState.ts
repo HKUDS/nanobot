@@ -197,7 +197,9 @@ export function useSidebarState(
     };
   }, [publish]);
 
-  const rejectRenames = useCallback((error: unknown) => {
+  const rejectPending = useCallback((error: unknown) => {
+    for (const confirmation of confirmations.current) confirmation.reject(error);
+    confirmations.current.clear();
     if (!renames.current.length) return;
     for (const rename of renames.current.splice(0)) rename.reject(error);
     publish(stateRef.current);
@@ -209,6 +211,8 @@ export function useSidebarState(
     while (connectionOpenRef.current && (dirty.current || renames.current.length)) {
       const rename = dirty.current ? undefined : renames.current.shift();
       activeRename.current = rename;
+      // Later edits wait for the next snapshot, not the write already in flight.
+      const batch = [...confirmations.current];
       dirty.current = false;
       try {
         const current = stateRef.current;

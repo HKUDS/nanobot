@@ -46,7 +46,6 @@ import {
   addWorkbenchPane,
   attachWorkbenchPane,
   createWorkbenchTab,
-  detachArchivePanes,
   detachWorkbenchPane,
   dissolveWorkbenchTab,
   reconcileWorkbench,
@@ -64,6 +63,7 @@ import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToast
 import { useLocalGateway } from "@/hooks/useLocalGateway";
 import { useSessions } from "@/hooks/useSessions";
 import { useOptimisticArchive } from "@/hooks/useOptimisticArchive";
+import { useActiveDialogues, type DialogueCandidate } from "@/hooks/use-active-dialogues";
 import { useSessionAutomationCounts } from "@/hooks/useSessionAutomationCounts";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useDeferredTitleRefresh } from "@/hooks/useDeferredTitleRefresh";
@@ -422,6 +422,7 @@ function Shell({
     createChat,
     forkChat,
     deleteChat,
+    forgetOptimisticChats,
   } = useSessions(includeArchived);
   // Failed reads retain an empty list or partial reload cache, not proof of deletion.
   const sessionsLoaded = !loading && sessionsError === null;
@@ -430,6 +431,7 @@ function Shell({
     state: sidebarState,
     loading: sidebarStateLoading,
     update: updateSidebarState,
+    updateConfirmed: saveSidebarState,
     rename: saveSessionTitle,
   } =
     useSidebarState(sessions, catalogLoaded);
@@ -481,7 +483,7 @@ function Shell({
   useEffect(() => () => { creationNavigation.current++; }, [localActive, managingConnections]);
   const [deletingKeys, setDeletingKeys] = useState<Set<string>>(() => new Set());
   const { sessions: archiveSessions, archivedKeys, pins: archivePins, start: startArchive } = useOptimisticArchive(
-    sessions, serverArchivedKeys, archivesLoaded, sessionsLoaded, sidebarState.pinned_keys, updateSidebarState, refresh,
+    sessions, serverArchivedKeys, archivesLoaded, sessionsLoaded, sidebarState.pinned_keys, updateSidebarState, saveSidebarState, refresh,
   );
   const topicSessions = useMemo(() => deletingKeys.size === 0 ? archiveSessions
     : archiveSessions.filter((session) => !deletingKeys.has(session.key)), [deletingKeys, archiveSessions]);
@@ -1318,7 +1320,9 @@ function Shell({
     const batch = startArchive(topicSessions.filter(row => candidates.has(row.key)), archive,
       (affected, value) => client.archiveSessions(affected, value), () => {
         showToast({ message: t("toast.archiveFailed"), tone: "error", dedupeKey: "archive-failed" });
-      }, affected => navigateForArchive.current(affected));
+      }, affected => navigateForArchive.current(affected), unsent => {
+        for (const key of forgetOptimisticChats(unsent)) draftStore.delete(key);
+      });
     if (!batch) return;
     const { selected, undo, expire, forward } = batch;
     const notice: ToastNotice = {
@@ -1330,6 +1334,10 @@ function Shell({
       onExpire: expire,
       action: { label: t("toast.undo"), run: undo },
     };
+    if (!forward) {
+      showToast({ ...notice, tone: "pending" });
+      return;
+    }
     const handle = showToast({ ...notice, persistent: true, tone: "pending" });
     void forward.then(saved => { if (saved) handle.update(notice); else handle.dismiss(); });
   }
@@ -1776,13 +1784,13 @@ function Shell({
   const onSelectSidebarTab = useCallback((tabKey: string) => {
     const tab = workbenchTab(workbenchState, tabKey);
     if (!tab) return;
-    const visiblePaneKeys = tab.paneKeys.filter((key) => !deletingKeys.has(key));
+    const visiblePaneKeys = tab.paneKeys.filter((key) => sessionsByKey.has(key));
     const rememberedPaneKey = lastActivePaneByTabRef.current.get(tabKey);
     const paneKey = rememberedPaneKey && visiblePaneKeys.includes(rememberedPaneKey)
       ? rememberedPaneKey
       : visiblePaneKeys[0];
     if (paneKey) onSelectChat(paneKey);
-  }, [deletingKeys, onSelectChat, workbenchState]);
+  }, [sessionsByKey, onSelectChat, workbenchState]);
 
   const onCreateWorkbenchTab = useCallback((paneKey: string) => {
     updateWorkbenchState((current) => createWorkbenchTab(current, paneKey));
