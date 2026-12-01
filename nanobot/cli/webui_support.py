@@ -16,7 +16,6 @@ from rich.markup import escape
 from rich.text import Text
 
 from nanobot.cli.runtime_config import (
-    _load_config_for_cli,
     _print_model_setup_steps,
     _print_runtime_config_validation_error,
     _provider_setup_error,
@@ -42,7 +41,6 @@ __all__ = [
     "_gateway_health_url",
     "_gateway_instance_command",
     "_host_for_local_browser",
-    "_load_webui_setup_config",
     "_launch_browser",
     "_open_webui_browser",
     "_prepare_webui_bundle_for_gateway",
@@ -223,10 +221,6 @@ def _resolve_webui_config_path(config: str | None) -> Path:
     config_path = Path(config).expanduser().resolve(strict=False)
     set_config_path(config_path)
     return config_path
-
-
-def _load_webui_setup_config(config_path: Path) -> Config:
-    return _load_config_for_cli(config_path)
 
 
 def _webui_config_dict(config: Config) -> dict[str, Any]:

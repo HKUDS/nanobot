@@ -23,11 +23,10 @@ def initialize_config(path: Path) -> None:
             enabled=True, host="0.0.0.0", token_issue_secret=web_token,
             websocket_requires_token=True,
         )
-        config = Config.model_validate({
+        config = Config.for_new_profile({
             "gateway": {"host": "0.0.0.0"},
             "channels": {"websocket": websocket.model_dump(by_alias=True)},
         })
-        config.apply_first_run_defaults()
         save_config(config, path)
         print(f"[entrypoint] initialized {path}")
         print(f"[entrypoint] WebUI: http://localhost:8765 — password: {web_token}")

@@ -28,7 +28,7 @@ from nanobot.cli.models import (
     get_model_catalog,
     get_model_context_limit,
 )
-from nanobot.config.loader import get_config_path, load_config
+from nanobot.config.loader import load_config_for_setup
 from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.providers.oauth_guidance import OAUTH_CLI_KIT_MISSING_MESSAGE
 
@@ -1869,12 +1869,7 @@ def run_onboard(initial_config: Config | None = None) -> OnboardResult:
     if initial_config is not None:
         base_config = initial_config.model_copy(deep=True)
     else:
-        config_path = get_config_path()
-        if config_path.exists():
-            base_config = load_config()
-        else:
-            base_config = Config()
-            base_config.apply_first_run_defaults()
+        base_config, _ = load_config_for_setup()
 
     original_config = base_config.model_copy(deep=True)
     config = base_config.model_copy(deep=True)
