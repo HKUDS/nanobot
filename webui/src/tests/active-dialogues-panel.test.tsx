@@ -32,7 +32,7 @@ it("offers keyboard navigation without trapping focus and dismisses after select
   expect(trigger()).toHaveFocus();
   await user.keyboard("{Enter}");
   const dialog = screen.getByRole("dialog", { name: label("title") });
-  expect(within(dialog).getByText(label("queued"))).toBeVisible();
+  expect(within(dialog).getByRole("img", { name: label("queued") })).toBeVisible();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger()).toHaveFocus());
   await user.click(trigger());
@@ -55,10 +55,20 @@ it("keeps pinned rows and scroll position stable as activity changes, and surviv
   list.scrollTop = 35;
   const review = within(list).getByRole("button", { name: /Review/ });
   act(() => review.focus());
-  view.rerender(<ActiveDialoguesPanel {...p} items={[{ ...p.items[0], reason: "recovery" }, { ...p.items[1], reason: "updated" }, { key: "c", title: "New", reason: "recent" }]} />);
-  expect(within(list).getAllByRole("button").map(node => node.firstChild?.textContent)).toEqual(["Report", "Review", "New"]);
+  view.rerender(<ActiveDialoguesPanel {...p} items={[
+    { ...p.items[0], reason: "recovery", handle: { id: "h1", name: "sita" }, projectName: "nanobot" },
+    { ...p.items[1], reason: "updated", handle: { id: "h2", name: "noli" }, projectName: "my-website" },
+    { key: "c", title: "New", reason: "recent" },
+  ]} />);
+  const report = within(list).getByRole("button", { name: /Report/ });
+  const newer = within(list).getByRole("button", { name: /^New$/ });
+  expect(within(list).getAllByRole("button")).toEqual([report, review, newer]);
   expect(review).toHaveFocus();
-  expect(review).toHaveTextContent(label("updated"));
+  expect(within(report).getByRole("img", { name: label("recovery") })).toBeVisible();
+  expect(within(review).getByRole("img", { name: label("updated") })).toBeVisible();
+  expect(within(newer).queryByRole("img")).toBeNull();
+  expect(review).toHaveTextContent("@noli");
+  expect(review).toHaveTextContent("my-website");
   expect(list.scrollTop).toBe(35);
   await user.click(review);
   expect(p.onSelectSession).toHaveBeenCalledWith("b");

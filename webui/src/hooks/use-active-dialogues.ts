@@ -8,6 +8,7 @@ export interface ActiveDialogue {
   key: string;
   title: string;
   handle?: EnrichedSession["session"]["handle"];
+  projectName?: string;
   reason: "running" | "queued" | "recovery" | "updated" | "recent" | "viewed";
 }
 
@@ -35,7 +36,9 @@ export function useDialogueViews() {
   return { views, recordView };
 }
 
-export type DialogueCandidate = Pick<EnrichedSession, "session" | "title" | "archived" | "attention">;
+export type DialogueCandidate = Pick<EnrichedSession, "session" | "title" | "archived" | "attention"> & {
+  project?: Pick<EnrichedSession["project"], "name" | "isGeneral">;
+};
 
 /** One shell per gateway. Neither pane visibility nor sidebar sorting owns membership. */
 export function useActiveDialogues(client: Pick<NanobotClient, "onTaskNotice">, candidates: readonly DialogueCandidate[], views = EMPTY_VIEWS): ActiveDialogue[] {
@@ -54,7 +57,7 @@ export function useActiveDialogues(client: Pick<NanobotClient, "onTaskNotice">, 
     const now = Date.now();
     const members = new Map<string, ActiveDialogue>();
     let expiresAt = Infinity;
-    for (const { session, title, archived, attention } of candidates) {
+    for (const { session, title, archived, attention, project } of candidates) {
       if (archived || session.archived) continue;
       const lastActivity = Math.max(session.conversationActivityMs ?? 0, completions.get(session.chatId) ?? 0);
       const expiry = lastActivity + RECENT_CONVERSATION_MS;
@@ -66,7 +69,8 @@ export function useActiveDialogues(client: Pick<NanobotClient, "onTaskNotice">, 
         : lastActivity > 0 && expiry > now ? "recent"
         : viewExpiry > now ? "viewed" : null;
       if (!reason) continue;
-      members.set(session.key, { key: session.key, title, handle: session.handle, reason });
+      const projectName = project && !project.isGeneral ? project.name : undefined;
+      members.set(session.key, { key: session.key, title, handle: session.handle, projectName, reason });
       if (reason === "recent") expiresAt = Math.min(expiresAt, expiry);
       if (reason === "viewed") expiresAt = Math.min(expiresAt, viewExpiry);
     }

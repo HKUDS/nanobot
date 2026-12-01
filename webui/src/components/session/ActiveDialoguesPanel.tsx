@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { GripVertical, Pin, PinOff } from "@/icons";
+import { ErrorTaskIcon, GripVertical, Pin, PinOff, QueuedTaskIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -18,7 +18,6 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { cn } from "@/lib/utils";
-import { MutedHandleBadge } from "./SessionVisuals";
 import { readPanelPreferences, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
 
 export interface ActiveDialoguesPanelProps {
@@ -32,34 +31,36 @@ export interface ActiveDialoguesPanelProps {
 type Actions = Pick<ActiveDialoguesPanelProps, "items" | "visibleKeys" | "onSelectSession" | "onOpenOverview">;
 const control = "host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/[0.055] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
-function ReasonBadge({ reason }: { reason: ActiveDialogue["reason"] }) {
+const panelRow =
+  "group/row host-no-drag flex w-full items-center justify-between gap-2.5 rounded-control px-2.5 py-1.5 text-start transition-colors hover:bg-foreground/[0.045] focus-visible:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const metaEmphasis =
+  "transition-opacity duration-150 media-hover:opacity-75 media-hover:group-hover/panel:opacity-90 media-hover:group-hover/row:opacity-100 media-hover:group-focus-visible/row:opacity-100";
+
+function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   const { t } = useTranslation();
+  if (reason === "recent" || reason === "viewed") return null;
+  const label = t(`chat.activePanel.${reason}`);
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-[11.5px]",
-        reason === "recovery"
-          ? "font-medium text-amber-700 dark:text-amber-400"
-          : reason === "updated"
-            ? "font-medium text-[#b85a27] dark:text-[#ea8c55]"
-            : reason === "running"
-              ? "text-foreground/75"
-              : reason === "queued"
-                ? "text-muted-foreground"
-                : "text-muted-foreground/70",
-      )}
-    >
-      {reason === "running" ? (
-        <LoadingRing className="h-3 w-3 text-foreground/65" />
-      ) : reason === "recovery" ? (
-        <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" />
-      ) : reason === "updated" ? (
-        <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#d97742] dark:bg-[#ea8c55]" />
-      ) : reason === "queued" ? (
-        <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground/35" />
-      ) : null}
-      <span>{t(`chat.activePanel.${reason}`)}</span>
-    </span>
+    <HoverHint content={label} side="left">
+      <span
+        role="img"
+        aria-label={label}
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+      >
+        {reason === "running" ? (
+          <LoadingRing className="h-3 w-3 text-foreground/65" />
+        ) : reason === "recovery" ? (
+          <ErrorTaskIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
+        ) : reason === "queued" ? (
+          <QueuedTaskIcon className="h-3.5 w-3.5 text-muted-foreground/70" aria-hidden />
+        ) : (
+          <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5 text-[#d97742] dark:text-[#ea8c55]" aria-hidden>
+            <circle cx="8" cy="8" r="5.65" stroke="currentColor" strokeWidth="1.25" strokeOpacity="0.28" />
+            <circle cx="8" cy="8" r="2.55" fill="currentColor" />
+          </svg>
+        )}
+      </span>
+    </HoverHint>
   );
 }
 
@@ -67,18 +68,36 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Acti
   const { t } = useTranslation();
   return <>
     <ul className={floatingPanelListClassName}>
-      {items.map(({ key, title, handle, reason }) => {
+      {items.map(({ key, title, handle, projectName, reason }) => {
         const isVisible = Boolean(visibleKeys?.has(key));
+        const hasMeta = Boolean(projectName || handle);
         return <li key={key}>
           <button
             type="button"
             aria-current={isVisible ? "page" : undefined}
-            className={cn(floatingPanelRowClassName, isVisible && "bg-foreground/[0.06] font-medium text-foreground")}
+            className={cn(
+              panelRow,
+              isVisible ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 hover:text-foreground",
+            )}
             onClick={() => onSelectSession(key)}
           >
-            <MutedHandleBadge handle={handle} />
-            <span className="min-w-0 flex-1 truncate">{title}</span>
-            <ReasonBadge reason={reason} />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span
+                className={cn(
+                  "block truncate text-[13px] leading-[1.35]",
+                  isVisible ? "font-medium text-foreground" : "font-normal",
+                )}
+              >
+                {title}
+              </span>
+              {hasMeta && (
+                <span className={cn("flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65", metaEmphasis)}>
+                  {projectName && <span className="min-w-0 truncate">{projectName}</span>}
+                  {handle && <span className="shrink-0">@{handle.name}</span>}
+                </span>
+              )}
+            </span>
+            <StatusGlyph reason={reason} />
           </button>
         </li>;
       })}
@@ -102,7 +121,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
   const { panel, style, dragHandle, onGripKeyDown } = usePanelPosition(position, onMove);
   return createPortal(
     <section ref={panel} aria-label={t("chat.activePanel.title")} style={style}
-      className={cn(floatingSurfaceVisualClassName, floatingPanelClassName, "floating-panel-surface host-no-drag fixed z-40 max-h-[min(20rem,calc(100dvh-1rem))]")}>
+      className={cn(floatingSurfaceVisualClassName, floatingPanelClassName, "group/panel floating-panel-surface host-no-drag fixed z-40 max-h-[calc(100dvh-1rem)]")}>
       <header
         className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
         {...dragHandle}
@@ -169,7 +188,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   return <Popover modal={false} open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>{trigger}</PopoverTrigger>
     <PopoverContent ref={popoverRef} align="end" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
-      className={cn(floatingPanelClassName, "max-h-[min(var(--radix-popover-content-available-height),20rem)]")}>
+      className={cn(floatingPanelClassName, "group/panel max-h-[var(--radix-popover-content-available-height)]")}>
       {!mobile && (
         <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
           <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>

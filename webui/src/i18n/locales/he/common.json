@@ -1909,9 +1909,7 @@
       "running": "בפעולה",
       "queued": "בתור",
       "recovery": "נדרש טיפול",
-      "updated": "תשובה חדשה",
-      "viewed": "נצפתה לאחרונה",
-      "recent": "פעילות לאחרונה"
+      "updated": "תשובה חדשה"
     },
     "activity": {
       "waiting": "בהמתנה",

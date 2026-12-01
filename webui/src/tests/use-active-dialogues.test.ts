@@ -28,7 +28,10 @@ afterEach(() => { cleanup(); clearReloadCache(); localStorage.clear(); vi.useRea
 it("preserves positions across rank, title and status changes, appending after archive and re-entry", () => {
   const client = host();
   const a = candidate("a", "running"), b = candidate("b", "updated"), c = candidate("c", "recovery");
+  a.project = { name: "nanobot", isGeneral: false };
+  b.project = { name: "Topics", isGeneral: true };
   const { result, rerender } = renderHook((rows: DialogueCandidate[]) => useActiveDialogues(client, rows), { initialProps: [a, b] });
+  expect(result.current.map(row => row.projectName)).toEqual(["nanobot", undefined]);
   const labels = () => result.current.map(row => `${row.title}:${row.reason}`);
   rerender([c, { ...b, title: "renamed", attention: "recovery" }, a]);
   expect(labels()).toEqual(["a:running", "renamed:recovery", "c:recovery"]);

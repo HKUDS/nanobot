@@ -1907,9 +1907,7 @@
       "running": "執行中",
       "queued": "排隊中",
       "recovery": "需要處理",
-      "updated": "有新回覆",
-      "viewed": "最近查看",
-      "recent": "最近聊過"
+      "updated": "有新回覆"
     },
     "activity": {
       "waiting": "待確認",
