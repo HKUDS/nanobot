@@ -92,7 +92,7 @@
     /* Session schedule calendar-clock: badge clock hand ticks forward */
     .icon-action [data-icon="calendar-clock"] > path:last-of-type {
       transform-box: view-box;
-      transform-origin: 11.25px 11.1px;
+      transform-origin: 11px 10.85px;
     }
     .icon-action:not(:disabled):hover [data-icon="calendar-clock"] > path:last-of-type {
       transform: rotate(35deg);

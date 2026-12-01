@@ -84,7 +84,7 @@ export function wrapSvg(body, { size = 16, strokeWidth = size === 24 ? STROKE_24
 - **Folder (`16×16`):** `M2.5 4.5C2.5 3.55 3.05 3 4 3H6.4L7.75 4.5H12C12.95 4.5 13.5 5.05 13.5 6V11.5C13.5 12.45 12.95 13 12 13H4C3.05 13 2.5 12.45 2.5 11.5V4.5Z` — shared by `folder`, `folder-open`, `folder-search`, `file-list`.
 - **Status circle (`16×16`):** `circle cx="8" cy="8" r="5.65"` — shared by `about`/`info`, `help`, `task-completed`, `task-cancelled`, `task-interrupted`, `task-error`, `task-queued`, `pause-circle`, `play-circle`, `goal`, `circle`.
 - **Calendar frame (`16×16`):** `x=2.5..13.5`, `y=3.5..13.5`, header divider `y=6.5`, binding pins at `x=5.5` and `x=10.5` (`y=1.8..3.5`) — shared by `calendar` and `calendar-clock`.
-- **Arrow / chevron primitives (`16×16`):** single canonical right-pointing chevron (`M6.25 4.25L10 8L6.25 11.75`) and right-pointing arrow (`M3 8H13M9.25 4.25L13 8L9.25 11.75`), rotated by `90° / 180° / 270°` for up/down/left variants.
+- **Arrow / chevron primitives (`16×16`):** single canonical right-pointing chevron (`M6.25 4.25L10 8L6.25 11.75`) and optically centered right-pointing arrow (`M2.5 8H12.5M8.75 4.25L12.5 8L8.75 11.75`), rotated by `90° / 180° / 270°` for up/down/left variants.
 
 ## Decisions
 
