@@ -263,6 +263,10 @@ export function RuntimeConfigSettings({
                         {field.kind === "boolean" || field.kind === "toggle" ? (
                           <ToggleButton {...common} checked={field.kind === "toggle" ? current === field.options?.[1] : current === true} label={text}
                             onChange={(next) => state.change(field, field.kind === "toggle" ? field.options![next ? 1 : 0] : next)} />
+                        ) : field.kind === "list" ? (
+                          <SettingsTextEditor id={id} title={text} description={help} value={String(current)}
+                            disabled={disabled || state.saving !== null || isRestarting}
+                            onSave={(next) => state.saveList(field, next)} />
                         ) : (
                           <div className="w-full">
                             {field.path === "agents.defaults.timezone" ? (
@@ -274,10 +278,6 @@ export function RuntimeConfigSettings({
                                 error={state.invalidField === field.path && state.errors[group.id]
                                   ? { id: errorId, message: state.errors[group.id] } : undefined}
                                 onReject={(message) => state.reject(field, message)} />
-                            ) : field.kind === "list" ? (
-                              <SettingsTextEditor id={id} title={text} description={help} value={String(current)}
-                                disabled={disabled || state.saving !== null || isRestarting}
-                                onSave={(next) => state.saveList(field, next)} />
                             ) : field.kind === "select" || field.kind === "preset" ? (
                               <ProviderPicker triggerProps={{ ...common, disabled: disabled || state.saving === group.id || isRestarting }}
                                 value={String(current) || "__none__"} emptyLabel={tr("none")}

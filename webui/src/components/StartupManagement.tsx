@@ -41,7 +41,7 @@ function AutomationCalendar() {
   );
 }
 
-type Control = "switch" | "field" | "segments" | "status" | "link" | "overview" | "preset";
+type Control = "switch" | "field" | "timeout" | "segments" | "status" | "link" | "overview" | "preset";
 function Rows({ controls, heading = true }: { controls: Control[]; heading?: boolean }) {
   return <section>
     {heading && <div className="startup-settings-heading"><Block /></div>}
@@ -62,7 +62,7 @@ function Settings() {
     <div className="startup-notifications"><Rows controls={["switch", "switch"]} /><Block className="startup-footnote" /></div>
     <div className="startup-models"><Rows controls={["preset"]} /><div className="startup-model-actions"><Block /><Block /></div></div>
     <div className="startup-capabilities"><div className="startup-settings-heading"><Block /></div>{[0, 1, 2, 3].map(i => <Rows key={i} controls={["switch"]} heading={false} />)}</div>
-    <div className="startup-runtime"><Rows controls={["switch"]} /><Rows controls={["switch", "field"]} /><Rows controls={["switch", "switch", "switch", "switch"]} /><Rows controls={["field"]} /><Rows controls={["status", "status"]} /></div>
+    <div className="startup-runtime"><Rows controls={["switch"]} /><Rows controls={["switch", "timeout"]} /><Rows controls={["switch", "switch", "switch", "switch"]} /><Rows controls={["field"]} /><Rows controls={["status", "status"]} /></div>
     <div className="startup-advanced"><Rows controls={["switch", "segments"]} /><Rows controls={["switch", "field", "field", "field", "field", "field"]} /><Rows controls={["field", "field", "field"]} /></div>
     <div className="startup-appearance"><div className="startup-settings-heading"><Block /></div>
       <div className="startup-themes">{[0, 1, 2].map(i => <div className="startup-card" key={i}><Block /><Block /></div>)}</div>
