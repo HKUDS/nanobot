@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -75,14 +77,38 @@ def test_windows_installer_matrix_has_an_independent_required_job():
     assert "windows_installers" in jobs["required"]["needs"]
 
 
+def test_windows_pytest_shards_collect_each_root_once(tmp_path, monkeypatch):
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    jobs = workflow("ci.yml")["jobs"]
+    windows = [item for item in jobs["test"]["strategy"]["matrix"]["include"] if item["os"] == "windows-latest"]
+    # An ini testpaths root behaves like an explicit CLI argument: --ignore on
+    # the channels root itself doesn't stop pytest from collecting its tests.
+    (tmp_path / "pytest.ini").write_text("[pytest]\ntestpaths = tests nanobot/channels\n")
+    files = {"tests/test_core.py", "tests/webui/test_webui.py", "nanobot/channels/demo/tests/test_demo.py"}
+    for file in files:
+        path = tmp_path / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("def test_example(): pass\n")
+    collected = []
+    for item in windows:
+        targets = [arg for arg in item["pytest_args"].split() if "/" in arg]
+        result = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", *targets],
+                                cwd=tmp_path, check=True, capture_output=True, text=True)
+        collected.extend(line.split("::")[0] for line in result.stdout.splitlines() if "::test_example" in line)
+    assert sorted(collected) == sorted(files)
+
+
 def test_windows_gateway_stop_checks_run_serially_without_losing_coverage():
     job = workflow("ci.yml")["jobs"]["test"]
     path = "tests/test_update_stop.py"
-    for item in job["strategy"]["matrix"]["include"]:
-        assert (f"--ignore={path}" in item["pytest_args"]) == (item["os"] == "windows-latest")
+    entries = job["strategy"]["matrix"]["include"]
+    windows = next(item for item in entries if item["os"] == "windows-latest" and not item.get("windows_clients"))
+    for item in entries:
+        assert (f"--ignore={path}" in item["pytest_args"].split()) == (item == windows)
     steps = [step for step in job["steps"] if path in step.get("run", "").split()]
     assert len(steps) == 1
-    assert steps[0]["if"] == "runner.os == 'Windows'"
+    assert steps[0]["if"] == "runner.os == 'Windows' && !matrix.windows_clients"
     assert "-n" not in steps[0]["run"].split()
 
 

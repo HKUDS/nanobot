@@ -20,9 +20,8 @@ from loguru import logger
 from nanobot.agent import context as agent_context
 from nanobot.agent import model_presets as preset_helpers
 from nanobot.agent.autocompact import AutoCompact
-from nanobot.agent.automation_turns import AutomationTurnError
+from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
-from nanobot.agent.cron_turns import CronTurnCoordinator
 from nanobot.agent.execution_policy import ExecutionControlError, ExecutionPolicy, ExecutionScope
 from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.memory import Consolidator
@@ -112,7 +111,6 @@ from nanobot.session.summary import (
     SessionSummary,
     SessionSummaryCheckpoint,
 )
-from nanobot.triggers.local_turns import LocalTriggerTurnCoordinator
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
 from nanobot.utils.helpers import image_placeholder_text
@@ -371,12 +369,7 @@ class AgentLoop:
             bus.admission, self._get_session_lock, self._start_session_worker, self._prepare_followup,
         )
         self._preserve_inflight_turns_on_shutdown = False
-        self._cron_turns = CronTurnCoordinator(enqueue=self._enqueue_session_message)
-        self._local_trigger_turns = LocalTriggerTurnCoordinator(enqueue=self._enqueue_session_message)
-        self._automation_turn_coordinators = (
-            self._cron_turns,
-            self._local_trigger_turns,
-        )
+        self._automation_turns = AutomationTurnCoordinator(enqueue=self._enqueue_session_message)
         # NANOBOT_MAX_CONCURRENT_REQUESTS: unset or <=0 means unlimited.
         _max = int(os.environ.get("NANOBOT_MAX_CONCURRENT_REQUESTS", "0"))
         self._concurrency_gate: asyncio.Semaphore | None = (
@@ -624,20 +617,19 @@ class AgentLoop:
 
         return _unsubscribe
 
-    async def submit_cron_turn(self, msg: InboundMessage) -> OutboundMessage | None:
-        return await self._cron_turns.submit(msg)
-
-    async def submit_local_trigger_turn(self, msg: InboundMessage) -> OutboundMessage | None:
-        return await self._local_trigger_turns.submit(msg)
+    async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage | None:
+        return await self._automation_turns.submit(msg)
 
     def pending_cron_job_ids_for_session(self, session_key: str) -> set[str]:
         inbox = self._pending_queues.get(session_key)
-        return self._cron_turns.pending_job_ids_for_session(session_key, inbox.deferred if inbox else ())
+        return self._automation_turns.pending_ids_for_session(
+            "cron", session_key, inbox.deferred if inbox else (),
+        )
 
     def pending_local_trigger_ids_for_session(self, session_key: str) -> set[str]:
         inbox = self._pending_queues.get(session_key)
-        return self._local_trigger_turns.pending_trigger_ids_for_session(
-            session_key, inbox.deferred if inbox else (),
+        return self._automation_turns.pending_ids_for_session(
+            "local_trigger", session_key, inbox.deferred if inbox else (),
         )
 
     async def _persist_user_message_early(
@@ -921,8 +913,9 @@ class AgentLoop:
         self._file_state_store.discard(key)
 
     def _can_inject_message(self, msg: InboundMessage) -> bool:
-        if turn_continuation.internal_continuation_inbound(msg.metadata) or any(
-            coordinator.owns_turn(msg) for coordinator in self._automation_turn_coordinators
+        if (
+            turn_continuation.internal_continuation_inbound(msg.metadata)
+            or self._automation_turns.owns_turn(msg)
         ):
             return False
         return msg.channel == "system" or not self.commands.is_dispatchable_command(
@@ -1411,7 +1404,7 @@ class AgentLoop:
         self._preserve_inflight_turns_on_shutdown = True
 
     async def _prepare_followup(self, inbox: SessionInbox, msg: InboundMessage) -> InboundMessage | None:
-        if any(coordinator.should_defer(msg) for coordinator in self._automation_turn_coordinators):
+        if self._automation_turns.should_defer(msg):
             inbox.defer(msg)
             return None
         if not self._can_inject_message(msg):
@@ -1471,8 +1464,7 @@ class AgentLoop:
                 try:
                     await self._dispatch_one(item, pending)
                 except asyncio.CancelledError as exc:
-                    for coordinator in self._automation_turn_coordinators:
-                        coordinator.complete(item, error=exc)
+                    self._automation_turns.complete(item, error=exc)
                     raise
                 except Exception:
                     logger.opt(exception=log_content).error(
@@ -1495,8 +1487,7 @@ class AgentLoop:
         # callbacks can yield to another submitter for the same session key.
         self._pending_queues.detach(session_key, pending)
         for item in pending.drain():
-            for coordinator in self._automation_turn_coordinators:
-                coordinator.complete(item, error=error)
+            self._automation_turns.complete(item, error=error)
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
                 delivery = self.turn_delivery_factory.unrouted(item, session_key)
                 await delivery.complete(None, publish_completion=True)
@@ -1557,8 +1548,9 @@ class AgentLoop:
                     failure = await delivery.complete(response, publish_completion=True)
                     if response is not None and delivery.after_command_reply:
                         delivery.after_command_reply()
-                    for coordinator in self._automation_turn_coordinators:
-                        coordinator.complete(msg, response=response, error=AutomationTurnError(failure) if failure else None)
+                    self._automation_turns.complete(
+                        msg, response=response, error=AutomationTurnError(failure) if failure else None,
+                    )
                 except asyncio.CancelledError as exc:
                     logger.info("Task cancelled for session {}", session_key)
                     if not processing:
@@ -1624,8 +1616,7 @@ class AgentLoop:
                         await delivery.fail(publish_completion=True)
                     finally:
                         # A failed notice delivery must not strand the automation caller.
-                        for coordinator in self._automation_turn_coordinators:
-                            coordinator.complete(msg, error=exc)
+                        self._automation_turns.complete(msg, error=exc)
                 finally:
                     if (processing or delivery.completed) and not skip_idle:
                         await delivery.idle()

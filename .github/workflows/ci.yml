@@ -76,7 +76,17 @@ jobs:
             # scheduling below so one file cannot serialize all real venv work.
             # Bound real persistence contention: six workers can delay session
             # startup beyond its watchdog. Keep every assertion and test enabled.
-            pytest_args: "-n 4 --dist loadfile --ignore=tests/cli/test_commands.py --ignore=tests/cli/test_cli_input.py --ignore=tests/cli/test_desktop_target.py --ignore=tests/cli/test_desktop_target_entrypoints.py --ignore=tests/tools/test_exec_platform.py --ignore=tests/cli/test_wsl_browser.py --ignore=tests/test_install_scripts.py --ignore=tests/test_update_jobs.py --ignore=tests/test_update_profiles.py --ignore=tests/test_update_stop.py"
+            # pytest always collects an explicit testpaths root, even with --ignore.
+            # Exclude its descendants in the core lane, not just the channels root.
+            pytest_args: "-n 4 --dist loadfile --ignore=tests/cli/test_commands.py --ignore=tests/cli/test_cli_input.py --ignore=tests/cli/test_desktop_target.py --ignore=tests/cli/test_desktop_target_entrypoints.py --ignore=tests/tools/test_exec_platform.py --ignore=tests/cli/test_wsl_browser.py --ignore=tests/test_install_scripts.py --ignore=tests/test_update_jobs.py --ignore=tests/test_update_profiles.py --ignore=tests/test_update_stop.py --ignore=tests/webui --ignore-glob=nanobot/channels/*"
+          - name: Windows channels and WebUI, 3.14
+            os: windows-latest
+            python-version: "3.14"
+            coverage: false
+            windows_clients: true
+            # Only split collection. Keep the channel resolution and per-runner
+            # worker bound identical; new files under either tree follow it.
+            pytest_args: "-n 4 --dist loadfile tests/webui nanobot/channels"
 
     steps:
       - uses: actions/checkout@v4
@@ -106,6 +116,7 @@ jobs:
       # Feishu selects websockets<16. Check the default transport before the
       # all-channel suite exercises the older compatible resolution.
       - name: Test default WebSocket transport
+        if: ${{ !matrix.windows_clients }}
         run: >-
           uv run --no-sync python -m pytest -q
           nanobot/channels/websocket/tests/test_handshake_disconnect.py
@@ -135,7 +146,7 @@ jobs:
         run: uv run --no-sync basedpyright
 
       - name: Check Windows update coordination before the full suite
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !matrix.windows_clients
         # Real gateway startup/stop must not compete with the parallel package
         # and session-index fixtures. Keep its startup and lease assertions intact.
         run: >-
@@ -153,7 +164,7 @@ jobs:
       # disk contention with timing-sensitive runtime-registration checks.
       # Three concurrent offline pip fixture installs exceeded their 60s bounds.
       - name: Run Windows isolated update jobs
-        if: runner.os == 'Windows' && github.event_name != 'push' && needs.changes.outputs.native_required == 'true'
+        if: matrix.windows_clients && github.event_name != 'push' && needs.changes.outputs.native_required == 'true'
         run: >-
           uv run --no-sync python -m pytest tests/test_update_jobs.py
           -n 2 --dist load -vv --durations=25 --durations-min=1.0
@@ -189,7 +200,7 @@ jobs:
           --durations=25 --durations-min=1.0
 
       - name: Run serial CLI input and command compatibility tests
-        if: ${{ !matrix.coverage }}
+        if: ${{ !matrix.coverage && !matrix.windows_clients }}
         run: >-
           uv run --no-sync python -m pytest
           tests/cli/test_cli_input.py tests/cli/test_desktop_target.py
@@ -201,7 +212,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: python-timings-${{ matrix.os }}-${{ matrix.python-version }}
+          name: python-timings-${{ matrix.os }}-${{ matrix.python-version }}${{ matrix.windows_clients && '-clients' || '' }}
           path: test-results/
           retention-days: 7
 
@@ -417,7 +428,7 @@ jobs:
 
       - name: Install browser for layout regressions
         working-directory: webui
-        run: bun x playwright install --with-deps chromium
+        run: bun x playwright install --with-deps --only-shell chromium
 
       - name: Test full-suite browser shard with real layout and motion
         working-directory: webui
@@ -564,12 +575,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image with default channel dependencies
-        run: docker build -t nanobot:test .
-
-      - name: Verify first-boot gateway and WebUI
-        run: python scripts/docker_compose_smoke.py --image nanobot:test
-
       - name: Check out the real previous release for retained-volume acceptance
         uses: actions/checkout@v4
         with:
@@ -577,9 +582,20 @@ jobs:
           path: .docker-baseline
           persist-credentials: false
 
+      - name: Build both images and verify first-boot gateway and WebUI
+        run: |
+          # Keep the previous release outside the candidate build context. Both
+          # branches must succeed before either image is used for the upgrade.
+          mv .docker-baseline "$RUNNER_TEMP/docker-baseline"
+          docker build -t nanobot:baseline "$RUNNER_TEMP/docker-baseline" &
+          baseline_pid=$!
+          status=0
+          docker build -t nanobot:test . && python scripts/docker_compose_smoke.py --image nanobot:test || status=$?
+          wait "$baseline_pid" || status=$?
+          exit "$status"
+
       - name: Verify old-image upgrade without replacing user data
         run: |
-          docker build -t nanobot:baseline .docker-baseline
           python scripts/docker_upgrade_smoke.py --baseline-image nanobot:baseline \
             --image nanobot:test --version "$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" \
             --source-commit "$GITHUB_SHA" \

@@ -3378,7 +3378,7 @@ describe("App layout", () => {
       .not.toBeInTheDocument();
   });
 
-  it("marks inactive sessions when a thread update arrives", async () => {
+  it("keeps a session in Active conversations after reading its update and switching away", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -3417,8 +3417,11 @@ describe("App layout", () => {
       fireEvent.click(getDrawerButton(reopened, "Scheduled update target"));
     });
 
-    expect(within(openDrawer()).queryByRole("img", { name: "New activity" }))
-      .not.toBeInTheDocument();
+    const afterReading = openDrawer();
+    expect(within(afterReading).queryByRole("img", { name: "New activity" })).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(getDrawerButton(afterReading, "Open chat")); });
+    await userEvent.click(screen.getByRole("button", { name: "Active conversations: 2" }));
+    expect(screen.getByRole("button", { name: /Scheduled update target.*Recently viewed/ })).toBeVisible();
   });
 
   it("restores sidebar runs from lifecycle replay without reviving them from stale session rows", async () => {
