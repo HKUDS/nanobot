@@ -80,6 +80,12 @@ Open a topic's menu and choose **Create group** to arrange up to four topics sid
 
 Selecting a pane targets the composer at that topic. Grouping only arranges panes—it does not merge topic histories. To pull context from another topic, mention it with `@`.
 
+### Active conversations
+
+Open **Active conversations** in the top bar to return to work in progress, including conversations already visible in a pane. Each row shows why it is there: for example, a reply is running, a new reply is waiting, or you recently exchanged messages. Opening an old conversation alone does not add it. Status changes keep a conversation in place; new entries appear at the bottom. Archiving a conversation removes it from the list.
+
+On desktop, choose **Pin panel** to keep the list open while you work. Drag it by its header, or focus the six-dot handle and use the arrow keys. The browser remembers the pinned position. On mobile, tap the count to open the list when you need it.
+
 ### Model options for a topic
 
 Open the model preset menu beside the composer to adjust **Reasoning effort** (and **Fast** / **Ultrafast** speed boosts on supported Codex models) for the current topic without changing the shared preset. Switching presets resets these per-topic overrides.

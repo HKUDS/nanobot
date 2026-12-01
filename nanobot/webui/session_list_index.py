@@ -35,7 +35,9 @@ def list_webui_sessions(
         selection = SessionModelPreset.from_metadata(metadata)
         rows.append({
             "key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
-            "updated_at": _visible_activity_updated_at(row["updated_at"], row["visible_updated_at"], activity),
+            "updated_at": _latest_updated_at(row["visible_updated_at"], activity) or row["updated_at"],
+            # Unlike the sidebar sort key, this must never fall back to a session metadata write.
+            "conversation_activity_ms": max(int(_timestamp(row["visible_updated_at"]) * 1000), millis or 0) or None,
             "title": row["title"], "preview": row["preview"] or row["history_preview"],
             "model_preset": selection.base_preset,
             "model_options": selection.overrides.to_dict(),
@@ -103,11 +105,3 @@ def _latest_updated_at(stored: str | None, activity: str | None) -> str | None:
     if _timestamp(activity) > _timestamp(stored):
         return activity
     return stored
-
-
-def _visible_activity_updated_at(
-    stored: str | None,
-    visible_message_at: str | None,
-    webui_activity: str | None,
-) -> str | None:
-    return _latest_updated_at(visible_message_at, webui_activity) or stored

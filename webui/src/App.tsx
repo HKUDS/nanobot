@@ -66,6 +66,7 @@ import {
 
 import { useLocalGateway } from "@/hooks/useLocalGateway";
 import { useSessions } from "@/hooks/useSessions";
+import { useActiveDialogues, type DialogueCandidate } from "@/hooks/use-active-dialogues";
 import { useSessionAutomationCounts } from "@/hooks/useSessionAutomationCounts";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useDeferredTitleRefresh } from "@/hooks/useDeferredTitleRefresh";
@@ -1993,6 +1994,16 @@ function Shell({
     ],
   );
 
+  const dialogueCandidates = useMemo<DialogueCandidate[]>(() => [
+    ...sessionIntelligence.all,
+    ...temporarySessionList.map((session): DialogueCandidate => ({
+      session, archived: false,
+      title: deriveTemporaryChatTitle(session.preview, t("temporaryChat.title")),
+      attention: runningChatIds.has(session.chatId) ? "running" : "idle",
+    })),
+  ], [sessionIntelligence.all, temporarySessionList, t, runningChatIds]);
+  const activeDialogues = useActiveDialogues(client, dialogueCandidates);
+
   const activeEnrichedSession = useMemo(
     () => (activeKey && !temporaryChatActive ? sessionIntelligence.byKey.get(activeKey) ?? null : null),
     [activeKey, sessionIntelligence.byKey, temporaryChatActive],
@@ -2027,6 +2038,8 @@ function Shell({
         <WorkspaceTopBar
           view={managingConnections ? "remote" : view}
           intelligence={sessionIntelligence}
+          activeDialogues={activeDialogues}
+          mobile={mobileWorkbench}
           temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
           activeSession={activeEnrichedSession}
           activeTemporaryTitle={temporaryChatActive ? headerTitle : null}

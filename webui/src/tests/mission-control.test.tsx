@@ -353,7 +353,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const intelligence = buildFixture();
     const activeSession = intelligence.byKey.get("websocket:alpha-ready")!;
     return <WorkspaceTopBar view="chat" intelligence={intelligence} theme="light"
-      activeSession={activeSession} activeTemporaryTitle={null}
+      activeSession={activeSession} activeTemporaryTitle={null} mobile={false} activeDialogues={[]}
       visibleSessionKeys={new Set([activeSession.session.key])} onOpenOverview={vi.fn()}
       onSelectSession={vi.fn()} onNewChat={vi.fn()} onDoneSession={vi.fn()} onOpenSearch={vi.fn()}
       onOpenApps={vi.fn()} onOpenAutomations={vi.fn()} onOpenSettings={vi.fn()} onToggleTheme={vi.fn()}
@@ -389,18 +389,22 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(onDoneSession).toHaveBeenCalledWith(key);
   });
 
-  it("keeps a hidden running pane reachable from activity when only the active pane is visible", () => {
+  it("keeps the same active conversations reachable in both split and single-pane chat", async () => {
     const intelligence = buildFixture();
     const panes = intelligence.attention;
     const active = intelligence.byKey.get("websocket:alpha-ready")!;
     const onSelectSession = vi.fn();
     const view = (keys: string[]) => topBar({ intelligence, activeSession: active,
-      visibleSessionKeys: new Set(keys), onSelectSession });
+      visibleSessionKeys: new Set(keys), onSelectSession,
+      activeDialogues: panes.map(item => ({ key: item.session.key, title: item.title,
+        reason: item.attention === "running" ? "running" : "updated" })),
+    });
     const mounted = render(view(panes.map(pane => pane.session.key)));
-    expect(screen.queryByTestId("live-pulse-trigger")).not.toBeInTheDocument();
+    const button = () => screen.getByRole("button", { name: "Active conversations: 2" });
+    expect(button()).toBeVisible();
     mounted.rerender(view([active.session.key]));
-    fireEvent.pointerDown(screen.getByRole("button", { name: "1 running" }), { button: 0 });
-    fireEvent.click(screen.getByRole("menuitem", { name: /Deploy ingress controller/ }));
+    await userEvent.click(button());
+    await userEvent.click(screen.getByRole("button", { name: /Deploy ingress controller/ }));
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
   });
 

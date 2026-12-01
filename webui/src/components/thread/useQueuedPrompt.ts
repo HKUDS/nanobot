@@ -5,8 +5,8 @@ import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inl
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { SessionMention } from "@/lib/types";
+import { queuedPromptsStorageKey, publishStoredQueuePresence, publishTemporaryQueuePresence } from "@/lib/queued-guidance-presence";
 
-const QUEUED_PROMPTS_STORAGE_PREFIX = "nanobot.webui.composerQueuedGuidance.v1:";
 const EMPTY_COMPLETED_TURN_IDS: readonly string[] = [];
 const QUEUED_PROMPTS_LIMIT = 20;
 
@@ -64,11 +64,6 @@ function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPromp
     autoPaused: prompts.some((prompt) => prompt.autoPaused),
     autoSendPageId: first.autoSendPageId,
   };
-}
-
-function queuedPromptsStorageKey(key: string | null): string | null {
-  const clean = key?.trim();
-  return clean ? `${QUEUED_PROMPTS_STORAGE_PREFIX}${clean}` : null;
 }
 
 function normalizeQueuedSessionMentions(value: unknown): SessionMention[] {
@@ -214,7 +209,10 @@ class QueuedPromptStore {
   }
 
   private publish(next: QueuedPromptSnapshot) {
-    if (this.storageKey && next.prompt !== this.snapshot.prompt) storeQueuedPrompt(this.storageKey, next.prompt);
+    if (this.storageKey && next.prompt !== this.snapshot.prompt) {
+      storeQueuedPrompt(this.storageKey, next.prompt);
+      if (Boolean(next.prompt) !== Boolean(this.snapshot.prompt)) publishStoredQueuePresence(this.storageKey, !!next.prompt);
+    }
     this.snapshot = next;
     for (const listener of this.listeners) listener();
     this.release();
@@ -329,11 +327,18 @@ export function useQueuedPrompt(
   pendingQueueKey: string | null,
   { isStreaming, activeTurnId, completedTurnIds = EMPTY_COMPLETED_TURN_IDS }: QueuedPromptRun,
   { disabled, onSend, validate, onSendAttempt }: QueuedPromptDelivery,
+  temporaryChatId?: string,
 ) {
   const storageKey = queuedPromptsStorageKey(pendingQueueKey);
-  const store = useMemo(() => queuedPromptStoreFor(storageKey), [storageKey]);
+  const store = useMemo(() => queuedPromptStoreFor(storageKey), [storageKey, temporaryChatId]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const queuedPrompt = snapshot.prompt;
+  const hasPrompt = !!queuedPrompt;
+  useEffect(() => {
+    if (!temporaryChatId) return;
+    publishTemporaryQueuePresence(temporaryChatId, hasPrompt);
+    return () => publishTemporaryQueuePresence(temporaryChatId, false);
+  }, [hasPrompt, temporaryChatId]);
   const setQueuedPrompt = store.set;
   const interactionDisabled = disabled || snapshot.sending;
   const queuedPromptCounterRef = useRef(0);

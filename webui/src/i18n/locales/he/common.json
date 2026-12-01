@@ -1903,6 +1903,19 @@
     "showLess": "הצגה מצומצמת",
     "actions": "פעולות עבור הנושא {{title}}",
     "newInProject": "פתיחת נושא חדש בפרויקט {{project}}",
+    "activePanel": {
+      "title": "שיחות פעילות",
+      "count": "שיחות פעילות: {{count}}",
+      "pin": "הצמדת הלוח",
+      "unpin": "ביטול הצמדת הלוח",
+      "move": "הזזת הלוח",
+      "empty": "אין שיחות פעילות",
+      "running": "בפעולה",
+      "queued": "בתור",
+      "recovery": "נדרש טיפול",
+      "updated": "תשובה חדשה",
+      "recent": "פעילות לאחרונה"
+    },
     "activity": {
       "waiting": "בהמתנה",
       "viewing": "מוצג כעת",

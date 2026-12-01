@@ -1901,6 +1901,19 @@
     "showLess": "Thu gọn",
     "actions": "Tác vụ cho chủ đề {{title}}",
     "newInProject": "Bắt đầu chủ đề mới trong {{project}}",
+    "activePanel": {
+      "title": "Cuộc trò chuyện đang hoạt động",
+      "count": "Cuộc trò chuyện đang hoạt động: {{count}}",
+      "pin": "Ghim bảng",
+      "unpin": "Bỏ ghim bảng",
+      "move": "Di chuyển bảng",
+      "empty": "Không có cuộc trò chuyện nào đang hoạt động",
+      "running": "Đang chạy",
+      "queued": "Trong hàng đợi",
+      "recovery": "Cần chú ý",
+      "updated": "Có phản hồi mới",
+      "recent": "Hoạt động gần đây"
+    },
     "activity": {
       "waiting": "Chờ xác nhận",
       "viewing": "Đang xem",

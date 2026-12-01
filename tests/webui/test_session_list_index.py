@@ -323,6 +323,24 @@ async def session_list_api(tmp_path, monkeypatch):
         await manager.state.aclose()
 
 
+async def test_session_list_reports_conversation_activity_but_not_metadata_writes(session_list_api):
+    manager, get = session_list_api
+    timestamp = "2026-03-04T12:34:56+00:00"
+    await manager.state.import_messages("websocket:talked", [
+        {"role": "user", "content": "A message", "timestamp": timestamp},
+    ])
+    for key in ("websocket:talked", "websocket:empty"):
+        await manager.state.get(key)
+        await manager.state.update_metadata(key, {"title": "New title"})
+    response = await get()
+    assert response.status_code == 200
+    activity = {row["key"]: row["conversation_activity_ms"] for row in json.loads(response.body)["sessions"]}
+    assert activity == {
+        "websocket:talked": int(datetime.fromisoformat(timestamp).timestamp() * 1000),
+        "websocket:empty": None,
+    }
+
+
 async def test_sidebar_allocates_handles_then_reads_during_pending_write(session_list_api, monkeypatch):
     import asyncio
     import threading

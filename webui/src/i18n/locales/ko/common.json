@@ -1901,6 +1901,19 @@
     "showLess": "접기",
     "actions": "{{title}} 주제 작업",
     "newInProject": "{{project}}에서 새 주제 시작",
+    "activePanel": {
+      "title": "활성 대화",
+      "count": "활성 대화 {{count}}개",
+      "pin": "패널 고정",
+      "unpin": "패널 고정 해제",
+      "move": "패널 이동",
+      "empty": "활성 대화가 없습니다",
+      "running": "실행 중",
+      "queued": "대기 중",
+      "recovery": "확인 필요",
+      "updated": "새 답변",
+      "recent": "최근 대화"
+    },
     "activity": {
       "waiting": "확인 대기 중",
       "viewing": "보는 중",

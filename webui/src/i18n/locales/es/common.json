@@ -1901,6 +1901,19 @@
     "showLess": "Mostrar menos",
     "actions": "Acciones del tema {{title}}",
     "newInProject": "Iniciar un tema nuevo en {{project}}",
+    "activePanel": {
+      "title": "Conversaciones activas",
+      "count": "Conversaciones activas: {{count}}",
+      "pin": "Fijar panel",
+      "unpin": "Desfijar panel",
+      "move": "Mover panel",
+      "empty": "No hay conversaciones activas",
+      "running": "En curso",
+      "queued": "En cola",
+      "recovery": "Requiere atención",
+      "updated": "Nueva respuesta",
+      "recent": "Actividad reciente"
+    },
     "activity": {
       "waiting": "En espera",
       "viewing": "En pantalla",

@@ -1901,6 +1901,19 @@
     "showLess": "折りたたむ",
     "actions": "「{{title}}」のトピック操作",
     "newInProject": "「{{project}}」で新しいトピックを開始",
+    "activePanel": {
+      "title": "アクティブな会話",
+      "count": "アクティブな会話：{{count}}件",
+      "pin": "パネルを固定",
+      "unpin": "パネルの固定を解除",
+      "move": "パネルを移動",
+      "empty": "アクティブな会話はありません",
+      "running": "実行中",
+      "queued": "順番待ち",
+      "recovery": "要確認",
+      "updated": "新しい返信",
+      "recent": "最近のやり取り"
+    },
     "activity": {
       "waiting": "確認待ち",
       "viewing": "表示中",

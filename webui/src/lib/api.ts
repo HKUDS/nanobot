@@ -210,6 +210,7 @@ export async function listSessions(
     key: string;
     created_at: string | null;
     updated_at: string | null;
+    conversation_activity_ms?: number | null;
     title?: string;
     preview?: string;
     model_preset?: string | null;
@@ -235,6 +236,7 @@ export async function listSessions(
       ...splitKey(s.key),
       createdAt: s.created_at,
       updatedAt: s.updated_at,
+      conversationActivityMs: s.conversation_activity_ms ?? null,
       title: s.title ?? "",
       preview: s.preview ?? "",
       modelPreset: s.model_preset ?? null,

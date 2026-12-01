@@ -1,0 +1,62 @@
+import { expect, test, type WebSocketRoute } from "@playwright/test";
+
+// Use the application shell, not a panel fixture: a visible running topic must count too.
+test("keeps a movable desktop list while switching conversations; mobile uses the popover", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+  const titles = ["Review release notes", "Check browser layout", "Update the guide"];
+  const sessions = titles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
+    created_at: "2025-01-02T10:00:00Z", updated_at: "2025-01-02T10:05:00Z", preview: title }));
+  await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
+    token: "fixture", api_token: "fixture", ws_path: "/active-dialogues-events", expires_in: 300,
+    terminal: { webui: { capabilities: ["webui.core.v1"] } },
+  } }));
+  await page.route("**/api/**", route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
+      ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
+    if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
+    if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  let socket: WebSocketRoute;
+  await page.routeWebSocket("**/active-dialogues-events*", ws => { socket = ws; });
+  await page.goto("/#/chat/websocket%3Atopic-0");
+  await expect(page.getByRole("textbox", { name: "Message Review release notes" })).toBeVisible();
+  await expect.poll(() => Boolean(socket)).toBe(true);
+  const start = (i: number) => socket.send(JSON.stringify({ event: "goal_status", chat_id: `topic-${i}`,
+    turn_id: `run-${i}`, status: "running", started_at: Date.now() / 1000 - 60 }));
+  start(0); start(1);
+  const trigger = (count: number) => page.getByRole("button", { name: `Active conversations: ${count}` });
+  await trigger(2).click();
+  await page.getByRole("button", { name: "Pin panel" }).click();
+  const grip = page.getByRole("button", { name: "Move panel" });
+  const before = (await grip.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(before.x - 150, before.y + 120, { steps: 5 });
+  await page.mouse.up();
+  const moved = (await grip.boundingBox())!;
+  expect(moved.x).toBeLessThan(before.x - 100);
+  expect(moved.y).toBeGreaterThan(before.y + 90);
+  start(2);
+  await expect(trigger(3)).toBeVisible();
+  const rows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
+  await expect(rows.last()).toContainText(titles[2]);
+  const row = page.getByRole("button", { name: /Check browser layout.*Running/ });
+  await row.click();
+  await expect(page).toHaveURL(/topic-1$/);
+  await expect(grip).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(grip).toHaveCount(0);
+  await trigger(3).click();
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(grip).toBeVisible();
+  expect((await grip.boundingBox())!.x).toBeCloseTo(moved.x, 0);
+  await page.reload();
+  await expect(grip).toBeVisible();
+  expect((await grip.boundingBox())!.y).toBeCloseTo(moved.y, 0);
+});

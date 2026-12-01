@@ -205,6 +205,7 @@ interface ThreadComposerProps {
   onBrowseWorkspaceDirectories?: (path: string, query: string, showHidden: boolean) => Promise<WorkspaceDirectoriesPayload>;
   onWorkspaceScopeChange?: (scope: WorkspaceScopePayload) => void;
   pendingQueueKey?: string | null;
+  temporaryQueueChatId?: string;
   draftKey?: string;
   draftStore?: ComposerDraftStore;
   persistDraft?: boolean;
@@ -485,6 +486,7 @@ export function ThreadComposer({
   onBrowseWorkspaceDirectories,
   onWorkspaceScopeChange,
   pendingQueueKey = null,
+  temporaryQueueChatId,
   draftKey,
   draftStore,
   persistDraft = false,
@@ -619,7 +621,7 @@ export function ThreadComposer({
     onSend,
     validate: validatePrompt,
     onSendAttempt: focusTextarea,
-  });
+  }, temporaryQueueChatId);
   const queuedPrompt = queueSnapshot.prompt;
   const interactionDisabled = !!disabled || sendPending || queueSnapshot.sending;
   const sendDisabled = interactionDisabled || modelSwitchPending;
