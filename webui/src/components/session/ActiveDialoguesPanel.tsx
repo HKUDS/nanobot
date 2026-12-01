@@ -3,7 +3,16 @@ import { createPortal } from "react-dom";
 import { GripVertical, Pin, PinOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { floatingSurfaceVisualClassName } from "@/components/ui/floating-surface";
+import {
+  floatingPanelClassName,
+  floatingPanelEmptyClassName,
+  floatingPanelFooterClassName,
+  floatingPanelHeaderClassName,
+  floatingPanelListClassName,
+  floatingPanelRowClassName,
+  floatingPanelTitleClassName,
+  floatingSurfaceVisualClassName,
+} from "@/components/ui/floating-surface";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
@@ -20,9 +29,6 @@ export interface ActiveDialoguesPanelProps {
 
 type Actions = Pick<ActiveDialoguesPanelProps, "items" | "visibleKeys" | "onSelectSession" | "onOpenOverview">;
 const control = "host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/[0.055] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
-const row = "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground";
-const panelSize = "flex w-[17.5rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden p-1.5";
-const headerTitle = "min-w-0 flex-1 truncate text-[11.5px] font-medium text-muted-foreground";
 
 function ReasonBadge({ reason }: { reason: ActiveDialogue["reason"] }) {
   const { t } = useTranslation();
@@ -58,14 +64,14 @@ function ReasonBadge({ reason }: { reason: ActiveDialogue["reason"] }) {
 function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Actions) {
   const { t } = useTranslation();
   return <>
-    <ul className="min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+    <ul className={floatingPanelListClassName}>
       {items.map(({ key, title, reason }) => {
         const isVisible = Boolean(visibleKeys?.has(key));
         return <li key={key}>
           <button
             type="button"
             aria-current={isVisible ? "page" : undefined}
-            className={cn(row, isVisible && "bg-foreground/[0.06] font-medium text-foreground")}
+            className={cn(floatingPanelRowClassName, isVisible && "bg-foreground/[0.06] font-medium text-foreground")}
             onClick={() => onSelectSession(key)}
           >
             <span className="min-w-0 flex-1 truncate">{title}</span>
@@ -74,10 +80,10 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Acti
         </li>;
       })}
     </ul>
-    {!items.length && <p className="px-2.5 py-3 text-sm text-muted-foreground">{t("chat.activePanel.empty")}</p>}
+    {!items.length && <p className={floatingPanelEmptyClassName}>{t("chat.activePanel.empty")}</p>}
     {onOpenOverview && (
-      <div className="mt-1 shrink-0 border-t border-border/60 pt-1">
-        <button type="button" className={row} onClick={onOpenOverview}>{t("common.viewAll")}</button>
+      <div className={floatingPanelFooterClassName}>
+        <button type="button" className={floatingPanelRowClassName} onClick={onOpenOverview}>{t("common.viewAll")}</button>
       </div>
     )}
   </>;
@@ -94,9 +100,9 @@ function FloatingPanel({ id, position, onMove, onUnpin, gripRef, ...actions }: A
   const { panel, style, dragHandle, onGripKeyDown } = usePanelPosition(position, onMove);
   return createPortal(
     <section ref={panel} id={id} aria-label={t("chat.activePanel.title")} style={style}
-      className={cn(floatingSurfaceVisualClassName, panelSize, "host-no-drag fixed z-40 max-h-[min(20rem,calc(100dvh-1rem))]")}>
+      className={cn(floatingSurfaceVisualClassName, floatingPanelClassName, "host-no-drag fixed z-40 max-h-[min(20rem,calc(100dvh-1rem))]")}>
       <header
-        className="mb-1 flex shrink-0 touch-none cursor-grab select-none items-center gap-1 border-b border-border/60 pb-1 active:cursor-grabbing"
+        className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
         {...dragHandle}
       >
         <button ref={gripRef} type="button" aria-label={t("chat.activePanel.move")} title={t("chat.activePanel.move")}
@@ -104,7 +110,7 @@ function FloatingPanel({ id, position, onMove, onUnpin, gripRef, ...actions }: A
           className={cn(control, "cursor-grab active:cursor-grabbing")}>
           <GripVertical size={14} aria-hidden />
         </button>
-        <span className={headerTitle}>{t("chat.activePanel.title")}</span>
+        <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
         <button type="button" className={control} onPointerDown={e => e.stopPropagation()} onClick={onUnpin}
           aria-label={t("chat.activePanel.unpin")} title={t("chat.activePanel.unpin")}>
           <PinOff size={13.5} aria-hidden />
@@ -163,10 +169,10 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   return <Popover modal={false} open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>{trigger}</PopoverTrigger>
     <PopoverContent ref={popoverRef} align="end" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
-      className={cn(panelSize, "max-h-[min(var(--radix-popover-content-available-height),20rem)]")}>
+      className={cn(floatingPanelClassName, "max-h-[min(var(--radix-popover-content-available-height),20rem)]")}>
       {!mobile && (
-        <header className="mb-1 flex shrink-0 items-center justify-between gap-1 border-b border-border/60 pb-1 ps-2.5">
-          <span className={headerTitle}>{t("chat.activePanel.title")}</span>
+        <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
+          <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
           <button type="button" className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")} title={t("chat.activePanel.pin")}>
             <Pin size={13.5} aria-hidden />
           </button>
