@@ -29,23 +29,29 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await draft.fill("Hello");
     await page.evaluate(() => document.fonts.ready);
     const form = page.locator("form");
-    const bounds = await form.boundingBox();
+    const bounds = await form.evaluate(el => el.getBoundingClientRect().toJSON());
     const baselineBorder = await pill.evaluate(el => getComputedStyle(el).borderTopColor);
-    await badge.evaluate(button => button.addEventListener("animationstart", event => {
-      if (!(event instanceof AnimationEvent)) return;
-      const el = event.target as HTMLElement;
-      const animation = el.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === event.animationName)!;
-      animation.pause();
-      animation.currentTime = Number(animation.effect!.getTiming().duration) * 0.25;
-    }, { once: true }));
+    // Sample the rendered keyframes without racing the browser's animation clock.
+    await page.addStyleTag({ content: "[data-needs-setup] { animation-play-state: paused !important; }" });
     await draft.press("Enter");
+    const frames = await pill.evaluate(el => {
+      const animation = el.getAnimations().find(a => a instanceof CSSAnimation);
+      const effect = animation?.effect;
+      if (!animation || !(effect instanceof KeyframeEffect)) throw new Error("Expected model setup feedback");
+      return effect.getKeyframes().map(({ computedOffset }) => {
+        animation.currentTime = computedOffset * Number(effect.getComputedTiming().duration);
+        const { x, y } = el.getBoundingClientRect();
+        return { x, y, border: getComputedStyle(el).borderTopColor, form: el.closest("form")!.getBoundingClientRect().toJSON() };
+      });
+    });
+    expect(new Set(frames.map(frame => frame.y)).size).toBe(1);
     if (reducedMotion === "reduce") {
-      await expect(pill).not.toHaveCSS("border-top-color", baselineBorder);
-      await expect(pill).toHaveCSS("transform", "none");
+      expect(new Set(frames.map(frame => frame.x)).size).toBe(1);
+      expect(frames.some(frame => frame.border !== baselineBorder)).toBe(true);
     } else {
-      await expect(pill).toHaveCSS("transform", "matrix(1, 0, 0, 1, -3, 0)");
+      expect(new Set(frames.map(frame => frame.x)).size).toBeGreaterThan(1);
     }
-    expect(await form.boundingBox()).toEqual(bounds);
+    for (const frame of frames) expect(frame.form).toEqual(bounds);
     await expect(draft).toBeFocused();
   });
 }
