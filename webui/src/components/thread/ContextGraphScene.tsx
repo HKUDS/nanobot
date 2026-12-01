@@ -4,6 +4,7 @@ import { Maximize2, Minimize2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
 import { formatCompactTokenCount } from "@/lib/format";
 import { createGraphSimulation, updateGraphSimulation, advanceGraphSimulation, startGraphSettlement, type GraphParticle, type GraphPosition } from "@/lib/context-graph-layout";
 import type { ContextGraph } from "@/lib/types";
@@ -93,7 +94,8 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
         : window.devicePixelRatio || 1;
       const width = Math.round(size.width * ratio), height = Math.round(size.height * ratio);
       if (bitmap.width !== width || bitmap.height !== height) { bitmap.width = width; bitmap.height = height; }
-      paintGraph(context, presentation.frame, positions.current, view.current, palette.current, highlighted, focused.current,
+      paintGraph(context, presentation.frame, positions.current, view.current, palette.current, highlighted,
+        hasKeyboardFocusIntent(bitmap.ownerDocument) ? focused.current : null,
         size.width, size.height, ratio, discovered);
       if (paintedGraph.current !== graph) { paintedGraph.current = graph; onReady?.(graph); }
     }
@@ -212,13 +214,14 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     update();
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    return () => observer.disconnect();
+    const modality = new MutationObserver(() => { if (focused.current) schedule(); });
+    modality.observe(document.documentElement, { attributes: true, attributeFilter: ["data-focus-modality"] });
+    return () => { observer.disconnect(); modality.disconnect(); };
   }, [schedule]);
   const controls = useMemo(() => (<div className="sr-only">
       {graph.nodes.map((node) => <button key={node.path} type="button" data-context-node={node.path} aria-label={node.name} aria-expanded={active === node.path} aria-haspopup="dialog"
         ref={(element) => { if (element) nodeElements.current.set(node.path, element); else nodeElements.current.delete(node.path); }}
-        onFocus={(e) => { focused.current = e.currentTarget.matches(":focus-visible") ? node.path : null; setHovered(node.path); schedule(); }}
-        onKeyDown={() => { focused.current = node.path; schedule(); }}
+        onFocus={() => { focused.current = node.path; setHovered(node.path); schedule(); }}
         onBlur={() => { focused.current = null; setHovered(null); schedule(); }}
         onClick={() => setActive((path) => path === node.path ? null : node.path)}>{node.name}</button>)}
     </div>), [graph.nodes, active, schedule]);
@@ -226,13 +229,11 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     onPointerDown={(e) => {
       if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
       if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest("button"))) return;
-      // Keep the node's managed focus. Touch compatibility mouse events would
-      // otherwise focus the drawer and immediately dismiss its node popover.
+      // Suppress compatibility mouse focus so touch does not dismiss the popover.
       e.preventDefault();
       interacted.current = true;
       const path = nodeAt(e.clientX, e.clientY, e.pointerType === "mouse" ? 12 : 22);
       if (path) {
-        nodeElements.current.get(path)?.focus({ preventScroll: true });
         dragging.current = { id: e.pointerId, path, x: e.clientX, y: e.clientY, moved: false };
         pan.current = null;
       } else { pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY }; setActive(null); }
