@@ -826,12 +826,14 @@ function Shell({
 
   useEffect(() => {
     if (!sessionsLoaded || sidebarStateLoading) return;
+    // Keep fetching the archived row until the server also sees the open chat as restored.
+    const archived = new Set(serverArchivedKeys);
     const validKeys = new Set(sessions.map((session) => session.key));
-    const active = (key: string) => validKeys.has(key) && !archivedPaneKeys.has(key);
+    const active = (key: string) => validKeys.has(key) && !archived.has(key);
     const missingPane = Object.values(workbenchState.tabs).some(({ paneKeys }) => !paneKeys.every(active));
     setIncludeArchived(sidebarState.view.show_archived || sessionSearchOpen || view === "overview" || missingPane
       || Boolean(activeKey && !temporarySessions[activeKey] && !active(activeKey)));
-  }, [activeKey, archivedPaneKeys, sessionSearchOpen, sessions, sessionsLoaded, sidebarState.view.show_archived,
+  }, [activeKey, serverArchivedKeys, sessionSearchOpen, sessions, sessionsLoaded, sidebarState.view.show_archived,
     sidebarStateLoading, temporarySessions, view, workbenchState]);
 
   useEffect(() => {
@@ -1944,7 +1946,7 @@ function Shell({
           onCloseTemporaryChat={onCloseTemporaryChat}
           onRequestRename={onRequestRename}
           onNewChat={onNewChat}
-          onDoneSession={(key) => onArchiveMany([key], true)}
+          onArchiveSession={(key, archive) => onArchiveMany([key], archive)}
           onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections ? onDismissNewChat : undefined}
           onOpenSearch={onOpenSessionSearch}
           onOpenApps={() => (!managingConnections && view === "apps" ? onBackToChat() : onOpenApps())}

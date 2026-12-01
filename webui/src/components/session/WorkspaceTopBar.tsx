@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import {
+  ArchiveRestore,
   Check,
   MoreHorizontal,
   Pencil,
@@ -91,7 +92,7 @@ export interface WorkspaceTopBarProps {
   onCloseTemporaryChat?: (key: string) => void;
   onRequestRename: (key: string, title: string) => Promise<void>;
   onNewChat: () => void;
-  onDoneSession: (key: string) => void;
+  onArchiveSession: (key: string, archive: boolean) => void;
   onDismissNewChat?: () => void;
   onOpenSearch: () => void;
   onOpenApps: () => void;
@@ -121,7 +122,7 @@ export function WorkspaceTopBar({
   onCloseTemporaryChat,
   onRequestRename,
   onNewChat,
-  onDoneSession,
+  onArchiveSession,
   onDismissNewChat,
   onOpenSearch,
   onOpenApps,
@@ -167,9 +168,11 @@ export function WorkspaceTopBar({
     </button>
   </HoverHint>;
 
-  const archiveActive = inChat && activeSession && !activeSession.archived
-    && activeSession.attention !== "running" && activeSession.attention !== "recovery"
-    ? () => onDoneSession(activeSession.session.key) : onDismissNewChat;
+  const archiveActive = inChat && activeSession && (activeSession.archived
+    || (activeSession.attention !== "running" && activeSession.attention !== "recovery"))
+    ? () => onArchiveSession(activeSession.session.key, !activeSession.archived) : onDismissNewChat;
+  const archiveLabel = t(activeSession?.archived ? "chat.unarchive" : "workspace.navigation.archiveSession");
+  const ArchiveActionIcon = activeSession?.archived ? ArchiveRestore : ArchiveIcon;
 
   const homeHintLabel = t("workspace.navigation.home");
   const themeToggleLabel = theme === "dark"
@@ -549,17 +552,17 @@ export function WorkspaceTopBar({
           />}
 
           {archiveActive ? (
-            <HoverHint content={t("workspace.navigation.archiveSession")} side="bottom">
+            <HoverHint content={archiveLabel} side="bottom">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 data-testid="topbar-done-button"
-                aria-label={t("workspace.navigation.archiveSession")}
+                aria-label={archiveLabel}
                 onClick={archiveActive}
                 className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground md:inline-flex"
               >
-                <ArchiveIcon className="h-[15px] w-[15px]" />
+                <ArchiveActionIcon className="h-[15px] w-[15px]" aria-hidden />
               </Button>
             </HoverHint>
           ) : null}
@@ -668,8 +671,8 @@ export function WorkspaceTopBar({
                     </DropdownMenuItem>}
                     {archiveActive ? (
                       <DropdownMenuItem onSelect={archiveActive}>
-                        <ArchiveIcon className="h-3.5 w-3.5" />
-                        {t("workspace.navigation.archiveSession")}
+                        <ArchiveActionIcon className="h-3.5 w-3.5" aria-hidden />
+                        {archiveLabel}
                       </DropdownMenuItem>
                     ) : null}
                     <DropdownMenuSeparator />
