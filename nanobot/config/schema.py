@@ -538,7 +538,7 @@ class Config(BaseSettings):
     @classmethod
     def for_new_profile(cls, settings: dict[str, Any] | None = None) -> Config:
         """Start in the workspace unless setup or the environment explicitly chose otherwise."""
-        config = cls.model_validate(settings or {})
+        config = cls(**(settings or {}))
         if "restrict_to_workspace" not in config.tools.model_fields_set:
             config.tools.restrict_to_workspace = True
         return config
