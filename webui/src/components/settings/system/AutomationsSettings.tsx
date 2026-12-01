@@ -162,7 +162,7 @@ export function AutomationsSettings({
     [activeModelPreset, settingsSnapshot],
   );
   const modelBadgeLabel = modelBadge.needsSetup
-    ? tx("thread.composer.chooseAI", "Choose your AI")
+    ? tx("thread.composer.configureModel", "Set up model")
     : modelBadge.label;
 
   useEffect(() => {

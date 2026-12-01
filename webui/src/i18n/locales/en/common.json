@@ -2142,12 +2142,12 @@
       "quotedContext": "Quoted context",
       "removeQuotedContext": "Remove quote",
       "modelNotConfigured": "Model not configured",
-      "configureModel": "Configure model",
+      "configureModel": "Set up model",
+      "setupBeforeSending": "Set up a model before sending.",
       "shell": {
         "run": "Run Shell command",
         "removeContext": "Remove attachments and quoted text before running a command."
       },
-      "chooseAI": "Choose model",
       "modelOptions": {
         "title": "For this chat",
         "on": "On",

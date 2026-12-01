@@ -100,7 +100,6 @@ interface ModelPresetBadgeProps {
   provider?: string | null;
   providerLabel?: string | null;
   needsSetup?: boolean;
-  attentionRequest?: number;
   isHero: boolean;
   onClick?: () => void;
 }
@@ -119,7 +118,6 @@ export function ModelPresetBadge({
   provider,
   providerLabel,
   needsSetup = false,
-  attentionRequest = 0,
   isHero,
   onClick,
 }: ModelPresetBadgeProps) {
@@ -291,12 +289,10 @@ export function ModelPresetBadge({
 
   const pill = (
     <PresetPill
-      key={needsSetup ? attentionRequest : undefined}
       label={label}
       modelDetail={modelDetail}
       provider={provider}
       needsSetup={needsSetup}
-      needsAttention={needsSetup && attentionRequest > 0}
       isHero={isHero}
     />
   );
@@ -554,7 +550,6 @@ function PresetPill({
   modelDetail,
   provider,
   needsSetup = false,
-  needsAttention = false,
   isHero,
   offset,
   scale,
@@ -563,7 +558,6 @@ function PresetPill({
   modelDetail?: string | null;
   provider?: string | null;
   needsSetup?: boolean;
-  needsAttention?: boolean;
   isHero: boolean;
   offset?: number;
   scale?: number;
@@ -594,7 +588,6 @@ function PresetPill({
         "transition-[color,background-color,border-color,transform] duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring/45",
         isHero ? "gap-1.5 px-2.5 text-[12px]" : "gap-2 px-3 text-[12.5px]",
         needsSetup && "composer-model-pill-setup",
-        needsAttention && "composer-model-pill-setup-attention",
         offset !== undefined && "composer-model-pill-dock",
       )}
       style={scale === undefined ? undefined : {

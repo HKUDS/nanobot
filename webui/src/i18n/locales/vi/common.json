@@ -2143,11 +2143,11 @@
       "removeQuotedContext": "Xóa trích dẫn",
       "modelNotConfigured": "Chưa cấu hình mô hình",
       "configureModel": "Cấu hình mô hình",
+      "setupBeforeSending": "Hãy thiết lập mô hình trước khi gửi tin nhắn.",
       "shell": {
         "run": "Chạy lệnh Shell",
         "removeContext": "Xóa tệp đính kèm và văn bản trích dẫn trước khi chạy lệnh."
       },
-      "chooseAI": "Chọn mô hình",
       "modelOptions": {
         "title": "Cho cuộc trò chuyện này",
         "on": "Bật",

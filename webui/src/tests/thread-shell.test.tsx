@@ -1877,7 +1877,7 @@ describe("ThreadShell", () => {
     fireEvent.focus(await screen.findByLabelText("fast"));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("fast gpt-5.5 OpenAI Codex");
     fireEvent.blur(screen.getByLabelText("fast"));
-    expect(screen.queryByRole("button", { name: "Choose model" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up model" })).not.toBeInTheDocument();
   });
 
   it("switches through every named preset while preserving call-order priority", async () => {
@@ -1972,7 +1972,7 @@ describe("ThreadShell", () => {
     fireEvent.focus(await screen.findByLabelText("fast"));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("fast gpt-4 Company Proxy");
     fireEvent.blur(screen.getByLabelText("fast"));
-    expect(screen.queryByRole("button", { name: "Choose model" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up model" })).not.toBeInTheDocument();
   });
 
   it("keeps the selected composer preset and attributes only the reply to its actual source", async () => {
@@ -2205,7 +2205,7 @@ describe("ThreadShell", () => {
     } else {
       await waitFor(() => expect(screen.getByTestId("thread-welcome-layout")).toHaveAttribute("data-layout", "hero"));
     }
-    const badge = screen.getByRole("button", { name: "Choose model" });
+    const badge = screen.getByRole("button", { name: "Set up model" });
     fireEvent.focus(badge);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     fireEvent.click(badge);
@@ -2252,38 +2252,20 @@ describe("ThreadShell", () => {
       ),
     );
 
-    const badge = await screen.findByRole("button", { name: "Choose model" });
-    expect(badge.querySelector('[data-needs-setup="true"]')).toHaveClass(
-      "composer-model-pill-setup",
-    );
-    expect(screen.getByTestId("composer-model-setup-label")).toHaveTextContent("Choose model");
-    expect(badge).not.toHaveClass("border-amber-500/35");
-    expect(screen.queryByTestId("composer-model-logo-openai_codex")).not.toBeInTheDocument();
-
+    const badge = await screen.findByRole("button", { name: "Set up model" });
     const input = screen.getByRole("textbox", { name: "Message input" });
-    fireEvent.change(input, {
-      target: { value: "hello" },
-    });
-    fireEvent.click(badge);
+    const send = screen.getByRole("button", { name: "Send message" });
+    fireEvent.change(input, { target: { value: "hello" } });
+    expect(send).toBeDisabled();
+    fireEvent.click(send);
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    expect(screen.getByText("Set up a model before sending.")).toBeVisible();
+    expect(onOpenModelSettings).not.toHaveBeenCalled();
+    expect(client.sendMessage).not.toHaveBeenCalled();
 
-    expect(screen.queryByRole("dialog", { name: "Choose model" })).not.toBeInTheDocument();
+    fireEvent.click(badge);
     expect(onOpenModelSettings).toHaveBeenCalledTimes(1);
     expect(input).toHaveValue("hello");
-    expect(client.sendMessage).not.toHaveBeenCalled();
-
-    onOpenModelSettings.mockClear();
-    const firstSetupPill = badge.querySelector('[data-needs-setup="true"]');
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
-
-    const secondSetupPill = badge.querySelector('[data-needs-setup="true"]');
-    expect(onOpenModelSettings).not.toHaveBeenCalled();
-    expect(secondSetupPill).not.toBe(firstSetupPill);
-    expect(secondSetupPill).toHaveClass("composer-model-pill-setup-attention");
-    expect(input).toHaveValue("hello");
-    expect(client.sendMessage).not.toHaveBeenCalled();
-
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
-    expect(badge.querySelector('[data-needs-setup="true"]')).not.toBe(secondSetupPill);
   });
 
   it("keeps image generation controls out of the composer", async () => {

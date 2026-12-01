@@ -810,7 +810,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    await user.click(await screen.findByRole("button", { name: "Choose model" }));
+    await user.click(await screen.findByRole("button", { name: "Set up model" }));
 
     expect(
       await screen.findByRole("navigation", { name: "Settings sections" }),

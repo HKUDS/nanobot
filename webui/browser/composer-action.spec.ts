@@ -1,5 +1,24 @@
 import { expect, test } from "@playwright/test";
 
+test("a missing model keeps the draft until setup and an explicit send", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/browser/fixture.html?case=composer-action&modelSetup");
+  const draft = page.getByRole("textbox");
+  const send = page.getByRole("button", { name: "Send message" });
+  await draft.fill("Hello");
+  await expect(send).toBeDisabled();
+  await draft.press("Enter");
+  await expect(page.getByText("Set up a model before sending.")).toBeVisible();
+  await expect(draft).toBeFocused();
+  await page.getByRole("button", { name: "Set up model" }).press("Enter");
+  await expect(draft).toHaveValue("Hello");
+  await expect(send).toBeEnabled();
+  await expect(page.getByText("Set up a model before sending.")).toBeHidden();
+  await send.click();
+  await expect(draft).toHaveValue("");
+  await expect(page.getByText("Hello", { exact: true })).toBeVisible();
+});
+
 test("missing microphone uses a short toast without resizing the mobile composer", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/browser/fixture.html?case=composer-action&voiceError=noDevice");

@@ -2146,11 +2146,11 @@
       "removeQuotedContext": "הסרת הציטוט",
       "modelNotConfigured": "לא הוגדר מודל",
       "configureModel": "הגדרת מודל",
+      "setupBeforeSending": "יש להגדיר מודל לפני שליחת ההודעה.",
       "shell": {
         "run": "הרצת פקודת מעטפת",
         "removeContext": "לפני הרצת פקודה יש להסיר קבצים מצורפים וטקסט מצוטט."
       },
-      "chooseAI": "בחירת מודל",
       "modelOptions": {
         "title": "לשיחה הזו",
         "on": "פעיל",

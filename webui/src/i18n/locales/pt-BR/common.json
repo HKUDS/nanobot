@@ -2143,11 +2143,11 @@
       "removeQuotedContext": "Remover citação",
       "modelNotConfigured": "Modelo não configurado",
       "configureModel": "Configurar modelo",
+      "setupBeforeSending": "Configure um modelo antes de enviar a mensagem.",
       "shell": {
         "run": "Executar comando Shell",
         "removeContext": "Remova os anexos e o texto citado antes de executar um comando."
       },
-      "chooseAI": "Escolher modelo",
       "modelOptions": {
         "title": "Para esta conversa",
         "on": "Ativado",

@@ -2143,11 +2143,11 @@
       "removeQuotedContext": "移除引用",
       "modelNotConfigured": "尚未設定模型",
       "configureModel": "設定模型",
+      "setupBeforeSending": "請先設定模型，再傳送訊息。",
       "shell": {
         "run": "執行 Shell 命令",
         "removeContext": "執行命令前，請移除附件和引用文字。"
       },
-      "chooseAI": "選擇模型",
       "modelOptions": {
         "title": "目前對話",
         "on": "開啟",

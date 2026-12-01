@@ -1,7 +1,7 @@
-import { ComposerSendIcon, ComposerStopIcon, ComposerVoiceIcon, ModelsIcon, StopIcon } from "@/icons";
+import { ComposerSendIcon, ComposerStopIcon, ComposerVoiceIcon, StopIcon } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 
-export type ComposerActionState = "voice" | "recording" | "busy" | "stop" | "setup" | "send";
+export type ComposerActionState = "voice" | "recording" | "busy" | "stop" | "send";
 
 export function ComposerActionIcon({ state }: { state: ComposerActionState }) {
   return (
@@ -21,9 +21,6 @@ export function ComposerActionIcon({ state }: { state: ComposerActionState }) {
       </span>
       <span className="composer-action-glyph" data-action-icon="busy" data-active={state === "busy" || undefined}>
         <LoadingRing className="h-4 w-4" />
-      </span>
-      <span className="composer-action-glyph" data-action-icon="setup" data-active={state === "setup" || undefined}>
-        <ModelsIcon className="h-4 w-4" />
       </span>
     </span>
   );
