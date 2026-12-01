@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -233,7 +232,6 @@ class TestRestartCommand:
             "_last_usage": LLMUsage.reported(input_tokens=0, output_tokens=0).to_dict()
         }
         loop.sessions.state.get = AsyncMock(return_value=session)
-        loop._start_time = time.time() - 125
         loop.consolidator.estimate_session_prompt_tokens = MagicMock(
             return_value=(20500, "tiktoken")
         )
@@ -249,7 +247,9 @@ class TestRestartCommand:
             reasoning_effort=None,
         )
 
-        response = await loop._process_message(msg, runtime=runtime)
+        with patch("nanobot.command.status.time") as clock:
+            clock.time.return_value = loop._start_time + 125
+            response = await loop._process_message(msg, runtime=runtime)
 
         assert response is not None
         assert "Model: test-model" in message_text(response)
