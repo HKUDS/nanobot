@@ -1263,11 +1263,9 @@ function SessionRows({
                     : "border-foreground/25 bg-transparent text-transparent group-hover/check:border-foreground/55 group-hover/check:bg-foreground/[0.04] group-hover/check:text-foreground/65 dark:border-white/25 dark:group-hover/check:border-white/55",
                 )}
               >
-                {/* Center the check stroke (y = 6…17), not just its SVG element. */}
                 <Check
-                  viewBox="0 -0.5 24 24"
                   className={cn(
-                    "h-2.5 w-2.5 transition-transform duration-150",
+                    "size-3 transition-transform duration-150",
                     isSelected ? "scale-100" : "scale-75 group-hover/check:scale-100",
                   )}
                 />
