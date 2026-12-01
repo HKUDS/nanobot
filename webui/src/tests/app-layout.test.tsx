@@ -1261,7 +1261,7 @@ describe("App layout", () => {
     } finally { vi.useRealTimers(); }
   }
 
-  async function startProjectTopic() {
+  async function startProjectTopic(entry: "project menu" | "chat toolbar" = "project menu") {
     const projectScope = {
       project_path: "/tmp/selected-project",
       project_name: "selected-project",
@@ -1275,7 +1275,7 @@ describe("App layout", () => {
       createdAt: null,
       updatedAt: null,
       preview: "Existing topic",
-      workspaceScope: projectScope,
+      workspaceScope: { ...projectScope, access_mode: "restricted", restrict_to_workspace: true },
     }];
     mockFetchRoutes({
       "/api/workspaces": {
@@ -1288,8 +1288,12 @@ describe("App layout", () => {
     window.history.replaceState(null, "", "/#/chat/websocket%3Aexisting-chat");
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const projectSection = await within(openDrawer()).findByRole("region", { name: "selected-project" });
-    fireEvent.click(within(projectSection).getByRole("button", { name: "Start a new topic in selected-project" }));
+    if (entry === "chat toolbar") {
+      fireEvent.click(await screen.findByTestId("topbar-new-chat-button"));
+    } else {
+      const projectSection = await within(openDrawer()).findByRole("region", { name: "selected-project" });
+      fireEvent.click(within(projectSection).getByRole("button", { name: "Start a new topic in selected-project" }));
+    }
     await waitFor(() => expect(window.location.hash).toBe("#/new"));
     expect(await screen.findByRole("button", { name: "Switch directory" }, { timeout: 5000 })).toHaveTextContent("selected-project");
     fireEvent.change(screen.getByLabelText("Message input"), {
@@ -1298,8 +1302,8 @@ describe("App layout", () => {
     return projectScope;
   }
 
-  it("keeps the context-menu project through navigation and first-message creation", async () => {
-    const projectScope = await startProjectTopic();
+  it.each(["project menu", "chat toolbar"] as const)("starts a topic from the %s in the selected project with default permissions", async (entry) => {
+    const projectScope = await startProjectTopic(entry);
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(createChatSpy).toHaveBeenCalledWith(projectScope));
   }, 15_000);
