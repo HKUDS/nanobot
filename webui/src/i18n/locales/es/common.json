@@ -2143,11 +2143,11 @@
       "removeQuotedContext": "Quitar cita",
       "modelNotConfigured": "Modelo no configurado",
       "configureModel": "Configurar modelo",
+      "setupBeforeSending": "Configura un modelo antes de enviar el mensaje.",
       "shell": {
         "run": "Ejecutar comando de Shell",
         "removeContext": "Elimina los archivos adjuntos y el texto citado antes de ejecutar un comando."
       },
-      "chooseAI": "Elegir modelo",
       "modelOptions": {
         "title": "Para este chat",
         "on": "Activado",

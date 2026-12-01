@@ -2143,11 +2143,11 @@
       "removeQuotedContext": "Hapus kutipan",
       "modelNotConfigured": "Model belum dikonfigurasi",
       "configureModel": "Konfigurasi model",
+      "setupBeforeSending": "Siapkan model sebelum mengirim pesan.",
       "shell": {
         "run": "Jalankan perintah Shell",
         "removeContext": "Hapus lampiran dan teks kutipan sebelum menjalankan perintah."
       },
-      "chooseAI": "Pilih model",
       "modelOptions": {
         "title": "Untuk chat ini",
         "on": "Aktif",
