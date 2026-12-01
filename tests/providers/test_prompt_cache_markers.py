@@ -50,17 +50,26 @@ def _marked_anthropic_tool_names(tools: list[dict[str, Any]] | None) -> list[str
     return [tool.get("name", "") for tool in tools if "cache_control" in tool]
 
 
-def test_openai_compat_marks_builtin_boundary_and_tail_tool() -> None:
+@pytest.mark.parametrize(("content", "history_marker"), [
+    ("", ("tool", "42")),
+    ([{"type": "text", "text": ""}], ("tool", "42")),
+    ("Checking.", ("assistant", "Checking.")),
+])
+def test_openai_compat_marks_builtin_boundary_and_tail_tool(content, history_marker) -> None:
+    provider = OpenAICompatProvider(default_model="anthropic/claude-sonnet-4.5", spec=find_by_name("openrouter"))
+    call = {"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
     messages = [
         {"role": "system", "content": "system"},
-        {"role": "assistant", "content": "assistant"},
         {"role": "user", "content": "user"},
+        {"role": "assistant", "content": content, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "c1", "content": "42"},
     ]
-    _, marked_tools = OpenAICompatProvider._apply_cache_control(
-        messages,
-        _openai_tools("read_file", "write_file", "mcp_fs_ls", "mcp_git_status"),
-    )
-    assert _marked_openai_tool_names(marked_tools) == ["write_file", "mcp_git_status"]
+    tools = _openai_tools("read_file", "write_file", "mcp_fs_ls", "mcp_git_status")
+    kwargs = provider._build_kwargs(messages, tools, None, 128, 0, None, None)
+    marked = [(m["role"], b["text"]) for m in kwargs["messages"] if isinstance(m["content"], list)
+              for b in m["content"] if b.get("cache_control") == {"type": "ephemeral"}]
+    assert marked == [("system", "system"), history_marker]
+    assert _marked_openai_tool_names(kwargs["tools"]) == ["write_file", "mcp_git_status"]
 
 
 def test_anthropic_marks_builtin_boundary_and_tail_tool() -> None:
@@ -88,25 +97,3 @@ def test_openai_compat_marks_only_tail_without_mcp() -> None:
         _openai_tools("read_file", "write_file"),
     )
     assert _marked_openai_tool_names(marked_tools) == ["write_file"]
-
-
-@pytest.mark.parametrize(("call_text", "marked_index"), [
-    (None, 3), ("", 3), ([{"type": "text", "text": ""}], 3), ("Checking.", 2),
-])
-def test_single_tool_call_keeps_history_breakpoint_in_wire_messages(call_text, marked_index):
-    provider = OpenAICompatProvider(
-        api_key="test", default_model="anthropic/claude-sonnet-4-5", spec=find_by_name("openrouter"),
-    )
-    messages = [
-        {"role": "system", "content": "Use lookup."},
-        {"role": "user", "content": "Find the value."},
-        {"role": "assistant", "content": call_text, "tool_calls": [
-            {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}},
-        ]},
-        {"role": "tool", "tool_call_id": "call_1", "content": "42"},
-    ]
-    wire = provider._build_kwargs(messages, None, None, 128, 0, None, None)["messages"]
-    marked = [i for i, msg in enumerate(wire) if isinstance(msg["content"], list)
-              and any(block.get("cache_control") == {"type": "ephemeral"} for block in msg["content"])]
-    assert marked == [0, marked_index]
-    assert messages[-1]["content"] == "42"

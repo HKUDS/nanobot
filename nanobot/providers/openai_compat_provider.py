@@ -593,11 +593,9 @@ class OpenAICompatProvider(LLMProvider):
         if new_messages and new_messages[0].get("role") == "system":
             new_messages[0] = _mark(new_messages[0])
         if len(new_messages) >= 3:
-            previous = new_messages[-2]
-            # A textless tool call has no content block to carry a breakpoint.
-            index = -2
-            if previous.get("tool_calls") and not previous.get("content") and new_messages[-1].get("role") == "tool":
-                index = -1
+            # A textless call has no content block; mark its tool result instead.
+            use_result = new_messages[-1].get("role") == "tool" and not new_messages[-2].get("content")
+            index = -1 if use_result else -2
             new_messages[index] = _mark(new_messages[index])
 
         new_tools = tools
@@ -854,9 +852,8 @@ class OpenAICompatProvider(LLMProvider):
         spec = self._spec
 
         messages = self._sanitize_empty_content(messages)
-        if spec and spec.supports_prompt_caching:
-            if any(model_name.lower().startswith(k) for k in ("anthropic/", "claude")):
-                messages, tools = self._apply_cache_control(messages, tools)
+        if spec and spec.supports_prompt_caching and model_name.lower().startswith(("anthropic/", "claude")):
+            messages, tools = self._apply_cache_control(messages, tools)
 
         model_name = self._request_model_name(model_name)
 
