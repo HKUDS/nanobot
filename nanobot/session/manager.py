@@ -42,7 +42,9 @@ GENERATION_HISTORY_KEYS = frozenset({
     "_stopped_at_iteration_limit", "webui_recovery",
     "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
 })
-_FORK_IDENTITY_KEYS = {PARENT_SESSION_KEY, SESSION_TYPE_KEY, "session_handle", "title", "title_user_edited"}
+_FORK_IDENTITY_KEYS = {
+    PARENT_SESSION_KEY, SESSION_TYPE_KEY, "session_handle", "title", "title_user_edited", "_compaction_route",
+}
 
 
 def _text_preview(content: object) -> str:

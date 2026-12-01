@@ -6,6 +6,11 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 import pytest
 
 import nanobot.webui.forking as forking
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
+from nanobot.bus.events import InboundMessage
+from nanobot.bus.outbound_events import ContextCompactionEvent
+from nanobot.bus.queue import MessageBus
+from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 
 
 @pytest.mark.parametrize(
@@ -122,3 +127,24 @@ async def test_fork_copies_prefix_and_boundary_in_the_session_transaction(histor
 async def test_fork_missing_source_leaves_no_partial_session(history):
     assert await forking.create_webui_chat_fork(history.sessions, source_chat_id="missing", before_user_index=1) is None
     assert await history.sessions.state.list_sessions() == []
+
+
+async def test_idle_compaction_notifies_each_topic_after_fork(history):
+    sessions = history.sessions
+    source = sessions.get_or_create("websocket:source")
+    source.add_message("user", "draft an agenda")
+    source.add_message("assistant", "Opening, discussion")
+    factory = TurnDeliveryFactory(MessageBus())
+    msg = InboundMessage("websocket", "user", "source", "draft an agenda",
+                         metadata={HISTORY_GENERATION_METADATA_KEY: source.generation})
+    factory.create(msg, source.key).remember_session_route(source.metadata)
+    sessions.save(source)
+
+    fork = await forking.create_webui_chat_fork(sessions, source_chat_id="source", before_user_index=1)
+    assert fork is not None
+    for chat_id, key in [("source", source.key), fork]:
+        session = await sessions.state.get(key)
+        events = factory.session_events(key, session.metadata, generation=session.generation)
+        await events.emit(ContextCompactionEvent("compact", "succeeded", reason="idle"))
+        notice = factory.bus.outbound.get_nowait()
+        assert (notice.chat_id, notice.metadata[HISTORY_GENERATION_METADATA_KEY]) == (chat_id, session.generation)
