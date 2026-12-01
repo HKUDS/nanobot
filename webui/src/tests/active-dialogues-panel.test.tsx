@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -54,7 +54,7 @@ it("keeps pinned rows and scroll position stable as activity changes, and surviv
   const list = within(panel()).getByRole("list");
   list.scrollTop = 35;
   const review = within(list).getByRole("button", { name: /Review/ });
-  review.focus();
+  act(() => review.focus());
   view.rerender(<ActiveDialoguesPanel {...p} items={[{ ...p.items[0], reason: "recovery" }, { ...p.items[1], reason: "updated" }, { key: "c", title: "New", reason: "recent" }]} />);
   expect(within(list).getAllByRole("button").map(node => node.firstChild?.textContent)).toEqual(["Report", "Review", "New"]);
   expect(review).toHaveFocus();
