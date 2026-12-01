@@ -2686,7 +2686,6 @@
     "undo": "Desfazer",
     "pendingDeleteSingle": "A conversa será excluída",
     "archivedSingle": "Conversa arquivada",
-    "archiveDraft": "Envie ou limpe o rascunho antes de arquivar este tópico.",
     "archiveFailed": "Não foi possível alterar o status de arquivamento.",
     "unarchivedSingle": "Conversa desarquivada",
     "deleteFailedSingle": "Não foi possível excluir a conversa",

@@ -2694,7 +2694,6 @@
     "undo": "ביטול פעולה",
     "pendingDeleteSingle": "הנושא יימחק",
     "archivedSingle": "הנושא הועבר לארכיון",
-    "archiveDraft": "לפני העברה לארכיון יש לשלוח או לנקות את הטיוטה.",
     "archiveFailed": "שינוי מצב הארכיון נכשל.",
     "unarchivedSingle": "הנושא הוצא מהארכיון",
     "deleteFailedSingle": "מחיקת הנושא נכשלה",

@@ -848,30 +848,6 @@ class SqliteSessionStore:
             else:
                 db.execute("DELETE FROM session_archives WHERE key IN (SELECT value FROM json_each(?))", (_encode(keys),))
 
-    def archive_or_discard_drafts(self, keys: list[str], draft_marker: str) -> tuple[list[str], list[str]]:
-        """Classify and mutate under the same write lock as first-message admission."""
-        with self.transaction() as db:
-            discarded: list[str] = []
-            deleted: list[str] = []
-            for key, exists in db.execute("""
-                SELECT requested.value, s.key IS NOT NULL
-                FROM json_each(?) AS requested LEFT JOIN sessions AS s ON s.key=requested.value
-                WHERE s.key IS NULL OR (
-                    json_type(s.metadata, ?)='true'
-                    AND NOT EXISTS (SELECT 1 FROM messages WHERE session_key=s.key)
-                    AND NOT EXISTS (SELECT 1 FROM history_turns WHERE session_key=s.key)
-                    AND NOT EXISTS (SELECT 1 FROM pending_inputs WHERE session_key=s.key)
-                    AND NOT EXISTS (SELECT 1 FROM checkpoints WHERE session_key=s.key)
-                ) ORDER BY requested.key
-            """, (_encode(keys), f"$.{draft_marker}")):
-                discarded.append(key)
-                if exists:
-                    deleted.append(key)
-            for key in deleted:
-                self.delete(key)
-            self.set_archived(keys, True)  # One batch insert for the remaining saved sessions.
-            return discarded, deleted
-
     def delete(self, key: str, *, preserve_archive: bool = False) -> bool:
         with self.transaction() as db:
             archived = False

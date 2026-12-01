@@ -902,30 +902,6 @@ class SessionState:
         if values:
             await self._execute(values, lambda: self._store.set_archived(values, archived), operation_name="set_archived")
 
-    async def archive_or_discard_drafts(self, keys: Sequence[str], draft_marker: str) -> list[str]:
-        values = list(dict.fromkeys(keys))
-        if not values:
-            return []
-
-        def archive() -> tuple[list[str], list[str]]:
-            discarded, deleted = self._store.archive_or_discard_drafts(values, draft_marker)
-            self._retire_deleted(deleted)
-            return discarded, deleted
-
-        discarded, deleted = await self._execute(values, archive, operation_name="archive_or_discard_drafts")
-        if self._on_delete is not None:
-            for key in deleted:
-                self._on_delete(key)
-        return discarded
-
-    def _retire_deleted(self, keys: Iterable[str]) -> None:
-        with self._cache_lock:
-            for key in keys:
-                self._transients.pop(key, None)
-                self._snapshots.pop(key, None)
-                self._policies.pop(key, None)
-                self._retired.add(key)
-
     async def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(
             None, lambda: self._store.typed_session_headers(session_type),
@@ -1044,7 +1020,12 @@ class SessionState:
                 return removed
 
             removed = self._store.run_write(write)
-            self._retire_deleted(removed)
+            with self._cache_lock:
+                for key in removed:
+                    self._transients.pop(key, None)
+                    self._snapshots.pop(key, None)
+                    self._policies.pop(key, None)
+                    self._retired.add(key)
             return removed
 
         removed = await self._execute(None, prune, operation_name="prune_dream_sessions")
@@ -1196,7 +1177,12 @@ class SessionState:
                 return deleted, removed
 
             deleted, removed = self._store.run_write(write)
-            self._retire_deleted(removed)
+            with self._cache_lock:
+                for current in removed:
+                    self._transients.pop(current, None)
+                    self._snapshots.pop(current, None)
+                    self._policies.pop(current, None)
+                    self._retired.add(current)
             return deleted, removed
 
         deleted, removed = await self._execute(None, delete, operation_name="delete")

@@ -2686,7 +2686,6 @@
     "undo": "실행 취소",
     "pendingDeleteSingle": "대화가 곧 삭제됩니다",
     "archivedSingle": "대화를 보관했습니다",
-    "archiveDraft": "이 주제를 보관하려면 먼저 초안을 보내거나 지우세요.",
     "archiveFailed": "보관 상태를 변경하지 못했습니다.",
     "unarchivedSingle": "대화 보관을 해제했습니다",
     "deleteFailedSingle": "대화를 삭제하지 못했습니다",

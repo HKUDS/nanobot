@@ -2686,7 +2686,6 @@
     "undo": "Urungkan",
     "pendingDeleteSingle": "Percakapan akan dihapus",
     "archivedSingle": "Percakapan diarsipkan",
-    "archiveDraft": "Kirim atau hapus draf sebelum mengarsipkan topik ini.",
     "archiveFailed": "Tidak dapat mengubah status arsip.",
     "unarchivedSingle": "Percakapan dikeluarkan dari arsip",
     "deleteFailedSingle": "Gagal menghapus percakapan",

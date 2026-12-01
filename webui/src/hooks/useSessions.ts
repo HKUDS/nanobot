@@ -37,7 +37,7 @@ export function useSessions(includeArchived = false): {
     key: string,
     options?: { deleteAutomations?: boolean },
   ) => Promise<SessionDeleteResult>;
-  forgetOptimisticChats: (keys: string[]) => void;
+  forgetOptimisticChats: (keys: string[]) => Set<string>;
   getSessionAutomations: (key: string) => Promise<SessionAutomationJob[]>;
 } {
   const { client, token } = useClient();
@@ -224,6 +224,7 @@ export function useSessions(includeArchived = false): {
   const forgetOptimisticChats = useCallback((keys: string[]) => {
     const removed = new Set(keys.filter(key => optimisticKeysRef.current.delete(key)));
     if (removed.size) setSessions(prev => prev.filter(session => !removed.has(session.key)));
+    return removed;
   }, []);
 
   const getSessionAutomations = useCallback(async (key: string) => {

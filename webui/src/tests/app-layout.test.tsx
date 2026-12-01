@@ -21,7 +21,7 @@ import type {
 
 const connectSpy = vi.fn();
 let clientOptions: NanobotClientOptions | undefined;
-const archiveSessionsSpy = vi.fn<(keys: string[], archived: boolean) => Promise<{ ok: true; discarded_keys?: string[] }>>();
+const archiveSessionsSpy = vi.fn<(keys: string[], archived: boolean) => Promise<{ ok: true }>>();
 const createChatSpy = vi.fn().mockResolvedValue("chat-1");
 const deleteChatSpy = vi.fn();
 const getSessionAutomationsSpy = vi.fn<(key: string) => Promise<SessionAutomationJob[]>>().mockResolvedValue([]);
@@ -253,7 +253,11 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
           return chatId;
         },
         forkChat: async () => "fork-chat",
-        forgetOptimisticChats: (keys: string[]) => setSessions(prev => prev.filter(s => s.projectLocked !== false || !keys.includes(s.key))),
+        forgetOptimisticChats: (keys: string[]) => {
+          const removed = new Set(allSessions.filter(s => s.projectLocked === false && keys.includes(s.key)).map(s => s.key));
+          setSessions(prev => prev.filter(s => !removed.has(s.key)));
+          return removed;
+        },
         deleteChat: async (key: string, options?: { deleteAutomations?: boolean }) => {
           const result = options === undefined ? await deleteChatSpy(key) : await deleteChatSpy(key, options);
           if (result && !result.deleted) return result;
@@ -2409,27 +2413,40 @@ describe("App layout", () => {
     return { drawer, menu };
   }
 
-  it("removes an unsent topic without an archived entry or an undo action", async () => {
-    const { drawer, menu } = await archiveFixture(["a", "b"], ["a"], "a");
-    archiveSessionsSpy.mockResolvedValueOnce({ ok: true, discarded_keys: [topicKey("a")] });
-    await menu("a", "Archive");
-    await waitFor(() => expect(queryDrawerButton(drawer, "Topic a")).not.toBeInTheDocument());
-    expect(archiveSessionsSpy).toHaveBeenCalledWith([topicKey("a")], true);
-    expect(getDrawerButton(drawer, "Topic b")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  it("discards the unsent topic and draft when the archive toast expires", async () => {
+    const { drawer } = await archiveFixture(["a", "b"], ["a"], "a");
+    const key = `nanobot.composer-draft.v1.${topicKey("a")}`;
+    localStorage.setItem(key, JSON.stringify({ text: "Unsent", sessionMentions: [], quotedContext: null }));
+    archiveSessionsSpy.mockResolvedValueOnce({ ok: true });
+    fireEvent.pointerDown(within(drawer).getByLabelText("Topic actions for Topic a"), { button: 0 });
+    const item = await screen.findByRole("menuitem", { name: "Archive" });
+    vi.useFakeTimers();
+    try {
+      await clickDeleteAction(item);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(queryDrawerButton(drawer, "Topic a")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(archiveSessionsSpy).toHaveBeenCalledWith([topicKey("a")], true);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(queryDrawerButton(drawer, "Topic a")).not.toBeInTheDocument();
+      expect(getDrawerButton(drawer, "Topic b")).toBeVisible();
+    } finally { localStorage.removeItem(key); vi.useRealTimers(); }
   });
 
   it.each([
     { text: "Not sent", attachments: [] },
     { text: "", attachments: [{ path: "/notes.txt", name: "notes.txt", size: 40, mime: "text/plain", kind: "file", url: "" }] },
-  ])("keeps an unsent draft when archiving a new topic", async (content) => {
+  ])("restores an archived topic with its unsent draft on Undo", async (content) => {
     const { drawer, menu } = await archiveFixture(["a"], [], "a");
     const key = `nanobot.composer-draft.v1.${topicKey("a")}`;
     const draft = JSON.stringify({ ...content, sessionMentions: [], quotedContext: null });
     localStorage.setItem(key, draft);
     try {
       await menu("a", "Archive");
-      expect(await screen.findByText("Send or clear your draft before archiving this topic.")).toBeVisible();
+      const undo = await screen.findByRole("button", { name: "Undo" });
+      expect(queryDrawerButton(drawer, "Topic a")).not.toBeInTheDocument();
+      fireEvent.click(undo);
       expect(getDrawerButton(drawer, "Topic a")).toBeVisible();
       expect(localStorage.getItem(key)).toBe(draft);
       expect(archiveSessionsSpy).not.toHaveBeenCalled();
@@ -4455,6 +4472,14 @@ describe("App layout", () => {
   });
 
   it("opens and dismisses a blank start page without creating an empty chat", async () => {
+    mockFetchRoutes({
+      "/api/workspaces": {
+        schema_version: 1,
+        default_access_mode: "full",
+        default_scope: { project_path: "/tmp/workspace", project_name: "workspace", access_mode: "full", restrict_to_workspace: false },
+        controls: { can_change_project: true },
+      },
+    });
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -4490,21 +4515,53 @@ describe("App layout", () => {
     expect(createChatSpy).not.toHaveBeenCalled();
     expect(await screen.findByTestId("thread-welcome-mark", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(within(topBar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
-    const input = screen.getByRole("textbox", { name: /^Message / });
-    fireEvent.change(input, { target: { value: "Still writing" } });
-    const archive = within(topBar).getByRole("button", { name: "Archive session" });
-    fireEvent.click(archive);
-    expect(input).toHaveValue("Still writing");
-    expect(window.location.hash).toBe("#/new");
-    fireEvent.change(input, { target: { value: "" } });
-    fireEvent.click(archive);
-    await waitFor(() => expect(window.location.hash).toBe("#/overview"));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Workspace access mode: Full Access" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Default Permission" }));
+    const input = () => screen.getByRole("textbox", { name: /^Message / });
+    fireEvent.change(input(), { target: { value: "Still writing" } });
+    fireEvent.change(input().closest("form")!.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] },
+    });
+    const attachment = { name: "notes.txt" };
+    expect(await screen.findByRole("button", attachment)).toBeVisible();
+    const archive = () => fireEvent.click(within(topBar).getByRole("button", { name: "Archive session" }));
+    for (const reopenFirst of [false, true]) {
+      archive();
+      expect(window.location.hash).toBe("#/overview");
+      if (reopenFirst) {
+        fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+        expect(input()).toHaveValue("");
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(window.location.hash).toBe("#/new");
+      expect(createChatSpy).not.toHaveBeenCalled();
+      expect(input()).toHaveValue("Still writing");
+      expect(await screen.findByRole("button", attachment)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Workspace access mode: Default Permission" })).toBeVisible();
+    }
+
+    archive();
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+    expect(input()).toHaveValue("");
+    expect(screen.queryByRole("button", attachment)).not.toBeInTheDocument();
+    fireEvent.change(input(), { target: { value: "A different topic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(input()).toHaveValue("A different topic");
+    expect(screen.getByRole("button", { name: "Workspace access mode: Full Access" })).toBeVisible();
     expect(archiveSessionsSpy).not.toHaveBeenCalled();
-    expect(createChatSpy).not.toHaveBeenCalled();
+    await screen.findByText("Topic unarchived");
+    expect(createChatSpy).toHaveBeenCalledTimes(1);
 
     const drawer = openDrawer();
     expect(within(drawer).getByText("Existing chat")).toBeInTheDocument();
-  });
+    fireEvent.click(await findDrawerButton(drawer, "New topic"));
+    expect(input()).toHaveValue("Still writing");
+    expect(await screen.findByRole("button", attachment)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Workspace access mode: Default Permission" })).toBeVisible();
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+    expect(input()).toHaveValue("A different topic");
+  }, 10_000);
 
   it("does not apply a bootstrap refresh after its reconnect is cancelled", async () => {
     const { unmount } = render(<App />);
