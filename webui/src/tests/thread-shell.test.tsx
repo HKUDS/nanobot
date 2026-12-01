@@ -1614,12 +1614,12 @@ describe("ThreadShell", () => {
         title="Split pane"
         onToggleSidebar={() => {}}
         hideHeaderTitle
-        inlineHandle
+        multiplePanes
         headerPortalTarget={portal}
       />,
     ));
 
-    expect(screen.getByLabelText("Session @soro")).toHaveTextContent("@soro");
+    expect(screen.getByLabelText("Session @soro")).toHaveTextContent(/^@soro$/);
     expect(within(portal).queryByText("@soro")).not.toBeInTheDocument();
 
     splitView.unmount();
