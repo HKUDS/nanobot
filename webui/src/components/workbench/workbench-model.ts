@@ -214,27 +214,11 @@ export function detachWorkbenchPane(
 ): WorkbenchState {
   const tab = state.tabs[tabKey];
   if (!tab || !tab.paneKeys.includes(paneKey)) return state;
-  if (tab.paneKeys.length === 1) {
-    const tabs = { ...state.tabs };
-    delete tabs[tabKey];
-    return { version: 1, tabs };
-  }
-
-  const paneKeys = tab.paneKeys.filter((key) => key !== paneKey);
-  const layoutPaneKeys = tab.layoutPaneKeys.filter((key) => key !== paneKey);
-  const tabs = { ...state.tabs };
-  const nextTab = {
-    ...tab,
-    paneKeys,
-    layoutPaneKeys,
-    splitRatios: [],
-  };
-  if (nextTab.explicit || paneKeys.length > 1) tabs[tabKey] = nextTab;
-  else delete tabs[tabKey];
-  return {
-    version: 1,
-    tabs,
-  };
+  const paneKeys = tab.paneKeys.filter(key => key !== paneKey);
+  if (!paneKeys.length || (!tab.explicit && paneKeys.length === 1)) return dissolveWorkbenchTab(state, tabKey);
+  return updateTab(state, tabKey, () => ({
+    ...tab, paneKeys, layoutPaneKeys: tab.layoutPaneKeys.filter(key => key !== paneKey), splitRatios: [],
+  }));
 }
 
 /** Detach archive targets; Undo must not overwrite a group edited or regrouped in the meantime. */
