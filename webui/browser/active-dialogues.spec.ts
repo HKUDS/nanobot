@@ -29,6 +29,8 @@ test("keeps a movable desktop list while switching conversations; mobile uses th
     turn_id: `run-${i}`, status: "running", started_at: Date.now() / 1000 - 60 }));
   start(0); start(1);
   const trigger = (count: number) => page.getByRole("button", { name: `Active conversations: ${count}` });
+  await page.getByRole("button", { name: "Unpin panel" }).click();
+  await expect(trigger(2)).toBeFocused();
   await trigger(2).click();
   await page.getByRole("button", { name: "Pin panel" }).click();
   const grip = page.getByRole("button", { name: "Move panel" });
@@ -41,9 +43,9 @@ test("keeps a movable desktop list while switching conversations; mobile uses th
   expect(moved.x).toBeLessThan(before.x - 100);
   expect(moved.y).toBeGreaterThan(before.y + 90);
   start(2);
-  await expect(trigger(3)).toBeVisible();
   const rows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
   await expect(rows.last()).toContainText(titles[2]);
+  await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
   const row = page.getByRole("button", { name: /^@layout Check browser layout Running$/ });
   await row.click();
   await expect(page).toHaveURL(/topic-1$/);

@@ -9,6 +9,9 @@ const label = (key: string) => i18n.t(`chat.activePanel.${key}`);
 const button = (name: string) => screen.getByRole("button", { name });
 const trigger = () => screen.getByTestId("live-pulse-trigger");
 const panel = () => screen.getByRole("region", { name: label("title") });
+function preferPopover() {
+  localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: false }));
+}
 function props(): ActiveDialoguesPanelProps {
   return { items: [{ key: "a", title: "Report", reason: "running" }, { key: "b", title: "Review", reason: "queued" }],
     mobile: false, onSelectSession: vi.fn(), onOpenOverview: vi.fn() };
@@ -23,6 +26,7 @@ afterEach(() => { cleanup(); localStorage.removeItem("nanobot-webui.active-dialo
 it("offers keyboard navigation without trapping focus and dismisses after selection or Escape", async () => {
   const user = userEvent.setup();
   const p = props();
+  preferPopover();
   render(<><ActiveDialoguesPanel {...p} /><button onClick={p.onOpenOverview}>Outside</button></>);
   await user.tab();
   expect(trigger()).toHaveFocus();
@@ -44,6 +48,7 @@ it("offers keyboard navigation without trapping focus and dismisses after select
 it("keeps pinned rows and scroll position stable as activity changes, and survives an empty list", async () => {
   const user = userEvent.setup();
   const p = props();
+  preferPopover();
   const view = render(<ActiveDialoguesPanel {...p} />);
   await pin(user);
   const list = within(panel()).getByRole("list");
@@ -74,6 +79,7 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
     if (this.getAttribute("role") === "dialog") return new DOMRect(305, 60, 272, 200);
     return this.tagName === "SECTION" ? new DOMRect(0, 0, 272, 200) : originalRect.call(this);
   });
+  preferPopover();
   const view = render(<ActiveDialoguesPanel {...p} />);
   await pin(user);
   expect(panel()).toHaveStyle({ left: "305px", top: "60px" });
@@ -108,7 +114,8 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
   expect(panel()).toHaveStyle({ left: "195px", top: "196px" });
   await user.click(button(label("unpin")));
   restored.unmount();
-  render(<ActiveDialoguesPanel {...p} />);
+  const unpinned = render(<ActiveDialoguesPanel {...p} items={[]} />);
+  unpinned.rerender(<ActiveDialoguesPanel {...p} />);
   await user.click(trigger());
   expect(button(label("pin"))).toBeVisible();
 });
@@ -116,6 +123,7 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
 it("marks visible conversations and omits View all when onOpenOverview is omitted", async () => {
   const user = userEvent.setup();
   const p = props();
+  preferPopover();
   render(<ActiveDialoguesPanel {...p} visibleKeys={new Set(["a"])} onOpenOverview={undefined} />);
   await user.click(trigger());
   const dialog = screen.getByRole("dialog", { name: label("title") });
@@ -128,7 +136,7 @@ it("uses only a transient popover on mobile without erasing the desktop pin", as
   const user = userEvent.setup();
   const p = props();
   const view = render(<ActiveDialoguesPanel {...p} />);
-  await pin(user);
+  expect(panel()).toBeVisible();
   view.rerender(<ActiveDialoguesPanel {...p} mobile />);
   await user.click(trigger());
   const dialog = screen.getByRole("dialog");

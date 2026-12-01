@@ -82,11 +82,11 @@ Selecting a pane targets the composer at that topic. Grouping only arranges pane
 
 ### Active conversations
 
-Open **Active conversations** in the top bar to return to a conversation, even one already visible in a pane. Each row shows why it is there, such as a reply in progress or a new reply waiting. Status changes keep a conversation in place; new entries appear at the bottom. Archiving a conversation removes it from the list.
+Use **Active conversations** to return to a conversation, even one already visible in a pane. Each row shows why it is there, such as a reply in progress or a new reply waiting. Status changes keep a conversation in place; new entries appear at the bottom. Archiving a conversation removes it from the list.
 
 Selecting a conversation keeps it on the list for 8 hours after your last selection (**Recently viewed**). Refreshing the page or leaving the conversation open in the background does not restart those 8 hours. Messaging has a separate 30-minute window (**Recently active**) measured from the last message, not the last selection.
 
-On desktop, choose **Pin panel** to keep the list open while you work. Drag it by its header, or focus the six-dot handle and use the arrow keys. The browser remembers the pinned position. On mobile, tap the count to open the list when you need it.
+On desktop, the panel appears automatically when there are active conversations and disappears when the list is empty. Choose **Unpin panel** to use the count in the top bar instead. If you choose **Pin panel** yourself, the panel stays open even when empty. Drag its header or use the arrow keys on the six-dot handle to move it. The browser remembers your choice and the panel position. On mobile, tap the count to open the list.
 
 ### Model options for a topic
 
