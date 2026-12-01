@@ -110,8 +110,8 @@ def build_gateway_services(
     )
 
     def resolve_link_preview_proxy() -> str | None:
-        network = settings.config.load().network
-        return network.resolve_proxy(network.link_preview_use_proxy)
+        config = settings.config.load()
+        return config.network.resolve_proxy(config.tools.web.use_proxy)
 
     tokens = GatewayTokenStore()
     ingress = DEFAULT_WEBUI_INGRESS_POLICY

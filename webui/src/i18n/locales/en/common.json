@@ -638,12 +638,8 @@
           "label": "Shared proxy",
           "help": "Address used by features with Use proxy enabled. 127.0.0.1 is the machine running nanobot."
         },
-        "network_link_preview_use_proxy": {
-          "label": "Use proxy for link previews",
-          "help": "Fetch previews of chat links through the shared proxy."
-        },
         "tools_web_use_proxy": {
-          "label": "Use proxy for web search and reading",
+          "label": "Use proxy",
           "help": "Use the shared proxy for web search and page reading."
         },
         "tools_web_user_agent": {

@@ -208,7 +208,6 @@ export function SettingsPage({
   const runtimeConfiguration = (page: RuntimeConfigPage) => settings && (
     <RuntimeConfigSettings page={page} settings={settings} state={controller.runtimeConfigState} client={client}
       focusTarget={page === "advanced" ? focusTarget : undefined}
-      onConfigureProxy={page === "network" ? configureProxy : undefined}
       sandboxSupported={webuiCapabilities.includes("webui.sandbox-settings.v1")}
       onRestart={showSidebar ? undefined : restartViaSettingsSurface} isRestarting={restartInProgress}
       remoteBrowserAccess={remoteBrowserAccess}>

@@ -374,7 +374,8 @@ describe("Settings capabilities", () => {
     });
     renderSettingsView({ initialSection: "capabilities", initialSettings: payload });
     fireEvent.click(within(screen.getByRole("region", { name: "Web access" })).getByRole("button", { name: "Configure" }));
-    const useProxy = screen.getByRole("switch", { name: "Use proxy for web search and reading" });
+    fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+    const useProxy = screen.getByRole("switch", { name: "Use proxy" });
     expect(useProxy).not.toBeChecked();
     expect(screen.queryByRole("textbox", { name: /proxy/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Shared proxy")).not.toBeInTheDocument();

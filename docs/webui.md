@@ -50,7 +50,7 @@ Pause the pointer over a public web link in a message, or focus it with Tab, to 
 | --- | --- |
 | ![Ordinary links in a conversation](images/chat-link-inline.webp) | ![Hover card for a pull request](images/chat-link-hover.webp) |
 
-Link previews connect directly by default. To use the gateway’s [shared proxy](./configuration.md#shared-network-proxy), set its address in **Settings → Advanced → Shared proxy**, then open **Settings → Capabilities → Web access → Configure**. Under **Web connections**, enable **Use proxy for link previews**, even if Web access itself is off. The page and its thumbnail use the same route. If the proxy is unavailable, you can still open the original link in your browser.
+Link previews follow the **Use proxy** setting for [Web access](./configuration.md#shared-network-proxy), even when the agent’s web tools are off. If the preview cannot load, you can still open the link as usual.
 
 ## Overview
 

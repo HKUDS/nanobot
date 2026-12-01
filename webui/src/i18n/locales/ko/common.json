@@ -638,12 +638,8 @@
           "label": "공유 프록시",
           "help": "프록시 사용이 켜진 기능에서 공유하는 주소입니다. 127.0.0.1은 nanobot을 실행하는 기기를 뜻합니다."
         },
-        "network_link_preview_use_proxy": {
-          "label": "링크 미리보기에 프록시 사용",
-          "help": "공유 프록시를 통해 채팅 링크의 미리보기를 가져옵니다."
-        },
         "tools_web_use_proxy": {
-          "label": "웹 검색 및 페이지 읽기에 프록시 사용",
+          "label": "프록시 사용",
           "help": "웹 검색과 페이지 읽기에 공유 프록시를 사용합니다."
         },
         "tools_web_user_agent": {

@@ -39,7 +39,7 @@ export function SharedProxySetupDialog({ onClose, onSave, busy }: {
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           const row = origin.current;
-          const target = row?.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') ?? row?.querySelector<HTMLElement>("button:last-child");
+          const target = row?.querySelector<HTMLElement>('[role="switch"]') ?? row?.querySelector<HTMLElement>("button:last-child");
           target?.focus();
         }}
         onEscapeKeyDown={(event) => { if (saving) event.preventDefault(); }}

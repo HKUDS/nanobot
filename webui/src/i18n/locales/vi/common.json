@@ -638,12 +638,8 @@
           "label": "Proxy chung",
           "help": "Địa chỉ dùng cho các tính năng đã bật proxy. 127.0.0.1 là máy chạy nanobot."
         },
-        "network_link_preview_use_proxy": {
-          "label": "Dùng proxy cho bản xem trước liên kết",
-          "help": "Tải bản xem trước của liên kết trong cuộc trò chuyện qua proxy dùng chung."
-        },
         "tools_web_use_proxy": {
-          "label": "Dùng proxy để tìm kiếm và đọc trang web",
+          "label": "Dùng proxy",
           "help": "Dùng proxy chung để tìm kiếm web và đọc trang."
         },
         "tools_web_user_agent": {

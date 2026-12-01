@@ -248,13 +248,15 @@ async def test_preview_post_requires_api_auth_direct_and_through_remote_origin(r
     assert fetched == [(url, None)]
     config_path = remote.services.settings.config.path
 
-    def configure_preview_proxy(proxy_address):
-        config_path.write_text(json.dumps({"network": {"proxy": proxy_address, "linkPreviewUseProxy": True}}), encoding="utf-8")
+    def configure_web_proxy(proxy_address):
+        config_path.write_text(json.dumps({
+            "network": {"proxy": proxy_address}, "tools": {"web": {"enable": False, "useProxy": True}},
+        }), encoding="utf-8")
 
-    configure_preview_proxy(None)
+    configure_web_proxy(None)
     assert (await remote.client.post(proxy, json={"url": url}, headers=headers)).status_code == 422
     assert fetched == [(url, None)]  # A missing shared proxy never triggers a direct request.
-    configure_preview_proxy("http://proxy.test:3128")
+    configure_web_proxy("http://proxy.test:3128")
     remote.services.http.config.trusted_proxy_auth = TrustedProxyAuthConfig(
         trusted_peer_cidrs=["127.0.0.1/32"], assertion_header="X-Verified-User")
     assert (await remote.client.post(direct, json={"url": url})).status_code == 401

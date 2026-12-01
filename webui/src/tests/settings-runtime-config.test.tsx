@@ -25,7 +25,6 @@ function runtimeSettings() {
     "tools.exec.sandbox_rw_binds": [],
     "agents.defaults.max_tool_iterations": 200,
     "network.proxy": "http://localhost:8080",
-    "network.link_preview_use_proxy": false,
     "tools.web.use_proxy": false,
   };
   return { ...payload, advanced: { ...payload.advanced, exec_max_runtime_limit: 86400 }, runtime_config: runtimeConfig };
@@ -318,36 +317,6 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "System" }));
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText("Shared proxy", { selector: "input" })).toHaveValue("");
-  });
-
-  it("saves the link preview proxy from Web connections while web access is off", async () => {
-    const payload = runtimeSettings();
-    payload.runtime_config["network.proxy"] = null;
-    payload.runtime_config["tools.web.enable"] = false;
-    requestMutationMock.mockImplementation(async (_method, update) => {
-      Object.assign(payload.runtime_config, update.values);
-      return { ...payload, runtime_config: { ...payload.runtime_config } };
-    });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
-    fireEvent.click(screen.getByRole("button", { name: "Capabilities" }));
-    const web = within(screen.getByRole("region", { name: "Web access" }));
-    expect(web.getByRole("switch")).not.toBeChecked();
-    fireEvent.click(web.getByRole("button", { name: "Configure" }));
-    const group = within(screen.getByRole("region", { name: "Web connections" }));
-    const previewSwitch = () => group.getByRole("switch", { name: "Use proxy for link previews" });
-    const previewRow = group.getByText("Use proxy for link previews").closest<HTMLElement>("[data-proxy-control]")!;
-    fireEvent.click(within(previewRow).getByRole("button", { name: "Configure proxy" }));
-    const setup = within(await screen.findByRole("dialog", { name: "Shared proxy" }));
-    fireEvent.change(setup.getByRole("textbox", { name: "Shared proxy" }), { target: { value: "http://proxy:8080" } });
-    fireEvent.click(setup.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(previewSwitch()).toBeEnabled());
-    const toggle = previewSwitch();
-    expect(toggle).not.toBeChecked();
-    fireEvent.click(toggle);
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.runtime_config.update", { values: { "network.link_preview_use_proxy": true } }, 20_000,
-    ));
-    await waitFor(() => expect(toggle).toBeChecked());
   });
 
   it("saves proxy address and authentication together without exposing the password in the address", async () => {

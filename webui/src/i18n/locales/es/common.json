@@ -638,12 +638,8 @@
           "label": "Proxy compartido",
           "help": "Dirección usada por las funciones con el proxy activado. 127.0.0.1 es el equipo que ejecuta nanobot."
         },
-        "network_link_preview_use_proxy": {
-          "label": "Usar el proxy para las vistas previas de enlaces",
-          "help": "Obtén las vistas previas de los enlaces del chat a través del proxy compartido."
-        },
         "tools_web_use_proxy": {
-          "label": "Usar proxy para buscar y leer páginas web",
+          "label": "Usar proxy",
           "help": "Usa el proxy compartido para buscar en la web y leer páginas."
         },
         "tools_web_user_agent": {

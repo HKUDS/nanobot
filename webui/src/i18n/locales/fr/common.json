@@ -638,12 +638,8 @@
           "label": "Proxy partagé",
           "help": "Adresse utilisée par les fonctions dont le proxy est activé. 127.0.0.1 désigne la machine qui exécute nanobot."
         },
-        "network_link_preview_use_proxy": {
-          "label": "Utiliser le proxy pour les aperçus de liens",
-          "help": "Récupérer les aperçus des liens de la conversation via le proxy partagé."
-        },
         "tools_web_use_proxy": {
-          "label": "Utiliser le proxy pour la recherche et la lecture de pages web",
+          "label": "Utiliser le proxy",
           "help": "Utiliser le proxy partagé pour la recherche web et la lecture de pages."
         },
         "tools_web_user_agent": {
