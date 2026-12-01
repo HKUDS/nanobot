@@ -6,6 +6,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses th
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   const titles = ["Review release notes", "Check browser layout", "Update the guide"];
   const sessions = titles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
+    handle: i < 2 ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: ["notes", "layout"][i] } : null,
     created_at: "2025-01-02T10:00:00Z", updated_at: "2025-01-02T10:05:00Z", preview: title }));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
     token: "fixture", api_token: "fixture", ws_path: "/active-dialogues-events", expires_in: 300,
@@ -43,7 +44,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses th
   await expect(trigger(3)).toBeVisible();
   const rows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
   await expect(rows.last()).toContainText(titles[2]);
-  const row = page.getByRole("button", { name: /Check browser layout.*Running/ });
+  const row = page.getByRole("button", { name: /^@layout Check browser layout Running$/ });
   await row.click();
   await expect(page).toHaveURL(/topic-1$/);
   await expect(grip).toBeVisible();

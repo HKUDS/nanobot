@@ -17,6 +17,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { cn } from "@/lib/utils";
+import { MutedHandleBadge } from "./SessionVisuals";
 import { readPanelPreferences, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
 
 export interface ActiveDialoguesPanelProps {
@@ -65,7 +66,7 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Acti
   const { t } = useTranslation();
   return <>
     <ul className={floatingPanelListClassName}>
-      {items.map(({ key, title, reason }) => {
+      {items.map(({ key, title, handle, reason }) => {
         const isVisible = Boolean(visibleKeys?.has(key));
         return <li key={key}>
           <button
@@ -74,6 +75,7 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Acti
             className={cn(floatingPanelRowClassName, isVisible && "bg-foreground/[0.06] font-medium text-foreground")}
             onClick={() => onSelectSession(key)}
           >
+            <MutedHandleBadge handle={handle} />
             <span className="min-w-0 flex-1 truncate">{title}</span>
             <ReasonBadge reason={reason} />
           </button>
