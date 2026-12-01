@@ -2059,6 +2059,7 @@ function Shell({
           onOpenOverview={(projectId) => onOpenOverview(projectId, "open")}
           onSelectSession={onSelectChat}
           onCloseTemporaryChat={onCloseTemporaryChat}
+          onRequestRename={onRequestRename}
           onNewChat={onNewChat}
           onDoneSession={(key) => onArchiveMany([key], true)}
           onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections ? onDismissNewChat : undefined}

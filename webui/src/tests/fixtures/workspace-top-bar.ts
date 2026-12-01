@@ -16,7 +16,7 @@ export function workspaceTopBarProps(sessions: ChatSummary[] = []): WorkspaceTop
     activeDialogues: [], mobile: false,
     activeSession: activeKey ? intelligence.byKey.get(activeKey)! : null, activeTemporaryTitle: null,
     visibleSessionKeys: new Set(sessions.map(session => session.key)),
-    onOpenOverview: noop, onSelectSession: noop, onNewChat: noop, onDoneSession: noop, onOpenSearch: noop,
+    onRequestRename: async () => {}, onOpenOverview: noop, onSelectSession: noop, onNewChat: noop, onDoneSession: noop, onOpenSearch: noop,
     onOpenApps: noop, onOpenAutomations: noop, onOpenSettings: noop, onToggleTheme: noop,
   };
 }
