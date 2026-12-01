@@ -1535,7 +1535,6 @@ async def test_active_goal_checkpoint_cannot_revive_an_old_generation(tmp_path: 
     await loop.sessions.state.update_metadata(session.key, {
         GOAL_STATE_KEY: {"status": "active", "objective": "Old goal."},
     })
-    waiting, release = asyncio.Event(), asyncio.Event()
     calls = 0
 
     async def respond(**kwargs):
@@ -1546,23 +1545,19 @@ async def test_active_goal_checkpoint_cannot_revive_an_old_generation(tmp_path: 
             return LLMResponse(content=None, tool_calls=[ToolCallRequest(
                 id="list", name="list_dir", arguments={"path": "."},
             )])
-        waiting.set()
-        await release.wait()
-        return LLMResponse(content="Old generation's late answer.")
-
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    worker = asyncio.create_task(run_session(loop, InboundMessage(
-        channel="websocket", sender_id="user", chat_id="old-generation", content="Continue",
-        metadata={"webui": True},
-    )))
-    try:
-        await asyncio.wait_for(waiting.wait(), 5)
+        # Invalidate the original session while its second model call is in flight.
         if operation == "reset":
             await loop.sessions.state.reset(session.key)
         else:
             assert await loop.sessions.state.delete(session.key, expected_generation=session.generation)
-        release.set()
-        await asyncio.wait_for(worker, 5)
+        return LLMResponse(content="Old generation's late answer.")
+
+    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    try:
+        await run_session(loop, InboundMessage(
+            channel="websocket", sender_id="user", chat_id="old-generation", content="Continue",
+            metadata={"webui": True},
+        ))
         current = await loop.sessions.state.read(session.key)
         if operation == "reset":
             assert current is not None and current.generation != session.generation
@@ -1572,9 +1567,6 @@ async def test_active_goal_checkpoint_cannot_revive_an_old_generation(tmp_path: 
             assert current is None
         assert calls == 2
     finally:
-        release.set()
-        await loop._cancel_active_tasks(session.key)
-        await asyncio.gather(worker, return_exceptions=True)
         await loop.aclose()
 
 
