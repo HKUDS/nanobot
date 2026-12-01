@@ -2259,7 +2259,7 @@ describe("ThreadShell", () => {
     expect(send).toBeDisabled();
     fireEvent.click(send);
     fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
-    expect(screen.getByText("Set up a model before sending.")).toBeVisible();
+    expect(within(input.closest("form")!).getByRole("status")).toHaveTextContent("Set up a model before sending.");
     expect(onOpenModelSettings).not.toHaveBeenCalled();
     expect(client.sendMessage).not.toHaveBeenCalled();
 

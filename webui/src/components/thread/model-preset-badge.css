@@ -54,6 +54,21 @@
   transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out;
 }
 
+.thread-composer-model-badge[data-setup-feedback] > .composer-model-pill-setup {
+  animation: composer-setup-nudge 300ms ease-in-out;
+}
+
+@keyframes composer-setup-nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  55% { transform: translateX(2px); }
+  78% { transform: translateX(-1px); }
+}
+
+@keyframes composer-setup-outline {
+  30%, 60% { border-color: hsl(var(--foreground) / 0.6); }
+}
+
 .thread-composer-model-badge:hover > .composer-model-pill-setup {
   border-color: hsl(var(--border));
   background-color: hsl(var(--foreground) / 0.045);
@@ -96,6 +111,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .thread-composer-model-badge[data-setup-feedback] > .composer-model-pill-setup {
+    animation: composer-setup-outline 550ms ease-out;
+  }
+
   .thread-composer-model-badge:not([data-switching="true"]):active > .composer-model-pill {
     transform: none !important;
   }
