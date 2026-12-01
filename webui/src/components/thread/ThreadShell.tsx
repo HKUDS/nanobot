@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { composerUsageSnapshots, type ComposerUsageSnapshot } from "@/lib/model-request";
 
 import { FilePreviewAvailabilityProvider } from "@/components/FilePreviewAvailabilityContext";
+import { LinkPreviewProvider } from "@/components/LinkPreview";
 import { FilePreviewPanel } from "@/components/FilePreviewPanel";
 import { PreviewPane } from "@/components/PreviewPane";
 import { FileActionsProvider } from "@/components/FileActions";
@@ -1499,6 +1500,7 @@ function ThreadShellContent({
             onBegin={anchorMessageEdit}
             enabled={!temporary && messagesReady && historyKey === `websocket:${chatId}`}>
           <ExecSessionCommandsContext.Provider value={sessionCommands}>
+          <LinkPreviewProvider token={webuiCapabilities.includes("webui.link-preview.v1") ? token : undefined}>
           <ThreadViewport
             ref={viewportRef}
             toastViewport={<ThreadToastViewport>
@@ -1544,6 +1546,7 @@ function ThreadShellContent({
             onForkFromMessage={onForkChat ? handleForkFromMessage : undefined}
             onQuoteSelection={session ? handleQuoteSelection : undefined}
           />
+          </LinkPreviewProvider>
           </ExecSessionCommandsContext.Provider>
             </MessageEditingProvider>
           </McpCatalogContext.Provider>
