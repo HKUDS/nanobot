@@ -648,7 +648,8 @@ class OpenAICompatProvider(LLMProvider):
         if strip_reasoning:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
-        if self._spec and self._spec.name == "gemini":
+        is_gemini = self._spec is not None and self._spec.name == "gemini"
+        if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
         def map_id(value: Any) -> Any:
@@ -722,7 +723,7 @@ class OpenAICompatProvider(LLMProvider):
                 and not (clean.get("role") == "assistant" and clean.get("tool_calls"))
             ):
                 clean["content"] = self._coerce_content_to_string(clean.get("content"))
-        return self._enforce_role_alternation(sanitized)
+        return self._enforce_role_alternation(sanitized, require_user_before_tool_calls=is_gemini)
 
     @staticmethod
     def _gemini_thought_signature(tool_call: dict[str, Any]) -> str | None:
@@ -1689,6 +1690,7 @@ class OpenAICompatProvider(LLMProvider):
                         )
                     except StopAsyncIteration:
                         break
+                    preview_indices: list[int] | None = None
                     if chunk.choices:
                         completed |= bool(chunk.choices[0].finish_reason)
                         delta_obj = chunk.choices[0].delta
@@ -1713,13 +1715,13 @@ class OpenAICompatProvider(LLMProvider):
                             if r_text:
                                 await _emit_chat_delta(on_thinking_delta, r_text)
                         if on_tool_call_delta:
-                            for idx, tool_delta in enumerate(
-                                getattr(delta_obj, "tool_calls", None) or []
-                            ):
+                            preview_indices = []
+                            for tool_delta in getattr(delta_obj, "tool_calls", None) or []:
                                 fn = _get(tool_delta, "function")
-                                tool_index = _get(tool_delta, "index")
+                                tool_index = accumulator.tool_call_index(tool_delta)
+                                preview_indices.append(tool_index)
                                 await _emit_chat_delta(on_tool_call_delta, {
-                                    "index": tool_index if tool_index is not None else idx,
+                                    "index": tool_index,
                                     "call_id": str(_get(tool_delta, "id") or ""),
                                     "name": str(_get(fn, "name") or "") if fn is not None else "",
                                     "arguments_delta": (
@@ -1736,7 +1738,7 @@ class OpenAICompatProvider(LLMProvider):
                                 })
                     if parse_error is None:
                         try:
-                            accumulator.add(chunk)
+                            accumulator.add(chunk, preview_indices)
                         except Exception as e:
                             # The old parser ran after streaming: keep its first error,
                             # but let later callbacks and stream failures take priority.
@@ -1783,6 +1785,9 @@ class OpenAICompatProvider(LLMProvider):
             self._content_parts: list[str] = []
             self._reasoning_parts: list[str] = []
             self._tool_calls: dict[int, dict[str, Any]] = {}
+            self._index_by_id: dict[str, int] = {}
+            self._last_index = 0
+            self._next_index = 0
             self._finish_reason = "stop"
             self._usage: LLMUsage | None = None
 
@@ -1792,9 +1797,23 @@ class OpenAICompatProvider(LLMProvider):
                 "extra_content": None, "prov": None, "fn_prov": None,
             })
 
-        def _accum_tc(self, tc: Any, idx_hint: int) -> None:
-            tc_index: int = _get(tc, "index") if _get(tc, "index") is not None else idx_hint
-            buf = self._tool_call(tc_index)
+        def tool_call_index(self, tc: object) -> int:
+            """Prefer the wire index, then a stable call ID, then the last active slot."""
+            index = _get(tc, "index")
+            call_id = str(_get(tc, "id") or "")
+            if index is None:
+                index = (
+                    self._index_by_id.get(call_id, self._next_index) if call_id else self._last_index
+                )
+            if isinstance(index, int):
+                self._last_index = index
+                self._next_index = max(self._next_index, index + 1)
+                if call_id:
+                    self._index_by_id[call_id] = index
+            return index
+
+        def _accum_tc(self, tc: Any, index: int) -> None:
+            buf = self._tool_call(index)
             tc_id = _get(tc, "id")
             if tc_id:
                 buf["id"] = str(tc_id)
@@ -1825,7 +1844,7 @@ class OpenAICompatProvider(LLMProvider):
             if fn_args:
                 buf["arguments"] += str(fn_args)
 
-        def add(self, chunk: Any) -> None:
+        def add(self, chunk: Any, preview_indices: list[int] | None = None) -> None:
             if isinstance(chunk, str):
                 self._content_parts.append(chunk)
                 return
@@ -1859,7 +1878,8 @@ class OpenAICompatProvider(LLMProvider):
             if text:
                 self._reasoning_parts.append(text)
             for idx, tc in enumerate(cast(Iterable[object], delta.get("tool_calls") or [])):
-                self._accum_tc(tc, idx)
+                index = preview_indices[idx] if preview_indices is not None else self.tool_call_index(tc)
+                self._accum_tc(tc, index)
             self._accum_legacy_function_call(delta.get("function_call"))
             self._usage = cls._extract_usage(chunk_map) or self._usage
 

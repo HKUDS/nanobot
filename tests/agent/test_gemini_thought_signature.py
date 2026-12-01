@@ -13,6 +13,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from nanobot.providers.base import ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ProviderSpec
+from nanobot.session.manager import Session
 
 GEMINI_EXTRA = {"google": {"thought_signature": "sig-abc-123"}}
 
@@ -292,6 +293,28 @@ def _tool_call(tc_id: str, name: str, *, signed: bool = False) -> dict:
     if signed:
         tc["extra_content"] = GEMINI_EXTRA
     return tc
+
+
+def test_gemini_replay_opens_mid_turn_checkpoint_before_signed_call() -> None:
+    session = Session(key="cli:gemini")
+    session.add_message("user", "check the sensor")
+    call = _tool_call("sensor", "read_sensor", signed=True)
+    session.add_message("assistant", "", tool_calls=[call])
+    session.add_message("tool", "25 C", tool_call_id="sensor")
+    session.commit_summary_checkpoint("Checking sensor", insert_at=1)
+
+    system = {"role": "system", "content": "Checking sensor"}
+    body = _gemini_provider()._build_kwargs(
+        [system, *session.get_history()], tools=None, model="gemini", max_tokens=100,
+        temperature=0.5, reasoning_effort=None, tool_choice=None,
+    )
+
+    assert body["messages"] == [
+        system,
+        {"role": "user", "content": "(conversation continued)"},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "content": "25 C", "tool_call_id": "sensor"},
+    ]
 
 
 def test_gemini_backfills_unsigned_tool_calls_and_keeps_results() -> None:

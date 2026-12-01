@@ -537,9 +537,9 @@ async def test_chat_sdk_chunks_are_not_retained_during_stream(chat_sdk, monkeypa
     deltas = []
     original_add = OpenAICompatProvider._ChatStreamAccumulator.add
 
-    def track_add(accumulator, chunk):
+    def track_add(accumulator, chunk, *args):
         references.append(weakref.ref(chunk))
-        original_add(accumulator, chunk)
+        original_add(accumulator, chunk, *args)
 
     monkeypatch.setattr(OpenAICompatProvider._ChatStreamAccumulator, "add", track_add)
 
@@ -621,6 +621,37 @@ async def test_chat_sdk_normal_deltas_usage_and_tool_metadata(chat_sdk):
     assert first.function_provider_specific_fields == {"vendor_fn": "f"}
     assert second.id and second.id != first.id
     assert (second.name, second.arguments) == ("read_file", {"path": "b.txt"})
+
+
+@pytest.mark.parametrize("preview", [False, True])
+async def test_chat_stream_tracks_indexless_calls_across_chunks(chat_sdk, preview):
+    tool_deltas = [
+        {"id": "a", "function": {"name": "read_file", "arguments": '{"path":'}},
+        {"id": "b", "function": {"name": "read_file", "arguments": '{"path":'}},
+        {"function": {"arguments": '"b.txt"}'}},
+        {"id": "a", "function": {"arguments": '"a.txt"'}},
+        {"function": {"arguments": "}"}},
+    ]
+    stream = _ControlledChatStream([
+        *[_chat_event({"tool_calls": [delta]}) for delta in tool_deltas],
+        _chat_event({}, finish="tool_calls"),
+    ])
+    provider, _ = chat_sdk([stream])
+    slots = []
+
+    async def on_tool_delta(event):
+        slots.append(event["index"])
+
+    result = await provider.chat_stream(
+        [{"role": "user", "content": "read both files"}],
+        on_tool_call_delta=on_tool_delta if preview else None,
+    )
+
+    if preview:
+        assert slots == [0, 1, 1, 0, 0]
+    assert [(tc.id, tc.name, tc.arguments) for tc in result.tool_calls] == [
+        ("a", "read_file", {"path": "a.txt"}), ("b", "read_file", {"path": "b.txt"}),
+    ]
 
 
 async def test_chat_sdk_mistral_thinking_and_legacy_function_call(chat_sdk):

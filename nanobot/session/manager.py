@@ -198,7 +198,11 @@ class Session:
         view: Literal["model", "text", "public"],
     ) -> list[dict[str, Any]]:
         include_runtime_context = view != "public"
-        replayable = self.messages[self.last_archived:]
+        # Neither a shortcut command nor a summary boundary is a replayable user turn.
+        replayable = [
+            message for message in self.messages[self.last_archived:]
+            if not message.get("_command") and not is_summary_checkpoint(message)
+        ]
         if max_messages <= 0:
             start_idx = 0
         else:
@@ -225,8 +229,6 @@ class Session:
 
         out: list[dict[str, Any]] = []
         for message in sliced:
-            if message.get("_command") or is_summary_checkpoint(message):
-                continue
             has_persisted_runtime_context = isinstance(
                 message.get(RUNTIME_CONTEXT_HISTORY_META),
                 dict,

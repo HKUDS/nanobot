@@ -192,6 +192,31 @@ def test_get_history_omits_persisted_summary_marker_after_reload(tmp_path):
     assert reloaded.get_history() == [{"role": "user", "content": "hi"}]
 
 
+def test_get_history_aligns_past_checkpoint_and_command_to_user_turn():
+    session = Session(key="cli:compacted")
+    session.add_message("user", "old task")
+    session.messages.extend(_tool_turn("before_command", 0))
+    session.commit_summary_checkpoint("Earlier progress", insert_at=1)
+    session.add_message("user", "/status", _command=True)
+    session.add_message("assistant", "Working", _command=True)
+    session.messages.extend(_tool_turn("before_user", 1))
+    session.add_message("user", "new question")
+
+    assert session.get_history() == [{"role": "user", "content": "new question"}]
+
+
+def test_get_history_extend_to_user_does_not_stop_at_command():
+    session = Session(key="cli:command")
+    session.add_message("user", "look up the files")
+    session.messages.extend(_tool_turn("look_up", 0))
+    session.add_message("user", "/status", _command=True)
+    session.add_message("assistant", "Working", _command=True)
+
+    history = session.get_history(max_messages=2, extend_to_user=True)
+
+    assert history == [{"role": "user", "content": "look up the files"}, *_tool_turn("look_up", 0)]
+
+
 def test_get_history_keeps_real_user_continuation_and_hidden_subagent_result():
     session = Session(key="cli:followups")
     session.add_message("user", SUMMARY_CONTINUATION_TEXT)
