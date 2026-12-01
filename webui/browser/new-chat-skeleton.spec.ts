@@ -1,13 +1,12 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { canonicalThreadPayload } from "../src/tests/thread-test-payload";
 
 const cases = [
-  { name: "phone", width: 390, height: 844, touch: true, extra: "" },
-  { name: "reported viewport", width: 946, height: 936, touch: false, extra: "" },
-  { name: "desktop", width: 1440, height: 936, touch: false, extra: "" },
-  { name: "sidebar rail", width: 1440, height: 936, touch: false, extra: "&collapsed" },
-  { name: "custom sidebar", width: 1440, height: 936, touch: false, extra: "&sidebarWidth=384" },
-  { name: "compact desktop composer", width: 1024, height: 936, touch: false, extra: "&sidebarWidth=480" },
-  { name: "wide desktop", width: 1920, height: 1080, touch: false, extra: "" },
+  { name: "phone", width: 390, height: 844, touch: true },
+  { name: "reported viewport", width: 946, height: 936, touch: false },
+  { name: "desktop", width: 1440, height: 936, touch: false },
+  { name: "compact composer with mouse", width: 530, height: 936, touch: false },
+  { name: "wide desktop", width: 1920, height: 1080, touch: false },
 ];
 
 async function box(locator: Locator) {
@@ -25,21 +24,19 @@ function sameBox(actual: Awaited<ReturnType<typeof box>>, expected: typeof actua
 for (const c of cases) for (const locale of ["en", "zh-CN"]) {
   test.describe(`${c.name} ${locale} new chat`, () => {
     test.use({ viewport: { width: c.width, height: c.height }, hasTouch: c.touch, reducedMotion: "reduce" });
-    test("aligns the document skeleton with the real composer and header", async ({ page }) => {
+    test("aligns the startup body with the real welcome mark and composer", async ({ page }) => {
       await page.addInitScript((language) => {
         localStorage.setItem("nanobot.locale", language);
       }, locale);
       await page.route("**/api/commands", (route) => route.fulfill({ json: { commands: [] } }));
-      const url = `/browser/fixture.html?case=new-chat-skeleton${c.extra}${locale === "zh-CN" ? "&dark" : ""}`;
+      const url = `/browser/fixture.html?case=new-chat-skeleton${locale === "zh-CN" ? "&dark" : ""}`;
       await page.goto(url);
       await expect(page.locator(".thread-composer-surface")).toBeVisible();
       await page.evaluate(async () => { await document.fonts.ready; });
       const loaded = {
-        header: await box(page.getByTestId("thread-header")),
-        controls: await page.getByTestId("thread-header").locator("button:visible").evaluateAll((elements) => elements.map((e) => {
-          const { x, y, width, height } = e.getBoundingClientRect();
-          return { x, y, width, height };
-        })),
+        attach: await box(page.locator(".thread-composer-footer-primary button").first()),
+        send: await box(page.locator(".composer-primary-action")),
+        access: await box(page.locator(".thread-composer-access")),
         composer: await box(page.locator(".thread-composer-surface")),
         mark: await box(page.getByTestId("thread-welcome-mark")),
         input: await box(page.locator(".thread-composer-input")),
@@ -58,17 +55,63 @@ for (const c of cases) for (const locale of ["en", "zh-CN"]) {
       expect(loaded.mark.y + loaded.mark.height).toBeGreaterThan(loaded.composer.y);
       await expect(page.getByTestId("thread-welcome-mark")).toHaveCSS("pointer-events", "none");
       await page.goto(`${url}&loading`);
-      sameBox(await box(page.locator(".startup-chat-header")), loaded.header);
+      sameBox(await box(page.locator(".startup-welcome-mark")), loaded.mark);
+      sameBox(await box(page.locator(".startup-attach")), loaded.attach);
+      sameBox(await box(page.locator(".startup-send")), loaded.send);
+      const access = await box(page.locator(".startup-access:visible"));
+      expect(Math.abs(access.y + access.height / 2 - loaded.access.y - loaded.access.height / 2)).toBeLessThanOrEqual(1);
       sameBox(await box(page.locator(".startup-composer-surface")), loaded.composer);
       sameBox(await box(page.locator(".startup-composer-input")), loaded.input);
       sameBox(await box(page.locator(".startup-composer-footer")), loaded.footer);
       sameBox(await box(page.locator(".startup-workspace-row")), loaded.workspaceRow);
       expect((await box(page.locator(".startup-workspace-row .startup-workspace"))).x).toBeCloseTo(loaded.workspaceControl.x, 1);
-      const controls = page.locator(".startup-header-menu:visible, .startup-header-actions > div");
-      await expect(controls).toHaveCount(loaded.controls.length);
-      for (let i = 0; i < loaded.controls.length; i++) sameBox(await box(controls.nth(i)), loaded.controls[i]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       await expect(page.getByRole("status")).toHaveText("Loading nanobot…");
+    });
+  });
+}
+
+for (const width of [390, 1440]) {
+  test.describe(`conversation body at ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 }, hasTouch: width === 390, reducedMotion: "reduce" });
+    test("reserves the history column and dock while an existing thread is opening", async ({ page }) => {
+      await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
+      let releaseHistory!: () => void;
+      const gate = new Promise<void>(resolve => { releaseHistory = resolve; });
+      await page.route("**/webui-thread?*", async route => {
+        await gate;
+        await route.fulfill({ json: canonicalThreadPayload({ schemaVersion: 3, messages: [
+          { id: "question", role: "user", content: "A question", createdAt: 1_700_000_000_000 },
+          { id: "answer", role: "assistant", content: "An answer", createdAt: 1_700_000_001_000 },
+        ] }) });
+      });
+      const url = "/browser/fixture.html?case=new-chat-skeleton&existing";
+      await page.goto(url);
+      await expect(page.getByRole("status", { name: "Loading conversation" })).toBeVisible();
+      const prompt = await box(page.locator(".conversation-prompt"));
+      const composer = await box(page.locator(".thread-composer-surface"));
+      const send = await box(page.locator(".composer-primary-action"));
+      releaseHistory();
+      const livePrompt = await box(page.locator(".user-message-surface"));
+      expect(Math.abs(prompt.x + prompt.width - livePrompt.x - livePrompt.width)).toBeLessThanOrEqual(1);
+      sameBox(await box(page.locator(".thread-composer-surface")), composer);
+      await page.goto(`${url}&loading`);
+      sameBox(await box(page.locator(".conversation-prompt")), prompt);
+      sameBox(await box(page.locator(".startup-composer-surface")), composer);
+      sameBox(await box(page.locator(".startup-send")), send);
+    });
+
+    test("reserves the overview rail, project heading and first session row", async ({ page }) => {
+      const url = "/browser/fixture.html?case=new-chat-skeleton&overview";
+      await page.goto(url);
+      const rail = await box(page.locator("[data-testid=mission-control-view] header"));
+      const project = page.locator("section").filter({ has: page.locator("[data-mission-session-row]") });
+      const heading = await box(project.locator(":scope > div").first());
+      const row = await box(project.locator("li").first());
+      await page.goto(`${url}&loading`);
+      sameBox(await box(page.locator(".startup-overview-tabs")), rail);
+      sameBox(await box(page.locator(".conversation-project-heading")), heading);
+      sameBox(await box(page.locator(".conversation-project-row").first()), row);
     });
   });
 }

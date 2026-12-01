@@ -1,4 +1,4 @@
-import { isAppsSection, type SettingsFocusTarget } from "@/components/settings/contracts";
+import { isAppsSection, SETTINGS_SECTION_KEYS, type SettingsFocusTarget } from "@/components/settings/contracts";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 
 export const RESTART_STARTED_KEY = "nanobot-webui.restartStartedAt";
@@ -15,25 +15,6 @@ export type ShellRoute = {
   /** True when the user landed on bare `/` without specifying `/new` or `/chat/...`. */
   landing?: boolean;
 };
-
-const SETTINGS_SECTION_KEYS: SettingsSectionKey[] = [
-  "capabilities",
-  "overview",
-  "about",
-  "appearance",
-  "notifications",
-  "models",
-  "image",
-  "voice",
-  "browser",
-  "channels",
-  "apps",
-  "automations",
-  "memory",
-  "skills",
-  "runtime",
-  "advanced",
-];
 
 function isSettingsSectionKey(value: string | null): value is SettingsSectionKey {
   return SETTINGS_SECTION_KEYS.includes(value as SettingsSectionKey);

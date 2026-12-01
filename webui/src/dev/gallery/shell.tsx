@@ -10,6 +10,8 @@ import { RenameDialog } from "@/components/RenameDialog";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import { SlashCommandText } from "@/components/SlashCommandText";
 import { StartupShell } from "@/components/StartupShell";
+import "@/components/startup-skeleton.css";
+import "@/components/startup-conversation.css";
 import { UserMessageText } from "@/components/UserMessageText";
 import * as ProductIcons from "@/components/icons/product-icons";
 import { HostCompatibilityDialog } from "@/components/remote/HostCompatibilityDialog";
@@ -130,7 +132,7 @@ function ProductIconsPreview() {
 }
 
 function StartupPreview() {
-  return <div className="gallery-startup-preview h-80 overflow-hidden rounded-panel border"><StartupShell embedded /></div>;
+  return <div className="gallery-startup-preview h-80 overflow-hidden rounded-panel border"><StartupShell embedded surface="overview" /></div>;
 }
 
 function FileActionsPreview() {
@@ -233,7 +235,7 @@ export const shellExamples: ComponentExample[] = [
     code: '<ConversationIcon size={20} />\n<SettingsIcon className="text-muted-foreground" />' },
   { title: "previews.startup.title", files: ["StartupShell"], Preview: StartupPreview,
     description: "previews.startup.description", options: "previews.startup.options",
-    code: '<StartupShell embedded />' },
+    code: '<StartupShell embedded surface="overview" />' },
   { title: "previews.fileActions.title", files: ["FileActions"], Preview: FileActionsPreview,
     description: "previews.fileActions.description", options: "previews.fileActions.options",
     code: '<FileActions path="src/app.tsx" metadata={{ path: "D:/workspace/src/app.tsx", relative_path: "src/app.tsx" }}><Button>app.tsx</Button></FileActions>' },

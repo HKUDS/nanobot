@@ -3,6 +3,11 @@ import { useLayoutEffect, useState } from "react";
 import { LinearMemberAccessView } from "../../nanobot/channels/linear/webui/LinearMemberAccessView";
 import type { LinearMembersPayload } from "../../nanobot/channels/linear/webui/types";
 import { ChatList } from "@/components/ChatList";
+import { RemoteConnectionsPage } from "@/components/remote/RemoteConnectionsPage";
+import { RemoteContext } from "@/components/remote/remote-context";
+import { StartupSkeleton } from "@/components/StartupSkeleton";
+import "@/components/startup-skeleton.css";
+import "@/components/startup-management.css";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettings";
@@ -124,6 +129,18 @@ function SkeletonSurface() {
   detailState = state;
   const loading = state === "loading" || state === "refresh";
   const empty = state === "loading" || state === "error";
+  if (state === "startup" && (surface === "settings" || surface === "remote")) {
+    return <div className="h-dvh"><StartupSkeleton embedded surface={surface} section={section} /></div>;
+  }
+  if (surface === "remote") {
+    const directory = { available: true, machine_name: "fixture", profiles: [] };
+    return <div className="flex h-dvh flex-col"><RemoteContext.Provider value={{
+      available: true, localActive: true, activeHostId: null, hostStates: {}, managing: false, openHostIds: [],
+      directory: empty ? null : directory, directoryError: false, refresh: async () => directory,
+      watchDirectory: () => noop, selectLocal: noop, closeManagement: noop, cancel: noop,
+      rename: async () => {}, connect: async () => {}, disconnect: async () => {}, remove: async () => {},
+    }}><RemoteConnectionsPage onBackToChat={noop} /></RemoteContext.Provider></div>;
+  }
   return <div data-testid="skeleton-additions" className="min-h-[85vh] bg-settings-canvas">
       {surface === "settings" ? <div style={{ minHeight: "85vh" }} className="flex flex-col"><SettingsPage controller={{ ...controller, loading, settings: empty ? null : previewSettings, error: state === "error" ? "Preview read failed" : null,
         systemState: { ...controller.systemState,
@@ -134,7 +151,7 @@ function SkeletonSurface() {
           automationsError: state === "error" ? "Preview read failed" : null,
         },
       }}
-        themePreference={dark ? "dark" : "light"} showSidebar mainNavigationExpanded={false} onChangeTheme={noop} onBackToChat={noop}
+        themePreference={dark ? "dark" : "light"} showSidebar hideHostSwitcher hideBackButton mainNavigationExpanded={false} onChangeTheme={noop} onBackToChat={noop}
         skills={empty ? [] : [skill]} skillsLoading={loading && empty} skillsError={state === "error"} isRestarting={false} hostChromeInset={false} /></div>
         : <main className="settings-grid mx-auto w-full p-4" style={surface === "automations" ? { maxWidth: 960 } : undefined}>
           {surface === "chats" ? <div style={{ height: 440, width: 280, maxWidth: "100%" }} className="bg-sidebar"><ChatList sessions={empty ? [] : sessions} activeKey={null} loading={loading} density={density}

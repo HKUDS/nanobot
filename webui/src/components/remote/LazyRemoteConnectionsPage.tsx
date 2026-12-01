@@ -19,7 +19,7 @@ export function LazyRemoteConnectionsPage(props: ComponentProps<typeof RemoteCon
   }>
     <Suspense fallback={
       <div className="relative min-h-0 flex-1">
-        <StartupShell embedded surface="remote" sidebarExpanded={props.mainNavigationExpanded ?? false} />
+        <StartupShell embedded surface="remote" />
         <Button variant="ghost" className={`touch-target absolute left-4 z-10 ${props.hostChromeInset ? "top-20" : "top-4"}`}
           onClick={props.onBackToChat}>{t("remote.back")}</Button>
       </div>

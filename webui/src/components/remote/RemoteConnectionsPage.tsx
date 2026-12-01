@@ -22,6 +22,8 @@ import { QuickPairSetup } from "./QuickPairSetup";
 import { PairRouteSettings } from "./PairRouteSettings";
 import { HostConnectionStatus } from "./HostConnectionStatus";
 import { HostCompatibilityDialog } from "./HostCompatibilityDialog";
+import { RemoteDirectoryPlaceholder } from "@/components/settings/shared/RemoteDirectoryPlaceholder";
+import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import "./remote-layout.css";
 
 const emptyProfile = (): Omit<RemoteProfile, "id" | "connected"> => ({
@@ -370,7 +372,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
               editorTrigger.current = event.currentTarget; setQuickReturn(null); setQuickOpen(true);
             }}><Plus className="h-4 w-4" />{t("remote.add")}</Button></div>
           </>}
-          {!directory && !directoryError && <div role="status" className="settings-list-inset flex items-center gap-2 text-sm text-muted-foreground"><LoadingRing className="h-4 w-4" />{t("remote.loading")}</div>}
+          {!directory && !directoryError && <SkeletonStatus label={t("remote.loading")} className=""><RemoteDirectoryPlaceholder /></SkeletonStatus>}
           {directory && !directory.available && <p className="settings-list-inset text-sm text-muted-foreground">{t("remote.unavailable")}</p>}
           {pageError && !editorOpen && !fingerprint && !removing && !disconnecting && <div className="settings-list-inset space-y-2">
             <p role="alert" className="remote-alert items-start gap-2 text-[13px] leading-5 text-foreground"><AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{pageError}</p>
