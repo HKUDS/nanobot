@@ -1,4 +1,6 @@
 import { Fragment } from "react";
+import { WebLink } from "@/components/WebLink";
+import { userWebLinkRanges } from "@/lib/user-web-links";
 
 import {
   CapabilityMentionToken,
@@ -26,7 +28,22 @@ export function UserMessageText({ text, attachments = [], ...mentions }: Props &
     : <MentionedText key={i} text={part} {...mentions} />);
 }
 
-function MentionedText({ text, cliApps, mcpPresets, sessionMentions = [] }: Props) {
+function MentionedText({ text, ...mentions }: Props) {
+  const links = userWebLinkRanges(text);
+  if (!links.length) return <MentionTokens text={text} {...mentions} />;
+  let cursor = 0;
+  return <>{links.map(({ start, end }) => {
+    const before = text.slice(cursor, start);
+    const href = text.slice(start, end);
+    cursor = end;
+    return <Fragment key={start}>
+      <MentionTokens text={before} {...mentions} />
+      <WebLink href={href} className="text-content-link underline underline-offset-2 hover:text-content-link-hover">{href}</WebLink>
+    </Fragment>;
+  })}<MentionTokens text={text.slice(cursor)} {...mentions} /></>;
+}
+
+function MentionTokens({ text, cliApps, mcpPresets, sessionMentions = [] }: Props) {
   const segments = withSkillReferences(
     splitCapabilityMentionSegments(text, cliApps, mcpPresets, sessionMentions),
   );

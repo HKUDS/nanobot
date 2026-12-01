@@ -24,10 +24,13 @@ class GatewayTokenStore:
     api_tokens: dict[str, float] = field(default_factory=dict)
 
     def check_api_token(self, request: WsRequest) -> bool:
-        self._purge_expired_api_tokens()
         token = bearer_token(request.headers) or query_first(
             parse_query(request.path), "token"
         )
+        return self.valid_api_token(token)
+
+    def valid_api_token(self, token: str | None) -> bool:
+        self._purge_expired_api_tokens()
         if not token:
             return False
         expiry = self.api_tokens.get(token)

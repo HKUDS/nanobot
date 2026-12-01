@@ -602,6 +602,22 @@ export async function fetchWebuiThreadTraceDetail(
   return parseWebuiThreadTraceDetailPayload(await res.json());
 }
 
+export interface LinkPreviewData {
+  title: string;
+  description: string;
+  domain: string;
+  image: string | null;
+}
+
+export function fetchLinkPreview(token: string, url: string): Promise<LinkPreviewData | null> {
+  return request("/api/link-preview", token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+    cache: "no-store",
+  }, API_READ_TIMEOUT_MS);
+}
+
 export async function fetchFilePreview(
   token: string,
   key: string,
