@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { SettingsGroup, SettingsRow, SettingsSectionTitle, RestartRequiredNotice, RestartSettingsFooter } from "@/components/settings/shared/SettingsControls";
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
@@ -172,7 +173,7 @@ export function useRuntimeConfigSettings(
 export type RuntimeConfigController = ReturnType<typeof useRuntimeConfigSettings>;
 
 export function RuntimeConfigSettings({
-  page, settings, state, client, sandboxSupported = false, onRestart, isRestarting, remoteBrowserAccess, children, focusTarget,
+  page, settings, state, client, sandboxSupported = false, onRestart, isRestarting, remoteBrowserAccess, children, focusTarget, onConfigureProxy,
 }: {
   page: RuntimeConfigPage;
   settings: SettingsPayload;
@@ -180,6 +181,7 @@ export function RuntimeConfigSettings({
   client?: NanobotClient;
   sandboxSupported?: boolean;
   focusTarget?: SettingsFocusTarget;
+  onConfigureProxy?: () => void;
   onRestart?: () => void;
   isRestarting: boolean;
   remoteBrowserAccess: boolean;
@@ -249,6 +251,11 @@ export function RuntimeConfigSettings({
                       : [...field.options ?? []];
                     // Keep a configured preset visible if it is no longer available.
                     if (field.kind === "preset" && current && !options.includes(String(current))) options.push(String(current));
+                    if (field.path === "tools.web.use_proxy" || field.path === "network.link_preview_use_proxy") return (
+                      <ProxySettingsControl key={field.path} label={text} description={help} checked={current === true}
+                        className="min-h-12 px-4 py-3 sm:px-5" onConfigure={onConfigureProxy}
+                        onChange={(next) => state.change(field, next)} />
+                    );
                     if (field.path === "network.proxy") return (
                       <div key={field.path} className="px-4 py-4 sm:px-5">
                         <span id={`${id}-help`} className="sr-only">{help}</span>

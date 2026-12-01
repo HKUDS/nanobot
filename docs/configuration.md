@@ -75,6 +75,8 @@ Set one proxy address in **Settings → Advanced → Shared proxy**, then turn o
 
 For proxies that require credentials, expand **Authentication (optional)** and enter the username and password, then choose **Save** to apply the address and credentials together. The same editor is available from **Configure proxy** without leaving the current form. Passwords are masked in the interface but remain part of the proxy URL in the local configuration; protect that file. If the address is a whole-URL `${ENV_VAR}` reference, include authentication in the referenced URL.
 
+Chat link previews have their own **Use proxy for link previews** switch. The gateway still needs to resolve each site and image host to public addresses. Use a trusted proxy that also blocks private destinations when resolving and connecting upstream.
+
 Only features with a **Use proxy** switch use this address. Turning a switch off preserves the feature's normal environment/system proxy behavior. An enabled switch without a configured address fails rather than silently connecting directly. Use a trusted proxy and keep credentials in its URL private.
 
 <details>
@@ -82,7 +84,7 @@ Only features with a **Use proxy** switch use this address. Turning a switch off
 
 ```json
 {
-  "network": { "proxy": "http://127.0.0.1:7890" },
+  "network": { "proxy": "http://127.0.0.1:7890", "linkPreviewUseProxy": true },
   "providers": { "openai": { "useProxy": true } },
   "tools": {
     "web": { "useProxy": true },
@@ -1822,7 +1824,7 @@ Keep whitelist entries as narrow as possible, such as a single host CIDR (`192.1
 
 Web access and HTTP/SSE MCP connections can opt into the [shared network proxy](#shared-network-proxy). With **Use proxy** off, their normal environment proxy settings and `NO_PROXY` still apply.
 
-Set the address in **Settings → Advanced → Shared proxy**, then enable **Use proxy** under **Settings → Capabilities → Web access → Configure → Advanced options**. This switch applies to web search and page reading; providers and MCP connections have their own switches. Your browser uses its own network settings. Follow any restart prompt. You can configure the proxy before enabling web access.
+Set the address in **Settings → Advanced → Shared proxy**, then enable **Use proxy** under **Settings → Capabilities → Web access → Configure → Web connections**. This switch applies to web search and page reading; providers and MCP connections have their own switches. Your browser uses its own network settings. Follow any restart prompt. You can configure the proxy before enabling web access.
 
 > [!TIP]
 > Set `network.proxy` once and enable `tools.web.useProxy` to route web requests through it:
@@ -2136,7 +2138,7 @@ Queries are limited to 128 Unicode characters after trimming whitespace; longer 
 
 ### Web Fetch
 
-In **Settings → Capabilities → Web access**, expand the fetch options and choose whether to use Jina Reader. Save the change; use **Configure → Advanced options → Use proxy** to enable the address saved in **Settings → Advanced → Shared proxy**.
+In **Settings → Capabilities → Web access**, expand the fetch options and choose whether to use Jina Reader. Save the change; use **Configure → Web connections → Use proxy for web search and reading** to enable the address saved in **Settings → Advanced → Shared proxy**.
 
 > [!TIP]
 > If you are having issues with JS proof-of-work or Cloudflare captchas, set a random user agent and disable Jina Reader:

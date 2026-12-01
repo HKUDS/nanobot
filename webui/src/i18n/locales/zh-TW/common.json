@@ -638,8 +638,12 @@
           "label": "共用代理",
           "help": "啟用「使用代理」的功能共用此位址。127.0.0.1 指執行 nanobot 的裝置。"
         },
+        "network_link_preview_use_proxy": {
+          "label": "連結預覽使用代理",
+          "help": "透過共用代理取得對話中的連結預覽。"
+        },
         "tools_web_use_proxy": {
-          "label": "使用代理",
+          "label": "網頁搜尋與讀取使用代理",
           "help": "網頁搜尋與讀取使用共用代理。"
         },
         "tools_web_user_agent": {

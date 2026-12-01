@@ -677,7 +677,7 @@ class WebSocketChannel(BaseChannel):
         async def handle_binary(request: web.BaseRequest) -> web.StreamResponse:
             try:
                 with self.bus.admission.activity():
-                    return await self._uploads.handle(request)
+                    return await self.gateway.handle_body_request(request)
             except RuntimeMaintenanceError:
                 return web.json_response({"error": "Gateway update is being verified"}, status=503)
 

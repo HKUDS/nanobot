@@ -277,7 +277,6 @@ export function WebSettings({
               label={effectiveJinaReader ? tx("settings.values.on", "On") : tx("settings.values.off", "Off")}
             />
           </SettingsRow>
-          {children}
           </SettingsAdvancedOptions>
           </div>
           <RestartSettingsFooter
@@ -306,6 +305,7 @@ export function WebSettings({
           />
         </SettingsGroup>
       </section>
+      {children}
     </div>
   );
 }

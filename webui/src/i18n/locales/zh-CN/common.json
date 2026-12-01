@@ -638,8 +638,12 @@
           "label": "共享代理",
           "help": "启用“使用代理”的功能共用此地址。127.0.0.1 指运行 nanobot 的设备。"
         },
+        "network_link_preview_use_proxy": {
+          "label": "链接预览使用代理",
+          "help": "通过共享代理获取聊天中的链接预览。"
+        },
         "tools_web_use_proxy": {
-          "label": "使用代理",
+          "label": "网页搜索和读取使用代理",
           "help": "网页搜索和读取使用共享代理。"
         },
         "tools_web_user_agent": {

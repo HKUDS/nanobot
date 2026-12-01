@@ -638,8 +638,12 @@
           "label": "Proxy compartilhado",
           "help": "Endereço usado pelos recursos com o proxy ativado. 127.0.0.1 é a máquina que executa nanobot."
         },
+        "network_link_preview_use_proxy": {
+          "label": "Usar proxy nas prévias de links",
+          "help": "Busca as prévias dos links da conversa pelo proxy compartilhado."
+        },
         "tools_web_use_proxy": {
-          "label": "Usar proxy",
+          "label": "Usar proxy para pesquisar e ler páginas da web",
           "help": "Usa o proxy compartilhado para pesquisar na web e ler páginas."
         },
         "tools_web_user_agent": {

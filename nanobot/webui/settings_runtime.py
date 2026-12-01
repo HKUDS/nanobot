@@ -53,6 +53,7 @@ RUNTIME_CONFIG_PATHS = (
     "tools.webui_allow_remote_package_install",
     "tools.web.enable",
     "network.proxy",
+    "network.link_preview_use_proxy",
     "tools.web.use_proxy",
     "tools.web.user_agent",
     "tools.image_generation.save_dir",
@@ -177,7 +178,7 @@ def update_runtime_config(
                     re.compile(pattern)
                 except re.error:
                     raise WebUISettingsError(f"{path}: invalid regular expression") from None
-    if values.get("tools.web.use_proxy") is True:
+    if values.get("network.link_preview_use_proxy") is True or values.get("tools.web.use_proxy") is True:
         try:
             validated.network.resolve_proxy(True)
         except ValueError as exc:

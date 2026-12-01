@@ -36,6 +36,29 @@ def test_shared_proxy_roundtrip_preserves_independent_feature_switches(tmp_path)
     assert load_config(path).tools.web.use_proxy is True
 
 
+def test_link_preview_proxy_uses_shared_address_without_changing_other_features(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setenv("SHARED_PROXY", "http://user:secret@proxy.example:7890")
+    save_config(Config(), path)
+    key = "network.link_preview_use_proxy"
+    assert runtime_config_payload(load_config(path))[key] is False
+    payload = update_runtime_config_settings({"network.proxy": "${SHARED_PROXY}", key: True}, config_path=path)
+    assert payload["runtime_config"][key] is True
+    assert payload["requires_restart"]
+    assert payload["runtime_config"]["tools.web.use_proxy"] is False
+    assert "secret" not in json.dumps(payload)
+
+    update_runtime_config_settings({"tools.web.use_proxy": True}, config_path=path)
+    assert json.loads(path.read_text(encoding="utf-8"))["network"] == {
+        "proxy": "${SHARED_PROXY}", "linkPreviewUseProxy": True,
+    }
+    update_runtime_config_settings({key: False}, config_path=path)
+    saved = load_config(path)
+    assert saved.network.link_preview_use_proxy is False
+    assert saved.tools.web.use_proxy is True
+    assert saved.network.proxy == "${SHARED_PROXY}"
+
+
 def test_legacy_sandbox_config_roundtrip_and_rejected_override_are_atomic(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"tools": {"exec": {"sandbox": "bwrap", "sandboxRoBinds": ["/opt/tools"]}}}))
@@ -88,12 +111,13 @@ def test_sandbox_environment_paths_are_validated_without_rewriting_references(tm
     assert path.read_bytes() == before
 
 
-def test_enabling_web_proxy_without_an_address_preserves_config(tmp_path):
+@pytest.mark.parametrize("switch", ["tools.web.use_proxy", "network.link_preview_use_proxy"])
+def test_enabling_proxy_without_an_address_preserves_config(tmp_path, switch):
     path = tmp_path / "config.json"
     save_config(Config(), path)
     before = path.read_bytes()
     with pytest.raises(WebUISettingsError, match="Advanced"):
-        update_runtime_config_settings({"tools.web.use_proxy": True}, config_path=path)
+        update_runtime_config_settings({switch: True}, config_path=path)
     assert path.read_bytes() == before
 
 

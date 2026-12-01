@@ -33,6 +33,7 @@ from nanobot.channels.websocket.attachment_policy import (
     UPLOAD_REQUEST_TIMEOUT_SECONDS,
 )
 from nanobot.webui.client_contract import assess_webui_contract, compatibility_error
+from nanobot.webui.link_preview import LINK_PREVIEW_PATH, read_preview_request
 from nanobot.webui.local_client_assets import LocalClientAssets
 from nanobot.webui.remote_ssh import (
     RemoteError,
@@ -326,12 +327,15 @@ class RemoteProxy:
         elif path.startswith("/api/"):
             grant = self._grant(self._credential(request), self._api)
             headers["Authorization"] = "Bearer " + grant.remote
-        # HTTP API responses are read-only. WebUI writes travel over
-        # its authenticated multiplex WebSocket, not an arbitrary HTTP relay.
-        if request.method not in {"GET", "HEAD"}:
+        # Only this exact, read-only JSON query may carry a POST body.
+        # Mutations still require the authenticated multiplex WebSocket.
+        content = None
+        if request.method == "POST" and request.raw_path == LINK_PREVIEW_PATH:
+            content = await read_preview_request(request)
+        elif request.method not in {"GET", "HEAD"}:
             raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
         async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
-            async with client.stream(request.method, self._upstream(str(url)), headers=headers) as upstream:
+            async with client.stream(request.method, self._upstream(str(url)), headers=headers, content=content) as upstream:
                 if upstream.is_redirect:
                     raise web.HTTPBadGateway(text="Unexpected remote redirect")
                 outgoing = {key: value for key, value in upstream.headers.items()

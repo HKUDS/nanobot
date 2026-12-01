@@ -42,6 +42,16 @@ Localhost access does not require a browser password by default. To require a pa
 
 On a local macOS desktop, `nanobot webui` adds a Dock shortcut to your running WebUI (`--no-dock` disables it). Quitting or hiding the Dock icon only hides the shortcut; it does not stop the gateway or running tasks.
 
+## Chat link previews
+
+Pause the pointer over a public web link in a message, or focus it with Tab, to see the page’s title, summary, and image when the site provides them. At that point the gateway contacts the site anonymously. The card shows the site’s sharing information, which may omit details such as a pull request’s current status. Press Esc to dismiss the card, or open the link as usual.
+
+| Inline link | On hover |
+| --- | --- |
+| ![Ordinary links in a conversation](images/chat-link-inline.webp) | ![Hover card for a pull request](images/chat-link-hover.webp) |
+
+Link previews connect directly by default. To use the gateway’s [shared proxy](./configuration.md#shared-network-proxy), set its address in **Settings → Advanced → Shared proxy**, then open **Settings → Capabilities → Web access → Configure**. Under **Web connections**, enable **Use proxy for link previews**, even if Web access itself is off. The page and its thumbnail use the same route. If the proxy is unavailable, you can still open the original link in your browser.
+
 ## Overview
 
 | Area | What you can do |

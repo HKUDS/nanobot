@@ -13,6 +13,7 @@ _ENV_REF_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 class NetworkConfig(Base):
     proxy: str | None = Field(default=None, repr=False)
+    link_preview_use_proxy: bool = False
 
     @field_validator("proxy")
     @classmethod

@@ -267,6 +267,43 @@ class UnsafeURLRequestError(httpx.RequestError):
     """Raised when an outgoing request is rejected by URL safety validation."""
 
 
+def _is_public_unicast(ip: str) -> bool:
+    addr = _normalize_addr(ipaddress.ip_address(ip))
+    if isinstance(addr, ipaddress.IPv6Address):
+        # Only native global unicast, not translated/tunneled IPv4 targets.
+        if addr.packed[0] >> 5 != 1 or addr.sixtofour or addr.teredo:
+            return False
+    return addr.is_global and not addr.is_multicast and not addr.is_reserved
+
+
+async def _require_public_ips(request: httpx.Request) -> tuple[str, ...]:
+    ok, error, ips = await asyncio.to_thread(resolve_url_target, str(request.url))
+    if not ok:
+        raise UnsafeURLRequestError(error, request=request)
+    # A tool whitelist is not authorization for public-only callers. Reject
+    # mixed answers and require a local DNS answer even for proxied requests.
+    if not ips or not all(_is_public_unicast(ip) for ip in ips):
+        raise UnsafeURLRequestError("Public addresses required", request=request)
+    return ips
+
+
+class PublicProxyTransport(httpx.AsyncHTTPTransport):
+    """Public targets via an explicit trusted proxy (which owns final DNS/egress)."""
+
+    def __init__(self, proxy: str) -> None:
+        try:
+            super().__init__(proxy=httpx.Proxy(proxy), trust_env=False)
+        except ImportError as exc:
+            raise ValueError("Configured proxy transport is unavailable") from exc
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        await _require_public_ips(request)
+        # Keep the original authority for HTTP forwarding, CONNECT, SOCKS,
+        # Host and TLS certificate verification. Local pinning cannot constrain
+        # a proxy's resolver; it must enforce public-only egress on its side.
+        return await super().handle_async_request(request)
+
+
 class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
     """HTTPX transport that pins each request to the IPs validated for its URL."""
 
@@ -277,15 +314,20 @@ class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
         *,
         allow_loopback: bool = False,
         inner: httpx.AsyncBaseTransport | None = None,
+        public_only: bool = False,
     ) -> None:
+        self._public_only = public_only
         self._allow_loopback = allow_loopback
         self._inner = inner or httpx.AsyncHTTPTransport()
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        ok, error, resolved_ips = resolve_url_target(url, allow_loopback=self._allow_loopback)
-        if not ok:
-            raise UnsafeURLRequestError(error, request=request)
+        if self._public_only:
+            resolved_ips = await _require_public_ips(request)
+        else:
+            ok, error, resolved_ips = resolve_url_target(url, allow_loopback=self._allow_loopback)
+            if not ok:
+                raise UnsafeURLRequestError(error, request=request)
         async with self._resolver_lock:
             with pin_resolved_url_dns(url, resolved_ips):
                 return await self._inner.handle_async_request(request)

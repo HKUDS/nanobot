@@ -638,8 +638,12 @@
           "label": "Proxy bersama",
           "help": "Alamat untuk fitur yang mengaktifkan proxy. 127.0.0.1 adalah perangkat yang menjalankan nanobot."
         },
+        "network_link_preview_use_proxy": {
+          "label": "Gunakan proxy untuk pratinjau tautan",
+          "help": "Ambil pratinjau tautan dalam obrolan melalui proxy bersama."
+        },
         "tools_web_use_proxy": {
-          "label": "Gunakan proxy",
+          "label": "Gunakan proxy untuk pencarian dan pembacaan web",
           "help": "Gunakan proxy bersama untuk pencarian web dan pembacaan halaman."
         },
         "tools_web_user_agent": {
