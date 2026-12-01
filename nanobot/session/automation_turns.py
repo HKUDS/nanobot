@@ -19,7 +19,7 @@ from nanobot.session.automation_spec import (
 
 
 @lru_cache(maxsize=1)
-def _automation_specs() -> tuple[AutomationTurnSpec, ...]:
+def automation_specs() -> tuple[AutomationTurnSpec, ...]:
     from nanobot.cron.session_turns import CRON_AUTOMATION_SPEC
     from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_AUTOMATION_SPEC
 
@@ -30,7 +30,7 @@ def automation_history_overrides(
     metadata: Mapping[str, Any] | None,
 ) -> tuple[str | None, dict[str, Any]]:
     """Return session-history text/metadata overrides for supported automation turns."""
-    for spec in _automation_specs():
+    for spec in automation_specs():
         text, extra = automation_history_overrides_for_spec(metadata, spec)
         if extra:
             return text, extra
@@ -47,11 +47,11 @@ def is_automation_history_message(message: Mapping[str, Any] | None) -> bool:
     return any(
         spec.legacy_history_meta_key
         and message.get(spec.legacy_history_meta_key) is True
-        for spec in _automation_specs()
+        for spec in automation_specs()
     )
 
 
 def is_automation_kind(value: Any) -> bool:
     return isinstance(value, str) and (
-        value == "trigger" or any(spec.kind == value for spec in _automation_specs())
+        value == "trigger" or any(spec.kind == value for spec in automation_specs())
     )
