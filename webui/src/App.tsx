@@ -66,7 +66,7 @@ import {
 
 import { useLocalGateway } from "@/hooks/useLocalGateway";
 import { useSessions } from "@/hooks/useSessions";
-import { useActiveDialogues, type DialogueCandidate } from "@/hooks/use-active-dialogues";
+import { useActiveDialogues, useDialogueViews, type DialogueCandidate } from "@/hooks/use-active-dialogues";
 import { useSessionAutomationCounts } from "@/hooks/useSessionAutomationCounts";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useDeferredTitleRefresh } from "@/hooks/useDeferredTitleRefresh";
@@ -607,7 +607,14 @@ function Shell({
     retainedTemporaryChatIdsRef.current = retained;
   }, [temporaryChatIds, threadMessageCache, filePreviewStore, draftStore]);
 
-  const commitNavigation = useCallback((route: ShellRoute, options?: { replace?: boolean }) => {
+  const { views: dialogueViews, recordView } = useDialogueViews();
+  const recordRouteView = useCallback((route: ShellRoute) => {
+    if (route.view === "chat" && route.activeKey && !archivedPaneKeys.has(route.activeKey)) {
+      recordView(route.activeKey, Boolean(route.temporary || temporarySessionsRef.current[route.activeKey]));
+    }
+  }, [archivedPaneKeys, recordView]);
+  const commitNavigation = useCallback((route: ShellRoute, options?: { replace?: boolean; viewed?: boolean }) => {
+    if (options?.viewed) recordRouteView(route);
     // The visible sidebar always belongs to its existing host. Navigation
     // dismisses global management without switching to a different host.
     if (remoteConnectionsRef.current?.managing) remoteConnectionsRef.current.closeManagement();
@@ -619,7 +626,7 @@ function Shell({
       ...route,
       temporary: route.temporary || Boolean(route.activeKey && temporarySessionsRef.current[route.activeKey]),
     }, options?.replace);
-  }, []);
+  }, [recordRouteView]);
   const changesVisibleSession = useCallback((current: ShellRoute, next: ShellRoute) => {
     if (current.view !== "chat" || next.view !== "chat" || current.activeKey === next.activeKey) return false;
     if (mobileWorkbench || !current.activeKey || !next.activeKey) return true;
@@ -637,7 +644,7 @@ function Shell({
     return "switch-view";
   }, [changesVisibleSession]);
   const navigate = useCallback(
-    (route: ShellRoute, options?: { replace?: boolean; animate?: boolean }) => {
+    (route: ShellRoute, options?: { replace?: boolean; animate?: boolean; viewed?: boolean }) => {
       setPendingLanding(false);
       const current = currentShellRouteRef.current;
       const transitionKind = shellTransitionFor(current, route);
@@ -662,6 +669,7 @@ function Shell({
       if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
         writeShellRoute(current, true);
         settingsExitGuardRef.current(() => {
+          recordRouteView(route);
           setActiveKey(route.activeKey);
           setView(route.view);
           setSettingsInitialSection(route.settingsSection);
@@ -674,6 +682,7 @@ function Shell({
       }
       const transitionKind = shellTransitionFor(current, route);
       transitionSession(() => {
+        recordRouteView(route);
         setActiveKey(route.activeKey);
         setView(route.view);
         setSettingsInitialSection(route.settingsSection);
@@ -690,7 +699,7 @@ function Shell({
       window.removeEventListener("hashchange", applyRoute);
       window.removeEventListener("popstate", applyRoute);
     };
-  }, [shellTransitionFor]);
+  }, [recordRouteView, shellTransitionFor]);
 
   useEffect(() => {
     temporarySessionsRef.current = temporarySessions;
@@ -1186,7 +1195,7 @@ function Shell({
         activeKey: key,
         settingsSection: "overview",
         ...(selectedTemporary ? { temporary: true } : {}),
-      }, { animate: !visibleInCurrentTab });
+      }, { animate: !visibleInCurrentTab, viewed: true });
     },
     [activeTabState, deletingKeys, mobileWorkbench, navigate, sessions, view],
   );
@@ -1478,7 +1487,7 @@ function Shell({
       activeKey: nextKey,
       temporary: Boolean(nextKey && temporarySessionsRef.current[nextKey]),
       settingsSection: "overview",
-    });
+    }, { viewed: true });
   }, [activeKey, navigate, topicSessions]);
 
   useEffect(() => {
@@ -2002,7 +2011,7 @@ function Shell({
       attention: runningChatIds.has(session.chatId) ? "running" : "idle",
     })),
   ], [sessionIntelligence.all, temporarySessionList, t, runningChatIds]);
-  const activeDialogues = useActiveDialogues(client, dialogueCandidates);
+  const activeDialogues = useActiveDialogues(client, dialogueCandidates, dialogueViews);
 
   const activeEnrichedSession = useMemo(
     () => (activeKey && !temporaryChatActive ? sessionIntelligence.byKey.get(activeKey) ?? null : null),
