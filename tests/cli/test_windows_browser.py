@@ -27,7 +27,15 @@ class RecordingInput(io.BytesIO):
 
 
 @pytest.fixture
-def launcher(monkeypatch, request):
+def windows_kernel(monkeypatch):
+    kernel = MagicMock()
+    kernel.GetCurrentPackageFullName.return_value = 15700  # APPMODEL_ERROR_NO_PACKAGE
+    monkeypatch.setattr(ctypes, "WinDLL", lambda _: kernel, raising=False)
+    return kernel
+
+
+@pytest.fixture
+def launcher(monkeypatch, request, windows_kernel):
     process = SimpleNamespace(
         stdin=RecordingInput(), stdout=io.BytesIO(b"1"), kill=MagicMock(), wait=MagicMock(),
     )
@@ -62,6 +70,16 @@ def test_windows_uses_pipe_not_argv_or_browser_override(launcher, capsys, url):
     assert process.stdin.payload == url.encode() + b"\n"
     process.kill.assert_not_called()
     assert capsys.readouterr() == ("", "")
+
+
+def test_store_python_prompts_to_open_the_webui_link(launcher, windows_kernel, capsys):
+    _, spawn = launcher
+    windows_kernel.GetCurrentPackageFullName.return_value = 122  # ERROR_INSUFFICIENT_BUFFER
+    assert not webui_support._open_webui_browser("http://localhost/#/?bootstrapSecret=synthetic-only", wait=False)
+    spawn.assert_not_called()
+    output = capsys.readouterr()
+    assert "Open the link above." in " ".join(output.out.split())
+    assert "synthetic-only" not in output.out + output.err
 
 
 @pytest.mark.parametrize("launcher", ["win32", "linux"], indirect=True)
