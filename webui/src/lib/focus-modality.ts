@@ -50,6 +50,11 @@ interface InstalledModality {
 
 const installedDocuments = new WeakMap<Document, InstalledModality>();
 
+/** Custom-painted controls use the same navigation intent as styled DOM controls. */
+export function hasKeyboardFocusIntent(doc: Document): boolean {
+  return doc.documentElement.dataset.focusModality === "keyboard";
+}
+
 /** Mark a keyboard action handled by a control outside the shared navigation keys. */
 export function markKeyboardFocus(doc: Document): void {
   doc.documentElement.dataset.focusModality = "keyboard";

@@ -11,6 +11,16 @@ export default tseslint.config(
     },
   },
   js.configs.recommended,
+  {
+    files: ["webui/src/**/*.{ts,tsx}", "nanobot/channels/*/webui/**/*.{ts,tsx}"],
+    ignores: ["webui/src/tests/**"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.property.name=/^(matches|closest|querySelector|querySelectorAll)$/] > :matches(Literal[value=/:focus-visible/], TemplateLiteral:has(TemplateElement[value.raw=/:focus-visible/]))",
+        message: "Native :focus-visible is not navigation intent. Use the shared focus-visible variant for styles or hasKeyboardFocusIntent for custom painting.",
+      }],
+    },
+  },
   ...tseslint.configs.recommended,
   {
     files: ["scripts/check_client_import_boundaries*.mjs", "webui/scripts/**/*.mjs"],
