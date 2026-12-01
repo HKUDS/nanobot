@@ -57,8 +57,7 @@ class AutoCompact:
             else:
                 idle_seconds = (current - ts).total_seconds()
         except (OSError, OverflowError, TypeError, ValueError):
-            # list_sessions() forwards raw persisted metadata; an unusable value
-            # must not escape the idle scan and stop the agent loop.
+            # An unusable persisted timestamp must not stop the idle scan.
             return False
         return idle_seconds >= self._ttl * 60
 
@@ -73,8 +72,7 @@ class AutoCompact:
             return
         now = datetime.now()
         active_keys = set(active_session_keys)
-        for info in await self.sessions.state.list_sessions():
-            key = info.get("key", "")
+        for key, updated_at in await self.sessions.state.list_session_activity():
             if (
                 not key
                 or is_dream_session(key)
@@ -82,7 +80,7 @@ class AutoCompact:
                 or key in self._archiving
             ):
                 continue
-            if key in active_keys or not self._is_expired(info.get("updated_at"), now):
+            if key in active_keys or not self._is_expired(updated_at, now):
                 continue
             if not await self.sessions.state.has_unarchived_messages(key):
                 continue

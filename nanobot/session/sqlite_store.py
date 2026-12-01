@@ -856,6 +856,12 @@ class SqliteSessionStore:
             deleted = db.execute("DELETE FROM sessions WHERE key=?", (key,)).rowcount > 0
             return archived or deleted
 
+    def list_session_activity(self) -> list[tuple[str, str]]:
+        with self.transaction(write=False) as db:
+            return [(key, updated_at) for key, updated_at in db.execute(
+                "SELECT key, updated_at FROM sessions ORDER BY updated_at DESC",
+            )]
+
     def list_sessions(self) -> list[SessionInfo]:
         with self.transaction(write=False) as db:
             return [SessionInfo(key=row[0], created_at=row[1], updated_at=row[2],

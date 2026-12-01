@@ -14,7 +14,7 @@ def _mock_sessions():
     sessions = MagicMock(spec=SessionManager)
     sessions.state.get = AsyncMock(side_effect=lambda key: sessions.get_or_create(key))
     sessions.state.get_header = AsyncMock(side_effect=lambda key: sessions.get_or_create(key))
-    sessions.state.list_sessions = AsyncMock(side_effect=lambda: sessions.list_sessions())
+    sessions.state.list_session_activity = AsyncMock(return_value=[])
     sessions.state.has_unarchived_messages = AsyncMock(return_value=True)
     return sessions
 
@@ -77,9 +77,7 @@ def _add_turns(session: Session, turns: int, *, prefix: str = "msg") -> None:
 
 async def test_default_ttl_disables_idle_compaction():
     sessions = _mock_sessions()
-    sessions.list_sessions.return_value = [
-        {"key": "cli:idle", "updated_at": datetime.now() - timedelta(days=365)},
-    ]
+    sessions.state.list_session_activity.return_value = [("cli:idle", datetime.now() - timedelta(days=365))]
     sessions.get_or_create.return_value = _make_session(
         key="cli:idle", messages=[{"role": "user", "content": "pending"}],
     )
@@ -130,7 +128,7 @@ class TestIsExpired:
     def test_unparseable_string_timestamp_returns_false(self):
         """A persisted timestamp that no longer parses must not raise.
 
-        list_sessions() forwards the raw persisted updated_at string, and
+        The activity snapshot forwards the raw persisted updated_at string, and
         SessionManager._load already tolerates a malformed value through its
         recovery path. The idle scan must mirror that tolerance instead of crashing.
         """
@@ -152,7 +150,6 @@ class TestCheckExpired:
     async def test_empty_sessions_list(self):
         ac = _make_autocompact(ttl=15)
         mock_sm = _mock_sessions()
-        mock_sm.list_sessions.return_value = []
         ac.sessions = mock_sm
         scheduler = MagicMock()
         await ac.check_expired(scheduler, _resolve_runtime)
@@ -164,7 +161,7 @@ class TestCheckExpired:
         old_dt = datetime.now() - timedelta(minutes=20)
         session = _make_session("cli:old", updated_at=old_dt)
         _add_turns(session, 5)
-        mock_sm.list_sessions.return_value = [{"key": "cli:old", "updated_at": old_dt.isoformat()}]
+        mock_sm.state.list_session_activity.return_value = [("cli:old", old_dt.isoformat())]
         mock_sm.get_or_create.return_value = session
         ac.sessions = mock_sm
 
@@ -182,7 +179,7 @@ class TestCheckExpired:
         """A malformed timestamp is skipped without hiding later sessions.
 
         The idle scan runs from the agent loop's inbound-timeout branch, so a
-        raised exception here would tear down the loop. list_sessions() forwards
+        raised exception here would tear down the loop. The activity snapshot forwards
         the raw string, so check_expired must tolerate it like SessionManager
         does when loading.
         """
@@ -191,9 +188,8 @@ class TestCheckExpired:
         old_dt = datetime.now() - timedelta(minutes=20)
         session = _make_session("cli:old", updated_at=old_dt)
         _add_turns(session, 5)
-        mock_sm.list_sessions.return_value = [
-            {"key": "cli:corrupt", "updated_at": "not-a-timestamp"},
-            {"key": "cli:old", "updated_at": old_dt.isoformat()},
+        mock_sm.state.list_session_activity.return_value = [
+            ("cli:corrupt", "not-a-timestamp"), ("cli:old", old_dt.isoformat()),
         ]
         mock_sm.get_or_create.return_value = session
         ac.sessions = mock_sm
@@ -215,9 +211,7 @@ class TestCheckExpired:
         session = _make_session("cli:old", updated_at=old_dt)
         _add_turns(session, 5)
         session.updated_at = old_dt
-        ac.sessions.list_sessions.return_value = [
-            {"key": "cli:old", "updated_at": old_dt.isoformat()}
-        ]
+        ac.sessions.state.list_session_activity.return_value = [("cli:old", old_dt.isoformat())]
         ac.sessions.get_or_create.return_value = session
         admitted = _runtime()
         replacement = _runtime()
@@ -246,10 +240,7 @@ class TestCheckExpired:
         }
         for session in sessions.values():
             _add_turns(session, 5)
-        ac.sessions.list_sessions.return_value = [
-            {"key": key, "updated_at": old_dt.isoformat()}
-            for key in sessions
-        ]
+        ac.sessions.state.list_session_activity.return_value = [(key, old_dt.isoformat()) for key in sessions]
         ac.sessions.get_or_create.side_effect = sessions.__getitem__
         healthy_runtime = _runtime()
 
@@ -274,9 +265,7 @@ class TestCheckExpired:
         old_dt = datetime.now() - timedelta(minutes=20)
         session = _make_session("cli:old", updated_at=old_dt)
         _add_turns(session, 5)
-        ac.sessions.list_sessions.return_value = [
-            {"key": session.key, "updated_at": old_dt.isoformat()}
-        ]
+        ac.sessions.state.list_session_activity.return_value = [(session.key, old_dt.isoformat())]
         ac.sessions.get_or_create.return_value = session
 
         async def fail(_session: Session):
@@ -289,7 +278,7 @@ class TestCheckExpired:
         ac = _make_autocompact(ttl=15)
         mock_sm = _mock_sessions()
         old_ts = (datetime.now() - timedelta(minutes=20)).isoformat()
-        mock_sm.list_sessions.return_value = [{"key": "cli:busy", "updated_at": old_ts}]
+        mock_sm.state.list_session_activity.return_value = [("cli:busy", old_ts)]
         ac.sessions = mock_sm
         scheduler = MagicMock()
         await ac.check_expired(scheduler, _resolve_runtime, active_session_keys={"cli:busy"})
@@ -299,7 +288,7 @@ class TestCheckExpired:
         ac = _make_autocompact(ttl=15)
         mock_sm = _mock_sessions()
         old_ts = (datetime.now() - timedelta(minutes=20)).isoformat()
-        mock_sm.list_sessions.return_value = [{"key": "cli:dup", "updated_at": old_ts}]
+        mock_sm.state.list_session_activity.return_value = [("cli:dup", old_ts)]
         ac.sessions = mock_sm
         ac._archiving.add("cli:dup")
         scheduler = MagicMock()
@@ -310,9 +299,7 @@ class TestCheckExpired:
         ac = _make_autocompact(ttl=15)
         mock_sm = _mock_sessions()
         old_ts = (datetime.now() - timedelta(minutes=20)).isoformat()
-        mock_sm.list_sessions.return_value = [
-            {"key": "dream:20260602-155256", "updated_at": old_ts},
-        ]
+        mock_sm.state.list_session_activity.return_value = [("dream:20260602-155256", old_ts)]
         ac.sessions = mock_sm
         scheduler = MagicMock()
 
@@ -327,9 +314,7 @@ class TestCheckExpired:
         last_active = datetime(2026, 1, 1, 10, 0, 0)
         session = _make_session("cli:short", updated_at=last_active)
         _add_turns(session, 2)
-        mock_sm.list_sessions.return_value = [
-            {"key": "cli:short", "updated_at": last_active.isoformat()},
-        ]
+        mock_sm.state.list_session_activity.return_value = [("cli:short", last_active.isoformat())]
         mock_sm.get_or_create.return_value = session
         ac.sessions = mock_sm
 
@@ -351,9 +336,7 @@ class TestCheckExpired:
         session = _make_session("cli:done", updated_at=last_active)
         _add_turns(session, 2)
         session.last_archived = len(session.messages)
-        mock_sm.list_sessions.return_value = [
-            {"key": "cli:done", "updated_at": last_active.isoformat()},
-        ]
+        mock_sm.state.list_session_activity.return_value = [("cli:done", last_active.isoformat())]
         mock_sm.get_or_create.return_value = session
         mock_sm.state.has_unarchived_messages.return_value = False
         ac.sessions = mock_sm

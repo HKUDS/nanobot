@@ -132,6 +132,6 @@ def mock_session_manager(*_args, **_kwargs):
     manager.state.get = AsyncMock(side_effect=lambda key: manager.get_or_create(key))
     manager.state.read = AsyncMock(return_value=None)
     manager.state.read_metadata = AsyncMock(return_value=None)
-    manager.state.list_sessions = AsyncMock(return_value=[])
+    manager.state.list_session_activity = AsyncMock(return_value=[])
     manager.state.peek.return_value = None
     return manager
