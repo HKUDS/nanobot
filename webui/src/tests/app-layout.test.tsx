@@ -6,6 +6,7 @@ import type { Window as HappyWindow } from "happy-dom";
 import i18n from "@/i18n";
 import { DEFAULT_TRANSCRIPTION_SETTINGS } from "@/components/settings/capabilities/TranscriptionSettings";
 import { useSessions } from "@/hooks/useSessions";
+import { clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { TOAST_ACTION_MS } from "@/components/ui/toast";
 import type { NanobotClientOptions, RunState } from "@/lib/nanobot-client";
 import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
@@ -253,6 +254,11 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
           return chatId;
         },
         forkChat: async () => "fork-chat",
+        forgetOptimisticChats: (keys: string[]) => {
+          const removed = new Set(allSessions.filter(s => s.projectLocked === false && keys.includes(s.key)).map(s => s.key));
+          setSessions(prev => prev.filter(s => !removed.has(s.key)));
+          return removed;
+        },
         deleteChat: async (key: string, options?: { deleteAutomations?: boolean }) => {
           const result = options === undefined ? await deleteChatSpy(key) : await deleteChatSpy(key, options);
           if (result && !result.deleted) return result;
@@ -443,6 +449,7 @@ describe("App layout", () => {
 
   afterEach(() => {
     cleanup();
+    clearStoredComposerDrafts();
     restoreBrowserFocus?.();
     restoreBrowserFocus = undefined;
     Reflect.deleteProperty(window, "nanobotHost");
@@ -1230,7 +1237,21 @@ describe("App layout", () => {
     expect(screen.queryByText("connection-sensitive message")).not.toBeInTheDocument();
   });
 
-  it("keeps the context-menu project through navigation and first-message creation", async () => {
+  async function archiveComposer(expire: boolean) {
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
+      expect(window.location.hash).toBe("#/overview");
+      expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+      expect(archiveSessionsSpy).not.toHaveBeenCalled();
+      if (expire) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+        expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+      }
+    } finally { vi.useRealTimers(); }
+  }
+
+  async function startProjectTopic() {
     const projectScope = {
       project_path: "/tmp/selected-project",
       project_name: "selected-project",
@@ -1257,17 +1278,52 @@ describe("App layout", () => {
     window.history.replaceState(null, "", "/#/chat/websocket%3Aexisting-chat");
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    await screen.findByRole("button", { name: "Workspace access mode: Full Access" });
-    const drawer = openDrawer();
-    const projectSection = within(drawer).getByRole("region", { name: "selected-project" });
+    const projectSection = await within(openDrawer()).findByRole("region", { name: "selected-project" });
     fireEvent.click(within(projectSection).getByRole("button", { name: "Start a new topic in selected-project" }));
     await waitFor(() => expect(window.location.hash).toBe("#/new"));
-    expect(await screen.findByRole("button", { name: "Switch directory" })).toHaveTextContent("selected-project");
+    expect(await screen.findByRole("button", { name: "Switch directory" }, { timeout: 5000 })).toHaveTextContent("selected-project");
     fireEvent.change(screen.getByLabelText("Message input"), {
       target: { value: "project topic" },
     });
+    return projectScope;
+  }
+
+  it("keeps the context-menu project through navigation and first-message creation", async () => {
+    const projectScope = await startProjectTopic();
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(createChatSpy).toHaveBeenCalledWith(projectScope));
+  }, 15_000);
+
+  it.each(["Undo", "newer draft", "expiry"])("dismisses an unsent project topic: %s", async (outcome) => {
+    const projectScope = await startProjectTopic();
+    const input = () => screen.getByRole("textbox", { name: /^Message / });
+    const file = { name: "notes.txt" };
+    fireEvent.change(input().closest("form")!.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["notes"], file.name, { type: "text/plain" })] },
+    });
+    await screen.findByRole("button", file);
+    await archiveComposer(outcome === "expiry");
+    await act(async () => { fireEvent.click(screen.getByTestId("topbar-new-chat-button")); });
+    expect(input()).toHaveValue("");
+    expect(screen.queryByRole("button", file)).not.toBeInTheDocument();
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    if (outcome === "expiry") {
+      expect(createChatSpy).not.toHaveBeenCalled();
+      return;
+    }
+    if (outcome === "newer draft") fireEvent.change(input(), { target: { value: "Newer topic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    if (outcome === "newer draft") {
+      await screen.findByText("Topic unarchived");
+      expect(createChatSpy).toHaveBeenCalledWith(projectScope);
+      expect(input()).toHaveValue("Newer topic");
+      fireEvent.click(await findDrawerButton(openDrawer(), "New topic"));
+    } else {
+      expect(createChatSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("selected-project");
+    }
+    expect(input()).toHaveValue("project topic");
+    expect(await screen.findByRole("button", file)).toBeVisible();
   });
 
   it("uses the restricted default scope without offering project selection", async () => {
@@ -2392,9 +2448,12 @@ describe("App layout", () => {
   }, 15_000);
 
   const topicKey = (id: string) => `websocket:chat-${id}`;
-  async function archiveFixture(ids: string[], pinned: string[], draft?: string) {
-    mockSessions = ids.map(id => ({ key: topicKey(id), channel: "websocket", chatId: `chat-${id}`,
+  function archiveTopics(ids: string[], draft?: string): ChatSummary[] {
+    return ids.map(id => ({ key: topicKey(id), channel: "websocket", chatId: `chat-${id}`,
       createdAt: "2026-04-16T10:00:00Z", updatedAt: "2026-04-16T10:00:00Z", title: `Topic ${id}`, preview: "", projectLocked: id !== draft }));
+  }
+  async function archiveFixture(ids: string[], pinned: string[], draft?: string) {
+    mockSessions = archiveTopics(ids, draft);
     mockFetchRoutes({ "/api/webui/sidebar-state": { pinned_keys: pinned.map(topicKey) } });
     render(<App />);
     await screen.findByTestId("workspace-top-bar");
@@ -2408,19 +2467,41 @@ describe("App layout", () => {
     return { drawer, menu };
   }
 
-  it("archives a persisted topic from the top bar and restores pin order on undo", async () => {
-    mockSessions = ["a", "b"].map((id) => ({
-      key: topicKey(id), channel: "websocket", chatId: `chat-${id}`,
-      createdAt: "2026-04-16T10:00:00Z", updatedAt: "2026-04-16T10:00:00Z",
-      title: `Topic ${id}`, preview: "",
-    }));
-    mockFetchRoutes({
-      "/api/webui/sidebar-state": { pinned_keys: [topicKey("a"), topicKey("b")] },
+  it.each(["Undo", "expiry"])("holds an unsent topic and its draft until %s", async (outcome) => {
+    const { drawer } = await archiveFixture(["a"], [], "a");
+    const key = `nanobot.composer-draft.v1.${topicKey("a")}`;
+    const draft = JSON.stringify({ text: "Unsent", sessionMentions: [], quotedContext: null,
+      attachments: [{ path: "/notes.txt", name: "notes.txt", size: 5, mime: "text/plain", kind: "file", url: "" }],
     });
-    window.history.replaceState(null, "", "/#/chat/websocket%3Achat-a");
+    localStorage.setItem(key, draft);
+    fireEvent.click(await findDrawerButton(drawer, "Topic a"));
+    await screen.findByRole("button", { name: "notes.txt" }, { timeout: 5000 });
+    await archiveComposer(outcome === "expiry");
+    expect(queryDrawerButton(openDrawer(), "Topic a")).not.toBeInTheDocument();
+    if (outcome === "Undo") {
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      const topic = await findDrawerButton(openDrawer(), "Topic a");
+      await act(async () => { fireEvent.click(topic); });
+      expect(screen.getByRole("textbox", { name: "Message Topic a" })).toHaveValue("Unsent");
+      expect(screen.getByRole("button", { name: "notes.txt" })).toBeVisible();
+    } else {
+      expect(archiveSessionsSpy).toHaveBeenCalledWith([topicKey("a")], true);
+      expect(localStorage.getItem(key)).toBeNull();
+    }
+  });
+
+  async function openArchiveTarget(target: string, sidebar: object) {
+    mockSessions = archiveTopics(["a", "b"]);
+    mockFetchRoutes({ "/api/webui/sidebar-state": sidebar });
+    window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(target)}`);
     render(<App />);
     await screen.findByTestId("workspace-top-bar");
-    act(() => statusHandlers.forEach((handler) => handler("open")));
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+  }
+
+  it("archives a persisted topic from the top bar and restores pin order on undo", async () => {
+    await openArchiveTarget(topicKey("a"), { pinned_keys: [topicKey("a"), topicKey("b")] });
     const archiveButton = await within(getTopBar()).findByTestId("topbar-done-button");
     fireEvent.click(archiveButton);
 
@@ -2437,6 +2518,34 @@ describe("App layout", () => {
       pinned_keys: [topicKey("a"), topicKey("b")],
     }));
     expect(deleteChatSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(["Undo", "archive rejection", "detach rejection"])("restores the split after %s", async (outcome) => {
+    const sibling = topicKey("a"), target = topicKey("b");
+    const group = { explicit: true, title: "Research", paneKeys: [sibling, target],
+      layoutPaneKeys: [target, sibling], layout: "columns", splitRatios: [0.4] };
+    await openArchiveTarget(target, { workbench: { version: 1, tabs: { research: group } } });
+    fireEvent.pointerDown(await screen.findByRole("region", { name: "Topic b" }), { button: 0 });
+    const lastGroup = () => setSidebarStateSpy.mock.lastCall?.[0].workbench.tabs.research;
+    let acknowledge!: () => void;
+    setSidebarStateSpy.mockImplementationOnce((state: SidebarStatePayload) => new Promise((resolve, reject) => {
+      acknowledge = () => outcome === "detach rejection" ? reject(new Error("Write failed")) : resolve(state);
+    }));
+    if (outcome === "archive rejection") archiveSessionsSpy.mockRejectedValueOnce(new Error("Disk full"));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
+    await waitFor(() => expect(lastGroup()).toMatchObject({ paneKeys: [sibling], layoutPaneKeys: [sibling] }));
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    await act(async () => acknowledge());
+    if (outcome === "Undo") {
+      expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
+      fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+      expect(archiveSessionsSpy.mock.calls).toEqual([[[target], true], [[target], false]]);
+    } else {
+      await screen.findByText("Could not change archive status.");
+      expect(archiveSessionsSpy.mock.calls).toEqual(outcome === "detach rejection" ? [] : [[[target], true]]);
+    }
+    await waitFor(() => expect(lastGroup()).toEqual(group));
+    expect(screen.getByTestId("pane-grid").children).toHaveLength(2);
   });
 
   it.each([false, true])("changes rows and pins only after acknowledgement (inverse=%s)", async (inverse) => {
@@ -4460,7 +4569,7 @@ describe("App layout", () => {
 
     fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     expect(createChatSpy).not.toHaveBeenCalled();
-    expect(screen.getByTestId("thread-welcome-mark")).toBeInTheDocument();
+    expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
     expect(within(topBar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
 
     const drawer = openDrawer();
