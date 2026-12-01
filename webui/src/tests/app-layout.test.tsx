@@ -2528,8 +2528,8 @@ describe("App layout", () => {
     }
   });
 
-  async function openArchiveTarget(target: string, sidebar: object) {
-    mockSessions = archiveTopics(["a", "b"]);
+  async function openArchiveTarget(target: string, sidebar: object, topics = archiveTopics(["a", "b"])) {
+    mockSessions = topics;
     mockFetchRoutes({ "/api/webui/sidebar-state": sidebar });
     window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(target)}`);
     render(<App />);
@@ -2547,6 +2547,18 @@ describe("App layout", () => {
     expect(archiveSessionsSpy).toHaveBeenCalledWith([key], false);
     expect(await topBar.findByRole("button", { name: "Archive session" })).toBeVisible();
     expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(key)}`);
+  });
+
+  it("advances through same-project replies in panel order, then returns to Overview", async () => {
+    const topics = archiveTopics(["a", "other", "recent", "b", "c"]);
+    topics[1].workspaceScope = { project_path: "/other", project_name: "Other", access_mode: "restricted" };
+    topics[2].conversationActivityMs = Date.now();
+    localStorage.setItem("nanobot-webui.sidebar.session-updates.v1", JSON.stringify(["chat-other", "chat-c", "chat-b"]));
+    await openArchiveTarget(topicKey("a"), {}, topics);
+    for (const expected of [topicKey("b"), topicKey("c"), null]) {
+      fireEvent.click(await within(getTopBar()).findByRole("button", { name: "Archive session" }));
+      await waitFor(() => expect(window.location.hash).toBe(expected ? `#/chat/${encodeURIComponent(expected)}` : "#/overview"));
+    }
   });
 
   it("archives a persisted topic from the top bar and restores pin order on undo", async () => {
