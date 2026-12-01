@@ -102,7 +102,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
   const { panel, style, dragHandle, onGripKeyDown } = usePanelPosition(position, onMove);
   return createPortal(
     <section ref={panel} aria-label={t("chat.activePanel.title")} style={style}
-      className={cn(floatingSurfaceVisualClassName, floatingPanelClassName, "host-no-drag fixed z-40 max-h-[min(20rem,calc(100dvh-1rem))]")}>
+      className={cn(floatingSurfaceVisualClassName, floatingPanelClassName, "floating-panel-surface host-no-drag fixed z-40 max-h-[min(20rem,calc(100dvh-1rem))]")}>
       <header
         className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
         {...dragHandle}
