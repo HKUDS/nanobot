@@ -67,14 +67,15 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
     check: () => pendingChannel ?? check(),
     changeChannel: (channel: UpdateChannel) => {
       if (!channels || !client || !snapshot.releaseStatus || !snapshot.canChangeChannel || snapshot.changingChannel || pending) return Promise.resolve();
-      const revision = snapshot.releaseStatus.revision;
-      update({ changingChannel: true, channelError: "" });
+      const previous = snapshot.releaseStatus;
+      const revision = previous.revision;
+      update({ changingChannel: true, channelError: "", releaseStatus: { ...previous, channel } });
       pendingChannel = (async () => {
         try {
           const selection = await changeUpdateChannel(client, channel, revision);
           update({ releaseStatus: { ...snapshot.releaseStatus!, ...selection }, result: null, dismissedVersion: null });
         } catch (error) {
-          update({ channelError: (error as Error).message });
+          update({ channelError: (error as Error).message, releaseStatus: previous });
         } finally {
           // Also resolve a lost mutation response / another tab's newer revision.
           await check();

@@ -1906,9 +1906,13 @@ describe("ThreadShell", () => {
 
     const badge = await screen.findByRole("button", { name: "Default" });
     expect(badge).toHaveTextContent("Default");
-    client.sendSystemCommand.mockResolvedValueOnce({ text: "Preset unavailable" });
+    let reject!: (error: Error) => void;
+    client.sendSystemCommand.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
     fireEvent.click(badge);
     fireEvent.click(await screen.findByRole("option", { name: /^fast\b/i }));
+    expect(badge).toHaveAccessibleName("fast");
+    expect(badge).toBeDisabled();
+    await act(async () => reject(new Error("Preset unavailable")));
     const toast = await screen.findByRole("alert");
     expect(toast.closest("[data-toast-tone=error]")).not.toBeNull();
     expect(toast).toHaveTextContent("Preset unavailable");
@@ -6042,8 +6046,12 @@ describe("ThreadShell", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Temporary chats support only /model and /stop. Use a regular chat for other commands.");
   });
 
-  it("moves a correlated delivery error from the banner into the failed message tooltip", async () => {
+  it("keeps rejected text editable and explains the failure on its message", async () => {
     const client = makeClient();
+    client.sendMessage.mockImplementationOnce((chatId, _content, _media, options) => {
+      client._emitError({ kind: "message_too_big", chatId, turnId: options?.turnId });
+      return false;
+    });
 
     render(
       wrap(
@@ -6061,16 +6069,7 @@ describe("ThreadShell", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(client.sendMessage).toHaveBeenCalledTimes(1));
-    const turnId = client.sendMessage.mock.calls[0][3]?.turnId;
-    expect(turnId).toEqual(expect.any(String));
-
-    await act(async () => {
-      client._emitError({
-        kind: "message_too_big",
-        chatId: "chat-inline-error",
-        turnId,
-      });
-    });
+    expect(screen.getByLabelText("Message input")).toHaveValue("oversized payload");
 
     expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
     const status = screen.getByRole("button", {

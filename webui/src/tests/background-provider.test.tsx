@@ -120,3 +120,16 @@ it("allows retry with the latest token when a background read times out", async 
   expect(screen.getByTestId("state").textContent).toBe("ready");
   expect(fetcher.mock.lastCall?.[1].headers).toEqual({ Authorization: "Bearer refreshed" });
 });
+
+it("previews the new background style while saving and restores the previous one on rejection", async () => {
+  let reject!: (reason: Error) => void;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("background-style")
+    ? Response.json({ blur: 3, veil: 20 }) : new Response(null, { status: 404 })));
+  state.client.requestMutation.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  render(<BackgroundProvider><Probe /></BackgroundProvider>);
+  await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("ready"));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByTestId("style")).toHaveTextContent("10/50");
+  await act(async () => reject(new Error("offline")));
+  expect(screen.getByTestId("style")).toHaveTextContent("3/20");
+});

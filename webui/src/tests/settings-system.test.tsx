@@ -469,6 +469,26 @@ describe("Settings system domains", () => {
     expect(onBackToChat).toHaveBeenCalledTimes(1);
   });
 
+  it("previews a pause in the active filter and restores the task on failure", async () => {
+    const job = { id: "daily", name: "Daily review", enabled: true, schedule: { kind: "every", every_ms: 60_000 },
+      payload: { message: "Review" }, state: { next_run_at_ms: Date.now() + 60_000 }, origin: { channel: "websocket", chat_id: "demo" } };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => jsonResponse(url === "/api/webui/automations" ? { jobs: [job] } : settingsPayload())));
+    let reject!: (cause: Error) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    renderSettingsView({ initialSection: "automations", initialSettings: settingsPayload(), showSidebar: false });
+    await screen.findByRole("button", { name: /Daily review/ });
+    selectAutomationFilter("Active 1");
+    fireEvent.click(screen.getByRole("button", { name: /Daily review/ }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
+    expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent(/saving/i);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: /Daily review/ })).toBeNull();
+    await act(async () => reject(new Error("offline")));
+    expect(await screen.findByRole("button", { name: /Daily review/ })).toBeVisible();
+  });
+
   it("offers a way out of an empty automations filter", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

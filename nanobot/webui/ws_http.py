@@ -1299,9 +1299,12 @@ class GatewayHTTPHandler:
             return MutationResult.failure(400, "invalid session key")
         if not _is_websocket_channel_session_key(decoded_key):
             return MutationResult.failure(404, "session not found")
-        delete_automations = (_mutation_text(params, "delete_automations") or "").lower()
+        confirmed_ids = params.values.get("confirmed_automation_ids", [])
+        if not _is_string_list(confirmed_ids):
+            return MutationResult.failure(400, "invalid confirmed automation IDs")
         automation_jobs = self.automation_routes.session_jobs(decoded_key)
-        if automation_jobs and delete_automations not in {"1", "true", "yes"}:
+        # A new binding during the undo window needs its own confirmation.
+        if not {job.id for job in automation_jobs}.issubset(confirmed_ids):
             return MutationResult.success(
                 {
                     "deleted": False,
@@ -1678,11 +1681,12 @@ class GatewayHTTPHandler:
         )
 
 
+def _is_string_list(value: object) -> TypeGuard[list[str]]:
+    return isinstance(value, list) and all(isinstance(item, str) for item in cast(list[object], value))
+
+
 def _is_archive_key_list(value: object) -> TypeGuard[list[str]]:
-    return isinstance(value, list) and all(
-        isinstance(key, str) and _API_KEY_RE.fullmatch(key) and webui_chat_id(key)
-        for key in cast(list[object], value)
-    )
+    return _is_string_list(value) and all(_API_KEY_RE.fullmatch(key) and webui_chat_id(key) for key in value)
 
 
 def _is_websocket_channel_session_key(key: str) -> bool:

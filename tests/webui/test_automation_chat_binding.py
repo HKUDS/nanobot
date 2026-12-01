@@ -324,7 +324,7 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
                 request_id = str(uuid.uuid4())
                 await client.send(json.dumps({"type": "webui_request", "request_id": request_id,
                     "action": "session.delete", "payload": {
-                        "key": "websocket:destination", "delete_automations": confirm,
+                        "key": "websocket:destination", "confirmed_automation_ids": [job.id] if confirm else [],
                     }}))
                 async with asyncio.timeout(5):
                     while True:

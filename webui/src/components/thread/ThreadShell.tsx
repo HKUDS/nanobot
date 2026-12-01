@@ -24,6 +24,7 @@ import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { ThreadWelcomeMark } from "@/components/thread/ThreadWelcomeMark";
 import {
   ComposerUsagePopover,
@@ -243,6 +244,7 @@ interface ThreadShellProps {
   workspaceDefaultScope?: WorkspaceScopePayload | null;
   workspaceControls?: WorkspacesPayload["controls"] | null;
   workspaceScopeDisabled?: boolean;
+  pendingWorkspaceScope?: WorkspaceScopePayload;
   workspaceError?: string | null;
   onWorkspaceScopeChange?: (scope: WorkspaceScopePayload) => void;
   settingsSnapshot?: SettingsPayload | null;
@@ -389,6 +391,7 @@ function ThreadShellContent({
   workspaceDefaultScope = null,
   workspaceControls = null,
   workspaceScopeDisabled = false,
+  pendingWorkspaceScope,
   workspaceError = null,
   onWorkspaceScopeChange,
   settingsSnapshot = null,
@@ -451,7 +454,8 @@ function ThreadShellContent({
       fetchWorkspaceDirectories(getToken(), path, query, showHidden, allowPartial),
     [getToken],
   );
-  const [booting, setBooting] = useState(false);
+  const [openingMessage, setOpeningMessage] = useState<(PendingFirstMessage & { draftKey: string }) | null>(null);
+  const booting = openingMessage !== null;
   const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
   const [mentionCatalogRequestCount, setMentionCatalogRequestCount] = useState(0);
   const requestMentionCatalogs = useCallback(() => setMentionCatalogRequestCount((count) => count + 1), []);
@@ -572,6 +576,7 @@ function ThreadShellContent({
     messagesKey,
     messagesReady,
     isStreaming,
+    stopPending,
     runStartedAt,
     retryStatus,
     goalState,
@@ -848,6 +853,7 @@ function ThreadShellContent({
   });
   // A receipt for the previous chat must not change the newly opened chat's badge.
   const modelScope = useRef(0);
+  const [requestedModel, setRequestedModel] = useState<{ scope: number; name: string } | null>(null);
   useLayoutEffect(() => () => { modelScope.current++; }, [client, chatId]);
   const handleModelPresetChange = useCallback((name: string) => {
     const select = (preset: string) => {
@@ -855,10 +861,11 @@ function ThreadShellContent({
       setLocalModelPreset(preset);
     };
     if (!chatId) return select(name);
-    const scope = modelScope.current;
+    const request = { scope: modelScope.current, name };
+    setRequestedModel(request);
     return switchModelPreset(client, chatId, name).then((preset) => {
-      if (scope === modelScope.current) select(preset);
-    });
+      if (request.scope === modelScope.current) select(preset);
+    }).finally(() => setRequestedModel(current => current === request ? null : current));
   }, [chatId, client, resetModelOptions]);
   const modelPresetOptions = useMemo(
     () => modelPresetOptionsFromSettings(settings),
@@ -870,9 +877,11 @@ function ThreadShellContent({
       : slashCommands,
     [slashCommands, temporary],
   );
+  // Only the label previews a request: options and payloads use the receipt.
+  const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
   const modelBadge = useMemo(
-    () => toModelBadgeInfo(modelName, settings, activeModelPreset),
-    [activeModelPreset, modelName, settings],
+    () => toModelBadgeInfo(modelName, settings, displayedModelPreset),
+    [displayedModelPreset, modelName, settings],
   );
   const modelBadgeLabel = modelBadge.needsSetup
     ? t("thread.composer.chooseAI", { defaultValue: "Choose your AI" })
@@ -1016,7 +1025,7 @@ function ThreadShellContent({
         pending.finish?.(false);
       });
     } else pending.finish?.(submitted !== null);
-    setBooting(false);
+    setOpeningMessage(null);
   }, [chatId, draftStore, pendingFirstTargetChatId, send, temporary]);
 
   useEffect(() => {
@@ -1062,18 +1071,18 @@ function ThreadShellContent({
   const handleWelcomeSend = useCallback(
     async (content: string, images?: SendAttachment[], options?: SendOptions) => {
       if (booting) return false;
-      setBooting(true);
       let finish!: (accepted: boolean) => void;
       const delivery = new Promise<boolean>((resolve) => { finish = resolve; });
       const pending = {
         content, images, options: withWorkspaceScope(options), finish,
         draftKey, draft: draftStore?.get(draftKey, persistDraft),
       };
+      setOpeningMessage(pending);
       let newId;
       try {
         newId = await onCreateChat?.(workspaceScope, content, localModelPreset);
       } finally {
-        if (!newId) setBooting(false);
+        if (!newId) setOpeningMessage(null);
       }
       if (!newId) return false;
       pendingFirstRef.current = pending;
@@ -1254,7 +1263,7 @@ function ThreadShellContent({
           onSend={handleThreadSend}
           imageInputBlocked={imageInputBlocked}
           onInspectImagePreset={inspectImagePreset}
-          disabled={!chatId}
+          disabled={!chatId || !!pendingWorkspaceScope}
           inputAriaLabel={composerInputAriaLabel}
           isStreaming={turnActive}
           activeTurnId={turnActive && chatId ? client.getRunTurnId(chatId) ?? historyActiveTurnId : null}
@@ -1282,6 +1291,7 @@ function ThreadShellContent({
           sessions={mentionSessions}
           skills={skills}
           onStop={stop}
+          stopPending={stopPending}
           onInspectAttachment={inspectAttachment}
           onTranscribeAudio={transcribeAudio}
           goalState={currentGoalState}
@@ -1291,7 +1301,7 @@ function ThreadShellContent({
           onLoadWorkspaceProjects={loadWorkspaceProjects}
           workspacePickerLayoutAnchor={conversationElement}
           onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
-          workspaceScope={workspaceScope}
+          workspaceScope={pendingWorkspaceScope ?? workspaceScope}
           workspaceControlsHidden={temporary}
           workspaceDefaultScope={workspaceDefaultScope}
           workspaceControls={workspaceControls}
@@ -1367,7 +1377,19 @@ function ThreadShellContent({
     </div>
   );
 
-  const emptyState = initialHistoryLoading ? (
+  const emptyState = !session && openingMessage?.draftKey === draftKey ? (
+    <div role="status" className="mx-4 flex max-h-full w-full max-w-2xl flex-col items-end gap-2 overflow-y-auto">
+      <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {openingMessage.content}
+        {openingMessage.images?.map(({ preview }, index) => (
+          <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
+        ))}
+      </div>
+      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        <LoadingRing className="size-3.5" />{t("thread.composer.placeholderOpening")}
+      </span>
+    </div>
+  ) : initialHistoryLoading ? (
     <ThreadLoadingSkeleton />
   ) : (
     <>

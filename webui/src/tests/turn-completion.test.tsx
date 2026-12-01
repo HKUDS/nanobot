@@ -122,9 +122,16 @@ describe("completed turn event ordering", () => {
         () => useNanobotStream(CHAT_ID, EMPTY_MESSAGES), { wrapper },
       );
       act(() => socket.receive(running));
+      if (terminal === "stop") {
+        act(() => result.current.stop());
+        expect(result.current.stopPending).toBe(true);
+        expect(result.current.isStreaming).toBe(true);
+        expect(client.getRunTurnId(CHAT_ID)).toBe(TURN_ID);
+      }
       act(() => {
-        if (terminal === "stop") result.current.stop();
-        else if (terminal === "snapshot") {
+        if (terminal === "stop") {
+          socket.receive({ event: "turn_end", chat_id: CHAT_ID, turn_id: TURN_ID, outcome: "cancelled" });
+        } else if (terminal === "snapshot") {
           client.reconcileCanonicalCompletion(CHAT_ID, client.getRunGeneration(CHAT_ID), [TURN_ID]);
         } else if (terminal === "idle snapshot") {
           expect(client.reconcileCanonicalCompletion(CHAT_ID, client.getRunGeneration(CHAT_ID), [], {
@@ -134,6 +141,7 @@ describe("completed turn event ordering", () => {
           ? { event: "goal_status", chat_id: CHAT_ID, turn_id: TURN_ID, status: "idle" }
           : { event: "turn_end", chat_id: CHAT_ID, turn_id: TURN_ID });
       });
+      if (terminal === "stop") expect(result.current.stopPending).toBe(false);
       expect(result.current.isStreaming).toBe(false);
 
       act(() => {

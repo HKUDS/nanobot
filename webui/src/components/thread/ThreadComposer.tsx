@@ -186,6 +186,7 @@ interface ThreadComposerProps {
   sessions?: ChatSummary[];
   skills?: SkillSummary[];
   onStop?: () => void;
+  stopPending?: boolean;
   surfaceRef?: Ref<HTMLDivElement>;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
   onInspectAttachment?: (path: string) => Promise<LocalAttachment>;
@@ -468,6 +469,7 @@ export function ThreadComposer({
   sessions = [],
   skills = [],
   onStop,
+  stopPending = false,
   surfaceRef,
   onTranscribeAudio,
   onInspectAttachment,
@@ -617,14 +619,14 @@ export function ThreadComposer({
     pause: pauseQueue,
     send: sendQueuedPrompt,
   } = useQueuedPrompt(pendingQueueKey, { isStreaming, activeTurnId, completedTurnIds }, {
-    disabled: !!disabled || sendPending || modelSwitchPending,
+    disabled: !!disabled || sendPending || modelSwitchPending || stopPending,
     onSend,
     validate: validatePrompt,
     onSendAttempt: focusTextarea,
   }, temporaryQueueChatId);
   const queuedPrompt = queueSnapshot.prompt;
   const interactionDisabled = !!disabled || sendPending || queueSnapshot.sending;
-  const sendDisabled = interactionDisabled || modelSwitchPending;
+  const sendDisabled = interactionDisabled || modelSwitchPending || stopPending;
   useEffect(() => {
     if (queueSnapshot.error) reportError(queueSnapshot.error);
   }, [queueSnapshot.error, reportError]);
@@ -1820,7 +1822,7 @@ export function ThreadComposer({
   const showStopButton = isStreaming && !!onStop && !canSend;
   const actionState: ComposerActionState = showVoiceButton
     ? voiceRecorder.state === "transcribing" ? "busy" : voiceRecorder.isRecording ? "recording" : "voice"
-    : showStopButton ? "stop" : requiresModelSetup ? "setup" : canSend || !isStreaming ? "send" : "busy";
+    : showStopButton ? stopPending ? "busy" : "stop" : requiresModelSetup ? "setup" : canSend || !isStreaming ? "send" : "busy";
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
   const compactIdle = compactWhenIdle && !compactControls && !isHero && !composerFocused
     && value.length === 0 && images.length === 0
@@ -2241,7 +2243,8 @@ export function ThreadComposer({
                   <Button
                     type={showVoiceButton || showStopButton || requiresModelSetup ? "button" : "submit"}
                     size="icon"
-                    disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? interactionDisabled : !canSend && !canOpenModelSettings}
+                    aria-busy={stopPending || undefined}
+                    disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? interactionDisabled || stopPending : !canSend && !canOpenModelSettings}
                     aria-label={
                       showVoiceButton
                         ? voiceButtonLabel

@@ -2631,7 +2631,7 @@ describe("useNanobotStream", () => {
     expect(state("late-echo")).toBeUndefined();
   });
 
-  it.each(["stop", "cancelled by another tab", "disconnect"])("drops the temporary waiting hint on %s", (event) => {
+  it.each(["stop", "cancelled by another tab", "disconnect"])("keeps the waiting hint until cancellation or disconnect (%s)", (event) => {
     const fake = fakeClient();
     const chat = "chat-processing";
     const { result } = renderHook(() => useNanobotStream(chat, EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
@@ -2647,7 +2647,7 @@ describe("useNanobotStream", () => {
       else fake.emit(chat, { event: "turn_end", chat_id: chat, turn_id: "active", outcome: "cancelled" });
     });
     expect(result.current.messages[0]).toMatchObject({ content: "follow-up", deliveryStatus: "accepted" });
-    expect(result.current.messages[0].processingStatus).toBeUndefined();
+    expect(result.current.messages[0].processingStatus).toBe(event === "stop" ? "pending" : undefined);
   });
 
   it("projects a user turn submitted from another attached client exactly once", () => {
@@ -3240,7 +3240,13 @@ describe("useNanobotStream", () => {
     });
 
     expect(fake.client.sendMessage).toHaveBeenLastCalledWith("chat-stop", "/stop");
-    expect(fake.client.finishRunLocally).toHaveBeenCalledWith("chat-stop");
+    expect(result.current.stopPending).toBe(true);
+    expect(result.current.isStreaming).toBe(true);
+    act(() => result.current.stop());
+    expect(fake.client.sendMessage.mock.calls.filter(([, content]) => content === "/stop")).toHaveLength(1);
+    const turnId = result.current.messages[0].turnId!;
+    act(() => fake.emit("chat-stop", { event: "turn_end", chat_id: "chat-stop", turn_id: turnId, outcome: "cancelled" }));
+    expect(result.current.stopPending).toBe(false);
     expect(result.current.isStreaming).toBe(false);
     expect(result.current.messages).toHaveLength(1);
     expect(result.current.messages[0].content).toBe("long task");
@@ -4058,9 +4064,11 @@ it("projects active model usage without ending the turn and ignores late usage a
   expect(result.current.isStreaming).toBe(true);
   expect(composerUsageSnapshots(result.current.messages, result.current.modelRequests).at(-1)?.usage?.context_tokens).toBe(105000);
   act(() => result.current.stop());
+  expect(result.current.isStreaming).toBe(true);
+  act(() => fake.emit("chat-model", { ...envelope, event: "turn_end", turn_seq: 3, outcome: "cancelled" }));
   expect(result.current.isStreaming).toBe(false);
   act(() => fake.emit("chat-model", { ...envelope, event: "model_request", request_id: "late", run_id: "run",
-    sequence: 3, turn_seq: 3, phase: "completed", usage: { prompt_tokens: 999, completion_tokens: 1,
+    sequence: 3, turn_seq: 4, phase: "completed", usage: { prompt_tokens: 999, completion_tokens: 1,
       context_tokens: 999, request_count: 2 } }));
   expect(result.current.isStreaming).toBe(false);
   expect(composerUsageSnapshots(result.current.messages, result.current.modelRequests).at(-1)?.usage?.context_tokens).toBe(105000);

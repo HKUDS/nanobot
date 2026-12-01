@@ -701,12 +701,12 @@ describe("webui API helpers", () => {
     );
   });
 
-  it("passes the automation cascade flag when deleting a session", async () => {
-    await deleteSession(mutationTransport, "websocket:chat-1", { deleteAutomations: true });
+  it("sends only the automation IDs the user confirmed", async () => {
+    await deleteSession(mutationTransport, "websocket:chat-1", { confirmedAutomationIds: ["job-1"] });
 
     expect(requestMutation).toHaveBeenCalledWith(
       "session.delete",
-      { key: "websocket:chat-1", delete_automations: true },
+      { key: "websocket:chat-1", confirmed_automation_ids: ["job-1"] },
       20_000,
     );
   });

@@ -27,6 +27,7 @@ export function useSystemSettingsEffects({
   pageVisible,
 }: SystemSettingsEffectsOptions) {
   const {
+    automationRevision,
     setAutomations,
     setAutomationsError,
     setAutomationsLoading,
@@ -170,7 +171,9 @@ export function useSystemSettingsEffects({
     async (showLoading = false) => {
       if (showLoading) setAutomationsLoading(true);
       try {
+        const revision = automationRevision.current;
         const payload = await fetchAutomations(getToken());
+        if (automationRevision.current !== revision) return;
         setAutomations(payload);
         setAutomationsError(null);
       } catch (err) {
@@ -179,7 +182,7 @@ export function useSystemSettingsEffects({
         if (showLoading) setAutomationsLoading(false);
       }
     },
-    [getToken],
+    [automationRevision, getToken],
   );
 
   useEffect(() => {
@@ -191,8 +194,9 @@ export function useSystemSettingsEffects({
       refreshing = true;
       if (showLoading) setAutomationsLoading(true);
       try {
+        const revision = automationRevision.current;
         const payload = await fetchAutomations(getToken());
-        if (cancelled) return;
+        if (cancelled || automationRevision.current !== revision) return;
         setAutomations(payload);
         setAutomationsError(null);
       } catch (err) {
@@ -211,7 +215,7 @@ export function useSystemSettingsEffects({
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [activeSection, getToken, pageVisible]);
+  }, [activeSection, automationRevision, getToken, pageVisible]);
 
   return { refreshAutomations };
 }

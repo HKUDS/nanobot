@@ -104,39 +104,34 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     };
   }, [blur, veil]);
 
-  const upload = async (file: File) => {
+  const saveImage = async (next: File | null) => {
     setBusy(true); setError(false);
     const version = ++versions.current.image;
+    setImage(next);
     try {
-      await client.uploadBackground(file);
-      if (versions.current.image === version) { setImage(file); setImageStatus("ready"); }
+      if (next) await client.uploadBackground(next);
+      else await client.requestMutation("background.delete", {});
       return true;
-    } catch { setError(true); return false; }
-    finally { setBusy(false); }
-  };
-  const remove = async () => {
-    setBusy(true); setError(false);
-    const version = ++versions.current.image;
-    try {
-      await client.requestMutation("background.delete", {});
-      if (versions.current.image === version) { setImage(null); setImageStatus("ready"); }
-      return true;
-    } catch { setError(true); return false; }
-    finally { setBusy(false); }
+    } catch {
+      if (versions.current.image === version) { setImage(image); setError(true); }
+      return false;
+    } finally { setBusy(false); }
   };
   const setStyle = async (nextBlur: number, nextVeil: number) => {
     setBusy(true); setError(false);
     const version = ++versions.current.style;
+    setBlurState(nextBlur); setVeilState(nextVeil);
     try {
       await client.requestMutation("background.style", { blur: nextBlur, veil: nextVeil });
-      if (versions.current.style === version) { setBlurState(nextBlur); setVeilState(nextVeil); setStyleStatus("ready"); }
       return true;
-    } catch { setError(true); return false; }
-    finally { setBusy(false); }
+    } catch {
+      if (versions.current.style === version) { setBlurState(blur); setVeilState(veil); setError(true); }
+      return false;
+    } finally { setBusy(false); }
   };
   return <BackgroundContext.Provider value={{ hasBackground: image !== null, image, blur, veil, setStyle, busy,
     ready: imageStatus === "ready" && styleStatus === "ready", loadError: imageStatus === "error" || styleStatus === "error",
-    retry: refresh, error, upload, remove, clearError: () => setError(false) }}>
+    retry: refresh, error, upload: saveImage, remove: () => saveImage(null), clearError: () => setError(false) }}>
     {children}
   </BackgroundContext.Provider>;
 }

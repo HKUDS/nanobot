@@ -44,6 +44,7 @@ describe("Installation-owned release channels", () => {
     fireEvent.change(screen.getByLabelText("Draft"), { target: { value: "Keep writing" } });
     fireEvent.click(selector);
     expect(selector).toBeDisabled();
+    expect(selector).toBeChecked();
     expect(screen.getByText("Saving")).toBeVisible();
     fireEvent.click(screen.getByText("Subscribe stable"));
     expect(mutation).toHaveBeenCalledOnce();
@@ -124,7 +125,7 @@ describe("Installation-owned release channels", () => {
     render(view(client));
     fireEvent.click(await screen.findByRole("switch", { name: "Receive preview updates" }));
     await waitFor(() => expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false"));
-    expect(screen.getByText(/Channel changed elsewhere/)).toBeVisible();
+    expect(await screen.findByText(/Channel changed elsewhere/)).toBeVisible();
     expect(screen.getByText(/newer stable release/)).toBeVisible();
     expect(screen.queryByText("You're up to date")).toBeNull();
     expect(mutation).toHaveBeenCalledOnce();

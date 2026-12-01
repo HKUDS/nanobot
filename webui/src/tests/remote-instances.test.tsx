@@ -180,10 +180,12 @@ describe("remote instance UX", () => {
 
   it.each([false, true])("renames an open server without reloading its view (paired: %s)", async (paired) => {
     let saved = { ...profile, paired, connected: true };
+    let accept!: () => void;
+    const saving = new Promise<void>(resolve => { accept = resolve; });
     mocks.read.mockImplementation(async () => ({ available: true, profiles: [saved] }));
     mocks.request.mockImplementation(async (action, payload) => {
       if (action === "remote.connect") return connection;
-      if (action === "remote.rename") { saved = { ...saved, name: payload.name }; return { available: true, profiles: [saved] }; }
+      if (action === "remote.rename") { await saving; saved = { ...saved, name: payload.name }; return { available: true, profiles: [saved] }; }
       return {};
     });
     view();
@@ -205,6 +207,10 @@ describe("remote instance UX", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     fireEvent.change(input, { target: { value: "  腾讯云 nanobot  " } });
     fireEvent.submit(input.closest("form")!);
+    expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);
+    expect(await screen.findByRole("button", { name: "Manage 腾讯云 nanobot" })).toBeVisible();
+    expect(readSelectedRemote()?.name).toBe("Team server");
+    await act(async () => accept());
     await screen.findByRole("button", { name: "Manage 腾讯云 nanobot" });
     expect(mocks.request).toHaveBeenCalledWith("remote.rename", { id: profile.id, name: "腾讯云 nanobot" }, 65_000);
     expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);
@@ -231,7 +237,7 @@ describe("remote instance UX", () => {
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("rejects a blank name, preserves input on failure and lets the user retry or cancel", async () => {
+  it.each(["retry", "cancel"])("rejects a blank name, preserves input on failure and lets the user retry or cancel (%s)", async (action) => {
     view(); await openDirectory();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Manage Team server" }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
@@ -240,16 +246,33 @@ describe("remote instance UX", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     fireEvent.submit(input.closest("form")!);
     expect(mocks.request).not.toHaveBeenCalled();
-    mocks.request.mockRejectedValueOnce(new Error("local_io_error"));
-    fireEvent.change(input, { target: { value: "Cloud" } });
+    let rejectRename!: (reason: Error) => void;
+    mocks.request.mockReturnValueOnce(new Promise((_, reject) => { rejectRename = reject; }));
+    const draft = "  Cloud  ";
+    fireEvent.change(input, { target: { value: draft } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("remote.errors.local_io_error"));
-    expect(input).toHaveAccessibleDescription(i18n.t("remote.errors.local_io_error"));
-    expect(input).toHaveValue("Cloud");
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("button", { name: "Manage Team server" })).toBeVisible();
-    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage Cloud" })).toBeDisabled();
+
+    await act(async () => rejectRename(new Error("local_io_error")));
+    const dialog = within(screen.getByRole("dialog"));
+    const restoredInput = dialog.getByRole("textbox", { name: "Name" });
+    const error = i18n.t("remote.errors.local_io_error");
+    expect(dialog.getByRole("alert")).toHaveTextContent(error);
+    expect(restoredInput).toHaveAccessibleDescription(error);
+    expect(restoredInput).toHaveValue(draft);
+    const save = dialog.getByRole("button", { name: "Save changes" });
+    expect(save).toBeEnabled();
+    if (action === "cancel") {
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("button", { name: "Manage Team server" })).toBeEnabled();
+      expect(mocks.request).toHaveBeenCalledTimes(1);
+    } else {
+      mocks.request.mockResolvedValueOnce({ available: true, profiles: [{ ...profile, name: "Cloud" }] });
+      await act(async () => { fireEvent.click(save); });
+      expect(mocks.request).toHaveBeenNthCalledWith(2, "remote.rename", { id: profile.id, name: "Cloud" }, 65_000);
+      expect(screen.getByRole("button", { name: "Manage Cloud" })).toBeEnabled();
+    }
   });
 
   it("offers one instance-level rename for grouped authorizations", async () => {

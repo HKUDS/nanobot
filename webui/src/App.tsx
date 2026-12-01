@@ -46,7 +46,6 @@ import {
   addWorkbenchPane,
   attachWorkbenchPane,
   createWorkbenchTab,
-  detachArchivePanes,
   detachWorkbenchPane,
   dissolveWorkbenchTab,
   reconcileWorkbench,
@@ -59,13 +58,11 @@ import {
   type WorkbenchState,
 } from "@/components/workbench/workbench-model";
 import { ToastProvider, useToast, type ToastNotice } from "@/components/ui/toast";
-import {
-  AutomationDeleteToastDetails,
-  type AutomationDeleteSessionGroup,
-} from "@/components/AutomationDeleteToastDetails";
+import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToastDetails";
 
 import { useLocalGateway } from "@/hooks/useLocalGateway";
 import { useSessions } from "@/hooks/useSessions";
+import { useOptimisticArchive } from "@/hooks/useOptimisticArchive";
 import { useActiveDialogues, useDialogueViews, type DialogueCandidate } from "@/hooks/use-active-dialogues";
 import { useSessionAutomationCounts } from "@/hooks/useSessionAutomationCounts";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
@@ -376,19 +373,6 @@ export default function App() {
   );
 }
 
-function restorePinOrder(pins: readonly string[], previous: readonly string[], restoring: ReadonlySet<string>) {
-  const next = [...pins];
-  previous.forEach((key, index) => {
-    if (!restoring.has(key) || next.includes(key)) return;
-    const successor = previous.slice(index + 1).find((candidate) => next.includes(candidate));
-    const predecessor = previous.slice(0, index).reverse().find((candidate) => next.includes(candidate));
-    const offset = successor !== undefined ? next.indexOf(successor)
-      : predecessor !== undefined ? next.indexOf(predecessor) + 1 : next.length;
-    next.splice(offset, 0, key);
-  });
-  return next;
-}
-
 function Shell({
   runtimeSurface,
   onModelNameChange,
@@ -431,7 +415,7 @@ function Shell({
   const {
     sessions,
     loading,
-    archivedKeys,
+    archivedKeys: serverArchivedKeys,
     archivesLoaded,
     error: sessionsError,
     refresh,
@@ -439,7 +423,6 @@ function Shell({
     forkChat,
     deleteChat,
     forgetOptimisticChats,
-    getSessionAutomations,
   } = useSessions(includeArchived);
   // Failed reads retain an empty list or partial reload cache, not proof of deletion.
   const sessionsLoaded = !loading && sessionsError === null;
@@ -449,7 +432,7 @@ function Shell({
     loading: sidebarStateLoading,
     update: updateSidebarState,
     updateConfirmed: saveSidebarState,
-    rename: onRequestRename,
+    rename: saveSessionTitle,
   } =
     useSidebarState(sessions, catalogLoaded);
   const initialRouteRef = useRef<ShellRoute | null>(null);
@@ -492,33 +475,19 @@ function Shell({
     });
   }, [updateSidebarState]);
   const lastActivePaneByTabRef = useRef(new Map<string, string>());
-  const [creatingPane, setCreatingPane] = useState(false);
+  const [creatingPaneKey, setCreatingPaneKey] = useState<string | null>(null);
+  const creatingPane = creatingPaneKey !== null;
+  const [forkingChatId, setForkingChatId] = useState<string | null>(null);
+  // Creation replies may populate the catalog, but only the initiating visit may navigate.
+  const creationNavigation = useRef(0);
+  useEffect(() => () => { creationNavigation.current++; }, [localActive, managingConnections]);
   const [deletingKeys, setDeletingKeys] = useState<Set<string>>(() => new Set());
-  const topicSessions = useMemo(() => deletingKeys.size === 0 ? sessions
-    : sessions.filter((session) => !deletingKeys.has(session.key)), [deletingKeys, sessions]);
-  const archiveUndoOwners = useRef(new Map<string, {
-    operation: symbol; archived: boolean; observed: boolean; pinOrder?: string[];
-  }>());
-  const archivePending = useRef(new Set<string>());
+  const { sessions: archiveSessions, archivedKeys, pins: archivePins, start: startArchive } = useOptimisticArchive(
+    sessions, serverArchivedKeys, archivesLoaded, sessionsLoaded, sidebarState.pinned_keys, updateSidebarState, saveSidebarState, refresh,
+  );
+  const topicSessions = useMemo(() => deletingKeys.size === 0 ? archiveSessions
+    : archiveSessions.filter((session) => !deletingKeys.has(session.key)), [deletingKeys, archiveSessions]);
   const archivedPaneKeys = useMemo(() => new Set(archivedKeys), [archivedKeys]);
-  useEffect(() => {
-    if (!sessionsLoaded || !archiveUndoOwners.current.size) return;
-    const listed = new Set(sessions.map((session) => session.key));
-    for (const [key, owner] of archiveUndoOwners.current) {
-      // Once our change appears in the list, a subsequent change (possibly
-      // from another window) ends our right to undo it or restore its pins.
-      const matches = owner.archived
-        ? archivesLoaded ? archivedPaneKeys.has(key) : !listed.has(key)
-        : listed.has(key) && !archivedPaneKeys.has(key);
-      if (matches) owner.observed = true;
-      else if (owner.observed) archiveUndoOwners.current.delete(key);
-    }
-  }, [archivedPaneKeys, archivesLoaded, sessions, sessionsLoaded]);
-  const archiveNavigation = useRef<{ topicSessions: ChatSummary[]; archivedPaneKeys: Set<string> } | null>(null);
-  useEffect(() => {
-    if (localActive && !managingConnections) archiveNavigation.current = { topicSessions, archivedPaneKeys };
-    return () => { archiveNavigation.current = null; };
-  }, [archivedPaneKeys, localActive, managingConnections, topicSessions]);
   const [pendingTabRename, setPendingTabRename] = useState<{
     key: string;
     label: string;
@@ -562,6 +531,21 @@ function Shell({
     useState<WorkspaceScopePayload | null>(null);
   const [workspaceOverrides, setWorkspaceOverrides] =
     useState<Record<string, WorkspaceScopePayload>>({});
+  // Pending selections are presentation only, never used to build a send or file request.
+  const [scopeEdits, setScopeEdits] = useState<Record<string, { pending?: WorkspaceScopePayload; error?: string }>>({});
+  const requestWorkspaceScope = useCallback((chatId: string, next: WorkspaceScopePayload) => {
+    if (client.status !== "open") {
+      setScopeEdits(current => ({ ...current, [chatId]: { error: t("connection.closed") } }));
+      return;
+    }
+    setScopeEdits(current => ({ ...current, [chatId]: { pending: next } }));
+    client.setWorkspaceScope(chatId, next);
+  }, [client, t]);
+  useEffect(() => client.onStatus(status => {
+    if (status !== "open") setScopeEdits(current => Object.values(current).some(edit => edit.pending)
+      ? Object.fromEntries(Object.entries(current).map(([id, edit]) => [id, edit.pending ? { error: t("connection.closed") } : edit]))
+      : current);
+  }), [client, t]);
   const runningChatIdsRef = useRef<Set<string>>(new Set());
   const visibleChatIdsRef = useRef<ReadonlySet<string>>(new Set());
   const pendingCreatedSessionKeyRef = useRef<string | null>(null);
@@ -614,6 +598,7 @@ function Shell({
     }
   }, [archivedPaneKeys, recordView]);
   const commitNavigation = useCallback((route: ShellRoute, options?: { replace?: boolean; viewed?: boolean }) => {
+    creationNavigation.current++;
     if (options?.viewed) recordRouteView(route);
     // The visible sidebar always belongs to its existing host. Navigation
     // dismisses global management without switching to a different host.
@@ -645,6 +630,7 @@ function Shell({
   }, [changesVisibleSession]);
   const navigate = useCallback(
     (route: ShellRoute, options?: { replace?: boolean; animate?: boolean; viewed?: boolean }) => {
+      creationNavigation.current++;
       setPendingLanding(false);
       const current = currentShellRouteRef.current;
       const transitionKind = shellTransitionFor(current, route);
@@ -662,6 +648,7 @@ function Shell({
 
   useEffect(() => {
     const applyRoute = () => {
+      creationNavigation.current++;
       const route = readShellRoute();
       setPendingLanding(Boolean(route.landing));
       if (route.view === "remote") setSessionSearchOpen(false);
@@ -918,6 +905,12 @@ function Shell({
         });
       }
       if (!workspaceScope) return;
+      setScopeEdits(current => {
+        if (!current[chatId]) return current;
+        const next = { ...current };
+        delete next[chatId];
+        return next;
+      });
       const next = normalizeWorkspaceScope(workspaceScope);
       setWorkspaceOverrides((current) => ({
         ...current,
@@ -932,6 +925,12 @@ function Shell({
   useEffect(() => {
     return client.onError((error) => {
       if (error.kind !== "workspace_scope_rejected") return;
+      if (error.chatId && !error.turnId) {
+        const id = error.chatId;
+        setScopeEdits(current => ({ ...current, [id]: { error: t("errors.workspaceScopeRejected.body") } }));
+        void refreshWorkspaces();
+        return;
+      }
       if (error.chatId && error.chatId !== activeChatId) return;
       setWorkspaceError(t("errors.workspaceScopeRejected.body"));
       void refreshWorkspaces();
@@ -973,13 +972,13 @@ function Shell({
             };
           });
         } else if (!activeChatRunning) {
-          client.setWorkspaceScope(activeChatId, next);
+          requestWorkspaceScope(activeChatId, next);
         }
         return;
       }
       setDraftWorkspaceScope(next);
     },
-    [activeChatId, activeChatRunning, activeKey, client, temporaryChatActive],
+    [activeChatId, activeChatRunning, activeKey, requestWorkspaceScope, temporaryChatActive],
   );
 
   const onCreateChat = useCallback(async (
@@ -987,16 +986,18 @@ function Shell({
     _initialMessage?: string,
     modelPreset?: string | null,
   ) => {
+    const visit = ++creationNavigation.current;
     try {
       const scope = workspaceScope ?? activeWorkspaceScope;
       const chatId = await createChat(scope, modelPreset);
+      if (visit !== creationNavigation.current) return null;
       const key = `websocket:${chatId}`;
       pendingCreatedSessionKeyRef.current = key;
       navigate({
         view: "chat",
         activeKey: key,
         settingsSection: "overview",
-      });
+      }, { animate: false });
       if (scope) {
         setWorkspaceOverrides((current) => ({
           ...current,
@@ -1005,6 +1006,7 @@ function Shell({
       }
       return chatId;
     } catch (e) {
+      if (visit !== creationNavigation.current) return null;
       if (e instanceof Error && e.message.startsWith("workspace_scope_rejected:")) {
         setWorkspaceError(t("errors.workspaceScopeRejected.body"));
         return null;
@@ -1045,11 +1047,16 @@ function Shell({
       initialMessage?: string,
       modelPreset?: string | null,
     ) => {
+      const visit = ++creationNavigation.current;
       const chatId = await client.newTemporaryChat();
       const confirmedPreset = modelPreset ? await switchModelPreset(client, chatId, modelPreset).catch((error: unknown) => {
         client.discardTemporaryChat(chatId);
         throw error;
       }) : null;
+      if (visit !== creationNavigation.current) {
+        client.discardTemporaryChat(chatId);
+        return null;
+      }
       const session = createTemporaryChatSession(chatId);
       const restrictedScope = workspaceScope
         ? normalizeWorkspaceScope(scopeWithAccessMode(workspaceScope, "restricted"))
@@ -1072,7 +1079,7 @@ function Shell({
         activeKey: nextSession.key,
         settingsSection: "overview",
         temporary: true,
-      });
+      }, { animate: false });
       return nextSession.chatId;
     },
     [client, navigate],
@@ -1082,6 +1089,9 @@ function Shell({
     sourceChatId: string,
     beforeUserIndex: number,
   ) => {
+    if (forkingChatId) return null;
+    const visit = ++creationNavigation.current;
+    setForkingChatId(sourceChatId);
     try {
       const sourceSession = sessions.find((session) => session.chatId === sourceChatId);
       const sourceTitle = sourceSession
@@ -1092,6 +1102,7 @@ function Shell({
         beforeUserIndex,
         t("chat.forkTitle", { title: sourceTitle }),
       );
+      if (visit !== creationNavigation.current) return chatId;
       navigate({
         view: "chat",
         activeKey: `websocket:${chatId}`,
@@ -1099,10 +1110,12 @@ function Shell({
       });
       return chatId;
     } catch (e) {
-      console.error("Failed to fork chat", e);
+      showToast({ message: t("message.forkFromHere"), detail: e instanceof Error ? e.message : String(e), tone: "error" });
       return null;
+    } finally {
+      setForkingChatId(null);
     }
-  }, [forkChat, navigate, sessions, sidebarState.title_overrides, t]);
+  }, [forkChat, forkingChatId, navigate, sessions, showToast, sidebarState.title_overrides, t]);
 
   const onNewChat = useCallback(() => {
     navigate(defaultShellRoute());
@@ -1228,6 +1241,25 @@ function Shell({
       ? current.pinned_keys.filter(pin => pin !== key) : [...current.pinned_keys, key] }));
   }, [updateSidebarState]);
 
+  const renameIntents = useRef(new Map<string, symbol>());
+  const onRequestRename = useCallback(async (key: string, title: string) => {
+    const intent = Symbol();
+    renameIntents.current.set(key, intent);
+    const isLatest = () => renameIntents.current.get(key) === intent;
+    const release = () => { if (isLatest()) renameIntents.current.delete(key); };
+    try {
+      await saveSessionTitle(key, title);
+      release();
+    } catch {
+      if (!isLatest()) return;
+      showToast({
+        tone: "error", message: t("chat.renameFailed"), detail: title,
+        action: { label: t("common.retry"), run: () => { if (isLatest()) void onRequestRename(key, title); } },
+        onExpire: release,
+      });
+    }
+  }, [saveSessionTitle, showToast, t]);
+
   const onRequestRenameTab = useCallback((key: string, label: string) => {
     setPendingTabRename({ key, label });
   }, []);
@@ -1272,104 +1304,52 @@ function Shell({
     || deriveTitle(session.preview, t("chat.newChat"))
   ), [sidebarState.title_overrides, t]);
 
-  const commitArchive = useCallback(async (
-    keys: string[], archived: boolean, onSaved: (restore: ReturnType<typeof detachArchivePanes>["restore"]) => void,
-  ) => {
-    let restore: ReturnType<typeof detachArchivePanes>["restore"] = current => current;
-    for (const key of keys) archivePending.current.add(key);
-    try {
-      if (archived) await saveSidebarState(current => {
-        const detached = detachArchivePanes(current.workbench, keys);
-        restore = detached.restore;
-        return detached.state === current.workbench ? current : { ...current, workbench: detached.state };
-      });
-      await client.archiveSessions(keys, archived);
-    } catch {
-      updateWorkbenchState(current => restore(current, keys));
-      showToast({ message: t("toast.archiveFailed"), tone: "error", dedupeKey: "archive-failed" });
-      return;
-    } finally {
-      for (const key of keys) archivePending.current.delete(key);
-    }
-    onSaved(restore);
-    void refresh();
-  }, [client, refresh, saveSidebarState, showToast, t, updateWorkbenchState]);
-
-  // Hide immediately; keep the underlying topics and drafts until the Undo window closes.
-  const stageRemoval = useCallback((keys: Set<string>, message: string, detail: string | undefined, commit: () => Promise<void>): ToastNotice => {
-    setDeletingKeys(current => new Set([...current, ...keys]));
-    const reveal = () => setDeletingKeys(current => new Set([...current].filter(key => !keys.has(key))));
-    return { ...undoNotice(message, reveal, () => { void commit().finally(reveal); }), detail, tone: "pending" };
-  }, [undoNotice]);
-
-  const onArchiveMany = useCallback(
-    (keys: string[], archive: boolean) => {
-      if (sidebarStateLoading) return;
-      const candidates = new Set(keys);
-      const selected = topicSessions.filter((session) => candidates.has(session.key)
-        && archivedPaneKeys.has(session.key) !== archive
-        && !archivePending.current.has(session.key)
-        && archiveUndoOwners.current.get(session.key)?.archived !== archive);
-      if (!selected.length) return;
-      const affected = selected.map((session) => session.key);
-      const leaveArchivedChat = () => {
-        const route = readShellRoute();
-        const live = archiveNavigation.current;
-        if (!archive || !live || route.view !== "chat" || !route.activeKey || !affected.includes(route.activeKey)) return;
-        const sibling = activeTabState?.paneKeys.find(key => !affected.includes(key)
-          && !archiveUndoOwners.current.get(key)?.archived && !live.archivedPaneKeys.has(key));
-        navigate(sibling ? { view: "chat", activeKey: sibling, settingsSection: "overview" } : overviewShellRoute(null), { animate: false });
+  const archiveFallback = useRef<{ hash: string } | null>(null);
+  const navigateForArchive = useRef<(keys: string[]) => (() => void) | undefined>(() => undefined);
+  useEffect(() => {
+    if (!localActive || managingConnections || archiveFallback.current?.hash !== window.location.hash) archiveFallback.current = null;
+    navigateForArchive.current = (keys) => {
+      const route = readShellRoute();
+      if (!localActive || managingConnections || route.view !== "chat" || !route.activeKey || !keys.includes(route.activeKey)) return;
+      const sibling = activeTabState?.paneKeys.find(key => !keys.includes(key) && !archivedPaneKeys.has(key) && sessionsByKey.has(key));
+      navigate(sibling ? { view: "chat", activeKey: sibling, settingsSection: "overview" } : overviewShellRoute(null), { animate: false });
+      const fallback = { hash: window.location.hash };
+      archiveFallback.current = fallback;
+      return () => {
+        if (archiveFallback.current === fallback && window.location.hash === fallback.hash) navigate(route, { animate: false, replace: true });
       };
-      const detail = selected.length === 1 ? titleForSession(selected[0]) : undefined;
-      const message = archive
-        ? t(selected.length === 1 ? "toast.archivedSingle" : "toast.archived", { count: selected.length })
-        : t(selected.length === 1 ? "toast.unarchivedSingle" : "toast.unarchived", { count: selected.length });
-      const unsent = selected.filter(session => session.projectLocked === false).map(session => session.key);
-      if (archive && unsent.length) {
-        leaveArchivedChat();
-        showToast(stageRemoval(new Set(affected), message, detail, () => commitArchive(affected, true, () => {
-          for (const key of forgetOptimisticChats(unsent)) draftStore.delete(key);
-          updateSidebarState(current => ({ ...current, pinned_keys: current.pinned_keys.filter(key => !affected.includes(key)) }));
-        })));
-        return;
-      }
-      if (activeTabState && activeTabState.paneKeys.length > 1) leaveArchivedChat();
-      const operation = Symbol();
-      const owned = (key: string) => archiveUndoOwners.current.get(key)?.operation === operation;
-      const release = () => { for (const key of affected) if (owned(key)) archiveUndoOwners.current.delete(key); };
-      void commitArchive(affected, archive, restorePanes => {
-        let pinOrder: string[] = [];
-        updateSidebarState((current) => {
-          const pinned = new Set(current.pinned_keys);
-          const removed = new Set(affected.filter(key => pinned.delete(key)));
-          if (removed.size) {
-            // Keep anchors from earlier archives so either Undo order works.
-            pinOrder = current.pinned_keys;
-            for (const [key, previous] of archiveUndoOwners.current) {
-              if (previous.pinOrder) pinOrder = restorePinOrder(pinOrder, previous.pinOrder, new Set([key]));
-            }
-          }
-          for (const key of affected) archiveUndoOwners.current.set(key, {
-            operation, archived: archive, observed: false, pinOrder: removed.has(key) ? pinOrder : undefined,
-          });
-          return removed.size ? { ...current, pinned_keys: [...pinned] } : current;
-        });
-        const undo = () => {
-          const restoring = affected.filter(key => owned(key) && !archivePending.current.has(key));
-          const pins = new Set(restoring.filter(key => archiveUndoOwners.current.get(key)?.pinOrder));
-          if (!restoring.length) return release();
-          void commitArchive(restoring, !archive, () => updateSidebarState(current => ({
-            ...current, workbench: restorePanes(current.workbench, restoring),
-            pinned_keys: archive ? restorePinOrder(current.pinned_keys, pinOrder, pins)
-              : current.pinned_keys.filter(key => !restoring.includes(key)),
-          }))).finally(release);
-        };
-        showToast({ ...undoNotice(message, undo, release), detail });
-        leaveArchivedChat();
+    };
+    return () => { navigateForArchive.current = () => undefined; };
+  }, [activeKey, activeTabState, archivedPaneKeys, localActive, managingConnections, navigate, sessionsByKey, view]);
+  useEffect(() => () => { archiveFallback.current = null; }, []);
+
+  function onArchiveMany(keys: string[], archive: boolean) {
+    if (sidebarStateLoading) return;
+    const candidates = new Set(keys);
+    const batch = startArchive(topicSessions.filter(row => candidates.has(row.key)), archive,
+      (affected, value) => client.archiveSessions(affected, value), () => {
+        showToast({ message: t("toast.archiveFailed"), tone: "error", dedupeKey: "archive-failed" });
+      }, affected => navigateForArchive.current(affected), unsent => {
+        for (const key of forgetOptimisticChats(unsent)) draftStore.delete(key);
       });
-    },
-    [activeTabState, archivedPaneKeys, commitArchive, draftStore, forgetOptimisticChats, navigate, showToast, sidebarStateLoading, stageRemoval, t, titleForSession, topicSessions, undoNotice, updateSidebarState],
-  );
+    if (!batch) return;
+    const { selected, undo, expire, forward } = batch;
+    const notice: ToastNotice = {
+      tone: "success",
+      detail: selected.length === 1 ? titleForSession(selected[0]) : undefined,
+      message: archive
+        ? t(selected.length === 1 ? "toast.archivedSingle" : "toast.archived", { count: selected.length })
+        : t(selected.length === 1 ? "toast.unarchivedSingle" : "toast.unarchived", { count: selected.length }),
+      onExpire: expire,
+      action: { label: t("toast.undo"), run: undo },
+    };
+    if (!forward) {
+      showToast({ ...notice, tone: "pending" });
+      return;
+    }
+    const handle = showToast({ ...notice, persistent: true, tone: "pending" });
+    void forward.then(saved => { if (saved) handle.update(notice); else handle.dismiss(); });
+  }
 
   const onOpenOverview = useCallback((projectId?: string | null, tab: "open" | "done" = "open") => {
     setSessionSearchOpen(false);
@@ -1382,6 +1362,8 @@ function Shell({
     setSessionSearchOpen(true);
   }, []);
 
+  const paneOrigins = useRef({ sessionsByKey, archivedPaneKeys, workbenchState });
+  paneOrigins.current = { sessionsByKey, archivedPaneKeys, workbenchState };
   const onAddPane = useCallback(async () => {
     const tabKey = activeTabKey;
     if (
@@ -1393,13 +1375,20 @@ function Shell({
       || temporarySessionsRef.current[activeKey]
     ) return;
     setSessionSearchOpen(false);
-    setCreatingPane(true);
+    const visit = ++creationNavigation.current;
+    setCreatingPaneKey(activeKey);
     try {
       const scope = activeWorkspaceScope;
       const chatId = await createChat(scope);
       const paneKey = `websocket:${chatId}`;
-      pendingCreatedSessionKeyRef.current = paneKey;
+      const origin = paneOrigins.current;
+      const target = workbenchTabForPane(origin.workbenchState, activeKey);
+      if (!origin.sessionsByKey.has(activeKey) || origin.archivedPaneKeys.has(activeKey)
+        || target.tabKey !== tabKey || target.tab.paneKeys.length >= MAX_WORKBENCH_PANES) return;
+      // A late success still belongs to the original group, not the current view.
       updateWorkbenchState((current) => addWorkbenchPane(current, activeKey, paneKey));
+      if (visit !== creationNavigation.current) return;
+      pendingCreatedSessionKeyRef.current = paneKey;
       navigate({
         view: "chat",
         activeKey: paneKey,
@@ -1412,12 +1401,11 @@ function Shell({
         }));
       }
     } catch (error) {
-      console.error("Failed to create pane", error);
-      if (error instanceof Error && error.message.startsWith("workspace_scope_rejected:")) {
-        setWorkspaceError(t("errors.workspaceScopeRejected.body"));
-      }
+      const detail = error instanceof Error ? error.message : String(error);
+      showToast({ message: t("workbench.addPane"), tone: "error",
+        detail: detail.startsWith("workspace_scope_rejected:") ? t("errors.workspaceScopeRejected.body") : detail });
     } finally {
-      setCreatingPane(false);
+      setCreatingPaneKey(null);
     }
   }, [
     activeKey,
@@ -1428,6 +1416,7 @@ function Shell({
     createChat,
     creatingPane,
     navigate,
+    showToast,
     t,
     updateWorkbenchState,
   ]);
@@ -1657,173 +1646,90 @@ function Shell({
     refresh,
   );
 
-  const deleteContextRef = useRef({ topicSessions, activeKey, activeTabState, view });
-  deleteContextRef.current = { topicSessions, activeKey, activeTabState, view };
-  const checkingDeleteKeysRef = useRef<Set<string>>(new Set());
-  const showAutomationConfirmRef = useRef<(
-    items: SidebarDeleteItem[],
-    jobsByKey: ReadonlyMap<string, SessionAutomationJob[]>,
-  ) => void>(() => {});
-
-  const prepareStagedDelete = useCallback((
-    requested: SidebarDeleteItem[],
-    automationKeys?: ReadonlySet<string>,
-  ): ToastNotice | null => {
-    const {
-      topicSessions: liveSessions,
-      activeKey: currentActiveKey,
-      activeTabState: currentActiveTabState,
-      view: currentView,
-    } = deleteContextRef.current;
-    const items = requested.filter((item) => liveSessions.some((session) => session.key === item.key));
-    if (!items.length) return null;
-    const batchKeys = new Set(items.map((item) => item.key));
-    if (currentView === "chat" && currentActiveKey && batchKeys.has(currentActiveKey)) {
-      const currentIndex = liveSessions.findIndex((session) => session.key === currentActiveKey);
-      const available = new Set(liveSessions.filter((session) => !batchKeys.has(session.key)).map((session) => session.key));
-      const fallbackKey = currentActiveTabState?.paneKeys.find((key) => available.has(key))
-        ?? liveSessions.slice(currentIndex + 1).find((session) => available.has(session.key))?.key
-        ?? liveSessions.slice(0, Math.max(0, currentIndex)).reverse().find((session) => available.has(session.key))?.key
-        ?? null;
-      navigate({ view: "chat", activeKey: fallbackKey, settingsSection: "overview" }, { replace: true });
-    }
-
-    const commit = async () => {
-      let failed = 0;
-      const blockedItems: SidebarDeleteItem[] = [];
-      const blockedJobsByKey = new Map<string, SessionAutomationJob[]>();
-      for (const item of items) {
-        try {
-          const result = await deleteChat(item.key, automationKeys?.has(item.key) ? { deleteAutomations: true } : undefined);
-          if (result.deleted) {
-            filePreviewStore.delete(item.key);
-            draftStore.delete(item.key);
-          } else if (result.blocked_by_automations && result.automations?.length) {
-            blockedItems.push(item);
-            blockedJobsByKey.set(item.key, result.automations);
-          } else {
-            failed++;
-          }
-        } catch (error) {
-          console.error("Failed to delete session", error);
-          failed++;
-        }
-      }
-      if (blockedItems.length) {
-        showAutomationConfirmRef.current(blockedItems, blockedJobsByKey);
-      }
-      if (failed) showToast({
-        message: t(failed === 1 ? "toast.deleteFailedSingle" : "toast.deleteFailed", { count: failed }),
-        tone: "error",
-      });
-    };
-    return stageRemoval(batchKeys, t(items.length === 1 ? "toast.pendingDeleteSingle" : "toast.pendingDelete", { count: items.length }),
-      items.length === 1 ? items[0].label : undefined, commit);
-  }, [deleteChat, draftStore, filePreviewStore, navigate, showToast, stageRemoval, t]);
-
-  const buildAutomationDeleteConfirmNotice = useCallback((
-    items: SidebarDeleteItem[],
-    jobsByKey: ReadonlyMap<string, SessionAutomationJob[]>,
-  ): ToastNotice => {
-    const groups: AutomationDeleteSessionGroup[] = items.flatMap((item) => {
-      const jobs = jobsByKey.get(item.key);
-      return jobs?.length ? [{ item, jobs }] : [];
+  const deleteContext = useRef({ topicSessions, activeKey, activeTabState, view });
+  deleteContext.current = { topicSessions, activeKey, activeTabState, view };
+  // A blocked row is visible again, but its confirmation still owns the key.
+  const pendingDeleteKeys = useRef(new Set<string>());
+  const onRequestDeleteMany = useCallback((requested: SidebarDeleteItem[]) => {
+    const pending = pendingDeleteKeys.current;
+    const live = new Set(deleteContext.current.topicSessions.map(session => session.key));
+    const unique = requested.filter(item => {
+      if (!live.has(item.key) || pending.has(item.key)) return false;
+      pending.add(item.key);
+      return true;
     });
-    const automationKeys = new Set(groups.map((group) => group.item.key));
-    const totalAutomations = groups.reduce((sum, group) => sum + group.jobs.length, 0);
-    const detailsLabel = totalAutomations === 1
-      ? t("toast.automationCountSingle")
-      : t("toast.automationCount", { count: totalAutomations });
-    return {
-      message: items.length === 1
-        ? t("toast.confirmDeleteAutomationsSingle")
-        : t("toast.confirmDeleteAutomations", { count: items.length }),
-      tone: "pending",
-      persistent: true,
-      dedupeKey: `delete-confirm:${items.map((item) => item.key).sort().join(",")}`,
-      details: {
-        label: detailsLabel,
-        render: (controller) => (
-          <AutomationDeleteToastDetails
-            groups={groups}
-            onExcludeSession={(excludedKey) => {
-              const remainingItems = items.filter((item) => item.key !== excludedKey);
-              if (!remainingItems.length) {
-                controller.dismiss();
-                return;
-              }
-              const nextJobsByKey = new Map(
-                Array.from(jobsByKey.entries()).filter(([key]) => key !== excludedKey),
-              );
-              const stillHasAutomations = remainingItems.some(
-                (item) => (nextJobsByKey.get(item.key)?.length ?? 0) > 0,
-              );
-              if (stillHasAutomations) {
-                controller.update(buildAutomationDeleteConfirmNotice(remainingItems, nextJobsByKey));
-                return;
-              }
-              const staged = prepareStagedDelete(remainingItems);
-              if (staged) controller.update(staged);
-              else controller.dismiss();
-            }}
-          />
-        ),
-      },
-      secondaryAction: { label: t("common.cancel") },
-      action: {
-        label: t("chat.delete"),
-        tone: "destructive",
-        run: () => prepareStagedDelete(items, automationKeys) ?? undefined,
-      },
-    };
-  }, [prepareStagedDelete, t]);
+    if (!unique.length) return;
 
-  const showAutomationDeleteConfirmToast = useCallback((
-    items: SidebarDeleteItem[],
-    jobsByKey: ReadonlyMap<string, SessionAutomationJob[]>,
-  ) => {
-    showToast(buildAutomationDeleteConfirmNotice(items, jobsByKey));
-  }, [buildAutomationDeleteConfirmNotice, showToast]);
-  showAutomationConfirmRef.current = showAutomationDeleteConfirmToast;
-
-  const onRequestDeleteMany = useCallback(async (requested: SidebarDeleteItem[]) => {
-    const liveKeys = new Set(deleteContextRef.current.topicSessions.map((session) => session.key));
-    const uniqueItems = Array.from(new Map(
-      requested
-        .filter((item) => liveKeys.has(item.key) && !checkingDeleteKeysRef.current.has(item.key))
-        .map((item) => [item.key, item]),
-    ).values());
-    if (!uniqueItems.length) return;
-    for (const item of uniqueItems) checkingDeleteKeysRef.current.add(item.key);
-    const jobsByKey = new Map<string, SessionAutomationJob[]>();
-    try {
-      const results = await Promise.allSettled(
-        uniqueItems.map((item) => getSessionAutomations(item.key)),
-      );
-      results.forEach((result, index) => {
-        if (result.status === "fulfilled" && result.value.length) {
-          jobsByKey.set(uniqueItems[index].key, result.value);
-        }
+    function reveal(items: SidebarDeleteItem[]) {
+      setDeletingKeys(current => {
+        const next = new Set(current);
+        for (const item of items) next.delete(item.key);
+        return next;
       });
-    } finally {
-      for (const item of uniqueItems) checkingDeleteKeysRef.current.delete(item.key);
     }
-    const stillLiveKeys = new Set(deleteContextRef.current.topicSessions.map((session) => session.key));
-    const items = uniqueItems.filter((item) => stillLiveKeys.has(item.key));
-    if (!items.length) return;
-    const liveJobsByKey = new Map(
-      items.flatMap((item) => {
-        const jobs = jobsByKey.get(item.key);
-        return jobs?.length ? [[item.key, jobs] as const] : [];
-      }),
-    );
-    if (liveJobsByKey.size > 0) {
-      showAutomationDeleteConfirmToast(items, liveJobsByKey);
-      return;
+
+    function stage(items: SidebarDeleteItem[], confirmedAutomationIds?: string[]): ToastNotice {
+      const keys = new Set(items.map(item => item.key));
+      setDeletingKeys(current => new Set([...current, ...keys]));
+      const { topicSessions: listed, activeKey: active, activeTabState: tab, view } = deleteContext.current;
+      if (view === "chat" && active && keys.has(active)) {
+        const index = listed.findIndex(session => session.key === active);
+        const available = new Set(listed.filter(session => !keys.has(session.key)).map(session => session.key));
+        const fallback = tab?.paneKeys.find(key => available.has(key))
+          ?? listed.slice(index + 1).find(session => available.has(session.key))?.key
+          ?? listed.slice(0, index).reverse().find(session => available.has(session.key))?.key ?? null;
+        navigate({ view: "chat", activeKey: fallback, settingsSection: "overview" }, { replace: true });
+      }
+      return {
+        message: t(items.length === 1 ? "toast.pendingDeleteSingle" : "toast.pendingDelete", { count: items.length }),
+        detail: items.length === 1 ? items[0].label : undefined,
+        tone: "pending",
+        action: { label: t("toast.undo"), run: () => {
+          for (const item of items) pending.delete(item.key);
+          reveal(items);
+        } },
+        onExpire: () => { for (const item of items) void commit(item, confirmedAutomationIds); },
+      };
     }
-    const notice = prepareStagedDelete(items);
-    if (notice) showToast(notice);
-  }, [getSessionAutomations, prepareStagedDelete, showAutomationDeleteConfirmToast, showToast]);
+
+    async function commit(item: SidebarDeleteItem, confirmedAutomationIds?: string[]) {
+      try {
+        const result = confirmedAutomationIds
+          ? await deleteChat(item.key, { confirmedAutomationIds }) : await deleteChat(item.key);
+        if (result.deleted) {
+          filePreviewStore.delete(item.key);
+          draftStore.delete(item.key);
+        } else if (result.blocked_by_automations && result.automations?.length) {
+          reveal([item]);
+          showToast(confirm(item, result.automations));
+          return;
+        } else {
+          showToast({ message: t("toast.deleteFailedSingle"), tone: "error" });
+        }
+      } catch {
+        showToast({ message: t("toast.deleteFailedSingle"), tone: "error" });
+      }
+      pending.delete(item.key);
+      reveal([item]);
+    }
+
+    function confirm(item: SidebarDeleteItem, jobs: SessionAutomationJob[]): ToastNotice {
+      const cancel = () => { pending.delete(item.key); };
+      return {
+        message: t("toast.confirmDeleteAutomationsSingle"),
+        tone: "pending", persistent: true,
+        details: {
+          label: jobs.length === 1 ? t("toast.automationCountSingle") : t("toast.automationCount", { count: jobs.length }),
+          render: controller => <AutomationDeleteToastDetails groups={[{ item, jobs }]}
+            onExcludeSession={() => { cancel(); controller.dismiss(); }} />,
+        },
+        secondaryAction: { label: t("common.cancel"), run: cancel },
+        action: { label: t("chat.delete"), tone: "destructive", run: () => stage([item], jobs.map(job => job.id)) },
+      };
+    }
+
+    showToast(stage(unique));
+  }, [deleteChat, draftStore, filePreviewStore, navigate, showToast, t]);
 
   const headerTitle = temporaryChatActive
     ? deriveTemporaryChatTitle(activeSession?.preview, t("temporaryChat.title"))
@@ -1887,13 +1793,13 @@ function Shell({
   const onSelectSidebarTab = useCallback((tabKey: string) => {
     const tab = workbenchTab(workbenchState, tabKey);
     if (!tab) return;
-    const visiblePaneKeys = tab.paneKeys.filter((key) => !deletingKeys.has(key));
+    const visiblePaneKeys = tab.paneKeys.filter((key) => sessionsByKey.has(key));
     const rememberedPaneKey = lastActivePaneByTabRef.current.get(tabKey);
     const paneKey = rememberedPaneKey && visiblePaneKeys.includes(rememberedPaneKey)
       ? rememberedPaneKey
       : visiblePaneKeys[0];
     if (paneKey) onSelectChat(paneKey);
-  }, [deletingKeys, onSelectChat, workbenchState]);
+  }, [sessionsByKey, onSelectChat, workbenchState]);
 
   const onCreateWorkbenchTab = useCallback((paneKey: string) => {
     updateWorkbenchState((current) => createWorkbenchTab(current, paneKey));
@@ -1965,8 +1871,8 @@ function Shell({
 
   // List and preference events can arrive separately in another window.
   // A stale pin must never promote an archived pane, including in mixed tabs.
-  const visiblePins = useMemo(() => sidebarState.pinned_keys.filter((key) => !archivedPaneKeys.has(key)),
-    [archivedPaneKeys, sidebarState.pinned_keys]);
+  const visiblePins = useMemo(() => archivePins.filter((key) => !archivedPaneKeys.has(key)),
+    [archivedPaneKeys, archivePins]);
 
   const sessionIntelligence = useMemo(
     () => buildSessionIntelligence(sidebarStateLoading ? [] : topicSessions, {
@@ -2141,6 +2047,12 @@ function Shell({
               >
                 <ThreadVisibilityContext.Provider key={blankRestoreRevision} value={chatVisible}>
                   <Suspense fallback={<StartupShell embedded surface="chat" sidebarExpanded={false} />}>
+                    {chatVisible && renderedWorkbenchPanes.some(pane => pane.key === creatingPaneKey || pane.key === `websocket:${forkingChatId}`) && (
+                      <div role="status" className="pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto flex w-fit items-center gap-2 rounded-full border bg-background px-3 py-1 text-sm shadow-sm">
+                        <LoadingRing className="size-3.5" />
+                        {t(creatingPane ? "workbench.addPane" : "message.forkFromHere")}
+                      </div>
+                    )}
                     <PaneWorkbench
                       panes={renderedWorkbenchPanes}
                       activePaneKey={renderedActivePaneKey}
@@ -2198,7 +2110,7 @@ function Shell({
                               }
                               pendingFirstMessage={pendingAutomationMessage}
                               onPendingFirstMessageConsumed={onPendingAutomationMessageConsumed}
-                              onForkChat={temporaryChatActive ? undefined : onForkChat}
+                              onForkChat={temporaryChatActive || forkingChatId ? undefined : onForkChat}
                               onTurnEnd={onTurnEnd}
                               theme={theme}
                               onToggleTheme={toggle}
@@ -2213,7 +2125,8 @@ function Shell({
                               workspaceDefaultScope={workspaces?.default_scope ?? null}
                               workspaceControls={workspaces?.controls ?? null}
                               workspaceScopeDisabled={activeChatRunning}
-                              workspaceError={workspaceError}
+                              pendingWorkspaceScope={activeChatId ? scopeEdits[activeChatId]?.pending : undefined}
+                              workspaceError={(activeChatId && scopeEdits[activeChatId]?.error) || workspaceError}
                               onWorkspaceScopeChange={applyWorkspaceScope}
                               settingsSnapshot={settingsSnapshot}
                               settingsLoading={settingsLoading}
@@ -2248,7 +2161,7 @@ function Shell({
                             onCreateChat={onCreateChat}
                             pendingFirstMessage={pendingAutomationMessage}
                             onPendingFirstMessageConsumed={onPendingAutomationMessageConsumed}
-                            onForkChat={onForkChat}
+                            onForkChat={forkingChatId ? undefined : onForkChat}
                             onTurnEnd={context.active ? onTurnEnd : () => void refresh()}
                             theme={theme}
                             onToggleTheme={toggle}
@@ -2272,16 +2185,12 @@ function Shell({
                             workspaceDefaultScope={workspaces?.default_scope ?? null}
                             workspaceControls={workspaces?.controls ?? null}
                             workspaceScopeDisabled={paneRunning}
-                            workspaceError={context.active ? workspaceError : null}
+                            pendingWorkspaceScope={scopeEdits[paneSession.chatId]?.pending}
+                            workspaceError={scopeEdits[paneSession.chatId]?.error ?? (context.active ? workspaceError : null)}
                             onWorkspaceScopeChange={(scope) => {
                               if (paneRunning) return;
-                              const next = normalizeWorkspaceScope(scope);
                               setWorkspaceError(null);
-                              setWorkspaceOverrides((current) => ({
-                                ...current,
-                                [paneSession.chatId]: next,
-                              }));
-                              client.setWorkspaceScope(paneSession.chatId, next);
+                              requestWorkspaceScope(paneSession.chatId, normalizeWorkspaceScope(scope));
                             }}
                             settingsSnapshot={settingsSnapshot}
                             settingsLoading={settingsLoading}

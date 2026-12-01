@@ -156,13 +156,19 @@ export function useSidebarState(
   const dirty = useRef(false);
   const confirmations = useRef(new Set<Confirmation>());
   const renames = useRef<PendingRename[]>([]);
+  const activeRename = useRef<PendingRename | undefined>(undefined);
   const saving = useRef(false);
   const [state, setState] = useState<SidebarStatePayload>(DEFAULT_SIDEBAR_STATE);
   const [loading, setLoading] = useState(true);
   tokenRef.current = token;
   const publish = useCallback((next: SidebarStatePayload) => {
     stateRef.current = next;
-    setState(next);
+    // Overlay unacknowledged intent for display only. Preference writes still
+    // start from the base snapshot and never persist a queued rename early.
+    let visible = next;
+    if (activeRename.current) visible = withTitleOverride(visible, activeRename.current.key, activeRename.current.title);
+    for (const rename of renames.current) visible = withTitleOverride(visible, rename.key, rename.title);
+    setState(visible);
   }, []);
 
   useEffect(() => {
@@ -194,15 +200,17 @@ export function useSidebarState(
   const rejectPending = useCallback((error: unknown) => {
     for (const confirmation of confirmations.current) confirmation.reject(error);
     confirmations.current.clear();
+    if (!renames.current.length) return;
     for (const rename of renames.current.splice(0)) rename.reject(error);
-  }, []);
+    publish(stateRef.current);
+  }, [publish]);
 
   const flush = useCallback(async () => {
     if (saving.current) return;
     saving.current = true;
     while (connectionOpenRef.current && (dirty.current || renames.current.length)) {
-      // Flush optimistic preferences first. Only publish a rename after its acknowledgement.
       const rename = dirty.current ? undefined : renames.current.shift();
+      activeRename.current = rename;
       // Later edits wait for the next snapshot, not the write already in flight.
       const batch = [...confirmations.current];
       dirty.current = false;
@@ -210,6 +218,7 @@ export function useSidebarState(
         const current = stateRef.current;
         const next = rename ? normalizeSidebarState(withTitleOverride(current, rename.key, rename.title)) : current;
         const saved = normalizeSidebarState(await client.setSidebarState(next));
+        activeRename.current = undefined;
         if (!dirty.current) publish(saved);
         else if (rename) publish(withTitleOverride(stateRef.current, rename.key, saved.title_overrides[rename.key]));
         for (const confirmation of batch) {
@@ -217,8 +226,11 @@ export function useSidebarState(
         }
         rename?.resolve();
       } catch (error) {
-        if (rename) rename.reject(error);
-        else {
+        if (rename) {
+          activeRename.current = undefined;
+          publish(stateRef.current);
+          rename.reject(error);
+        } else {
           dirty.current = true;
           rejectPending(error);
           break; // Retry preferences on reconnect; never silently retry a rename.
@@ -277,10 +289,11 @@ export function useSidebarState(
       return Promise.reject(new Error("WebUI connection is not open"));
     }
     return new Promise<void>((resolve, reject) => {
-      renames.current.push({ key: key.trim(), title, resolve, reject });
+      renames.current.push({ key: key.trim(), title: title.trim(), resolve, reject });
+      publish(stateRef.current);
       void flush();
     });
-  }, [flush]);
+  }, [flush, publish]);
 
   useEffect(() => {
     if (catalogLoaded && !loading) update(current => pruneMissingSessions(current, sessions));

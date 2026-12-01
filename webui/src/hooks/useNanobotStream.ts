@@ -138,6 +138,7 @@ export function useNanobotStream(
   /** Whether ``messages`` belongs to the current ``chatId`` after a session switch. */
   messagesReady: boolean;
   isStreaming: boolean;
+  stopPending: boolean;
   /** Unix epoch seconds when the current user turn started (WebSocket ``goal_status``). */
   runStartedAt: number | null;
   retryStatus: RetryStatus | null;
@@ -178,6 +179,14 @@ export function useNanobotStream(
   const refreshHistory = useCallback(() => setRefreshSeq((value) => value + 1), []);
   const [runState, setRunState] = useState(() => chatId ? client.getRunState(chatId) : null);
   const isStreaming = runState?.active ?? false;
+  const [stopPending, setStopPending] = useState(false);
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearStop = useCallback(() => {
+    if (stopTimer.current !== null) clearTimeout(stopTimer.current);
+    stopTimer.current = null;
+    setStopPending(false);
+  }, []);
+  useEffect(() => { clearStop(); return clearStop; }, [chatId, client, clearStop]);
   const runStartedAt = runState?.startedAt ?? null;
   const historyRunGenerationRef = useRef({ chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 });
   if (historyRunGenerationRef.current.chatId !== chatId) {
@@ -386,6 +395,7 @@ export function useNanobotStream(
       if (runChatId !== chatId) return;
       setRunState(state);
       if (state.active) return;
+      clearStop();
       flushPendingStreamEvents();
       setMessages((prev) => {
         const settled = prev.map((message) => (
@@ -398,7 +408,7 @@ export function useNanobotStream(
         return settled;
       });
     });
-  }, [chatId, client, clearActivitySegment, flushPendingStreamEvents, setMessages]);
+  }, [chatId, client, clearStop, flushPendingStreamEvents, setMessages]);
 
   // Reset local state when switching chats. Do not reset on every
   // ``initialMessages`` update: a brand-new chat can receive an empty/404
@@ -954,6 +964,7 @@ export function useNanobotStream(
 
     const unsubStatus = client.onStatus((status) => {
       if (status !== "open") {
+        clearStop();
         setLiveInputs(null);
         flushPendingStreamEvents();
         const owner = transcriptRef.current;
@@ -982,6 +993,7 @@ export function useNanobotStream(
     chatId,
     closeActiveAssistantStream,
     client,
+    clearStop,
     clearActivitySegment,
     drainStreamEvents,
     flushPendingStreamEvents,
@@ -1074,7 +1086,7 @@ export function useNanobotStream(
         : wireMedia?.length
           ? client.sendAttachments(chatId, outboundContent, wireMedia, clientOptions)
           : undefined;
-      if (!delivery) client.sendMessage(chatId, outboundContent, undefined, clientOptions);
+      if (!delivery && client.sendMessage(chatId, outboundContent, undefined, clientOptions) === false) return null;
       // Every caller may keep this promise to retain its draft until accepted.
       // Also observe it here for queued/landing sends without an active composer.
       void delivery?.catch(() => {});
@@ -1084,21 +1096,13 @@ export function useNanobotStream(
   );
 
   const stop = useCallback(() => {
-    if (!chatId) return;
-    flushPendingStreamEvents();
-    setLiveInputs(null);
-    setRetryStatus(null);
-    setMessages((prev) => {
-      const settled = prev.map((m) => ({ ...m, isStreaming: false }));
-      const projection = resetThreadProjectionCursor(transcriptRef.current.projection, settled);
-      const modelRequests = new Map(projection.modelRequests);
-      for (const [turn, snapshot] of modelRequests) modelRequests.set(turn, { ...snapshot, ended: true });
-      transcriptRef.current.projection = { ...projection, modelRequests };
-      return settled;
-    });
-    client.finishRunLocally(chatId);
-    client.sendMessage(chatId, "/stop");
-  }, [chatId, clearActivitySegment, client, flushPendingStreamEvents, setMessages]);
+    if (!chatId || client.status !== "open" || stopTimer.current !== null || !client.getRunState(chatId).active) return;
+    if (!client.sendMessage(chatId, "/stop")) return;
+    // The command is fire-and-forget. Allow retry if no terminal update arrives,
+    // but never retire the run or advance its queue on a local timer.
+    stopTimer.current = setTimeout(clearStop, 5_000);
+    setStopPending(true);
+  }, [chatId, client, clearStop]);
 
   const transcribeAudio = useCallback(
     (dataUrl: string, options?: { durationMs?: number }) =>
@@ -1141,6 +1145,7 @@ export function useNanobotStream(
     messagesKey: messageScope.historyKey ?? messageScope.chatId,
     messagesReady: messageScope.chatId === chatId && messageScope.historyKey === historyKey && messageScope.client === client,
     isStreaming,
+    stopPending,
     runStartedAt,
     retryStatus,
     goalState,

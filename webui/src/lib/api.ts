@@ -900,7 +900,7 @@ export async function installMarketplaceSkill(
 export async function deleteSession(
   transport: WebUIMutationTransport,
   key: string,
-  optionsOrBase?: { deleteAutomations?: boolean } | string,
+  optionsOrBase?: { confirmedAutomationIds?: string[] } | string,
 ): Promise<SessionDeleteResult> {
   const options = typeof optionsOrBase === "string" ? undefined : optionsOrBase;
   const result = await mutation<SessionDeleteResult>(
@@ -908,10 +908,10 @@ export async function deleteSession(
     "session.delete",
     {
       key,
-      ...(options?.deleteAutomations ? { delete_automations: true } : {}),
+      ...(options?.confirmedAutomationIds?.length ? { confirmed_automation_ids: options.confirmedAutomationIds } : {}),
     },
   );
-  if (options?.deleteAutomations && result.deleted) notifyAutomationBindingsChanged();
+  if (options?.confirmedAutomationIds?.length && result.deleted) notifyAutomationBindingsChanged();
   return result;
 }
 

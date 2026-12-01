@@ -5,6 +5,7 @@ import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
 import { useAutomaticModelAPI } from "@/components/settings/models/useAutomaticModelAPI";
 import { useModelPresetDrag } from "@/components/settings/models/useModelPresetDrag";
+import type { PresetListPreview } from "@/components/settings/models/useModelSettingsState";
 import { ReasoningEffortPicker } from "@/components/settings/models/ReasoningEffortPicker";
 import { RemoveActionButton } from "@/components/settings/shared/RemoveActionButton";
 import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
@@ -214,6 +215,7 @@ export function ModelsSettings({
   form,
   setForm,
   editingPresetName,
+  presetPreview,
   imageInputPreset,
   presetNameError,
   error,
@@ -246,6 +248,7 @@ export function ModelsSettings({
   form: AgentSettingsDraft;
   setForm: Dispatch<SetStateAction<AgentSettingsDraft>>;
   editingPresetName: string;
+  presetPreview?: PresetListPreview | null;
   imageInputPreset?: string;
   presetNameError: string | null;
   error?: string | null;
@@ -307,10 +310,20 @@ export function ModelsSettings({
   }, [creating]);
   const namedPresets = settings.model_presets.filter((preset) => !preset.is_default);
   const namedPresetsByName = new Map(namedPresets.map((preset) => [preset.name, preset]));
-  const unorderedPresets = namedPresets.filter((preset) => !callOrder.includes(preset.name));
+  const selectedPreset = namedPresetsByName.get(editingPresetName) ?? null;
+  let visibleOrder = callOrder;
+  if (presetPreview) {
+    const { previousName, preset } = presetPreview;
+    if (previousName) namedPresetsByName.delete(previousName);
+    if (preset) namedPresetsByName.set(preset.name, preset);
+    visibleOrder = previousName === null && preset && !callOrder.includes(preset.name)
+      ? [...callOrder, preset.name]
+      : callOrder.flatMap(name => name !== previousName ? [name] : preset ? [preset.name] : []);
+  }
+  const unorderedPresets = [...namedPresetsByName.values()].filter((preset) => !visibleOrder.includes(preset.name));
   const callOrderOccurrences = new Map<string, number>();
   const presetRows = [
-    ...callOrder.map((name, orderIndex) => {
+    ...visibleOrder.map((name, orderIndex) => {
       const occurrence = callOrderOccurrences.get(name) ?? 0;
       callOrderOccurrences.set(name, occurrence + 1);
       return {
@@ -327,7 +340,6 @@ export function ModelsSettings({
       preset,
     })),
   ];
-  const selectedPreset = namedPresetsByName.get(editingPresetName) ?? null;
   const activeEditorRowKey =
     editorRowKey ??
     presetRows.find((row) => row.name === selectedPreset?.name)?.key ??
@@ -414,6 +426,7 @@ export function ModelsSettings({
     preset: SettingsPayload["model_presets"][number],
     rowKey: string,
   ) => {
+    if (preset === presetPreview?.preset) return;
     onSelectConfiguration(preset.name);
     setForm((prev) => ({
       ...prev,

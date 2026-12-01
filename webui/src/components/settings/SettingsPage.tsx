@@ -295,6 +295,7 @@ export function SettingsPage({
               form={modelState.form}
               setForm={modelState.setForm}
               editingPresetName={modelState.modelPresetEditingName}
+              presetPreview={modelState.presetPreview}
               imageInputPreset={imageInputPresetFromFocus(focusTarget)}
               presetNameError={modelState.modelPresetNameError}
               error={error}

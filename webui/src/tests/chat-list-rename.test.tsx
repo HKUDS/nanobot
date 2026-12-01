@@ -41,8 +41,8 @@ function RenameCase({
     onTogglePin={vi.fn()}
     onToggleArchive={vi.fn()}
     onRequestRename={async (key, nextTitle) => {
-      await save(key, nextTitle);
       setTitles((current) => ({ ...current, [key]: nextTitle }));
+      await save(key, nextTitle);
     }}
   />;
 }
@@ -67,7 +67,7 @@ describe("inline sidebar topic rename", () => {
     localStorage.removeItem("nanobot-webui.collapsed-pane-groups.v1");
   });
 
-  it.each([false, true])("saves an inactive topic only after acknowledgement, grouped=%s", async (grouped) => {
+  it.each([false, true])("shows an inactive topic's new title before acknowledgement, grouped=%s", async (grouped) => {
     let confirm!: () => void;
     const save = vi.fn(() => new Promise<void>((resolve) => { confirm = resolve; }));
     const onSelect = vi.fn();
@@ -83,9 +83,8 @@ describe("inline sidebar topic rename", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith(topic.key, "Updated name");
-    expect(input).toHaveAttribute("readonly");
-    expect(input.closest("form")).toHaveAttribute("aria-busy", "true");
-    expect(screen.queryByRole("button", { name: "Updated name" })).not.toBeInTheDocument();
+    expect(input).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Updated name" })).toHaveFocus();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onSelect).not.toHaveBeenCalled();
     await act(async () => { confirm(); });
@@ -102,7 +101,7 @@ describe("inline sidebar topic rename", () => {
     fireEvent.change(first, { target: { value: "First saved title" } });
     fireEvent.keyDown(first, { key: "Enter" });
     await startRename(false, "Other");
-    const current = await startRename();
+    const current = await startRename(false, "First saved title");
     fireEvent.change(current, { target: { value: "Newer draft" } });
     await act(async () => { confirm(); });
     expect(current).toBeInTheDocument();
@@ -111,34 +110,16 @@ describe("inline sidebar topic rename", () => {
     expect(screen.getByRole("button", { name: "First saved title" })).toBeInTheDocument();
   });
 
-  it("retains a failed draft and allows retrying the same name", async () => {
-    const save = vi.fn().mockRejectedValueOnce(new Error("write failed")).mockResolvedValue(undefined);
-    render(<RenameCase save={save} />);
-    const input = await startRename();
-    fireEvent.change(input, { target: { value: "  Keep this draft  " } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save the name. Try again.");
-    expect(input).toHaveValue("  Keep this draft  ");
-    expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(input).toHaveFocus();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("button", { name: "Keep this draft" })).toBeInTheDocument();
-    expect(save).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("cancels a failed edit with Escape without saving or switching topics", async () => {
-    const save = vi.fn().mockRejectedValue(new Error("write failed"));
+  it("cancels an edit with Escape without saving or switching topics", async () => {
+    const save = vi.fn();
     const onSelect = vi.fn();
     render(<RenameCase save={save} onSelect={onSelect} />);
     const input = await startRename();
     fireEvent.change(input, { target: { value: "Unconfirmed" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    await screen.findByRole("alert");
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.getByRole("button", { name: "Review" })).toHaveFocus();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
   });
 
