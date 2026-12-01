@@ -62,10 +62,9 @@ async def test_idle_maintenance_refuses_new_work_and_abort_restores_it(agent):
                 await agent.process_direct("not accepted")
             with pytest.raises(RuntimeMaintenanceError):
                 await agent.discard_session("cli:direct")
-            with pytest.raises(RuntimeMaintenanceError):
-                await agent.submit_cron_turn(message(kind="cron"))
-            with pytest.raises(RuntimeMaintenanceError):
-                await agent.submit_local_trigger_turn(message(kind="trigger"))
+            for kind in ("cron", "trigger"):
+                with pytest.raises(RuntimeMaintenanceError):
+                    await agent.submit_automation_turn(message(kind=kind))
             with pytest.raises(RuntimeMaintenanceError):
                 await agent.subagents.spawn("not accepted")
             with pytest.raises(RuntimeMaintenanceError):

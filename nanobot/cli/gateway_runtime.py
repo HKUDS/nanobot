@@ -970,7 +970,7 @@ def _run_claimed_gateway(
                 asyncio.create_task(
                     run_local_trigger_queue(
                         store=trigger_store,
-                        submit_turn=agent.submit_local_trigger_turn,
+                        submit_turn=agent.submit_automation_turn,
                         is_channel_enabled=lambda name: channels.get_channel(name) is not None,
                         admission=bus.admission,
                     ),

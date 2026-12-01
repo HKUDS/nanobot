@@ -99,7 +99,7 @@ async def test_new_cron_run_identity_survives_reload(tmp_path: Path) -> None:
     class Agent:
         tools = ToolRegistry()
 
-        async def submit_cron_turn(self, msg: InboundMessage) -> OutboundMessage:
+        async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage:
             return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="reply")
 
     async def execute(job: CronJob) -> CronRunResult:

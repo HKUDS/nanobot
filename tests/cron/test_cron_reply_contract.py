@@ -24,10 +24,10 @@ async def test_bound_job_runs_with_its_saved_session_key(tmp_path):
         "Reminder", CronSchedule(kind="every", every_ms=86_400_000), "Take a break",
         session_key="unified:default", origin_channel="telegram", origin_chat_id="old",
     )
-    agent = MagicMock(submit_cron_turn=AsyncMock(return_value=None))
+    agent = MagicMock(submit_automation_turn=AsyncMock(return_value=None))
 
     await run_bound_cron_job(job, agent=agent, cron=cron)
-    message = agent.submit_cron_turn.await_args.args[0]
+    message = agent.submit_automation_turn.await_args.args[0]
     assert message.session_key == "unified:default"
     assert (message.channel, message.chat_id) == ("telegram", "old")
 

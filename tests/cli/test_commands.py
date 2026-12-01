@@ -125,7 +125,7 @@ class _GatewayAgentContractStub:
     def pending_local_trigger_ids_for_session(_session_key: str) -> set[str]:
         return set()
 
-    async def submit_local_trigger_turn(
+    async def submit_automation_turn(
         self,
         _msg: InboundMessage,
     ) -> OutboundMessage | None:
@@ -3157,7 +3157,7 @@ def test_gateway_unbound_agent_cron_is_skipped(
         async def process_direct(self, *_args, **_kwargs):
             raise AssertionError("unbound cron job must not use process_direct")
 
-        async def submit_cron_turn(self, _msg: InboundMessage):
+        async def submit_automation_turn(self, _msg: InboundMessage):
             raise AssertionError("unbound cron job must not run as a bound cron turn")
 
         async def aclose(self) -> None:
@@ -3271,7 +3271,7 @@ def test_gateway_bound_cron_runs_as_session_turn(
             self.tools = {}
             seen["agent"] = self
 
-        async def submit_cron_turn(self, msg: InboundMessage):
+        async def submit_automation_turn(self, msg: InboundMessage):
             seen["cron_msg"] = msg
             return OutboundMessage(
                 channel=msg.channel,
@@ -3501,7 +3501,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(
             self.tools = {}
             self.context = _FakeContext()
             self.sessions = kwargs["session_manager"]
-            self.submit_local_trigger_turn = AsyncMock()
+            self.submit_automation_turn = AsyncMock()
             self.runtime_resolver = MagicMock()
             seen["agent"] = self
 
@@ -3566,7 +3566,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(
     assert "local_trigger_store" in agent_kwargs
     assert kwargs["store"] is agent_kwargs["local_trigger_store"]
     assert "bus" not in kwargs
-    assert kwargs["submit_turn"] is agent.submit_local_trigger_turn
+    assert kwargs["submit_turn"] is agent.submit_automation_turn
     assert kwargs["is_channel_enabled"]("websocket") is True
     assert kwargs["is_channel_enabled"]("telegram") is False
     turn_delivery_factory = agent_kwargs["turn_delivery_factory"]
