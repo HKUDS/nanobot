@@ -135,6 +135,8 @@ def webui(
         _confirm_webui_action("Set up nanobot and open WebUI on this device?", yes=yes)
 
     setup_config = _load_webui_setup_config(config_path)
+    if created_config:
+        setup_config.apply_first_run_defaults()
     if workspace:
         setup_config.agents.defaults.workspace = workspace
 

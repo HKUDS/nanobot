@@ -2245,6 +2245,7 @@ def test_webui_creates_config_and_enables_local_websocket_with_one_confirmation(
     assert result.stdout.count("Config:") == 1
     data = json.loads(config_file.read_text(encoding="utf-8"))
     websocket = data["channels"]["websocket"]
+    assert data["tools"]["restrictToWorkspace"] is True
     assert websocket["enabled"] is True
     assert websocket["host"] == "127.0.0.1"
     assert websocket["port"] == 8899
