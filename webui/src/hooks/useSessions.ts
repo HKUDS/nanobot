@@ -35,7 +35,7 @@ export function useSessions(includeArchived = false): {
   forkChat: (sourceChatId: string, beforeUserIndex: number, title?: string) => Promise<string>;
   deleteChat: (
     key: string,
-    options?: { deleteAutomations?: boolean },
+    options?: { confirmedAutomationIds?: string[] },
   ) => Promise<SessionDeleteResult>;
   forgetOptimisticChats: (keys: string[]) => Set<string>;
   getSessionAutomations: (key: string) => Promise<SessionAutomationJob[]>;
@@ -207,7 +207,7 @@ export function useSessions(includeArchived = false): {
   }, [client]);
 
   const deleteChat = useCallback(
-    async (key: string, options?: { deleteAutomations?: boolean }) => {
+    async (key: string, options?: { confirmedAutomationIds?: string[] }) => {
       const optimistic = optimisticKeysRef.current.has(key);
       const result = await apiDeleteSession(client, key, options);
       if (result.blocked_by_automations || (!result.deleted && !optimistic)) return result;

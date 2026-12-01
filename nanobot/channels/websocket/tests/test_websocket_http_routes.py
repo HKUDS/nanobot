@@ -3233,10 +3233,17 @@ async def test_session_delete_blocks_and_cascades_local_triggers(
         assert blocked.result["blocked_by_automations"] is True
         assert trigger_store.get(trigger.id) is not None
 
+        approved = [job["id"] for job in blocked.result["automations"]]
+        second = trigger_store.create(name="New task", channel="websocket", chat_id="doomed", session_key="websocket:doomed")
+        changed = await _webui_mutate(channel, "session.delete", {
+            "key": "websocket:doomed", "confirmed_automation_ids": approved,
+        })
+        assert changed.result["blocked_by_automations"]
+        assert trigger_store.get(trigger.id) and trigger_store.get(second.id)
         deleted = await _webui_mutate(
             channel,
             "session.delete",
-            {"key": "websocket:doomed", "delete_automations": True},
+            {"key": "websocket:doomed", "confirmed_automation_ids": [*approved, second.id]},
         )
         assert deleted.status_code == 200
         assert deleted.result["deleted"] is True
@@ -3275,7 +3282,7 @@ async def test_session_delete_can_cascade_bound_automations(
         resp = await _webui_mutate(
             channel,
             "session.delete",
-            {"key": "websocket:doomed", "delete_automations": True},
+            {"key": "websocket:doomed", "confirmed_automation_ids": [job.id for job in cron.list_jobs(include_disabled=True)]},
         )
 
         assert resp.status_code == 200
