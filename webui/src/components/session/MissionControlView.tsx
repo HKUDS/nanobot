@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { OverviewRowsSkeleton } from "@/components/StartupConversation";
+import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import type { SidebarDeleteItem } from "@/components/ChatList";
 import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
@@ -49,6 +51,7 @@ import {
 import { deriveTitle } from "@/lib/format";
 import type { ChatSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import "@/components/conversation-placeholders.css";
 import "./session-zen.css";
 
 export type MissionControlTab = "open" | "done";
@@ -724,11 +727,9 @@ export function MissionControlView({
 
             {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
             {loading && visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-24 text-center">
-                <p className="text-[13px] text-muted-foreground/75">
-                  {t("chat.loading")}
-                </p>
-              </div>
+              <SkeletonStatus label={t("chat.loading")} className="w-full">
+                <OverviewRowsSkeleton />
+              </SkeletonStatus>
             ) : visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
                 <p className="text-[14px] text-muted-foreground/80">

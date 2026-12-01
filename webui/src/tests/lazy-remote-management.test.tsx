@@ -94,7 +94,8 @@ function managementSkeleton() {
   expect(skeleton).toBeVisible();
   expect(skeleton).toHaveAttribute("aria-busy", "true");
   expect(skeleton).toHaveAttribute("data-startup-surface", "remote");
-  expect(skeleton).toHaveAttribute("data-embedded", "true");
+  expect(skeleton?.querySelector(".startup-directory-local")).toBeVisible();
+  expect(skeleton?.querySelector(".startup-topbar")).toBeNull();
   return skeleton;
 }
 

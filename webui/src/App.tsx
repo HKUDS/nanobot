@@ -2024,7 +2024,7 @@ function Shell({
                 )}
               >
                 <ThreadVisibilityContext.Provider key={blankRestoreRevision} value={chatVisible}>
-                  <Suspense fallback={<StartupShell embedded surface="chat" sidebarExpanded={false} />}>
+                  <Suspense fallback={<StartupShell embedded surface="chat" existingChat={Boolean(activeKey)} />}>
                     {chatVisible && renderedWorkbenchPanes.some(pane => pane.key === creatingPaneKey || pane.key === `websocket:${forkingChatId}`) && (
                       <div role="status" className="pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto flex w-fit items-center gap-2 rounded-full border bg-background px-3 py-1 text-sm shadow-sm">
                         <LoadingRing className="size-3.5" />
@@ -2189,7 +2189,7 @@ function Shell({
                     mainNavigationExpanded={false}
                     hostChromeInset={showHostChrome}
                     onBackToChat={onBackToChat}
-                  /> : <Suspense fallback={<div className="flex-1 bg-settings-canvas" />}>
+                  /> : <Suspense fallback={<StartupShell embedded />}>
                     <SettingsView
                       registerExitGuard={registerSettingsExitGuard}
                       themePreference={themePreference}

@@ -5,6 +5,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SETTINGS_SECTION_KEYS } from "./src/components/settings/contracts";
 import { readStartupLayout, StartupSkeleton } from "./src/components/StartupSkeleton";
 import { componentGallery } from "./src/dev/gallery/inventory-plugin";
 
@@ -15,13 +16,13 @@ function startupSkeleton(): Plugin {
       order: "post",
       handler(html) {
         if (!html.includes("<!--startup-shell-->")) return html;
-        const css = ["src/components/content-column.css", "src/components/settings/shared/catalog-layout.css", "src/components/startup-skeleton.css"]
-          .map((file) => readFileSync(path.resolve(__dirname, file), "utf8")).join("\n");
-        const initialize = `var shell = document.querySelector('.startup-shell'); var layout = (${readStartupLayout.toString()})();
+        const css = [
+          "content-column.css", "settings/shared/catalog-layout.css", "startup-skeleton.css",
+          "conversation-placeholders.css", "startup-conversation.css", "startup-management.css",
+        ].map(file => readFileSync(path.resolve(__dirname, "src/components", file), "utf8")).join("\n");
+        const initialize = `var shell = document.querySelector('.startup-shell'); var layout = (${readStartupLayout.toString()})(${JSON.stringify(SETTINGS_SECTION_KEYS)});
           shell.dataset.startupSurface = layout.surface; shell.dataset.startupSection = layout.section;
-          shell.dataset.sidebarExpanded = String(layout.sidebarExpanded); shell.dataset.existingChat = String(layout.existingChat);
-          shell.dataset.calendarWeeks = String(layout.calendarWeeks);
-          shell.style.setProperty('--startup-sidebar-width', (layout.sidebarExpanded ? layout.sidebarWidth : 56) + 'px');`;
+          shell.dataset.existingChat = String(layout.existingChat); shell.dataset.calendarWeeks = String(layout.calendarWeeks);`;
         return html.replace("<!--startup-style-->", `<style>${css}</style>`)
           .replace("<!--startup-shell-->", renderToStaticMarkup(createElement(StartupSkeleton)))
           .replace("<!--startup-script-->", `<script>${initialize}</script>`)
