@@ -188,7 +188,7 @@ it("keeps the GitHub action a real link and retries failed preference saves", as
   await clickStarLink(link);
   expect(screen.getByRole("alert")).toBeVisible();
   expect(screen.getByRole("dialog")).toBeVisible();
-  await clickStarLink(link);
+  await clickStarLink(screen.getByRole("link", { name: "Star on GitHub" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(action.mock.calls.map(([, command]) => command)).toEqual(["claim", "dismiss", "dismiss"]);
 });

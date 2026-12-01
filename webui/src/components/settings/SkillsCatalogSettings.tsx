@@ -61,13 +61,24 @@ export function SkillsCatalogSettings(props: SkillsCatalogProps) {
   return <SkillsCatalogPage {...props} searchState={searchState} showSearch />;
 }
 
-export function SkillsCatalogPage({ skills, loading = false, error = false, searchState, showSearch }: SkillsCatalogProps & {
+export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, error = false, searchState, showSearch }: SkillsCatalogProps & {
   searchState: ReturnType<typeof useSkillsCatalogSearch>;
   showSearch?: boolean;
 }) {
   const { t } = useTranslation();
   const { view, setView, search } = searchState;
   const [selectedSkill, setSelectedSkill] = useState<SkillSummary | null>(null);
+  const [pending, setPending] = useState<Record<string, boolean | "remove">>({});
+  const patchSkill = (name: string, change?: boolean | "remove") => setPending(previous => {
+    const next = { ...previous };
+    if (change === undefined) delete next[name];
+    else next[name] = change;
+    return next;
+  });
+  const skills = confirmedSkills.flatMap(skill => {
+    const value = pending[skill.name];
+    return value === "remove" ? [] : typeof value === "boolean" ? { ...skill, enabled: value } : skill;
+  });
   const [installingSkill, setInstallingSkill] = useState("");
   const [marketplaceProvider, setMarketplaceProvider] = useState<MarketplaceProvider>("all");
   const [installedFilter, setInstalledFilter] = useState<"all" | "enabled" | "disabled">(
@@ -181,9 +192,11 @@ export function SkillsCatalogPage({ skills, loading = false, error = false, sear
       <SkillDetailSheet
         key={selectedSkill ? `${selectedSkill.source}:${selectedSkill.name}` : "closed"}
         skill={selectedSkill}
+        preview={selectedSkill ? pending[selectedSkill.name] : undefined}
+        patchSkill={patchSkill}
         open={selectedSkill !== null}
         onOpenChange={(open) => {
-          if (!open) setSelectedSkill(null);
+          if (!open) setSelectedSkill(current => current === selectedSkill ? null : current);
         }}
       />
     </div>
@@ -257,10 +270,14 @@ function SkillCatalogRow({
 
 function SkillDetailSheet({
   skill,
+  preview,
+  patchSkill,
   open,
   onOpenChange,
 }: {
   skill: SkillSummary | null;
+  preview?: boolean | "remove";
+  patchSkill: (name: string, change?: boolean | "remove") => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -269,7 +286,8 @@ function SkillDetailSheet({
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [actionBusy, setActionBusy] = useState(false);
+  const [submitting, setActionBusy] = useState(false);
+  const actionBusy = submitting || preview !== undefined;
   const [actionError, setActionError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -302,7 +320,7 @@ function SkillDetailSheet({
   if (!skill) return null;
 
   const activeSkill = detail ?? skill;
-  const enabled = activeSkill.enabled !== false;
+  const enabled = typeof preview === "boolean" ? preview : activeSkill.enabled !== false;
   const deletable = activeSkill.deletable ?? activeSkill.source === "workspace";
   const sourceLabel = skillSourceLabel(activeSkill.source, t);
   const statusLabel = !enabled
@@ -315,6 +333,7 @@ function SkillDetailSheet({
   const toggleEnabled = async () => {
     setActionBusy(true);
     setActionError("");
+    patchSkill(activeSkill.name, !enabled);
     try {
       const payload = await updateSkillEnabled(client, activeSkill.name, !enabled);
       notifySkillsChanged(payload);
@@ -331,6 +350,7 @@ function SkillDetailSheet({
             }),
       );
     } finally {
+      patchSkill(activeSkill.name);
       setActionBusy(false);
     }
   };
@@ -339,6 +359,7 @@ function SkillDetailSheet({
     setDeleteOpen(false);
     setActionBusy(true);
     setActionError("");
+    patchSkill(activeSkill.name, "remove");
     try {
       const payload = await deleteSkill(client, activeSkill.name);
       notifySkillsChanged(payload);
@@ -352,6 +373,7 @@ function SkillDetailSheet({
             }),
       );
     } finally {
+      patchSkill(activeSkill.name);
       setActionBusy(false);
     }
   };

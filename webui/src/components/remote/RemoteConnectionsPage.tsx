@@ -262,12 +262,14 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
   };
   const rename = async () => {
     if (!renaming || busy || !name.trim() || name.trim() === renaming.name) return;
-    setBusy("rename"); setRenameError("");
+    setBusy("rename"); setRenameError(""); setRenaming(null);
     try {
       await connections.rename(renaming.id, name.trim());
-      if (mounted.current) setRenaming(null);
     } catch (reason) {
-      if (mounted.current) setRenameError(t(`remote.errors.${reason instanceof Error ? reason.message : "unknown"}`, { defaultValue: t("remote.errors.unknown") }));
+      if (mounted.current) {
+        setRenaming(renaming);
+        setRenameError(t(`remote.errors.${reason instanceof Error ? reason.message : "unknown"}`, { defaultValue: t("remote.errors.unknown") }));
+      }
     } finally { if (mounted.current) setBusy(""); }
   };
   const disconnect = async (id: string) => {

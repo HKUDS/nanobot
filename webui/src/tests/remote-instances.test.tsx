@@ -180,10 +180,12 @@ describe("remote instance UX", () => {
 
   it.each([false, true])("renames an open server without reloading its view (paired: %s)", async (paired) => {
     let saved = { ...profile, paired, connected: true };
+    let accept!: () => void;
+    const saving = new Promise<void>(resolve => { accept = resolve; });
     mocks.read.mockImplementation(async () => ({ available: true, profiles: [saved] }));
     mocks.request.mockImplementation(async (action, payload) => {
       if (action === "remote.connect") return connection;
-      if (action === "remote.rename") { saved = { ...saved, name: payload.name }; return { available: true, profiles: [saved] }; }
+      if (action === "remote.rename") { await saving; saved = { ...saved, name: payload.name }; return { available: true, profiles: [saved] }; }
       return {};
     });
     view();
@@ -205,6 +207,10 @@ describe("remote instance UX", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     fireEvent.change(input, { target: { value: "  腾讯云 nanobot  " } });
     fireEvent.submit(input.closest("form")!);
+    expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);
+    expect(await screen.findByRole("button", { name: "Manage 腾讯云 nanobot" })).toBeVisible();
+    expect(readSelectedRemote()?.name).toBe("Team server");
+    await act(async () => accept());
     await screen.findByRole("button", { name: "Manage 腾讯云 nanobot" });
     expect(mocks.request).toHaveBeenCalledWith("remote.rename", { id: profile.id, name: "腾讯云 nanobot" }, 65_000);
     expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);

@@ -78,6 +78,8 @@ The Composer shares `text-composer` between its textarea and mention overlay, wi
 - Compose controls for a larger interaction. A settings row owns its layout, while the switch or text field supplies its own focus, disabled, and keyboard behavior.
 - Extract a shared component when current callers need the same behavior. Keep feature-specific state and actions in the owning screen. A reusable animation should not import an entire message renderer, and a foundation control should not depend on a settings screen.
 - Preserve meaningful differences. A one-shot action and an on/off switch have different interaction contracts even when their silhouettes look similar. Use `className` for local placement; put a shared appearance change in the component or token that owns it.
+- For reversible changes (names, membership in a list, preferences), show the user's choice in every affected view immediately. Reconcile it with the gateway in the background. On rejection, restore only that operation's change and retain the input for retry. Test with the request still pending, not only after a fast success.
+- For actions with external effects (execution, permissions, installation, connection), immediately show what is being requested; show the result only once confirmed. Keep confirmation and undo boundaries for destructive changes.
 - Keep agent execution, sessions, tools, memory, and security policy in the Python gateway. UI components receive display data and caller-owned actions.
 
 For example, a caller controls a shared switch:

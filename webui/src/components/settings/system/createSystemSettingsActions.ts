@@ -233,8 +233,10 @@ export function createSystemSettingsActions({
     const reportError = action === "delete" ? setAutomationDialogError : setAutomationsError;
     setAutomationAction(key);
     reportError(null);
+    if (action !== "run") state.setAutomationPreview({ id: job.id, apply: current => action === "delete" ? null : { ...current, enabled: action === "enable" } });
     try {
       const payload = await runAutomationAction(client, action, job.id);
+      state.automationRevision.current++;
       setAutomations(payload);
       if (action === "delete") setAutomationPendingDelete(null);
       if (action === "run") {
@@ -244,6 +246,7 @@ export function createSystemSettingsActions({
     } catch (err) {
       reportError(err instanceof Error ? err.message : String(err));
     } finally {
+      state.setAutomationPreview(null);
       setAutomationAction(null);
     }
   };
@@ -255,13 +258,19 @@ export function createSystemSettingsActions({
     const key = `update:${job.id}`;
     setAutomationAction(key);
     setAutomationDialogError(null);
+    state.setAutomationPreview({ id: job.id, apply: current => ({
+      ...current, name: values.name ?? current.name, schedule: values.schedule ?? current.schedule,
+      payload: { ...current.payload, message: values.message ?? current.payload.message },
+    }) });
     try {
       const payload = await updateAutomation(client, job.id, values);
+      state.automationRevision.current++;
       setAutomations(payload);
       setAutomationPendingEdit(null);
     } catch (err) {
       setAutomationDialogError(err instanceof Error ? err.message : String(err));
     } finally {
+      state.setAutomationPreview(null);
       setAutomationAction(null);
     }
   };
@@ -269,6 +278,7 @@ export function createSystemSettingsActions({
   const handleAutomationChat = async (job: SessionAutomationJob, values: AutomationChatUpdate) => {
     // The dialog owns the draft and error. Publish only the server acknowledgement.
     const payload = await changeAutomationChat(client, job.id, values);
+    state.automationRevision.current++;
     setAutomations(payload);
   };
 
@@ -564,7 +574,7 @@ export function createSystemSettingsActions({
         retireMcpProxyDrafts([name]);
       }
       await maybeRestartHostEngine(payload);
-      if (action === "enable") {
+      if (action === "enable" && payload.last_action?.ok !== false) {
         setMcpFieldValues((prev) => ({ ...prev, [name]: {} }));
       }
     } catch (err) {
@@ -615,7 +625,7 @@ export function createSystemSettingsActions({
         setPendingRestartSections((prev) => ({ ...prev, runtime: true }));
       }
       await maybeRestartHostEngine(payload);
-      setCustomMcpForm((prev) => ({ ...DEFAULT_CUSTOM_MCP_FORM, transport: prev.transport }));
+      if (payload.last_action?.ok !== false) setCustomMcpForm(prev => prev === customMcpForm ? { ...DEFAULT_CUSTOM_MCP_FORM, transport: prev.transport } : prev);
     } catch (err) {
       setMcpError((err as Error).message);
     } finally {
@@ -640,7 +650,7 @@ export function createSystemSettingsActions({
         setPendingRestartSections((prev) => ({ ...prev, runtime: true }));
       }
       await maybeRestartHostEngine(payload);
-      setMcpConfigImport("");
+      if (payload.last_action?.ok !== false) setMcpConfigImport(prev => prev === mcpConfigImport ? "" : prev);
     } catch (err) {
       setMcpError((err as Error).message);
     } finally {
