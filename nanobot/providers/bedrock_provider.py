@@ -26,6 +26,9 @@ _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _TEMPERATURE_UNSUPPORTED_MODEL_TOKENS = ("claude-opus-4-7",)
 _ADAPTIVE_THINKING_ONLY_MODEL_TOKENS = ("claude-opus-4-7",)
 _NOOP_TOOL_NAME = "nanobot_noop"
+# Claude on Bedrock caches only up to explicit cachePoint blocks.
+_CACHE_POINT_MODEL_TOKENS = ("anthropic.claude",)
+_CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -450,7 +453,38 @@ class BedrockProvider(LLMProvider):
         if tool_config:
             kwargs["toolConfig"] = tool_config
 
+        if self._supports_cache_points(model_id):
+            self._apply_cache_points(kwargs)
+
         return kwargs
+
+    @classmethod
+    def _supports_cache_points(cls, model_id: str) -> bool:
+        return cls._matches_model_token(model_id, _CACHE_POINT_MODEL_TOKENS)
+
+    @classmethod
+    def _apply_cache_points(cls, kwargs: dict[str, Any]) -> None:
+        """Mirror AnthropicProvider._apply_cache_control with Converse cachePoint blocks."""
+        system = cast(list[dict[str, Any]], kwargs.get("system") or [])
+        if system:
+            kwargs["system"] = [*system, dict(_CACHE_POINT)]
+
+        tool_config = cast(dict[str, Any] | None, kwargs.get("toolConfig"))
+        if tool_config:
+            tools = cast(list[dict[str, Any]], tool_config["tools"])
+            specs = [cast(dict[str, Any], tool.get("toolSpec") or {}) for tool in tools]
+            marked_tools = list(tools)
+            for idx in sorted(cls._tool_cache_marker_indices(specs), reverse=True):
+                marked_tools.insert(idx + 1, dict(_CACHE_POINT))
+            kwargs["toolConfig"] = {**tool_config, "tools": marked_tools}
+
+        messages = cast(list[dict[str, Any]], kwargs["messages"])
+        if len(messages) >= 3:
+            prev = messages[-2]
+            content = cast(list[dict[str, Any]], prev["content"])
+            marked_messages = list(messages)
+            marked_messages[-2] = {**prev, "content": [*content, dict(_CACHE_POINT)]}
+            kwargs["messages"] = marked_messages
 
     @staticmethod
     def _finish_reason(stop_reason: str | None) -> str:

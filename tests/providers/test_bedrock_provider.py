@@ -8,6 +8,8 @@ from nanobot.config.schema import Config, ProvidersConfig
 from nanobot.providers.bedrock_provider import BedrockProvider
 from nanobot.providers.registry import find_by_name
 
+CACHE_POINT = {"cachePoint": {"type": "default"}}
+
 
 class FakeClient:
     def __init__(
@@ -143,20 +145,76 @@ def test_build_kwargs_converts_messages_tools_and_tool_results() -> None:
         tool_choice="required",
     )
 
-    assert kwargs["system"] == [{"text": "You are helpful."}]
-    assert kwargs["messages"][1]["content"] == [{
-        "toolUse": {
-            "toolUseId": "toolu_1",
-            "name": "read_file",
-            "input": {"path": "x"},
-        }
-    }]
+    assert kwargs["system"] == [{"text": "You are helpful."}, CACHE_POINT]
+    assert kwargs["messages"][1]["content"] == [
+        {
+            "toolUse": {
+                "toolUseId": "toolu_1",
+                "name": "read_file",
+                "input": {"path": "x"},
+            }
+        },
+        CACHE_POINT,
+    ]
     assert kwargs["messages"][2]["role"] == "user"
     assert kwargs["messages"][2]["content"][0]["toolResult"]["toolUseId"] == "toolu_1"
     assert kwargs["messages"][2]["content"][1] == {"text": "continue"}
     tool_spec = kwargs["toolConfig"]["tools"][0]["toolSpec"]
     assert tool_spec["name"] == "read_file"
     assert kwargs["toolConfig"]["toolChoice"] == {"any": {}}
+
+
+def _tool(name: str) -> dict[str, Any]:
+    return {"type": "function", "function": {"name": name, "parameters": {"type": "object"}}}
+
+
+def _cache_kwargs(model: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    provider = BedrockProvider(region="us-east-1", client=FakeClient())
+    return provider._build_kwargs(
+        messages=messages,
+        tools=[_tool("read_file"), _tool("write_file"), _tool("mcp_docs_search")],
+        model=model,
+        max_tokens=1024,
+        temperature=0.7,
+        reasoning_effort=None,
+        tool_choice=None,
+    )
+
+
+CONVERSATION = [
+    {"role": "system", "content": "You are helpful."},
+    {"role": "user", "content": "hi"},
+    {"role": "assistant", "content": "hello"},
+    {"role": "user", "content": "read x"},
+]
+
+
+def test_claude_gets_cache_points_where_anthropic_provider_puts_cache_control() -> None:
+    kwargs = _cache_kwargs("bedrock/us.anthropic.claude-sonnet-4-6", CONVERSATION)
+
+    assert kwargs["system"] == [{"text": "You are helpful."}, CACHE_POINT]
+    tools = kwargs["toolConfig"]["tools"]
+    assert [t.get("toolSpec", {}).get("name", "cachePoint") for t in tools] == [
+        "read_file", "write_file", "cachePoint", "mcp_docs_search", "cachePoint",
+    ]
+    assert kwargs["messages"][1]["content"] == [{"text": "hello"}, CACHE_POINT]
+    assert kwargs["messages"][2]["content"] == [{"text": "read x"}]
+
+
+def test_first_claude_turn_marks_system_and_tools_only() -> None:
+    kwargs = _cache_kwargs("bedrock/global.anthropic.claude-opus-4-7", CONVERSATION[:2])
+
+    assert kwargs["system"][-1] == CACHE_POINT
+    assert kwargs["toolConfig"]["tools"][-1] == CACHE_POINT
+    assert kwargs["messages"] == [{"role": "user", "content": [{"text": "hi"}]}]
+
+
+def test_non_claude_bedrock_models_get_no_cache_points() -> None:
+    kwargs = _cache_kwargs("bedrock/amazon.nova-lite-v1:0", CONVERSATION)
+
+    blocks = [*kwargs["system"], *kwargs["toolConfig"]["tools"]]
+    blocks += [block for msg in kwargs["messages"] for block in msg["content"]]
+    assert not any("cachePoint" in block for block in blocks)
 
 
 def test_tool_use_block_repairs_history_tool_arguments() -> None:
