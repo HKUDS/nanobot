@@ -1874,6 +1874,7 @@ def run_onboard(initial_config: Config | None = None) -> OnboardResult:
             base_config = load_config()
         else:
             base_config = Config()
+            base_config.apply_first_run_defaults()
 
     original_config = base_config.model_copy(deep=True)
     config = base_config.model_copy(deep=True)

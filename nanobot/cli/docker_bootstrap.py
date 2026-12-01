@@ -27,6 +27,7 @@ def initialize_config(path: Path) -> None:
             "gateway": {"host": "0.0.0.0"},
             "channels": {"websocket": websocket.model_dump(by_alias=True)},
         })
+        config.apply_first_run_defaults()
         save_config(config, path)
         print(f"[entrypoint] initialized {path}")
         print(f"[entrypoint] WebUI: http://localhost:8765 — password: {web_token}")
