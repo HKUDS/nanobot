@@ -217,7 +217,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const props = missionProps();
     render(<MissionControlView {...props} />);
     await user.keyboard("j");
-    expect(screen.getByRole("button", { name: /Deploy ingress controller/ })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Deploy ingress controller infra" })).toHaveFocus();
     await user.keyboard("ej{Enter}");
     expect(props.onSelectSession).toHaveBeenCalledWith("websocket:alpha-ready");
     expect(props.onArchiveMany).not.toHaveBeenCalled();
@@ -249,16 +249,17 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(last).not.toHaveFocus();
   });
 
-  it("excludes running and recovery sessions from both project-row and batch archive", async () => {
+  it("offers actions for running and waiting sessions in All without allowing them to be archived", async () => {
     const user = userEvent.setup();
     const props = missionProps();
     render(<MissionControlView {...props} intelligence={buildFixture([], { recoveryChatIds: ["alpha-ready"] })} />);
-    await user.click(screen.getByRole("tab", { name: "infra" }));
-    for (const title of ["Fix arm64 cache", "Deploy ingress controller"]) {
+    for (const [title, key] of [["Fix arm64 cache", "websocket:alpha-ready"], ["Deploy ingress controller", "websocket:alpha-run"]]) {
       const row = screen.getByText(title).closest("li")!;
       await user.click(within(row).getByRole("button", { name: `Topic actions for ${title}` }));
       expect(screen.queryByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
-      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("menuitem", { name: "Pin" }));
+      expect(props.onTogglePin).toHaveBeenLastCalledWith(key);
+      expect(props.onSelectSession).not.toHaveBeenCalled();
       await user.click(within(row).getByRole("button", { name: `Select: ${title}` }));
     }
     expect(screen.getByRole("button", { name: "Archive" })).toBeDisabled();
