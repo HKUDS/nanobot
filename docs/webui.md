@@ -84,7 +84,7 @@ Selecting a pane targets the composer at that topic. Grouping only arranges pane
 
 Open **Active conversations** in the top bar to return to work in progress, including conversations already visible in a pane. Each row shows why it is there: for example, a reply is running, a new reply is waiting, or you recently exchanged messages. Opening an old conversation alone does not add it. Status changes keep a conversation in place; new entries appear at the bottom. Archiving a conversation removes it from the list.
 
-On desktop, choose **Pin panel** to keep the list open while you work. Move it by its six-dot handle, or focus the handle and use the arrow keys. The browser remembers the pinned position. On mobile, tap the count to open the list when you need it.
+On desktop, choose **Pin panel** to keep the list open while you work. Drag it by its header, or focus the six-dot handle and use the arrow keys. The browser remembers the pinned position. On mobile, tap the count to open the list when you need it.
 
 ### Model options for a topic
 

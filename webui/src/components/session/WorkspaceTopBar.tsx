@@ -509,7 +509,9 @@ export function WorkspaceTopBar({
 
       <div className="flex h-7 shrink-0 items-center gap-0.5">
         {view !== "remote" && <ActiveDialoguesPanel items={activeDialogues} mobile={mobile}
-          onSelectSession={onSelectSession} onOpenOverview={() => onOpenOverview(null)} />}
+          visibleKeys={inChat ? visibleSessionKeys : undefined}
+          onSelectSession={onSelectSession}
+          onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />}
 
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
         <div className="flex h-7 shrink-0 items-center gap-0.5">

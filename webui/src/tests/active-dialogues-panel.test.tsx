@@ -98,10 +98,30 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
   expect(panel()).toHaveStyle({ left: "175px", top: "186px" });
   await user.click(button(label("unpin")));
   expect(trigger()).toHaveFocus();
+  await user.click(trigger());
+  await user.click(button(label("pin")));
+  expect(panel()).toHaveStyle({ left: "175px", top: "186px" });
+  const titleBar = within(panel()).getByText(label("title"));
+  fireEvent.pointerDown(titleBar, { pointerId: 2, button: 0, clientX: 200, clientY: 200 });
+  fireEvent.pointerMove(titleBar, { pointerId: 2, clientX: 220, clientY: 210 });
+  fireEvent.pointerUp(titleBar, { pointerId: 2, clientX: 220, clientY: 210 });
+  expect(panel()).toHaveStyle({ left: "195px", top: "196px" });
+  await user.click(button(label("unpin")));
   restored.unmount();
   render(<ActiveDialoguesPanel {...p} />);
   await user.click(trigger());
   expect(button(label("pin"))).toBeVisible();
+});
+
+it("marks visible conversations and omits View all when onOpenOverview is omitted", async () => {
+  const user = userEvent.setup();
+  const p = props();
+  render(<ActiveDialoguesPanel {...p} visibleKeys={new Set(["a"])} onOpenOverview={undefined} />);
+  await user.click(trigger());
+  const dialog = screen.getByRole("dialog", { name: label("title") });
+  expect(within(dialog).getByRole("button", { name: /Report/ })).toHaveAttribute("aria-current", "page");
+  expect(within(dialog).getByRole("button", { name: /Review/ })).not.toHaveAttribute("aria-current");
+  expect(within(dialog).queryByRole("button", { name: i18n.t("common.viewAll") })).toBeNull();
 });
 
 it("uses only a transient popover on mobile without erasing the desktop pin", async () => {

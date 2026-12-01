@@ -56,30 +56,30 @@ export function usePanelPosition(preferred: PanelPoint | null, onMove: (point: P
   }
   return {
     panel, style: { left: point.x, top: point.y },
-    grip: {
-      onPointerDown(event: PointerEvent<HTMLButtonElement>) {
+    dragHandle: {
+      onPointerDown(event: PointerEvent<HTMLElement>) {
         if (event.button !== 0 || drag.current) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.setPointerCapture?.(event.pointerId);
         drag.current = { id: event.pointerId, offset: { x: event.clientX - point.x, y: event.clientY - point.y } };
       },
       onPointerMove(event: PointerEvent) { const next = target(event); if (next) setPreview(next); },
       onPointerUp(event: PointerEvent) { const next = target(event); if (next) onMove(next); end(event); },
       onPointerCancel: end,
       onLostPointerCapture: end,
-      onKeyDown(event: KeyboardEvent) {
-        const step = event.shiftKey ? 32 : 8;
-        const next = { ...point };
-        switch (event.key) {
-          case "ArrowLeft": next.x -= step; break;
-          case "ArrowRight": next.x += step; break;
-          case "ArrowUp": next.y -= step; break;
-          case "ArrowDown": next.y += step; break;
-          default: return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        onMove(clamp(next));
-      },
+    },
+    onGripKeyDown(event: KeyboardEvent) {
+      const step = event.shiftKey ? 32 : 8;
+      const next = { ...point };
+      switch (event.key) {
+        case "ArrowLeft": next.x -= step; break;
+        case "ArrowRight": next.x += step; break;
+        case "ArrowUp": next.y -= step; break;
+        case "ArrowDown": next.y += step; break;
+        default: return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onMove(clamp(next));
     },
   };
 }
