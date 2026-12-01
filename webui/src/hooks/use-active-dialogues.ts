@@ -7,6 +7,7 @@ import type { EnrichedSession } from "@/lib/session-intelligence";
 export interface ActiveDialogue {
   key: string;
   title: string;
+  handle?: EnrichedSession["session"]["handle"];
   reason: "running" | "queued" | "recovery" | "updated" | "recent" | "viewed";
 }
 
@@ -65,7 +66,7 @@ export function useActiveDialogues(client: Pick<NanobotClient, "onTaskNotice">, 
         : lastActivity > 0 && expiry > now ? "recent"
         : viewExpiry > now ? "viewed" : null;
       if (!reason) continue;
-      members.set(session.key, { key: session.key, title, reason });
+      members.set(session.key, { key: session.key, title, handle: session.handle, reason });
       if (reason === "recent") expiresAt = Math.min(expiresAt, expiry);
       if (reason === "viewed") expiresAt = Math.min(expiresAt, viewExpiry);
     }
