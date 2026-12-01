@@ -54,7 +54,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses th
   const rows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
   await expect(rows.last()).toContainText(titles[2]);
   await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
-  const row = page.getByRole("button", { name: /^@layout Check browser layout Running$/ });
+  const row = page.getByRole("button", { name: /^Check browser layout @layout Running$/ });
   await row.click();
   await expect(page).toHaveURL(/topic-1$/);
   await expect(grip).toBeVisible();

@@ -43,7 +43,7 @@ test("reading idle conversations keeps them active in this tab until eight hours
     await read(topic);
   };
   const panel = page.getByRole("region", { name: "Active conversations" });
-  const viewed = (title: string) => panel.getByRole("button", { name: `${title} Recently viewed` });
+  const viewed = (title: string) => panel.getByRole("button", { name: title, exact: true });
   await page.goto("/#/chat/websocket%3Arelease");
   await read(release);
   await expect(panel).toHaveCount(0); // Deep link alone is not a selection.
