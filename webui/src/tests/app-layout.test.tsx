@@ -3447,7 +3447,10 @@ describe("App layout", () => {
     const afterReading = openDrawer();
     expect(within(afterReading).queryByRole("img", { name: "New activity" })).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(getDrawerButton(afterReading, "Open chat")); });
-    expect(screen.getByRole("button", { name: /Scheduled update target.*Recently viewed/ })).toBeVisible();
+    const activePanel = screen.getByRole("region", { name: "Active conversations" });
+    const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
+    expect(activeRow).toBeVisible();
+    expect(within(activeRow).queryByRole("img")).toBeNull();
   });
 
   it("restores sidebar runs from lifecycle replay without reviving them from stale session rows", async () => {

@@ -44,7 +44,7 @@ export const floatingPanelTitleClassName =
   "min-w-0 flex-1 truncate text-[11.5px] font-medium text-muted-foreground";
 
 export const floatingPanelListClassName =
-  "min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none]";
+  "min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 export const floatingPanelRowClassName =
   "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground";

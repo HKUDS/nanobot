@@ -1907,9 +1907,7 @@
       "running": "Running",
       "queued": "Queued",
       "recovery": "Needs attention",
-      "updated": "New reply",
-      "viewed": "Recently viewed",
-      "recent": "Recently active"
+      "updated": "New reply"
     },
     "activity": {
       "waiting": "Waiting",

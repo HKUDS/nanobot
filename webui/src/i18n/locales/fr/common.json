@@ -1907,9 +1907,7 @@
       "running": "En cours",
       "queued": "En file d’attente",
       "recovery": "À vérifier",
-      "updated": "Nouvelle réponse",
-      "viewed": "Consultée récemment",
-      "recent": "Activité récente"
+      "updated": "Nouvelle réponse"
     },
     "activity": {
       "waiting": "En attente",
