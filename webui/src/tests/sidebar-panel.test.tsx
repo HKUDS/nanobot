@@ -4,23 +4,18 @@ import { describe, expect, it, vi } from "vitest";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
 
 describe("sidebar presence", () => {
-  it("retains the same surface until both slot and content finish closing", async () => {
+  it("retains the same surface until its exit finishes", async () => {
     const view = (open: boolean) => <SidebarPanel open={open} width={420} aria-label="Details"><input aria-label="Draft" /></SidebarPanel>;
     const { rerender } = render(view(true));
     const panel = screen.getByRole("complementary", { name: "Details" });
-    let finishSlot!: () => void;
     let finishSurface!: () => void;
-    const slot = new Promise<void>((resolve) => { finishSlot = resolve; });
     const surface = new Promise<void>((resolve) => { finishSurface = resolve; });
-    Object.defineProperty(panel, "getAnimations", { value: () => [{ finished: slot }] });
     Object.defineProperty(panel.firstElementChild, "getAnimations", { value: () => [{ finished: surface }] });
     rerender(view(false));
     expect(panel).toBeInTheDocument();
     expect(panel).toHaveAttribute("inert");
     expect(panel).toHaveAttribute("aria-hidden", "true");
     await act(async () => { finishSurface(); });
-    expect(panel).toBeInTheDocument();
-    await act(async () => { finishSlot(); });
     expect(panel).not.toBeInTheDocument();
   });
 
@@ -31,7 +26,7 @@ describe("sidebar presence", () => {
     const input = screen.getByRole("textbox", { name: "Draft" });
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => { finish = resolve; });
-    Object.defineProperty(panel, "getAnimations", { value: () => [{ finished }] });
+    Object.defineProperty(panel.firstElementChild, "getAnimations", { value: () => [{ finished }] });
     rerender(view(false));
     rerender(view(true));
     await act(async () => { finish(); });

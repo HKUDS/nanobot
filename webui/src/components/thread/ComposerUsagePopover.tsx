@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -31,7 +31,6 @@ export function ComposerUsagePopover({
   showLabel = false,
   compactLabel = false,
   sidebarHost,
-  sidebarRef,
   sessionKey,
   children,
   open: controlledOpen,
@@ -44,7 +43,6 @@ export function ComposerUsagePopover({
   showLabel?: boolean;
   compactLabel?: boolean;
   sidebarHost?: HTMLElement | null;
-  sidebarRef?: Ref<HTMLElement>;
   sessionKey?: string | null;
   children?: (renderControl: ComposerUsageControl | undefined) => ReactNode;
   open?: boolean;
@@ -191,7 +189,7 @@ export function ComposerUsagePopover({
         <DialogTitle className="sr-only">{t("thread.composer.context.panelTitle")}</DialogTitle>
         {inspector}
       </DialogContent>
-    </Dialog> : createPortal(<SidebarPanel ref={sidebarRef} open={open} width={420} floating={!sidebarHost} id={panelId}
+    </Dialog> : createPortal(<SidebarPanel open={open} width={420} floating={!sidebarHost} id={panelId}
       aria-label={t("thread.composer.context.panelTitle")} data-testid="context-sidebar" onKeyDown={onPanelKeyDown}>
       {inspector}
     </SidebarPanel>, sidebarHost ?? document.body))}

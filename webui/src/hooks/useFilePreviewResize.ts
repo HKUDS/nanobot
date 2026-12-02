@@ -44,7 +44,6 @@ export function useFilePreviewResize(
     const maxWidth = maxFilePreviewWidth(shellRect?.width ?? window.innerWidth);
     const originalBodyCursor = document.body.style.cursor;
     const originalBodyUserSelect = document.body.style.userSelect;
-    const originalPanelTransition = panel?.style.transition ?? "";
     const frameElement = panel?.querySelector("iframe");
     const originalFramePointerEvents = frameElement?.style.pointerEvents ?? "";
     let nextWidth = filePreviewWidthRef.current;
@@ -52,7 +51,6 @@ export function useFilePreviewResize(
 
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
-    if (panel) panel.style.transition = "none";
     if (frameElement) frameElement.style.pointerEvents = "none";
 
     const applyWidth = (clientX: number) => {
@@ -62,7 +60,6 @@ export function useFilePreviewResize(
       frame = window.requestAnimationFrame(() => {
         frame = null;
         panel?.style.setProperty("--file-preview-width", `${nextWidth}px`);
-        panel?.style.setProperty("--file-preview-slot-width", `${nextWidth}px`);
       });
     };
     const handlePointerMove = (moveEvent: PointerEvent) => {
@@ -75,8 +72,6 @@ export function useFilePreviewResize(
         frame = null;
       }
       panel?.style.setProperty("--file-preview-width", `${nextWidth}px`);
-      panel?.style.setProperty("--file-preview-slot-width", `${nextWidth}px`);
-      if (panel) panel.style.transition = originalPanelTransition;
       if (frameElement) frameElement.style.pointerEvents = originalFramePointerEvents;
       if (commit) setFilePreviewWidth(nextWidth);
       document.body.style.cursor = originalBodyCursor;

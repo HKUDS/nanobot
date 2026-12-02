@@ -98,16 +98,15 @@ test("a sidebar follows its actual exit and preserves an interrupted editor", as
   const toggle = page.getByRole("button", { name: "Toggle details", exact: true });
   const panel = page.locator(".file-preview-pane");
   await toggle.click();
-  await expect.poll(() => panel.evaluate(element => Math.round(element.getBoundingClientRect().width))).toBe(420);
+  await expect(panel.locator(".file-preview-content")).toHaveCSS("opacity", "1");
   await page.getByRole("textbox", { name: "Details draft" }).fill("Keep this draft");
   const original = (await panel.elementHandle())!;
   // Hold the real close in flight; a wall-clock timeout must not remove the surface.
   await page.evaluate(async () => {
     (document.querySelector("button[aria-expanded=true]") as HTMLButtonElement).click();
     await new Promise(requestAnimationFrame);
-    const node = document.querySelector(".file-preview-pane")!;
-    const animations = [node, node.firstElementChild!].flatMap(element => element.getAnimations());
-    for (const animation of animations) { animation.pause(); animation.currentTime = 80; }
+    const surface = document.querySelector(".file-preview-content")!;
+    for (const animation of surface.getAnimations()) { animation.pause(); animation.currentTime = 80; }
   });
   await expect(panel).toHaveAttribute("inert");
   await expect(panel).toHaveAttribute("aria-hidden", "true");

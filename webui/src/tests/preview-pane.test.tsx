@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PreviewPane } from "@/components/PreviewPane";
 import { FilePreviewStore, useFilePreviewState } from "@/hooks/useFilePreviewState";
@@ -76,12 +76,10 @@ describe("preview tabs", () => {
     expect(highlight).toHaveAttribute("data-active-id", "file:data.json");
     expect(highlight.className).toContain("bg-sidebar-foreground/[0.055]");
     expect(highlight).toHaveClass("sidebar-selection-highlight");
-    await waitFor(() => expect(shell.style.getPropertyValue("--file-preview-slot-width")).toBe("544px"));
     fireEvent.click(screen.getByRole("tab", { name: "chart.png" }));
     expect(screen.getByTestId("preview-pane")).toBe(shell);
     expect(screen.getByTestId("preview-tabs-selection-highlight")).toBe(highlight);
     expect(highlight).toHaveAttribute("data-active-id", "file:chart.png");
-    expect(shell.style.getPropertyValue("--file-preview-slot-width")).toBe("544px");
     expect(screen.getByRole("tabpanel")).toHaveTextContent("file:chart.png");
     fireEvent.keyDown(screen.getByRole("tab", { name: "chart.png" }), { key: "ArrowRight" });
     expect(screen.getByRole("tab", { name: "index.html" })).toHaveFocus();
