@@ -293,6 +293,7 @@ for (const variant of ["hero", "thread"]) {
     const container = page.locator("main");
     const input = page.locator(".thread-composer-input textarea");
     const fullHint = "Type / for commands, @ for chats or apps, $ for skills";
+    await expect(input).toHaveCSS("padding-inline", variant === "hero" ? "20px" : "16px");
     await expect(input).toHaveAttribute("placeholder", fullHint);
 
     await container.evaluate(node => { node.style.maxWidth = "340px"; });
