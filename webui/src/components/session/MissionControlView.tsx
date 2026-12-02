@@ -21,7 +21,6 @@ import { useTranslation } from "react-i18next";
 
 import { OverviewRowsSkeleton } from "@/components/StartupConversation";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
-import type { SidebarDeleteItem } from "@/components/ChatList";
 import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import {
@@ -49,7 +48,7 @@ import {
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
-import type { ChatSummary } from "@/lib/types";
+import type { ChatSummary, SessionDeleteItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import "@/components/conversation-placeholders.css";
 import { useArchiveRowMotion } from "./useArchiveRowMotion";
@@ -79,7 +78,7 @@ export interface MissionControlViewProps {
   onNewChatInProject: (projectPath: string, projectName: string) => void;
   onTogglePin: (key: string) => void;
   onArchiveMany: (keys: string[], archive: boolean) => void;
-  onRequestDeleteMany: (items: SidebarDeleteItem[]) => void;
+  onRequestDeleteMany: (items: SessionDeleteItem[]) => void;
   onRequestRename: (key: string, title: string) => Promise<void>;
   onRequestRenameProject: (projectKey: string, label: string) => void;
   onRequestRenameTab?: (tabKey: string, label: string) => void;
@@ -1214,7 +1213,7 @@ function SessionRows({
   onSelectSession: (key: string) => void;
   onTogglePin: (key: string) => void;
   onCompleteSession: (key: string) => void;
-  onRequestDeleteMany: (items: SidebarDeleteItem[]) => void;
+  onRequestDeleteMany: (items: SessionDeleteItem[]) => void;
   onCreateTab?: (paneKey: string) => void;
   joinableGroups: DecoupledWorkbenchGroup[];
   onAttachPaneToTab?: (tabKey: string, paneKey: string) => void;

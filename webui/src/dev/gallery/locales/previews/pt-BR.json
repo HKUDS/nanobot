@@ -307,15 +307,6 @@
     "cancelled": "Troca de host de exemplo cancelada.",
     "selected": "Host da prévia: {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Lista de conversas",
-    "description": "Selecione conversas e teste fixação, arquivamento e exclusão pelos menus.",
-    "options": "O chamador fornece sessions, activeKey e chaves fixadas ou arquivadas. Os callbacks de ação atualizam a lista de exemplo.",
-    "state": "Estado da lista de conversas",
-    "renamed": "Novo nome: {{name}}",
-    "selected": "Conversa selecionada: {{name}}",
-    "none": "Nenhuma"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · Tamanho da barra lateral",
     "description": "Redimensione, recolha e expanda a barra lateral com o mouse ou teclado.",

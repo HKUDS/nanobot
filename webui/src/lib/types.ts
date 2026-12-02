@@ -345,6 +345,11 @@ export interface AutomationUpdatePayload {
   };
 }
 
+export interface SessionDeleteItem {
+  key: string;
+  label: string;
+}
+
 export interface SessionDeleteResult {
   deleted: boolean;
   blocked_by_automations?: boolean;

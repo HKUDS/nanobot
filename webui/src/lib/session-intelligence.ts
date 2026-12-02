@@ -1,4 +1,4 @@
-import { displayTitle } from "@/lib/chat-groups";
+import { displayTitle } from "@/lib/format";
 import type { ChatSummary } from "@/lib/types";
 import { normalizeWorkspacePath, projectNameFromPath, sameWorkspacePath } from "@/lib/workspace";
 

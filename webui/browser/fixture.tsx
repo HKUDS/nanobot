@@ -121,10 +121,6 @@ async function loadFixture() {
       const { ExecSessionFixture } = await import("./exec-session-fixture");
       return <ExecSessionFixture />;
     }
-    case "sidebar-activity": {
-      const { SidebarActivityFixture } = await import("./sidebar-activity-fixture");
-      return <SidebarActivityFixture />;
-    }
     case "chat-failure": {
       const { ChatFailureFixture } = await import("./chat-failure-fixture");
       return <ChatFailureFixture parameters={parameters} />;

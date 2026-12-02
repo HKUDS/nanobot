@@ -1,3 +1,5 @@
+import type { ChatSummary } from "@/lib/types";
+
 export function formatCompactTokenCount(value: number): string {
   if (value < 1_000) return Math.round(value).toLocaleString();
   if (value < 1_000_000) {
@@ -42,4 +44,16 @@ export function deriveTitle(preview: string | undefined, fallback: string): stri
   if (!oneLine) return fallback;
   if (isLowInformationTitlePreview(oneLine)) return fallback;
   return oneLine.length > 60 ? `${oneLine.slice(0, 57)}…` : oneLine;
+}
+
+export function displayTitle(
+  session: Pick<ChatSummary, "key" | "title" | "preview">,
+  titleOverrides: Record<string, string>,
+  fallbackTitle: string,
+): string {
+  return (
+    titleOverrides[session.key]?.trim()
+    || session.title?.trim()
+    || deriveTitle(session.preview, fallbackTitle)
+  );
 }

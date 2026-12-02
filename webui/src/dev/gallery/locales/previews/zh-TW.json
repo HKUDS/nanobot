@@ -307,15 +307,6 @@
     "cancelled": "已取消範例切換。",
     "selected": "預覽中的主機：{{name}}"
   },
-  "chats": {
-    "title": "ChatList · 對話清單",
-    "description": "選擇對話並試用置頂、封存與刪除。",
-    "options": "sessions、activeKey 與置頂或封存的 key 由呼叫端提供；操作回呼更新範例清單。",
-    "state": "對話清單狀態",
-    "renamed": "已重新命名：{{name}}",
-    "selected": "選擇的對話：{{name}}",
-    "none": "無"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · 側邊欄尺寸",
     "description": "用滑鼠或鍵盤調整、收合與展開側邊欄。",

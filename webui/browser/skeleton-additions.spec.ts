@@ -72,18 +72,6 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
       }
     });
 
-    test("sidebar rows preserve comfortable, compact and touch density", async ({ page }) => {
-      for (const extra of ["", "&compact"]) {
-        await page.goto(fixture("chats", "loaded", extra));
-        await settle(page);
-        const loaded = await boxes(page.locator("[data-chat-row]"));
-        await page.goto(fixture("chats", "loading", extra));
-        await settle(page);
-        sameBoxes((await boxes(page.locator("[data-chat-skeleton-row]"))).slice(0, loaded.length), loaded);
-        await accessibleSkeleton(page);
-      }
-    });
-
     for (const surface of ["notifications", "capabilities", "runtime", "advanced", "sandbox", "overview", "models", "about"]) {
       test(`settings ${surface} preserves its loaded row layout`, async ({ page }, testInfo) => {
         const section = surface === "sandbox" ? "advanced" : surface;
@@ -232,7 +220,7 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
     });
 
     test("cached settings and lists stay visible during background refresh", async ({ page }) => {
-      for (const surface of ["settings", "chats", "automations", "session-jobs", "linear-members"]) {
+      for (const surface of ["settings", "automations", "session-jobs", "linear-members"]) {
         await page.goto(fixture(surface, "refresh"));
         if (surface === "session-jobs") await page.getByRole("button", { name: locale === "en" ? "Session details" : "会话详情" }).click();
         if (surface === "linear-members") await page.locator("button[aria-expanded]").first().click();

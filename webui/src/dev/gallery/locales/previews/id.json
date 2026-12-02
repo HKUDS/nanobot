@@ -307,15 +307,6 @@
     "cancelled": "Peralihan host contoh dibatalkan.",
     "selected": "Host pratinjau: {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Daftar percakapan",
-    "description": "Pilih percakapan dan coba sematkan, arsipkan, atau hapus melalui menunya.",
-    "options": "Pemanggil menyediakan sessions, activeKey, serta kunci yang disematkan atau diarsipkan. Callback tindakan memperbarui daftar contoh.",
-    "state": "Status daftar percakapan",
-    "renamed": "Nama diubah: {{name}}",
-    "selected": "Percakapan terpilih: {{name}}",
-    "none": "Tidak ada"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · Ukuran bilah samping",
     "description": "Ubah ukuran, ciutkan, dan perluas bilah samping dengan tetikus atau papan ketik.",

@@ -5,12 +5,11 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { currentLocale } from "@/i18n";
 import { fmtDateTime } from "@/lib/format-time";
-import type { SessionAutomationJob } from "@/lib/types";
+import type { SessionAutomationJob, SessionDeleteItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import type { SidebarDeleteItem } from "@/components/ChatList";
 
 export interface AutomationDeleteSessionGroup {
-  item: SidebarDeleteItem;
+  item: SessionDeleteItem;
   jobs: SessionAutomationJob[];
 }
 

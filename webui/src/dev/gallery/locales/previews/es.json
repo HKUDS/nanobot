@@ -307,15 +307,6 @@
     "cancelled": "Cambio de host de ejemplo cancelado.",
     "selected": "Host de la vista previa: {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Lista de chats",
-    "description": "Selecciona chats y prueba a fijarlos, archivarlos o eliminarlos desde sus menús.",
-    "options": "El componente padre aporta sessions, activeKey y las claves fijadas o archivadas. Las funciones de acción actualizan la lista de ejemplo.",
-    "state": "Estado de la lista de chats",
-    "renamed": "Nuevo nombre: {{name}}",
-    "selected": "Chat seleccionado: {{name}}",
-    "none": "Ninguno"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · Tamaño de la barra lateral",
     "description": "Ajusta, contrae y expande la barra lateral con el ratón o el teclado.",
