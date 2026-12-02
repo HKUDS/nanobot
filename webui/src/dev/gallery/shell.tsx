@@ -120,7 +120,9 @@ function ProductIconsPreview() {
   const { t } = useGalleryTranslation();
   const [size, setSize] = useState<"16" | "20" | "24">("16");
   const [selected, setSelected] = useState("ConversationIcon");
-  const entries = Object.entries(NanobotIcons).filter(([, value]) => typeof value === "object" && value !== null);
+  const entries = Object.entries(NanobotIcons).filter(
+    (entry): entry is [string, NanobotIcons.IconComponent] => typeof entry[1] === "object" && entry[1] !== null,
+  );
   return <>
     <StatePicker label={t("previews.productIcons.size")} value={size} options={["16", "20", "24"]} onChange={setSize} />
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{entries.map(([name, Icon]) =>

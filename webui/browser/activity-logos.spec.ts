@@ -26,9 +26,11 @@ for (const width of [1280, 360]) {
             await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(32);
             const imageBox = (await image.boundingBox())!;
             const frame = (await logo.boundingBox())!;
+            const markerBox = (await logo.locator("xpath=ancestor::*[@data-activity-marker]").boundingBox())!;
             expect(frame.width).toBe(16);
             expect(frame.height).toBe(16);
             expect(imageBox).toEqual(frame);
+            expect(Math.abs((frame.y + frame.height / 2) - (markerBox.y + markerBox.height / 2))).toBeLessThan(0.2);
             await expect(logo).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
             await expect(logo).toHaveCSS("border-top-width", "0px");
             await expect(logo).toHaveCSS("box-shadow", "none");
