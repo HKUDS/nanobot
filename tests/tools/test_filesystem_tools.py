@@ -5,12 +5,7 @@ import pytest
 
 from nanobot.agent.tools.apply_patch import ApplyPatchTool
 from nanobot.agent.tools.file_state import file_read_context
-from nanobot.agent.tools.filesystem import (
-    EditFileTool,
-    ListDirTool,
-    ReadFileTool,
-    WriteFileTool,
-)
+from nanobot.agent.tools.filesystem import ListDirTool, ReadFileTool, WriteFileTool
 from nanobot.execution.files import WorkspaceFiles
 from nanobot.security.workspace_access import (
     bind_workspace_scope,
@@ -28,7 +23,6 @@ async def test_file_tools_treat_runtime_memory_state_as_read_only(tmp_path, acce
 
     read = ReadFileTool(workspace=agent_workspace)
     write = WriteFileTool(workspace=agent_workspace)
-    edit = EditFileTool(workspace=agent_workspace)
     patch = ApplyPatchTool(workspace=agent_workspace)
     token = bind_workspace_scope(build_workspace_scope(project, access_mode))
     try:
@@ -39,7 +33,9 @@ async def test_file_tools_treat_runtime_memory_state_as_read_only(tmp_path, acce
             assert "original runtime state" in await read.execute(path=path)
             results = (
                 await write.execute(path=path, content="changed"),
-                await edit.execute(path=path, old_text="original runtime state", new_text="changed"),
+                await patch.execute(edits=[{
+                    "path": path, "action": "replace", "old_text": "original runtime state", "new_text": "changed",
+                }]),
                 await patch.execute(edits=[{"path": path, "action": "add", "new_text": "changed"}]),
             )
             assert all(result.is_error and "managed by the runtime" in result for result in results)
@@ -122,37 +118,28 @@ async def test_exact_edit_grant_does_not_list_sibling_files(tmp_path):
     outside.mkdir()
     target = outside / "approved.txt"
     (outside / "approved-secret.txt").write_text("private", encoding="utf-8")
-    tool = EditFileTool(
+    tool = ApplyPatchTool(
         workspace=workspace, allowed_dir=workspace, extra_write_allowed_files=[target],
     )
 
-    missing = await tool.execute(path=str(target), old_text="old", new_text="new")
-    assert "File not found" in missing
+    missing = await tool.execute(edits=[{
+        "path": str(target), "action": "replace", "old_text": "old", "new_text": "new",
+    }])
+    assert "file to update does not exist" in missing
     assert "approved-secret.txt" not in missing
     assert not target.exists()
 
-    created = await tool.execute(path=str(target), old_text="", new_text="approved contents")
+    created = await tool.execute(edits=[{"path": str(target), "action": "add", "new_text": "approved contents"}])
     assert not getattr(created, "is_error", False)
-    assert target.read_text(encoding="utf-8") == "approved contents"
+    assert target.read_text(encoding="utf-8") == "approved contents\n"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
-@pytest.mark.parametrize("operation", ["write", "edit_new", "edit_empty"])
-async def test_file_creation_preserves_provided_newlines(tmp_path, newline, operation):
+async def test_file_creation_preserves_provided_newlines(tmp_path, newline):
     target = tmp_path / "nested" / "script.py"
     content = f"first = 1{newline}second = 2{newline}"
-    if operation == "write":
-        result = await WriteFileTool(workspace=tmp_path).execute(
-            path=str(target), content=content,
-        )
-    else:
-        if operation == "edit_empty":
-            target.parent.mkdir()
-            target.touch()
-        result = await EditFileTool(workspace=tmp_path).execute(
-            path=str(target), old_text="", new_text=content,
-        )
+    result = await WriteFileTool(workspace=tmp_path).execute(path=str(target), content=content)
 
     assert "Error" not in result
     assert target.read_bytes() == content.encode("utf-8")
@@ -175,6 +162,22 @@ class TestReadFileTool:
         result = await tool.execute(path=str(sample_file))
         assert "1| line 1" in result
         assert "20| line 20" in result
+
+    @pytest.mark.asyncio
+    async def test_read_file_force_bypasses_dedup(self, tool, tmp_path):
+        target = tmp_path / "data.txt"
+        target.write_text("alpha\n")
+
+        with file_read_context("read-1", lambda: {}):
+            first = await tool.execute(path=str(target))
+        with file_read_context("read-2", lambda: {"read-1": first}):
+            second = await tool.execute(path=str(target))
+            forced = await tool.execute(path=str(target), force=True)
+
+        assert "alpha" in first
+        assert "unchanged" in second.lower()
+        assert "alpha" in forced
+        assert "unchanged" not in forced.lower()
 
     @pytest.mark.asyncio
     async def test_offset_and_limit(self, tool, sample_file):
@@ -318,68 +321,6 @@ class TestReadFileTool:
 
         assert "File too large to read" in result
         assert "Maximum is 100 MiB" in result
-
-
-class TestEditFileTool:
-
-    @pytest.fixture()
-    def tool(self, tmp_path):
-        return EditFileTool(workspace=tmp_path)
-
-    @pytest.mark.asyncio
-    async def test_exact_match(self, tool, tmp_path):
-        f = tmp_path / "a.py"
-        f.write_text("hello world", encoding="utf-8")
-        result = await tool.execute(path=str(f), old_text="world", new_text="earth")
-        assert "Patch applied:" in result
-        assert f.read_text() == "hello earth"
-
-    @pytest.mark.asyncio
-    async def test_identical_replacement_returns_clear_error(self, tool, tmp_path):
-        f = tmp_path / "a.py"
-        f.write_text("hello world", encoding="utf-8")
-
-        result = await tool.execute(path=str(f), old_text="world", new_text="world")
-
-        assert result == "Error: new_text must be different from old_text."
-        assert f.read_text(encoding="utf-8") == "hello world"
-
-    @pytest.mark.asyncio
-    async def test_crlf_normalisation(self, tool, tmp_path):
-        f = tmp_path / "crlf.py"
-        f.write_bytes(b"line1\r\nline2\r\nline3")
-        result = await tool.execute(
-            path=str(f), old_text="line1\nline2", new_text="LINE1\nLINE2",
-        )
-        assert "Patch applied:" in result
-        raw = f.read_bytes()
-        assert b"LINE1" in raw
-        assert b"\r\n" in raw
-
-    @pytest.mark.asyncio
-    async def test_replace_all(self, tool, tmp_path):
-        f = tmp_path / "multi.py"
-        f.write_text("foo bar foo bar foo", encoding="utf-8")
-        result = await tool.execute(
-            path=str(f), old_text="foo", new_text="baz", replace_all=True,
-        )
-        assert "Patch applied:" in result
-        assert f.read_text() == "baz bar baz bar baz"
-
-    @pytest.mark.asyncio
-    async def test_not_found(self, tool, tmp_path):
-        f = tmp_path / "nf.py"
-        f.write_text("hello", encoding="utf-8")
-        result = await tool.execute(path=str(f), old_text="xyz", new_text="abc")
-        assert "Error" in result
-        assert "not found" in result
-
-    @pytest.mark.asyncio
-    async def test_missing_new_text_returns_clear_error(self, tool, tmp_path):
-        f = tmp_path / "a.py"
-        f.write_text("hello", encoding="utf-8")
-        result = await tool.execute(path=str(f), old_text="hello")
-        assert result == "Error editing file: Unknown new_text"
 
 
 class TestListDirTool:
@@ -637,52 +578,6 @@ class TestWorkspaceRestriction:
         assert "hello from workspace" in result
         assert "Error" not in result
 
-    @pytest.mark.asyncio
-    async def test_edit_blocked_in_extra_dir(self, tmp_path):
-        workspace = tmp_path / "ws"
-        workspace.mkdir()
-        skills_dir = tmp_path / "skills"
-        skills_dir.mkdir()
-        skill_file = skills_dir / "weather" / "SKILL.md"
-        skill_file.parent.mkdir()
-        skill_file.write_text("# Weather\nOriginal content.")
-
-        tool = EditFileTool(
-            workspace=workspace,
-            allowed_dir=workspace,
-            extra_allowed_dirs=[skills_dir],
-        )
-        result = await tool.execute(
-            path=str(skill_file),
-            old_text="Original content.",
-            new_text="Hacked content.",
-        )
-        assert "Error" in result
-        assert "outside" in result.lower()
-        assert skill_file.read_text() == "# Weather\nOriginal content."
-
-    @pytest.mark.asyncio
-    async def test_edit_allowed_with_extra_write_dir(self, tmp_path):
-        workspace = tmp_path / "ws"
-        workspace.mkdir()
-        writable = tmp_path / "writable"
-        writable.mkdir()
-        target = writable / "note.txt"
-        target.write_text("before\n", encoding="utf-8")
-
-        tool = EditFileTool(
-            workspace=workspace,
-            allowed_dir=workspace,
-            extra_write_allowed_dirs=[writable],
-        )
-        result = await tool.execute(
-            path=str(target),
-            old_text="before",
-            new_text="after",
-        )
-        assert "Patch applied:" in result
-        assert target.read_text(encoding="utf-8") == "after\n"
-
 
 @pytest.mark.parametrize("offset, limit", [(2.0, 1), (2, 1.0)])
 async def test_read_file_accepts_json_integers_without_changing_arguments(tmp_path, offset, limit):
@@ -701,19 +596,3 @@ async def test_read_file_accepts_json_integers_without_changing_arguments(tmp_pa
     assert "Use offset=3 to continue" in result
     assert type(arguments["offset"]) is type(offset)
     assert type(arguments["limit"]) is type(limit)
-
-
-async def test_edit_file_accepts_json_integer_occurrence(tmp_path):
-    from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
-
-    path = tmp_path / "integer-occurrence.txt"
-    path.write_text("first first", encoding="utf-8")
-    registry = ToolRegistry()
-    registry.register(EditFileTool(workspace=tmp_path))
-    arguments = {"path": str(path), "old_text": "first", "new_text": "second", "occurrence": 2.0}
-
-    result = await registry.execute("edit_file", arguments)
-
-    assert not is_tool_error_result(result)
-    assert path.read_text(encoding="utf-8") == "first second"
-    assert type(arguments["occurrence"]) is float

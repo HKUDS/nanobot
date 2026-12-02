@@ -17,8 +17,7 @@ Use this file for project-specific preferences, recurring workflow conventions, 
 
 `HEARTBEAT.md` is checked periodically by the protected heartbeat cron job that `nanobot gateway` registers when `gateway.heartbeat.enabled` is true. Do not create a duplicate heartbeat job unless the user has disabled the built-in one and explicitly wants a custom schedule.
 
-- Use `apply_patch` for normal task-list updates, especially when adding, removing, or changing multiple lines.
-- Use `edit_file` only for small exact replacements copied from the current `HEARTBEAT.md`.
+- Use `apply_patch` for task-list updates. For replacements, copy enough text from `HEARTBEAT.md` to identify a unique match.
 - Use `write_file` for first creation or intentional full-file rewrites.
 
 Use `HEARTBEAT.md` for background checks with flexible timing that should notify only on actionable changes. Heartbeat does not guarantee a requested time or interval. For example, "keep an eye on open issues and tell me if one needs attention" fits heartbeat; "send me an issue report every day at 8am" needs `cron`.

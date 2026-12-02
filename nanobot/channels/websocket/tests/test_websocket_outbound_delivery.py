@@ -1085,18 +1085,18 @@ async def test_local_compaction_publishes_rebuilt_system_graph_before_next_reque
     async def provider_call(**kwargs):
         prompts.append(kwargs["messages"][0]["content"])
         if len(prompts) == 1:
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(id="edit", name="edit_file", arguments={})])
+            return LLMResponse(content=None, tool_calls=[ToolCallRequest(id="edit", name="apply_patch", arguments={})])
         return LLMResponse(content="done")
 
     provider.chat_stream_with_retry = provider_call
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
-    async def edit_file(*_args, **_kwargs):
+    async def apply_patch(*_args, **_kwargs):
         soul.write_text("[New](new.md)", encoding="utf-8")
         return "updated"
 
-    tools.execute = AsyncMock(side_effect=edit_file)
+    tools.execute = AsyncMock(side_effect=apply_patch)
 
     def estimate(_provider, _model, messages, _tools):
         has_tool_result = any(message.get("role") == "tool" and message.get("content") == "updated" for message in messages)

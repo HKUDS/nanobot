@@ -7,6 +7,7 @@ from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 from pydantic import ValidationError
 
+from nanobot.agent.tools.apply_patch import ApplyPatchTool
 from nanobot.agent.tools.web import WebSearchTool
 from nanobot.config.schema import (
     Config,
@@ -567,15 +568,19 @@ async def test_custom_messages_keeps_connection_options_and_tool_history(bind_tr
 
     provider = bind_transport(make_provider(config, preset_name="messages"), handler)
     invoke = provider.chat_stream if stream else provider.chat
+    previous_edit = {"path": "notes.txt", "old_text": "east", "new_text": "west"}
+    patch_tool = ApplyPatchTool().to_schema()
     result = await invoke([
-        {"role": "system", "content": "Use the lookup result."},
-        {"role": "user", "content": "lookup"},
+        {"role": "system", "content": "Help edit files."},
+        {"role": "user", "content": "Change east to west in notes.txt."},
         {"role": "assistant", "content": "", "tool_calls": [{
             "id": "toolu_fixture", "type": "function",
-            "function": {"name": "lookup", "arguments": "{}"},
+            "function": {"name": "edit_file", "arguments": json.dumps(previous_edit)},
         }]},
-        {"role": "tool", "tool_call_id": "toolu_fixture", "content": "found"},
-    ])
+        {"role": "tool", "tool_call_id": "toolu_fixture", "content": "Patch applied:\n- update notes.txt (+1/-1)"},
+        {"role": "assistant", "content": "Updated notes.txt."},
+        {"role": "user", "content": "Now change west to north."},
+    ], tools=[patch_tool])
     assert result.content == "ok"
     assert len(requests) == 1
     request = requests[0]
@@ -585,10 +590,18 @@ async def test_custom_messages_keeps_connection_options_and_tool_history(bind_tr
     body = json.loads(request.content)
     assert body["metadata"] == {"user_id": "fixture"}
     assert body["model"] == "claude-sonnet-4-6"
-    assert body["system"][0]["text"] == "Use the lookup result."
-    assert body["messages"][-2]["content"][0]["type"] == "tool_use"
-    assert body["messages"][-1]["content"][0]["type"] == "tool_result"
-    assert body["messages"][-1]["content"][0]["tool_use_id"] == "toolu_fixture"
+    assert body["system"][0]["text"] == "Help edit files."
+    _, call, reply, _, new_turn = body["messages"]
+    assert call == {"role": "assistant", "content": [{
+        "type": "tool_use", "id": "toolu_fixture", "name": "edit_file", "input": previous_edit,
+    }]}
+    assert reply == {"role": "user", "content": [{
+        "type": "tool_result", "tool_use_id": "toolu_fixture", "content": "Patch applied:\n- update notes.txt (+1/-1)",
+    }]}
+    assert new_turn == {"role": "user", "content": "Now change west to north."}
+    [offered] = body["tools"]
+    assert offered["name"] == "apply_patch"
+    assert offered["input_schema"] == patch_tool["function"]["parameters"]
 
 
 def test_fixed_provider_validates_preset_api_before_loading_client():

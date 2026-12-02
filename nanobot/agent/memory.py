@@ -547,7 +547,7 @@ class MemoryStore:
         from nanobot.agent.skill_metadata import BUILTIN_SKILLS_DIR
         from nanobot.agent.tools.apply_patch import ApplyPatchTool
         from nanobot.agent.tools.file_state import FileStates
-        from nanobot.agent.tools.filesystem import EditFileTool, ReadFileTool, WriteFileTool
+        from nanobot.agent.tools.filesystem import ReadFileTool, WriteFileTool
         from nanobot.agent.tools.registry import ToolRegistry
 
         tools = ToolRegistry()
@@ -563,13 +563,6 @@ class MemoryStore:
             workspace=workspace,
             allowed_dir=workspace,
             extra_read_allowed_dirs=extra_read,
-            file_states=file_states,
-        ))
-        tools.register(EditFileTool(
-            workspace=workspace,
-            allowed_dir=skills_dir,
-            extra_write_allowed_dirs=[self.wiki_dir],
-            extra_write_allowed_files=editable_files,
             file_states=file_states,
         ))
         tools.register(ApplyPatchTool(
