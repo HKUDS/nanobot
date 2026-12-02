@@ -35,7 +35,7 @@
 [data-existing-chat="true"] .startup-conversation-layout { max-width: none; padding: 0; }
 [data-existing-chat="true"] .startup-chat-empty { display: none; }
 [data-existing-chat="true"] .startup-conversation .conversation-transcript { display: block; }
-[data-existing-chat="true"] .startup-conversation .startup-composer { width: calc(100% - 32px); max-width: var(--content-column-width); margin-bottom: calc(8px + env(safe-area-inset-bottom)); --inset: 10px; --action: 36px; --footer-bottom: 8px; --input-height: 50px; --input-top: 12px; --input-side: 14px; --radius: 22px; }
+[data-existing-chat="true"] .startup-conversation .startup-composer { width: calc(100% - 32px); max-width: var(--content-column-width); margin-bottom: calc(4px + env(safe-area-inset-bottom)); --inset: 10px; --action: 36px; --footer-bottom: 8px; --input-height: 50px; --input-top: 12px; --input-side: 14px; --radius: 22px; }
 [data-existing-chat="true"] .startup-composer-footer { gap: 8px; }
 [data-existing-chat="true"] .startup-workspace-row .startup-workspace { visibility: hidden; }
 
@@ -51,13 +51,18 @@
 }
 @media (pointer: coarse) {
   .startup-conversation .startup-composer, [data-existing-chat="true"] .startup-conversation .startup-composer { --action: 44px; }
-  .startup-composer .startup-workspace-row { height: 44px; }
+  .startup-composer .startup-workspace-row { height: 28px; margin-top: 2px; }
 }
 @media (max-width: 639px) {
   /* Compact controls follow the form's measured width, before its 4px surface insets. */
-  [data-existing-chat="true"] .startup-conversation .startup-composer { width: calc(100% - 24px); }
+  [data-existing-chat="true"] .startup-conversation .startup-composer { width: calc(100% - 24px); padding-top: 4px; --inset: 4px; --action: 36px; --action-margin: 0px; --footer-bottom: 4px; --input-height: 44px; --input-top: 16px; --input-side: 44px; --radius: 22px; }
   [data-existing-chat="true"] .startup-composer :is(.startup-composer-surface, .startup-workspace-row) { margin-inline: 4px; }
-  .startup-composer .startup-workspace-row { height: 44px; }
+  [data-existing-chat="true"] .startup-composer .startup-composer-footer { margin-top: -44px; gap: 6px; padding: 4px; }
+  [data-existing-chat="true"] .startup-composer .startup-composer-input { height: 44px; }
+  [data-existing-chat="true"] .startup-composer :is(.startup-attach, .startup-send) { width: 36px; height: 36px; margin: 0; }
+  [data-existing-chat="true"] .startup-composer .startup-send { margin-left: auto; }
+  [data-existing-chat="true"] .startup-composer .startup-model { display: none; }
+  .startup-composer .startup-workspace-row { height: 28px; margin-top: 2px; }
   .startup-workspace-row .startup-access { display: block; }
   .startup-composer-footer .startup-access { display: none; }
 }

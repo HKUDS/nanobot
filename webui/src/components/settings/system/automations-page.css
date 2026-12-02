@@ -6,7 +6,7 @@
   .automation-create-composer .thread-composer-surface {
     max-inline-size: none;
   }
-  .automation-create-composer .thread-composer-input > :is(textarea, [aria-hidden]) {
+  .thread-composer-form:not([data-mobile-inline-thread="true"]) .thread-composer-input > :is(textarea, [aria-hidden]) {
     padding-inline: var(--settings-inset);
   }
   .automation-view-switch .segmented-control button {

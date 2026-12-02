@@ -725,10 +725,10 @@ export default function MarkdownTextRenderer({
               className={cn(
                 "w-full table-auto border-collapse text-reading-small",
                 "[&_thead]:bg-muted/45 [&_thead]:text-muted-foreground",
-                "[&_th]:border-b [&_th]:border-border/65 [&_th]:px-3 [&_th]:py-2",
+                "[&_th]:border-b [&_th]:border-border/65 [&_th]:px-3 [&_th]:py-2 max-sm:[&_th]:min-w-[6.75rem] max-sm:[&_th]:px-2.5 max-sm:[&_th]:py-1.5",
                 "[&_th]:text-left [&_th]:font-medium [&_th]:whitespace-normal",
                 "[&_th]:[overflow-wrap:normal]",
-                "[&_td]:border-b [&_td]:border-border/55 [&_td]:px-3 [&_td]:py-2",
+                "[&_td]:border-b [&_td]:border-border/55 [&_td]:px-3 [&_td]:py-2 max-sm:[&_td]:min-w-[6.75rem] max-sm:[&_td]:px-2.5 max-sm:[&_td]:py-1.5",
                 "[&_td]:whitespace-normal [&_td]:[overflow-wrap:normal]",
                 "[&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-border/45",
                 "[&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-border/45",

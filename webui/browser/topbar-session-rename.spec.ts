@@ -69,3 +69,63 @@ test("renames from the breadcrumb without shifting the title and reopens from mo
   await expect(more).toBeFocused();
   await expect(page.getByRole("button", { name: "Reviewed release checklist" })).toBeVisible();
 });
+
+test.describe("mobile overflow menu", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("moves search, prompt navigation, and host switcher into mobile More", async ({ page }) => {
+    const key = "websocket:mobile-menu";
+    await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+    await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
+      token: "test", api_token: "test", ws_path: "/mobile-menu-events", expires_in: 300,
+      terminal: { webui: { capabilities: ["webui.core.v1"] } },
+    } }));
+    await page.routeWebSocket("**/mobile-menu-events*", () => {});
+    await page.route("**/api/**", route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
+        ? { keys: [key] } : { sessions: url.searchParams.get("archived") === "true" ? [] : [{ key, title: "Mobile menu check", preview: "Mobile menu check" }] } });
+      if (url.pathname === "/api/remote-instances") return route.fulfill({ json: { available: true, machine_name: "Local machine", profiles: [] } });
+      if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
+      if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: {
+        schemaVersion: 3,
+        projection: "events",
+        events: [
+          { event: "user_message", chat_id: "mobile-menu", projection_id: "p1", turn_id: "t1", starts_turn: true, text: "First prompt", created_at: 1_700_000_000 },
+          { event: "message", chat_id: "mobile-menu", projection_id: "a1", turn_id: "t1", text: "First reply", created_at: 1_700_000_005 },
+        ],
+      } });
+      return route.fulfill({ status: 404, json: {} });
+    });
+    await page.goto("/#/chat/websocket%3Amobile-menu");
+    await expect(page.getByText("First prompt", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("topbar-search-button")).toBeHidden();
+    await expect(page.locator("[data-host-switcher]")).toBeHidden();
+    await expect(page.locator("[data-prompt-navigator-trigger]")).toBeHidden();
+    await expect(page.locator("[data-session-info-trigger]")).toBeHidden();
+
+    const more = page.getByTestId("topbar-mobile-menu");
+    await more.click();
+    await expect(page.getByRole("menuitem", { name: "Message navigation" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Automations" }).first()).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Search" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /Switch host/ })).toBeVisible();
+
+    await page.getByRole("menuitem", { name: "Message navigation" }).click();
+    await expect(page.getByRole("dialog", { name: "My messages" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await more.click();
+    await page.getByRole("menuitem", { name: "Automations" }).first().click();
+    await expect(page.getByRole("dialog", { name: "Automations" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await more.click();
+    await page.getByRole("menuitem", { name: /Switch host/ }).click();
+    await expect(page.getByRole("dialog", { name: "Switch host" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await more.click();
+    await page.getByRole("menuitem", { name: "Search" }).click();
+    await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+  });
+});

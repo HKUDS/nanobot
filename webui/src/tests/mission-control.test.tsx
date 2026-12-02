@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/remote/HostSwitcher", () => ({
   HostSwitcher: () => <button type="button" aria-label="Switch host">Host</button>,
+  HostSwitcherMenuItem: () => null,
+  HostSwitcherSheet: () => null,
 }));
 
 vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIntent: vi.fn() }));
