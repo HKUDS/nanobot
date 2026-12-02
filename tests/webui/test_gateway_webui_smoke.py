@@ -225,7 +225,13 @@ def _stop_gateway(process: subprocess.Popen[bytes]) -> None:
         process.kill()
         process.wait(timeout=10)
         pytest.fail("gateway did not shut down gracefully within 30s")
-    assert returncode == 0, f"gateway shutdown failed with exit code {returncode}"
+    if returncode != 0:
+        message = f"gateway shutdown failed with exit code {returncode}"
+        # Called from finally: keep the original smoke failure as pytest's headline.
+        if (failure := sys.exception()) is not None:
+            failure.add_note(message)
+        else:
+            raise AssertionError(message)
 
 
 def _get_json(url: str, *, token: str | None = None) -> dict:
@@ -247,7 +253,8 @@ def _get_bootstrap(url: str) -> dict:
 
 
 def _wait_for_bootstrap(base_url: str, process: subprocess.Popen[bytes], log_path: Path) -> dict:
-    deadline = time.monotonic() + 20
+    # On shared Windows runners a cold gateway can still be starting after 20s.
+    deadline = time.monotonic() + (60 if sys.platform == "win32" else 20)
     last_error: Exception | None = None
     while time.monotonic() < deadline:
         if process.poll() is not None:
