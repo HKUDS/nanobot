@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nanobot.agent.tools.apply_patch import ApplyPatchTool
-from nanobot.agent.tools.filesystem import EditFileTool, WriteFileTool
+from nanobot.agent.tools.filesystem import WriteFileTool
 from nanobot.utils.file_edit_events import (
     FileDiff,
     FileEditResult,
@@ -20,10 +20,6 @@ from nanobot.utils.file_edit_events import (
 
 def _write_tool(workspace: Path) -> WriteFileTool:
     return WriteFileTool(workspace=workspace)
-
-
-def _edit_tool(workspace: Path) -> EditFileTool:
-    return EditFileTool(workspace=workspace)
 
 
 def _patch_tool(workspace: Path) -> ApplyPatchTool:
@@ -106,10 +102,10 @@ def test_file_edit_result_copies_and_serializes_only_observation(tmp_path: Path)
 async def test_activity_recomputes_diff_when_snapshots_changed(tmp_path: Path, changed_state: str) -> None:
     target = tmp_path / "notes.txt"
     target.write_text("old\n", encoding="utf-8")
-    tool = _edit_tool(tmp_path)
-    params = {"path": "notes.txt", "old_text": "old", "new_text": "new"}
+    tool = _patch_tool(tmp_path)
+    params = {"edits": [{"path": "notes.txt", "action": "replace", "old_text": "old", "new_text": "new"}]}
     [tracker] = prepare_file_edit_trackers(
-        call_id="call-edit", tool_name="edit_file", tool=tool, workspace=tmp_path, params=params,
+        call_id="call-edit", tool_name="apply_patch", tool=tool, workspace=tmp_path, params=params,
     )
     if changed_state == "before":
         target.write_text("old\nexternal\n", encoding="utf-8")
@@ -177,10 +173,10 @@ async def test_file_creation_is_distinct_from_editing_an_empty_file(
     target = tmp_path / "new.txt"
     if before is not None:
         target.write_text(before, encoding="utf-8")
-    tool = _edit_tool(tmp_path)
-    params = {"path": "new.txt", "old_text": "", "new_text": content}
+    tool = _patch_tool(tmp_path)
+    params = {"edits": [{"path": "new.txt", "action": "add", "new_text": content}]}
     [tracker] = prepare_file_edit_trackers(
-        call_id="call-create", tool_name="edit_file", tool=tool, workspace=tmp_path,
+        call_id="call-create", tool_name="apply_patch", tool=tool, workspace=tmp_path,
         params=params,
     )
     await tool.execute(**params)
@@ -250,10 +246,10 @@ def test_binary_file_is_reported_but_not_counted(tmp_path: Path) -> None:
     target.write_bytes(b"\x00\x01before")
     trackers = prepare_file_edit_trackers(
         call_id="call-bin",
-        tool_name="edit_file",
-        tool=_edit_tool(tmp_path),
+        tool_name="apply_patch",
+        tool=_patch_tool(tmp_path),
         workspace=tmp_path,
-        params={"path": "data.bin", "old_text": "before", "new_text": "after"},
+        params={"edits": [{"path": "data.bin", "action": "replace", "old_text": "before", "new_text": "after"}]},
     )
     [tracker] = trackers
     target.write_bytes(b"\x00\x01after")

@@ -92,7 +92,6 @@ def test_subagent_respects_file_tool_toggle(tmp_path):
 
     file_tools = {
         "apply_patch",
-        "edit_file",
         "find_files",
         "grep",
         "list_dir",
@@ -158,7 +157,7 @@ async def test_subagent_direct_tools_keep_parent_restrictions_and_project_scope(
     )
     initial, final = provider.chat_stream_with_retry.await_args_list
     names = {t["function"]["name"] for t in initial.kwargs["tools"]}
-    assert {"list_dir", "edit_file"} <= names
+    assert {"list_dir", "apply_patch"} <= names
     assert {"tool_search", "call_tool", "read_file", "web_fetch", "read_session", "subagent"}.isdisjoint(names)
     assert initial.kwargs["tools"] == final.kwargs["tools"]
     replies = {m["tool_call_id"]: m["content"] for m in final.kwargs["messages"] if m["role"] == "tool"}

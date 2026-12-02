@@ -152,9 +152,6 @@ class WritableFile:
     def exists(self) -> bool:
         return self.path.exists()
 
-    def size(self) -> int:
-        return self.path.stat().st_size
-
     def read_bytes(self) -> bytes:
         with _open_regular_file(self.path) as (stream, _):
             return stream.read()
@@ -631,14 +628,6 @@ class WorkspaceFiles:
         # Scan all entries for the exact total, but retain only the requested prefix.
         entries = nsmallest(max(1, limit), walk(), key=itemgetter(0))
         return DirectoryListing(entries if limit > 0 else [], total)
-
-    def sibling_files(self, target: WritableFile) -> list[str]:
-        """Suggest names only when the caller can read the directory itself."""
-        try:
-            parent = self._read_path(target.path.parent)
-        except PermissionError:
-            return []
-        return [item.name for item in parent.iterdir() if item.is_file()] if parent.is_dir() else []
 
     def search_tree(self, path: str) -> FileSearch:
         target = self._read_path(path)

@@ -162,12 +162,13 @@ async def test_transient_session_file_tools_keep_shared_memory_out_of_the_turn(t
                 ToolCallRequest(id="wiki", name="read_file", arguments={"path": "memory/wiki/project.md"}),
                 ToolCallRequest(id="listing", name="list_dir", arguments={"path": ".", "recursive": True}),
                 ToolCallRequest(id="read-heartbeat", name="read_file", arguments={"path": "HEARTBEAT.md"}),
-                ToolCallRequest(id="edit-heartbeat", name="edit_file", arguments={
-                    "path": "HEARTBEAT.md", "old_text": "Existing scheduled checks", "new_text": "New checks",
-                }),
-                ToolCallRequest(id="edit", name="edit_file", arguments={
-                    "path": "USER.md", "old_text": "Private Marker", "new_text": "Remember this",
-                }),
+                ToolCallRequest(id="edit-heartbeat", name="apply_patch", arguments={"edits": [{
+                    "path": "HEARTBEAT.md", "action": "replace",
+                    "old_text": "Existing scheduled checks", "new_text": "New checks",
+                }]}),
+                ToolCallRequest(id="edit", name="apply_patch", arguments={"edits": [{
+                    "path": "USER.md", "action": "replace", "old_text": "Private Marker", "new_text": "Remember this",
+                }]}),
                 ToolCallRequest(id="project", name="write_file", arguments={
                     "path": "result.txt", "content": "Project artifact",
                 }),
@@ -194,9 +195,12 @@ async def test_transient_session_file_tools_keep_shared_memory_out_of_the_turn(t
                 ToolCallRequest(id="read", name="read_file", arguments={"path": "memory/wiki/project.md"}),
                 ToolCallRequest(id="read-heartbeat", name="read_file", arguments={"path": "HEARTBEAT.md"}),
             ]),
-            LLMResponse(content="", tool_calls=[ToolCallRequest(id="edit-heartbeat", name="edit_file", arguments={
-                "path": "HEARTBEAT.md", "old_text": "Existing scheduled checks", "new_text": "New checks",
-            })]),
+            LLMResponse(content="", tool_calls=[
+                ToolCallRequest(id="edit-heartbeat", name="apply_patch", arguments={"edits": [{
+                    "path": "HEARTBEAT.md", "action": "replace",
+                    "old_text": "Existing scheduled checks", "new_text": "New checks",
+                }]}),
+            ]),
             LLMResponse(content="done"),
         ])
         await loop.process_direct("Read project memory and update scheduled checks", session_key="cli:ordinary")

@@ -112,17 +112,19 @@ async def test_first_request_can_use_native_file_tools_without_search_or_exec(tm
     async with _catalog_run(tmp_path, _step(
         ("read", "read_file", {"path": "input.txt"}),
         ("write", "write_file", {"path": "write.txt", "content": "new\n"}),
-        ("edit", "edit_file", {"path": "edit.txt", "old_text": "old", "new_text": "new"}),
-        ("patch", "apply_patch", {"edits": [{"path": "patch.txt", "action": "add", "new_text": "new\n"}]}),
+        ("patch", "apply_patch", {"edits": [
+            {"path": "edit.txt", "action": "replace", "old_text": "old", "new_text": "new"},
+            {"path": "patch.txt", "action": "add", "new_text": "new\n"},
+        ]}),
     ), LLMResponse(content="done")) as (loop, provider, _):
         await loop.process_direct("Read input.txt and update the three files.", on_progress=progress,
                                   hook_factories=[create_file_edit_activity_hook])
         initial, final = provider.requests
         assert set(initial.by_name()) == (set(loop.tools.tool_names) - {_BAROMETER}) | _GATEWAYS
         assert "fresh measurement" in final.tool_reply("read")
-        assert {e["name"] for e in tool_events} == {"read_file", "write_file", "edit_file", "apply_patch"}
+        assert {e["name"] for e in tool_events} == {"read_file", "write_file", "apply_patch"}
         assert {(e["call_id"], e["tool"], e["path"]) for e in file_events if e["status"] == "done"} == {
-            ("write", "write_file", "write.txt"), ("edit", "edit_file", "edit.txt"), ("patch", "apply_patch", "patch.txt"),
+            ("write", "write_file", "write.txt"), ("patch", "apply_patch", "edit.txt"), ("patch", "apply_patch", "patch.txt"),
         }
         for path in ("write.txt", "edit.txt", "patch.txt"):
             assert (tmp_path / path).read_text(encoding="utf-8") == "new\n"

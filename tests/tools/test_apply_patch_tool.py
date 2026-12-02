@@ -8,9 +8,11 @@ from nanobot.agent.tools.apply_patch import ApplyPatchTool
 from nanobot.execution.files import WritableFile
 
 
-def test_apply_patch_edits_replace(tmp_path):
+@pytest.mark.parametrize("ending", [b"", b"\n", b"\r\n"], ids=["no-final-newline", "lf", "crlf"])
+def test_apply_patch_replace_preserves_final_newline(tmp_path, ending):
     target = tmp_path / "calc.py"
-    target.write_text("def add(a, b):\n    return a + b\n")
+    header = b"def calc(a, b):" + (ending or b"\n")
+    target.write_bytes(header + b"    return a + b" + ending)
     tool = ApplyPatchTool(workspace=tmp_path)
 
     result = asyncio.run(
@@ -27,7 +29,7 @@ def test_apply_patch_edits_replace(tmp_path):
     )
 
     assert "update calc.py" in result
-    assert target.read_text() == "def add(a, b):\n    return a - b\n"
+    assert target.read_bytes() == header + b"    return a - b" + ending
 
 
 def test_apply_patch_edits_add_new_file(tmp_path):

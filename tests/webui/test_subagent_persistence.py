@@ -347,9 +347,9 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
             ToolCallRequest("read", "read_file", {"path": "example.txt"}),
         ]),
         LLMResponse(content="Edit the file", tool_calls=[
-            ToolCallRequest("edit", "edit_file", {
-                "path": "example.txt", "old_text": "before", "new_text": "after",
-            }),
+            ToolCallRequest("edit", "apply_patch", {"edits": [{
+                "path": "example.txt", "action": "replace", "old_text": "before", "new_text": "after",
+            }]}),
         ]),
         LLMResponse(content="Check the missing file", tool_calls=[
             ToolCallRequest("missing", "read_file", {"path": "missing.txt"}),

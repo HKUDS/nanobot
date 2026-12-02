@@ -195,7 +195,7 @@ async def test_dream_internal_run_silences_progress(tmp_path) -> None:
         await kwargs["on_progress"](progress_sentinel)
         await kwargs["on_progress"](
             "",
-            tool_events=[{"phase": "start", "name": "edit_file", "hint": progress_sentinel}],
+            tool_events=[{"phase": "start", "name": "apply_patch", "hint": progress_sentinel}],
         )
         return OutboundMessage(
             channel="cli",

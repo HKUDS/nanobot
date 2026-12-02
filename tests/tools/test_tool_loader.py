@@ -400,7 +400,7 @@ def test_loader_registers_builtin_tools():
     registered = loader.load(ctx, registry)
 
     expected = {
-        "read_file", "write_file", "edit_file", "list_dir",
+        "read_file", "write_file", "apply_patch", "list_dir",
         "exec", "exec_session", "list_exec_sessions",
         "web_search", "web_fetch",
         "message", "subagent", "cron",
