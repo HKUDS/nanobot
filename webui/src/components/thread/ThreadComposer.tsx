@@ -765,7 +765,9 @@ export function ThreadComposer({
     }
     const el = textareaRef.current;
     if (!el) return;
-    const id = requestAnimationFrame(() => el.focus());
+    const id = requestAnimationFrame(() => {
+      if (el.ownerDocument.activeElement === el.ownerDocument.body) el.focus();
+    });
     return () => cancelAnimationFrame(id);
   }, [compactWhenIdle, hasTouchPrimaryPointer, interactionDisabled, showProjectPicker, workspaceError]);
 
