@@ -26,8 +26,16 @@ _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _TEMPERATURE_UNSUPPORTED_MODEL_TOKENS = ("claude-opus-4-7",)
 _ADAPTIVE_THINKING_ONLY_MODEL_TOKENS = ("claude-opus-4-7",)
 _NOOP_TOOL_NAME = "nanobot_noop"
-# Claude on Bedrock caches only up to explicit cachePoint blocks.
-_CACHE_POINT_MODEL_TOKENS = ("anthropic.claude",)
+# Bedrock models supporting four explicit checkpoints across tools, system and messages.
+# https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+_CACHE_POINT_MODELS = {
+    "claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",
+    "claude-haiku-4-5-20251001-v1:0", "claude-opus-4-5-20251101-v1:0",
+    "claude-opus-4-6-v1", "claude-sonnet-4-6", "claude-opus-4-7", "claude-opus-4-8",
+    "claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-mythos-5",
+    "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5-2", "claude-mythos-5-2",
+    "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5",
+}
 _CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
 
 
@@ -458,9 +466,12 @@ class BedrockProvider(LLMProvider):
 
         return kwargs
 
-    @classmethod
-    def _supports_cache_points(cls, model_id: str) -> bool:
-        return cls._matches_model_token(model_id, _CACHE_POINT_MODEL_TOKENS)
+    @staticmethod
+    def _supports_cache_points(model_id: str) -> bool:
+        # Foundation model and inference profile ARNs end in the same ID as short names.
+        resource = model_id.rsplit("/", 1)[-1]
+        provider, _, model = resource.rpartition(".")
+        return provider.rsplit(".", 1)[-1] == "anthropic" and model in _CACHE_POINT_MODELS
 
     @classmethod
     def _apply_cache_points(cls, kwargs: dict[str, Any]) -> None:

@@ -209,8 +209,12 @@ def test_first_claude_turn_marks_system_and_tools_only() -> None:
     assert kwargs["messages"] == [{"role": "user", "content": [{"text": "hi"}]}]
 
 
-def test_non_claude_bedrock_models_get_no_cache_points() -> None:
-    kwargs = _cache_kwargs("bedrock/amazon.nova-lite-v1:0", CONVERSATION)
+@pytest.mark.parametrize("model", [
+    "bedrock/amazon.nova-lite-v1:0",
+    "bedrock/us.anthropic.claude-3-haiku-20240307-v1:0",
+])
+def test_models_outside_the_claude_cache_allowlist_keep_their_request(model: str) -> None:
+    kwargs = _cache_kwargs(model, CONVERSATION)
 
     blocks = [*kwargs["system"], *kwargs["toolConfig"]["tools"]]
     blocks += [block for msg in kwargs["messages"] for block in msg["content"]]
