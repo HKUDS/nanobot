@@ -2555,7 +2555,7 @@ Configure **Auto-compact idle sessions** and **Idle timeout** in **Settings → 
 
 When a session is idle for longer than the configured timeout, nanobot summarizes its conversation context to reduce input token usage on later requests. Summarization is lossy and may omit details. When you return, the model receives that summary and new messages instead of replaying the messages covered by the summary. The original conversation remains in your saved chat history, but even its most recent messages are no longer included verbatim in the model's context after idle compaction.
 
-If summarization fails, nanobot keeps your messages and the previous summary. You can keep chatting while the conversation fits in the model's context window, or run `/compact` to try again.
+If summarization fails, nanobot keeps your messages and the previous summary. If the next request fits in the context budget, nanobot answers using that history. Otherwise it tries to summarize again before answering. You can also retry with `/compact`.
 
 If your provider retains its prompt cache longer, you can increase the idle timeout to delay compaction. Set the timeout to `0` to disable idle compaction if preserving the full context matters more than reducing subsequent input usage.
 

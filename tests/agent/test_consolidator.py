@@ -6,6 +6,7 @@ import pytest
 from nanobot.agent.memory import (
     _ARCHIVE_TOOL_RESULT,
     _HISTORY_ENTRY_HARD_CAP,
+    ArchiveError,
     Consolidator,
     MemoryStore,
 )
@@ -144,9 +145,7 @@ class TestTurnTranscriptSummary:
 
         assert result == summary
         call = mock_provider.chat_stream_with_retry.await_args.kwargs
-        assert call["messages"][:-1] == accepted
-        assert call["messages"][-1]["role"] == "user"
-        assert "SNIP" in call["messages"][-1]["content"]
+        assert call["messages"] == [*accepted, {"role": "user", "content": _ARCHIVE_PROMPT}]
         assert call["tools"] == tools
 
     async def test_nonpersistent_summary_retries_without_journaling(
@@ -171,7 +170,7 @@ class TestTurnTranscriptSummary:
                 tools=[], persist=False,
             )
 
-        with pytest.raises(RuntimeError):
+        with pytest.raises(ArchiveError):
             await summarize()
         assert store.read_unprocessed_history(since_cursor=0) == []
 
@@ -346,11 +345,12 @@ class TestConsolidatorPromptContract:
 
 
 class TestConsolidatorArchiveErrorHandling:
-    @pytest.mark.parametrize(("finish_reason", "content"), [
-        ("error", "quota exceeded"),
-        ("length", "partial summary"),
-        ("stop", ""),
-        ("stop", "<think>private reasoning only</think>"),
+    @pytest.mark.parametrize(("finish_reason", "content", "error_kind"), [
+        ("error", "quota exceeded", None),
+        ("error", "input too large", "context_window_exceeded"),
+        ("length", "partial summary", None),
+        ("stop", "", None),
+        ("stop", "<think>private reasoning only</think>", None),
     ])
     async def test_invalid_overview_raises_without_journaling(
         self,
@@ -360,17 +360,18 @@ class TestConsolidatorArchiveErrorHandling:
         runtime,
         finish_reason: str,
         content: str,
+        error_kind: str | None,
     ):
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(
-            content=content,
-            finish_reason=finish_reason,
+            content=content, finish_reason=finish_reason, error_kind=error_kind,
         )
         messages = [
             {"role": "user", "content": "fix the auth bug"},
             {"role": "assistant", "content": "Done, fixed the race condition."},
         ]
-        with pytest.raises(RuntimeError):
+        with pytest.raises(ArchiveError):
             await _archive(consolidator, messages, runtime)
+        mock_provider.chat_stream_with_retry.assert_awaited_once()
         assert store.read_unprocessed_history(since_cursor=0) == []
 
     async def test_archive_preserves_summary_on_success(
@@ -1159,7 +1160,7 @@ class TestCompactIdleSession:
         session.add_message("assistant", "important answer")
         sessions.save(session)
 
-        with pytest.raises(RuntimeError):
+        with pytest.raises(ArchiveError):
             await real_consolidator.compact_idle_session(session.key, runtime=runtime)
 
         assert mock_provider.chat_stream_with_retry.await_count == 2
@@ -1170,14 +1171,14 @@ class TestCompactIdleSession:
         assert reloaded.messages == session.messages
 
     @pytest.mark.asyncio
-    async def test_failed_chunk_retries_full_prefix_with_cumulative_summaries(
+    async def test_oversized_prefix_is_archived_only_with_a_fitting_budget(
         self,
         real_consolidator,
         mock_provider,
         store,
         runtime,
     ):
-        runtime = replace(runtime, context_window_tokens=4096)
+        small_runtime = replace(runtime, context_window_tokens=4096)
         sessions = real_consolidator.sessions
         session = sessions.get_or_create("sdk:oversized")
         session.add_message("user", "First decision")
@@ -1185,21 +1186,21 @@ class TestCompactIdleSession:
         session.commit_summary_checkpoint(previous)
         store.append_history(previous, session_key=session.key)
         transcript = [
-            ("assistant", "The background job just finished."),
-            ("user", " ".join(f"finding-{i}" for i in range(3000))),
-            ("assistant", "Use the last finding."),
+            ("user", "Collect findings."),
+            ("assistant", " ".join(f"finding-{i}" for i in range(3000))),
+            ("user", "Use the last finding."),
         ]
         for role, content in transcript:
             session.add_message(role, content)
         session.provider_state = _provider_state()
         sessions.save(session)
         chat = mock_provider.chat_stream_with_retry
-        chat.side_effect = [LLMResponse(content="Intermediate checkpoint."), ConnectionError()]
+        chat.return_value = LLMResponse(content="Replacement checkpoint.")
 
-        with pytest.raises(RuntimeError):
-            await real_consolidator.compact_idle_session(session.key, runtime=runtime)
+        with pytest.raises(ArchiveError):
+            await real_consolidator.compact_idle_session(session.key, runtime=small_runtime)
 
-        assert chat.await_count == 2
+        chat.assert_not_awaited()
         assert [e["content"] for e in store.read_unprocessed_history(0)] == [previous]
         sessions.invalidate(session.key)
         unchanged = sessions.get_or_create(session.key)
@@ -1208,18 +1209,13 @@ class TestCompactIdleSession:
         assert unchanged.messages == session.messages
         assert unchanged.provider_state == _provider_state()
 
-        chat.reset_mock()
-        chat.side_effect = lambda **_: LLMResponse(content=f"Replacement {chat.await_count}.")
         result = await real_consolidator.compact_idle_session(session.key, runtime=runtime)
 
-        requests = [call.kwargs["messages"] for call in chat.await_args_list]
-        assert len(requests) > 1
-        assert any(previous in m["content"] for m in requests[0])
-        for i, request in enumerate(requests[1:], start=1):
-            assert any(f"Replacement {i}." in m["content"] for m in request)
-        sent_text = "".join(m["content"] for request in requests for m in request[1:-1])
-        assert sent_text == "".join(content for _, content in transcript)
-        assert result == f"Replacement {len(requests)}."
+        chat.assert_awaited_once()
+        request = chat.await_args.kwargs["messages"]
+        assert previous in request[0]["content"]
+        assert [(m["role"], m["content"]) for m in request[1:-1]] == transcript
+        assert result == "Replacement checkpoint."
         assert [e["content"] for e in store.read_unprocessed_history(0)] == [previous, result]
         sessions.invalidate(session.key)
         archived = sessions.get_or_create(session.key)

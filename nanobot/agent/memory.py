@@ -31,7 +31,6 @@ from nanobot.utils.helpers import (
     build_assistant_message,
     ensure_dir,
     estimate_prompt_tokens_chain,
-    stringify_text_blocks,
     strip_think,
     truncate_text,
     truncate_text_to_tokens,
@@ -634,60 +633,6 @@ class ArchiveError(RuntimeError):
     """The captured transcript could not be replaced by a complete checkpoint."""
 
 
-class _ArchiveInputSizeError(ArchiveError):
-    """The provider rejected this input despite its estimated size."""
-
-
-def _validate_tool_rounds(messages: list[dict[str, Any]]) -> None:
-    """Do not checkpoint a transcript a provider could repair by dropping source."""
-    pending: set[str] = set()
-    for message in messages:
-        if message.get("role") == "tool":
-            call_id = message.get("tool_call_id")
-            if not isinstance(call_id, str) or call_id not in pending:
-                raise ArchiveError("Archive tool result has no matching call")
-            pending.remove(call_id)
-        else:
-            if pending:
-                raise ArchiveError("Archive tool call is missing its result")
-            calls: object = message.get("tool_calls")
-            if calls is None:
-                continue
-            if not isinstance(calls, list):
-                raise ArchiveError("Invalid archive tool calls")
-            for call in cast(list[object], calls):
-                call_id = cast(dict[str, object], call).get("id") if isinstance(call, dict) else None
-                if not isinstance(call_id, str) or not call_id or call_id in pending:
-                    raise ArchiveError("Archive tool call has no unique id")
-                pending.add(call_id)
-    if pending:
-        raise ArchiveError("Archive tool call is missing its result")
-
-
-def _split_archive_chunk(
-    chunk: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    # Keep each assistant invocation and all of its results in one request.
-    cut = min(
-        (i for i in range(1, len(chunk)) if chunk[i].get("role") != "tool"),
-        key=lambda i: abs(2 * i - len(chunk)), default=None,
-    )
-    if cut is not None:
-        return chunk[:cut], chunk[cut:]
-    if len(chunk) == 1:
-        message = chunk[0]
-        if message.get("role") in {"user", "assistant"} and not message.get("tool_calls"):
-            text = message.get("content")
-            if isinstance(text, list):
-                # Mixed/media content is indivisible: stringify_text_blocks returns
-                # None unless *every* block is text.
-                text = stringify_text_blocks(cast(list[object], text))
-            if isinstance(text, str) and len(text) > 1:
-                mid = len(text) // 2
-                return [{**message, "content": text[:mid]}], [{**message, "content": text[mid:]}]
-    raise ArchiveError("Archive request cannot fit the checkpoint and an indivisible source message or tool round")
-
-
 class MemoryArchiver:
     """Generate transcript checkpoints and optionally journal the final summary.
 
@@ -716,7 +661,6 @@ class MemoryArchiver:
         session_key: str,
         history: list[dict[str, Any]],
         request_tools: list[dict[str, Any]],
-        previous_summary: str | None = None,
         input_token_budget: int | None = None,
         provider_state: ProviderConversationState | None = None,
         persist: bool = True,
@@ -726,90 +670,53 @@ class MemoryArchiver:
             return None
 
         prompt = render_template(
-            "agent/consolidator_archive.md", strip=True, archive_count=len(source_messages),
+            "agent/consolidator_archive.md",
+            strip=True,
+            archive_count=len(source_messages),
         )
-        start = next(
-            (i for i, message in enumerate(history) if message.get("role") not in {"system", "developer"}),
-            len(history),
-        )
-        instructions = history[:start]
-        if input_token_budget is None:
-            input_token_budget = runtime.context_window_tokens - runtime.generation.max_tokens
-
-        if provider_state is not None:
-            # Native compaction has already replaced the source; do not replay a local guess.
-            summary = await self._request_summary(
-                [*instructions, {"role": "user", "content": prompt}], runtime=runtime,
-                tools=[], session_key=session_key, provider_state=provider_state,
-                input_token_budget=input_token_budget,
-            )
-        else:
-            if input_token_budget <= 0:
-                raise ArchiveError("No input budget for the archive request")
-            if start == len(history):
-                raise ArchiveError("No replayable messages for the archive request")
-
-            _validate_tool_rounds(source_messages)
-            # The accepted system prefix normally already contains the session's checkpoint.
-            # A new cumulative checkpoint belongs to this temporary archive, not the session.
-            checkpoint = previous_summary
-            if checkpoint and any(
-                isinstance(content := message.get("content"), str)
-                and content.rpartition("[Archived Context Summary]")[2].strip() == checkpoint
-                for message in instructions
-            ):
-                checkpoint = None
-            pending = [history[start:]]
-            while pending:
-                chunk = pending.pop()
-                task = prompt if not checkpoint else (
-                    f"{prompt}\n\nFor this segment, update the following checkpoint in place "
-                    f"of any earlier archived context:\n\n[Archived Context Summary]\n{checkpoint}"
-                )
-                request = [*instructions, *chunk, {"role": "user", "content": task}]
-                estimated, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, request, request_tools)
-                if estimated <= input_token_budget:
-                    try:
-                        checkpoint = await self._request_summary(
-                            request, runtime=runtime, tools=request_tools, session_key=session_key,
-                            input_token_budget=input_token_budget,
-                        )
-                        continue
-                    except _ArchiveInputSizeError:
-                        pass  # The provider's context limit is authoritative.
-                left, right = _split_archive_chunk(chunk)
-                pending.extend((right, left))
-            assert checkpoint is not None
-            summary = checkpoint
-
-        if persist and summary != "(nothing)":
-            self.store.append_history(summary, session_key=session_key)
-        return summary
-
-    async def _request_summary(
-        self,
-        request_messages: list[dict[str, Any]],
-        *,
-        runtime: LLMRuntime,
-        tools: list[dict[str, Any]],
-        session_key: str,
-        input_token_budget: int,
-        provider_state: ProviderConversationState | None = None,
-    ) -> str:
+        prompt_message = {"role": "user", "content": prompt}
         provider_context = None
         state_controller: ProviderConversationStateController | None = None
         state_messages: list[dict[str, Any]] = []
+        call_tools = request_tools
         if provider_state is not None:
+            instruction_messages: list[dict[str, Any]] = []
+            for message in history:
+                if message.get("role") not in {"system", "developer"}:
+                    break
+                instruction_messages.append(dict(message))
+            request_messages = [*instruction_messages, prompt_message]
             state_controller = ProviderConversationStateController(
-                provider=runtime.provider, model=runtime.model, messages=state_messages,
-                state=provider_state, session_id=session_key,
+                provider=runtime.provider,
+                model=runtime.model,
+                messages=state_messages,
+                state=provider_state,
+                session_id=session_key,
             )
-            state_messages.append(request_messages[-1])
+            state_messages.append(dict(prompt_message))
             provider_context = state_controller.prepare_request(
-                state_messages, context_window_tokens=runtime.context_window_tokens,
+                state_messages,
+                context_window_tokens=runtime.context_window_tokens,
             )
             if provider_context is None or provider_context.conversation_state is None:
                 raise ArchiveError("Cannot resume provider state for the archive request")
+            call_tools = []
+        else:
+            request_messages = [
+                *[dict(message) for message in history],
+                prompt_message,
+            ]
+        if input_token_budget is not None and provider_context is None:
+            estimated, source = estimate_prompt_tokens_chain(
+                runtime.provider,
+                runtime.model,
+                request_messages,
+                call_tools,
+            )
+            if input_token_budget <= 0 or estimated > input_token_budget:
+                raise ArchiveError(
+                    f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
+                )
 
         response: LLMResponse | None = None
         for attempt in range(2):
@@ -818,7 +725,7 @@ class MemoryArchiver:
                     response = await runtime.provider.chat_stream_with_retry(
                         model=runtime.model,
                         messages=request_messages,
-                        tools=tools,
+                        tools=call_tools,
                         temperature=runtime.generation.temperature,
                         max_tokens=runtime.generation.max_tokens,
                         reasoning_effort=runtime.generation.reasoning_effort,
@@ -871,23 +778,19 @@ class MemoryArchiver:
                 )
                 if provider_context is None or provider_context.conversation_state is None:
                     raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
-            else:
-                estimated, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, request_messages, tools)
-                if estimated > input_token_budget:
-                    raise _ArchiveInputSizeError("Archive tool-call recovery exceeds the input budget")
-
         assert response is not None
+        if response.finish_reason in {"error", "length"}:
+            raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
         if response.has_tool_calls is True:
             raise ArchiveError("Archive provider returned tool calls instead of a checkpoint")
-        if response.finish_reason == "error" and response.error_kind == "context_window_exceeded":
-            raise _ArchiveInputSizeError("Archive request exceeds the provider context window")
-        if response.finish_reason != "stop":
-            raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
-        if not isinstance(response.content, str):
+        summary = response.content
+        if not summary or not summary.strip():
             raise ArchiveError("Archive provider returned no checkpoint text")
-        summary = self.store._normalize_history_entry(response.content)
+        summary = self.store._normalize_history_entry(summary)
         if not summary:
             raise ArchiveError("Archive provider returned no usable checkpoint")
+        if persist and summary != "(nothing)":
+            self.store.append_history(summary, session_key=session_key)
         return summary
 
     async def archive_session(
@@ -909,17 +812,20 @@ class MemoryArchiver:
             session.metadata,
             fallback_last_active=session.updated_at,
         )
-        previous_summary = session_summary["text"] if session_summary else None
-
-        # Ordinary chat aligns to the first user, which could discard an earlier
-        # proactive assistant delivery or an entire tool round from this checkpoint.
-        first_user = next((i for i, m in enumerate(messages) if m.get("role") == "user"), len(messages))
-        history = [
-            message for part in (messages[:first_user], messages[first_user:]) if part
-            for message in Session(key=session.key, messages=part).get_text_history()
-        ]
-        if not history:
-            raise ArchiveError("No replayable session messages for the archive request")
+        if input_token_budget <= 0:
+            raise ArchiveError("No input budget for the archive request")
+        prefix = Session(
+            key=session.key,
+            messages=list(session.messages[:archive_end]),
+            last_consolidated=session.last_archived,
+        )
+        history = prefix.get_text_history(max_tokens=input_token_budget)
+        archive_history = Session(
+            key=session.key,
+            messages=messages,
+        ).get_text_history()
+        if not archive_history or history[-len(archive_history):] != archive_history:
+            raise ArchiveError("Cannot replay the full session prefix within the archive input budget")
         channel = session.key.split(":", 1)[0] if ":" in session.key else None
         workspace: Path | None = None
         if self._resolve_prompt_context is not None:
@@ -938,7 +844,6 @@ class MemoryArchiver:
             session_key=session.key,
             history=history_messages,
             request_tools=tools,
-            previous_summary=previous_summary,
             input_token_budget=input_token_budget,
         )
 
@@ -1002,7 +907,6 @@ class Consolidator:
             session_key=session_key,
             history=accepted_messages,
             request_tools=tools,
-            previous_summary=previous_summary,
             input_token_budget=input_token_budget,
             provider_state=provider_state,
             persist=persist,
