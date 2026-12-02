@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -35,9 +35,17 @@ export function ImageLightbox({
   onOpenChange,
 }: ImageLightboxProps) {
   const { t } = useTranslation();
-  const open = index !== null;
   const total = images.length;
-  const current = index !== null ? images[index] : null;
+  const selected = useMemo(() => {
+    const image = index !== null ? images[index] : null;
+    return index !== null && image?.url ? { url: image.url, name: image.name, index, total } : null;
+  }, [images, index, total]);
+  const open = selected !== null;
+  // The controlled index closes immediately; Radix still paints the last view until exit.
+  const lastView = useRef(selected);
+  useLayoutEffect(() => {
+    if (selected) lastView.current = selected;
+  }, [selected]);
   const opener = useRef<HTMLElement | null>(null);
   const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("dialog");
 
@@ -78,10 +86,10 @@ export function ImageLightbox({
     return [prev, next].filter((i) => i && i.url);
   }, [images, index, total]);
 
-  if (!current || !current.url) return null;
-
-  const hasMany = total > 1;
-  const counter = hasMany ? `${index! + 1} / ${total}` : null;
+  const current = selected ?? lastView.current;
+  if (!current) return null;
+  const hasMany = current.total > 1;
+  const counter = hasMany ? `${current.index + 1} / ${current.total}` : null;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -96,11 +104,14 @@ export function ImageLightbox({
         />
         <DialogPrimitive.Content
           ref={surfaceRef}
+          {...(!open ? { inert: "" } : {})}
           aria-label={current.name ?? t("lightbox.title")}
           aria-describedby={undefined}
           onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
           onCloseAutoFocus={(event) => {
-            if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); }
+            lastView.current = null;
+            event.preventDefault();
+            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
           }}
           className={cn(
             "fixed inset-0 z-50 flex items-center justify-center overflow-hidden",
@@ -115,7 +126,7 @@ export function ImageLightbox({
             {current.name ?? t("lightbox.title")}
           </DialogPrimitive.Title>
 
-          <ZoomableImage key={`${index}:${current.url}`} src={current.url} alt={current.name ?? ""} />
+          <ZoomableImage key={`${current.index}:${current.url}`} src={current.url} alt={current.name ?? ""} />
 
           {hasMany ? (
             <>
