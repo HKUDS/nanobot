@@ -370,13 +370,7 @@ def channels_status(
     table.add_column("Enabled")
 
     for name, cls in sorted(discover_all().items()):
-        section = getattr(loaded.channels, name, None)
-        if section is None:
-            enabled = False
-        elif isinstance(section, dict):
-            enabled = cast(dict[str, Any], section).get("enabled", False)
-        else:
-            enabled = getattr(section, "enabled", False)
+        enabled = feature_support.channel_enabled(loaded, name)
         table.add_row(
             cls.display_name,
             "[green]\u2713[/green]" if enabled else "[dim]\u2717[/dim]",
