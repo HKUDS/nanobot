@@ -293,6 +293,7 @@ export function ModelsSettings({
   const focusImageInput = useRef(false);
   const suggestedPresetNameRef = useRef<string | null>(null);
   const presetContextInitializedRef = useRef(false);
+  const presetMaxTokensEditedRef = useRef(false);
   const [editorRowKey, setEditorRowKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -302,6 +303,7 @@ export function ModelsSettings({
     if (!creating) {
       suggestedPresetNameRef.current = null;
       presetContextInitializedRef.current = false;
+      presetMaxTokensEditedRef.current = false;
     }
   }, [creating]);
   const namedPresets = settings.model_presets.filter((preset) => !preset.is_default);
@@ -575,6 +577,7 @@ export function ModelsSettings({
           onChange={(model, info) => {
             edits.complete();
             const contextWindow = info?.context_window;
+            const maxOutputTokens = info?.max_output_tokens;
             const initializeContext = creating && !presetContextInitializedRef.current
               && typeof contextWindow === "number" && Number.isSafeInteger(contextWindow) && contextWindow > 0;
             if (creating) presetContextInitializedRef.current = true;
@@ -589,6 +592,9 @@ export function ModelsSettings({
               ...prev,
               model,
               contextWindowTokens: initializeContext ? contextWindow : prev.contextWindowTokens,
+              maxTokens: creating && !presetMaxTokensEditedRef.current
+                && typeof maxOutputTokens === "number" && Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0
+                ? Math.min(prev.maxTokens, maxOutputTokens) : prev.maxTokens,
               api: model === prev.model ? prev.api : null,
               codexFastMode: prev.codexFastMode === "ultrafast" && model !== prev.model && !supportsUltrafast(model)
                 ? null : prev.codexFastMode,
@@ -689,6 +695,7 @@ export function ModelsSettings({
               temperature={form.temperature}
               onChange={(value) => {
                 if (creating && value.contextWindowTokens !== undefined) presetContextInitializedRef.current = true;
+                if (creating && value.maxTokens !== undefined) presetMaxTokensEditedRef.current = true;
                 setForm((prev) => ({ ...prev, ...value }));
               }}
             />

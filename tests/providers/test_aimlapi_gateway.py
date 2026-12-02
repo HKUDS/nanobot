@@ -62,7 +62,9 @@ def test_catalog_filters_non_chat_models_before_deduplication() -> None:
         assert url == "https://api.aimlapi.com/v1/models"
         return httpx.Response(200, json={"data": [
             {"id": "openai/gpt-5", "type": "openai/responses/submit"},
-            {"id": "openai/gpt-5", "type": "openai/chat-completions"},
+            {"id": "openai/gpt-5", "type": "openai/chat-completions", "info": {
+                "name": "GPT-5", "contextLength": 400000, "outputMax": 128000,
+            }},
             {"id": "flux/schnell", "type": "openai/image-generations"},
             {"id": "aimlapi/dynamic-router", "type": "openai/chat-completions"},
         ]}, request=httpx.Request("GET", url))
@@ -70,3 +72,23 @@ def test_catalog_filters_non_chat_models_before_deduplication() -> None:
     payload = provider_models_payload(config, {"provider": ["aimlapi_gateway"]}, http_get=get)
     assert payload["status"] == "available"
     assert [item["id"] for item in payload["models"]] == ["openai/gpt-5", "aimlapi/dynamic-router"]
+    assert payload["models"][0]["label"] == "GPT-5"
+    assert payload["models"][0]["context_window"] == 400000
+    assert payload["models"][0]["max_output_tokens"] == 128000
+
+
+def test_custom_endpoint_accepts_standard_openai_model_catalog() -> None:
+    config = Config.model_validate({"providers": {"aimlapiGateway": {
+        "apiKey": "test-key", "apiBase": "https://proxy.example/v1",
+    }}})
+
+    def get(url: str, **kwargs: object) -> httpx.Response:
+        assert url == "https://proxy.example/v1/models"
+        return httpx.Response(200, json={"object": "list", "data": [
+            {"id": "openai/gpt-5", "object": "model"},
+            {"id": "flux/schnell", "type": "openai/image-generations"},
+        ]}, request=httpx.Request("GET", url))
+
+    payload = provider_models_payload(config, {"provider": ["aimlapi_gateway"]}, http_get=get)
+    assert payload["status"] == "available"
+    assert [item["id"] for item in payload["models"]] == ["openai/gpt-5"]
