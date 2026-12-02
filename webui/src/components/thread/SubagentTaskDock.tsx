@@ -14,6 +14,13 @@ function needsReview(task: ObservedSubagentTask) {
   return task.state === "error" || task.state === "incomplete" || task.state === "interrupted";
 }
 
+// Match the initial height slope to the drag. Keeping the Bézier control point
+// inside the measured panel bounds also keeps fast reversals inside those bounds.
+function releaseEasing(from: number, to: number, maxHeight: number, velocity: number) {
+  const controlHeight = Math.max(0, Math.min(maxHeight, from + velocity * 200 / 3));
+  return `cubic-bezier(${1 / 3}, ${(controlHeight - from) / (to - from)}, ${2 / 3}, 1)`;
+}
+
 export function SubagentTaskDock({ inputKey = null }: { inputKey?: string | null }) {
   const context = useSubagentTasks();
   if (!context?.available || !context.tasks.length) return null;
@@ -30,13 +37,17 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ pointerId: number; x: number; y: number; height: number; wasOpen: boolean; dragged: boolean } | null>(null);
+  const gesture = useRef<{
+    pointerId: number; x: number; y: number; height: number; wasOpen: boolean; dragged: boolean;
+    lastHeight: number; lastTime: number; velocity: number;
+  } | null>(null);
   const suppressClick = useRef(false);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [treeMounted, setTreeMounted] = useState(false);
   const [listMaxHeight, setListMaxHeight] = useState(400);
   const [expandedHeight, setExpandedHeight] = useState(0);
+  const [release, setRelease] = useState<{ target: number; easing: string } | null>(null);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const { open, setOpen, tasks } = useSubagentActivity(allTasks, inputKey, context.detailOpen || focused || hovered || dragHeight !== null);
   const visible = tasks.length > 0;
@@ -44,6 +55,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   const composerInput = () => root.current?.closest(".thread-composer-stack")?.querySelector("textarea");
   const changeOpen = (next: boolean, returnFocus = false, preserveFeedback = false) => {
     if (next === open) return;
+    setRelease(null);
     if (next) setTreeMounted(true);
     setOpen(next, { preserveFeedback });
     if (!next && returnFocus) (running ? trigger.current : composerInput())?.focus({ preventScroll: true });
@@ -163,7 +175,9 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
             if (event.button !== 0 || !event.isPrimary || gesture.current) return;
             event.currentTarget.setPointerCapture(event.pointerId);
             const height = panel.current?.getBoundingClientRect().height ?? 0;
-            gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, height, wasOpen: open, dragged: false };
+            gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, height, wasOpen: open, dragged: false,
+              lastHeight: height, lastTime: event.timeStamp, velocity: 0 };
+            setRelease(null);
             suppressClick.current = false;
             setTreeMounted(true);
             setDragHeight(height);
@@ -177,6 +191,10 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
             if (!start.dragged && (Math.abs(dy) <= 6 || Math.abs(dy) <= dx)) return;
             start.dragged = true;
             const height = Math.max(0, Math.min(content.current!.getBoundingClientRect().height, start.height - dy));
+            const elapsed = event.timeStamp - start.lastTime;
+            if (elapsed > 0) start.velocity = (height - start.lastHeight) / elapsed;
+            start.lastHeight = height;
+            start.lastTime = event.timeStamp;
             if (height > 0) changeOpen(true);
             setDragHeight(height);
           }}
@@ -191,6 +209,12 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
             setDragHeight(null);
             const next = start.dragged && Math.abs(dy) >= 24 ? dy < 0 : start.wasOpen;
             changeOpen(next, start.dragged && !next, !start.wasOpen && !next);
+            const target = next ? expandedHeight : 0;
+            if (start.dragged && target !== start.lastHeight) {
+              // Holding still before lifting is a release from rest, not a flick.
+              const freshness = Math.max(0, 1 - (event.timeStamp - start.lastTime) / 80);
+              setRelease({ target, easing: releaseEasing(start.lastHeight, target, expandedHeight, start.velocity * freshness) });
+            }
           }}
           onPointerCancel={event => { if (gesture.current?.pointerId === event.pointerId) cancelGesture(); }}
           onLostPointerCapture={event => { if (gesture.current?.pointerId === event.pointerId) cancelGesture(); }}
@@ -208,7 +232,11 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
       <div ref={panel} id={panelId} role="region" aria-label={title} aria-describedby={progressId}
         hidden={!treeMounted} aria-hidden={open ? undefined : true} {...(!open ? { inert: "" } : {})}
         className="overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none"
-        style={{ height: dragHeight === null ? open ? expandedHeight : 0 : Math.min(dragHeight, expandedHeight), transition: dragHeight === null ? undefined : "none" }}>
+        onTransitionEnd={event => {
+          if (event.target === event.currentTarget && event.propertyName === "height") setRelease(null);
+        }}
+        style={{ transitionTimingFunction: release?.target === (open ? expandedHeight : 0) ? release.easing : undefined,
+          height: dragHeight === null ? open ? expandedHeight : 0 : Math.min(dragHeight, expandedHeight), transitionProperty: dragHeight === null ? undefined : "none" }}>
         <p id={progressId} className="sr-only">{progress}</p>
         <div ref={content}>{treeMounted ? <TaskTree tasks={tasks} maxHeight={listMaxHeight} /> : null}</div>
       </div>
