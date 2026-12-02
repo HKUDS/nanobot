@@ -80,7 +80,6 @@ async def test_runner_persists_large_tool_results_for_follow_up_calls(tmp_path):
     assert "x" * 20_000 in readback
 
     loop = AgentLoop.__new__(AgentLoop)
-    loop.max_tool_result_chars = 2048
     session = Session(key="test:runner")
     loop._save_turn(session, result.messages, skip=1)
     persisted_tool = next(message for message in session.messages if message.get("role") == "tool")
@@ -266,7 +265,6 @@ async def test_processed_tool_result_is_stable_for_persistence_and_replay(tmp_pa
     )
 
     loop = AgentLoop.__new__(AgentLoop)
-    loop.max_tool_result_chars = 2048
     session = Session(key="test:replay")
     loop._save_turn(session, result.messages, skip=1)
     persisted_tool = next(message for message in session.messages if message.get("role") == "tool")

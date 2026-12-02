@@ -210,7 +210,7 @@ async def test_default_allow_set_and_public_parameter_schema_are_unchanged(
     assert "READ-ONLY MODE" in tool.description
     result = await tool.execute(action="set", key="max_iterations", value=80)
     assert result == "Error: set is disabled (tools.my.allow_set is false)"
-    assert loop.max_iterations != 80
+    assert loop.settings_store.current.max_tool_iterations != 80
 
 
 @pytest.mark.asyncio
@@ -237,9 +237,9 @@ async def test_allowlisted_commands_preserve_runtime_side_effects(tmp_path: Path
     assert max_iterations == "Set max_iterations = 80 (was 200)"
     assert retry_mode == "Set provider_retry_mode = 'persistent' (was 'standard')"
     assert scratchpad == "Set scratchpad.preference = {'concise': True}"
-    assert loop.max_iterations == 80
-    assert loop.subagents.max_iterations == 80
-    assert loop.provider_retry_mode == "persistent"
+    assert loop.settings_store.current.max_tool_iterations == 80
+    assert loop.subagents.settings_store.current.max_tool_iterations == 80
+    assert loop.settings_store.current.provider_retry_mode == "persistent"
     assert tool._runtime_control.snapshot().scratchpad == {
         "preference": {"concise": True},
     }
@@ -257,7 +257,7 @@ async def test_registry_exposes_unchanged_my_tool_actions(tmp_path: Path) -> Non
 
     assert checked == "model: 'test-model'"
     assert changed == "Set max_iterations = 80 (was 200)"
-    assert loop.max_iterations == 80
+    assert loop.settings_store.current.max_tool_iterations == 80
 
 
 @pytest.mark.asyncio

@@ -119,7 +119,7 @@ class TestLegacyCompatibility:
             )
 
         assert sm.workspace == tmp_path
-        assert sm.max_tool_result_chars == 16_000
+        assert sm.settings_store.current.max_tool_result_chars == 16_000
 
     @pytest.mark.asyncio
     async def test_legacy_spawn_captures_runtime_at_admission(self, tmp_path):

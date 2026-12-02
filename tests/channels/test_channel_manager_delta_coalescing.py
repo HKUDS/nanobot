@@ -291,15 +291,9 @@ class TestProgressFiltering:
         assert manager._should_send_progress("mock", tool_hint=False) is False
         assert manager._should_send_progress("mock", tool_hint=True) is False
 
-    def test_channel_config_defaults_do_not_override_global_policy(self, bus):
-        manager = ChannelManager.__new__(ChannelManager)
-        manager.config = Config.model_validate({
-            "channels": {
-                "sendProgress": False,
-                "sendToolHints": False,
-            },
-        })
-        manager.bus = bus
+    def test_channel_config_defaults_do_not_override_global_policy(self, manager):
+        manager.config.channels.send_progress = False
+        manager.config.channels.send_tool_hints = False
 
         channel = manager._build_channel(
             MattermostChannel,
@@ -430,8 +424,10 @@ class TestProgressFiltering:
 class TestToolEventDelivery:
     @pytest.mark.asyncio
     async def test_prepared_tool_hint_propagates_failure_without_mutating_core_message(self, manager):
-        manager.config.agents.defaults.tool_hint_max_length = 20
-        channel = manager._build_channel(MockChannel, {})
+        saved = manager.config.model_copy(deep=True)
+        saved.agents.defaults.tool_hint_max_length = 20
+        manager._apply_channel_settings(saved, frozenset({"agents.defaults.tool_hint_max_length"}))
+        channel = manager.channels["mock"]
         msg = outbound_message_for_event(
             channel="mock",
             chat_id="chat1",

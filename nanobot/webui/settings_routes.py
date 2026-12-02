@@ -64,13 +64,13 @@ from nanobot.webui.settings_api import (
     update_transcription_settings,
     update_web_search_settings,
 )
+from nanobot.webui.settings_apply import SettingsApplyState, restart_section
 from nanobot.webui.settings_contracts import (
     HttpQuery,
     MutationParams,
     SettingsRequest,
     SettingsRouteResult,
 )
-from nanobot.webui.settings_runtime import runtime_config_payload
 from nanobot.webui.settings_services import WebUISettingsServices
 from nanobot.webui.version_check import check_for_update
 
@@ -208,14 +208,9 @@ class WebUISettingsRouter:
         self._image_generation_reload = image_generation_reload
         self._mcp_oauth_redirect_uri = mcp_oauth_redirect_uri
         self._mcp_oauth = McpOAuthManager(bus.admission)
-        self._restart_sections: set[str] = set()
-        self._restart_baselines: dict[str, dict[str, Any]] = {}
-        self._restart_changes: dict[str, str] = {}
+        self._apply_state = settings.apply_state or SettingsApplyState()
         self._models = model_domain.ModelSettingsHandler(settings, logger, bus.admission)
-        self._capabilities = capability_domain.CapabilitySettingsHandler(
-            settings,
-            logger,
-        )
+        self._capabilities = capability_domain.CapabilitySettingsHandler(settings)
         self._system = system_domain.SystemSettingsHandler(settings, logger, bus.admission)
         self._model_ops = self._model_operations()
         self._capability_ops = self._capability_operations()
@@ -308,11 +303,17 @@ class WebUISettingsRouter:
         domain, action = route.domain, route.action
         if action.startswith("update-") and self._runtime_surface == "native":
             return SettingsRouteResult.failure(409, "Update this installation through Nanobot Desktop.")
-        restart_before = (
-            await asyncio.to_thread(self._restart_values, action)
-            if action in {"runtime-config-update", "image-update", "web-search-update"}
-            else None
-        )
+        if action in {"runtime-config-update", "agent-update", "model-update", "image-update", "provider-update", "web-search-update", "network-update"}:
+            return await self._apply_state.save(
+                self.settings.config.load, partial(self._handle_domain, domain, action, domain_request),
+                self._reload_image_generation_runtime, retry_image=action == "image-update",
+            )
+        return await self._handle_domain(domain, action, domain_request, channel_name, connect_action)
+
+    async def _handle_domain(
+        self, domain: str, action: str, domain_request: SettingsRequest,
+        channel_name: str | None = None, connect_action: str | None = None,
+    ) -> SettingsRouteResult:
         if domain == "models":
             result = await self._models.handle(action, domain_request, self._model_ops)
         elif domain == "capabilities":
@@ -322,35 +323,7 @@ class WebUISettingsRouter:
                 action, domain_request, self._system_ops,
                 channel_name=channel_name, connect_action=connect_action,
             )
-        if restart_before is not None and result.error is None and result.payload is not None:
-            restart_after = await asyncio.to_thread(self._restart_values, action)
-            if result.clear_restart_section:
-                self._restart_baselines.pop(action, None)
-                self._restart_changes.pop(action, None)
-            elif result.payload.get("requires_restart") or action in self._restart_changes:
-                baseline = self._restart_baselines.setdefault(action, {})
-                for key, value in restart_before.items():
-                    if restart_after.get(key) != value:
-                        baseline.setdefault(key, value)
-                for key in list(baseline):
-                    if restart_after.get(key) == baseline[key]:
-                        del baseline[key]
-                if not baseline:
-                    self._restart_baselines.pop(action, None)
-                    self._restart_changes.pop(action, None)
-                elif result.restart_section:
-                    self._restart_changes[action] = result.restart_section
-                # Reversible changes are tracked separately from installation and reload failures.
-                result.payload["requires_restart"] = False
         return result
-
-    def _restart_values(self, action: str) -> dict[str, Any]:
-        config = self.settings.config.load()
-        if action == "runtime-config-update":
-            return runtime_config_payload(config)
-        if action == "image-update":
-            return config.tools.image_generation.model_dump(mode="json")
-        return {"use_jina_reader": config.tools.web.fetch.use_jina_reader}
 
     @staticmethod
     def is_mutation_path(path: str) -> bool:
@@ -366,15 +339,10 @@ class WebUISettingsRouter:
     def _with_restart_state(
         self,
         payload: dict[str, Any],
-        *,
-        section: str | None = None,
     ) -> dict[str, Any]:
-        if section and payload.get("requires_restart"):
-            self._restart_sections.add(section)
-        sections = sorted(self._restart_sections | set(self._restart_changes.values()))
-        updated = dict(payload)
-        if sections:
-            updated["requires_restart"] = True
+        reasons = self._apply_state.reasons()
+        sections = sorted({restart_section(key) for key in reasons})
+        updated = {**payload, "requires_restart": bool(reasons), "restart_required_reasons": reasons}
         return decorate_settings_payload(
             updated,
             surface=self._runtime_surface,
@@ -390,22 +358,21 @@ class WebUISettingsRouter:
     def _result_payload(self, result: SettingsRouteResult) -> dict[str, Any]:
         assert result.payload is not None
         payload = result.payload
-        if result.clear_restart_section:
-            self._restart_sections.discard(result.clear_restart_section)
         if result.decorate_restart:
+            if result.restart_reason:
+                outcome = payload.get(result.restart_payload_key) if result.restart_payload_key else payload
+                if isinstance(outcome, dict):
+                    pending = bool(cast(dict[str, Any], outcome).get("requires_restart"))
+                    # Installed packages remain pending until process restart, even on a repeated install.
+                    if pending or not result.restart_reason.startswith("feature:"):
+                        self._apply_state.component(result.restart_reason, pending=pending)
             if result.restart_payload_key:
                 nested = payload.get(result.restart_payload_key)
                 if isinstance(nested, dict):
                     payload = dict(payload)
-                    payload[result.restart_payload_key] = self._with_restart_state(
-                        cast(dict[str, Any], nested),
-                        section=result.restart_section,
-                    )
+                    payload[result.restart_payload_key] = self._with_restart_state(cast(dict[str, Any], nested))
             else:
-                payload = self._with_restart_state(
-                    payload,
-                    section=result.restart_section,
-                )
+                payload = self._with_restart_state(payload)
         return payload
 
     def _handle_settings(self) -> Response:
@@ -454,7 +421,6 @@ class WebUISettingsRouter:
             oauth_login=login_oauth_provider,
             oauth_complete=complete_oauth_provider,
             oauth_logout=logout_oauth_provider,
-            apply_image_runtime_change=self._apply_image_generation_runtime_change_result,
         )
 
     def _capability_operations(
@@ -465,7 +431,6 @@ class WebUISettingsRouter:
             update_image=update_image_generation_settings,
             update_transcription=update_transcription_settings,
             update_network=update_network_safety_settings,
-            reload_image=self._reload_image_generation_runtime,
         )
 
     def _pairing_changed(self) -> None:
@@ -490,15 +455,6 @@ class WebUISettingsRouter:
             check_for_update=check_for_update,
             channel_feature_action=self._channel_feature_action,
             channel_runtime_status=self._channel_runtime_status,
-        )
-
-    async def _apply_image_generation_runtime_change_result(
-        self,
-        payload: dict[str, Any],
-    ) -> tuple[dict[str, Any], bool]:
-        return await self._capabilities.apply_image_runtime_change(
-            payload,
-            self._reload_image_generation_runtime,
         )
 
     async def _reload_image_generation_runtime(self) -> dict[str, Any]:
@@ -529,6 +485,12 @@ class WebUISettingsRouter:
             }
 
     async def _reload_mcp_runtime(self) -> dict[str, Any]:
+        # OAuth completion and preset mutations reconcile the same registry.
+        result = await self._request_mcp_reload()
+        self._apply_state.component("mcp", pending=bool(result.get("requires_restart")))
+        return result
+
+    async def _request_mcp_reload(self) -> dict[str, Any]:
         if self._mcp_reload is None:
             return {
                 "ok": False,
@@ -603,7 +565,7 @@ class WebUISettingsRouter:
         except Exception as exc:
             failure = self._mcp_oauth_failure(exc, action="status")
             return self._error_response(failure.status_code, failure.message)
-        return self._json_response(payload)
+        return self._json_response(self._with_restart_state(payload) if payload.get("hot_reload") else payload)
 
     def _handle_mcp_oauth_complete(self, query: MutationParams) -> MutationResult:
         flow_id = (_query_first(query, "flow_id") or "").strip()

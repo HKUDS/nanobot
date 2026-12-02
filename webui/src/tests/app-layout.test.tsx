@@ -218,6 +218,8 @@ function baseSettingsPayload() {
       exec_path_append_set: false,
     },
     requires_restart: false,
+    restart_required_reasons: [],
+    restart_required_sections: [],
   };
 }
 

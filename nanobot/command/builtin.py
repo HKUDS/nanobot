@@ -98,6 +98,7 @@ async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
 async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
     """Restart the process."""
     msg = ctx.msg
+    restart_mode = ctx.loop.settings_store.current.restart_mode or "auto"
 
     def _do_restart(confirmed: bool) -> None:
         if deadline.cancelled():
@@ -107,7 +108,7 @@ async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
             logger.warning("Restarting without send confirmation after {}s", _RESTART_ACK_TIMEOUT_S)
         set_restart_notice_to_env(channel=msg.channel, chat_id=msg.chat_id, metadata=msg.metadata)
         argv = [sys.executable, "-m", "nanobot"] + sys.argv[1:]
-        mode = ctx.loop.restart_mode or "auto"
+        mode = restart_mode
         if mode == "auto":
             mode = "spawn" if sys.platform == "win32" else "exec"
         if mode == "exec":

@@ -272,7 +272,7 @@ async def test_session_policy_controls_tool_logs_and_result_offload(
     tmp_path, privacy, structured,
 ) -> None:
     loop = _loop(tmp_path, [])
-    loop.max_tool_result_chars = 2048
+    loop.settings_store.update(max_tool_result_chars=2048)
     key = "websocket:privacy-regression"
     if privacy == "temporary":
         await loop.sessions.state.register_transient(key)
@@ -322,7 +322,7 @@ async def test_session_policy_controls_tool_logs_and_result_offload(
 async def test_direct_transient_run_never_spills_before_cancellation(tmp_path) -> None:
     loop = _loop(tmp_path, [])
     session = await loop.sessions.state.register_transient("websocket:cancel-private")
-    loop.max_tool_result_chars = 100
+    loop.settings_store.update(max_tool_result_chars=100)
     loop.tools.prepare_call = MagicMock(return_value=(None, {}, None))
     loop.tools.execute = AsyncMock(return_value="synthetic large result" * 1000)
     second_call = asyncio.Event()

@@ -550,20 +550,17 @@ describe("Settings capabilities", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Allow Full Access shell commands to reach services on this Mac.");
   });
 
-  it("keeps a newer focused transcription draft through automatic native restart", async () => {
+  it("keeps a newer focused transcription draft when the parent refreshes pending settings", async () => {
     const payload = {
       ...settingsPayload(), surface: "native" as const, runtime_surface: "native" as const,
       runtime_capabilities: { can_restart_engine: true, can_open_logs: true, can_export_diagnostics: true },
       transcription: { ...DEFAULT_TRANSCRIPTION_SETTINGS, enabled: true, language: "en" },
     };
-    const saved = { ...payload, requires_restart: true, transcription: { ...payload.transcription, language: "zh" } };
-    let finishRestart!: (token: string) => void;
-    const restart = vi.fn(() => new Promise<string>((resolve) => { finishRestart = resolve; }));
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === "/api/settings") return jsonResponse(
-        (init?.headers as Record<string, string> | undefined)?.Authorization === "Bearer fresh-token"
-          ? { ...saved, requires_restart: false } : payload,
-      );
+    const saved = { ...payload, requires_restart: true, restart_required_sections: ["browser"],
+      restart_required_reasons: ["tools.web.fetch.use_jina_reader"], transcription: { ...payload.transcription, language: "zh" } };
+    const restart = vi.fn(async () => "fresh-token");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings") return jsonResponse(payload);
       return jsonResponse({ apps: [], presets: [], installed_count: 0 });
     }));
     requestMutationMock.mockResolvedValueOnce(saved);
@@ -577,7 +574,7 @@ describe("Settings capabilities", () => {
       parentSnapshot = snapshot;
       refreshParent = setSnapshot;
       return <ClientProvider client={client} token="tok">
-        <SettingsView themePreference="light" initialSection="voice" initialSettings={snapshot}
+        <SettingsView themePreference="light" initialSection="voice" initialSettings={snapshot} showSidebar={false}
           onSettingsChange={setSnapshot} onNativeEngineRestart={restart}
           onChangeTheme={() => {}} onBackToChat={() => {}} onModelNameChange={() => {}} />
       </ClientProvider>;
@@ -588,13 +585,13 @@ describe("Settings capabilities", () => {
     fireEvent.focus(language);
     fireEvent.change(language, { target: { value: "zh" } });
     fireEvent.blur(language);
-    await waitFor(() => expect(restart).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(parentSnapshot.transcription?.language).toBe("zh"));
+    expect(restart).not.toHaveBeenCalled();
+    expect(screen.queryByText("Saved. Restart to apply changes.")).not.toBeInTheDocument();
     fireEvent.focus(language);
     fireEvent.change(language, { target: { value: "ja" } });
     expect(parentSnapshot.requires_restart).toBe(true);
-    await act(async () => refreshParent({ ...saved, requires_restart: false }));
-    expect(language).toHaveValue("ja");
-    await act(async () => finishRestart("fresh-token"));
+    await act(async () => refreshParent({ ...saved, requires_restart: false, restart_required_sections: [], restart_required_reasons: [] }));
     expect(language).toHaveValue("ja");
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
   });
@@ -615,11 +612,13 @@ describe("Settings capabilities", () => {
       advanced: { ...payload.advanced, webui_allow_local_service_access: false },
       requires_restart: true,
       restart_required_sections: ["runtime"],
+      restart_required_reasons: ["tools.webui_allow_local_service_access"],
     };
     const refreshedPayload = {
       ...restartedPayload,
       requires_restart: false,
       restart_required_sections: [],
+      restart_required_reasons: [],
     };
     const restartEngine = vi.fn(async () => "fresh-token");
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -644,6 +643,9 @@ describe("Settings capabilities", () => {
     expect(await screen.findByText("App safety")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Local services" }));
 
+    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
+    expect(restartEngine).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
     await waitFor(() => expect(restartEngine).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(

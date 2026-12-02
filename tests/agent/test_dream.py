@@ -1,8 +1,9 @@
+
 import pytest
 
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.memory import MemoryStore
-from nanobot.config.schema import ModelPresetConfig
+from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.providers.base import LLMResponse
 from nanobot.security.workspace_access import (
     bind_workspace_scope,
@@ -377,7 +378,10 @@ class TestEphemeralDirect:
         loop.runtime_resolver._model_presets = {
             "dream": ModelPresetConfig(model="dream-model"),
         }
-        loop.dream_model_preset = "dream"
+        saved = Config()
+        saved.agents.defaults.dream.model_override = "dream"
+        paths = frozenset({"agents.defaults.dream.model_override"})
+        assert loop.settings_store.apply_config(saved, paths) == paths
 
         runtime = loop.dream_runtime()
 

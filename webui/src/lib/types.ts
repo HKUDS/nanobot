@@ -759,7 +759,13 @@ export interface SandboxCheck {
   supported_backend: "bwrap" | "seatbelt" | null;
 }
 
-export interface SettingsPayload {
+export interface RestartState {
+  requires_restart: boolean;
+  restart_required_sections: string[];
+  restart_required_reasons: string[];
+}
+
+export interface SettingsPayload extends RestartState {
   runtime_config?: Record<string, RuntimeConfigValue>;
   surface?: RuntimeSurface;
   runtime_surface?: RuntimeSurface;
@@ -1072,8 +1078,6 @@ export interface SettingsPayload {
     exec_path_prepend_set: boolean;
     exec_path_append_set: boolean;
   };
-  requires_restart: boolean;
-  restart_required_sections?: Array<"runtime" | "browser" | "image">;
   version?: {
     current: string;
     commit?: string | null;
@@ -1242,14 +1246,14 @@ export interface NanobotChannelInstanceInfo {
 
 export type ChannelRuntimeStatus = "running" | "starting" | "failed" | "stopped" | string;
 
-export interface NanobotFeaturesPayload {
+export interface NanobotFeaturesPayload extends Partial<RestartState> {
   features: NanobotFeatureInfo[];
   enabled_count: number;
-  requires_restart?: boolean;
   last_action?: {
     ok: boolean;
     message: string;
     enabled?: boolean;
+    hot_reload?: boolean;
   };
 }
 
@@ -1371,7 +1375,7 @@ type McpOAuthFlowStatus =
   | "failed"
   | "cancelled";
 
-export interface McpOAuthFlowPayload {
+export interface McpOAuthFlowPayload extends Partial<RestartState> {
   flow_id: string;
   name: string;
   status: McpOAuthFlowStatus;
@@ -1386,12 +1390,11 @@ export interface McpOAuthFlowPayload {
   };
 }
 
-export interface McpPresetsPayload {
+export interface McpPresetsPayload extends Partial<RestartState> {
   plugin_server_icons?: Record<string, McpServerIcon[]>;
   presets: McpPresetInfo[];
   proxy_configured?: boolean;
   installed_count: number;
-  requires_restart?: boolean;
   hot_reload?: {
     ok: boolean;
     message: string;

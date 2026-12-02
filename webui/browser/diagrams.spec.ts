@@ -169,9 +169,18 @@ test("a real blocked Worker hits its deadline while sibling diagrams finish", as
   await page.route("**/pele.worker.ts?*", async (route) => {
     if (held) { await route.continue(); return; }
     held = true;
-    await route.fulfill({ contentType: "application/javascript", body: 'self.onmessage = () => { postMessage({kind:"started"}); while (true) {} };' });
+    await route.fulfill({ contentType: "application/javascript", body: `
+      self.onmessage = () => {
+        postMessage({ kind: "started" });
+        console.debug("blocking diagram worker");
+        while (true) {}
+      };` });
   });
-  await page.goto("/browser/fixture.html?case=diagrams&multiple");
+  // The render deadline starts at the worker's handshake, not at page load.
+  await Promise.all([
+    page.waitForEvent("console", (message) => message.text() === "blocking diagram worker"),
+    page.goto("/browser/fixture.html?case=diagrams&multiple"),
+  ]);
   const blocks = page.getByTestId("mermaid-block");
   await expect(page.getByText("The diagram took too long", { exact: false })).toBeVisible();
   await expect(blocks.locator("img")).toHaveCount(2);

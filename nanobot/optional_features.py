@@ -784,7 +784,7 @@ def enable_optional_feature(
 
     channel_plugin = channel_plugins.get(name)
     dependencies = _feature_dependencies(name, channel_plugin, extras)
-    _install_feature_dependencies(
+    installed_now = _install_feature_dependencies(
         name,
         dependencies,
         allow_install=allow_install,
@@ -831,9 +831,9 @@ def enable_optional_feature(
         config=load_config(config_path),
         last_action={"ok": True, "message": message, "enabled": True},
     )
-    payload["requires_restart"] = _feature_requires_restart(
-        name,
-        is_channel=channel_plugin is not None,
+    payload["installed_now"] = installed_now
+    payload["requires_restart"] = channel_plugin is not None or (
+        installed_now and _feature_requires_restart(name, is_channel=False)
     )
     return payload
 

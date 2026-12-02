@@ -134,7 +134,6 @@ export function SettingsPage({
     localPrefs,
     modelDirty,
     networkSafetyDirty,
-    pendingRestartSections: controllerPendingRestartSections,
     remoteBrowserAccess,
     restartViaSettingsSurface,
     selectSection: selectSectionNow,
@@ -201,9 +200,7 @@ export function SettingsPage({
     return () => registerExitGuard?.(null);
   }, [registerExitGuard, requestExit]);
   const backToChat = () => registerExitGuard ? onBackToChat() : requestExit(onBackToChat);
-  const pendingRestartSections = showSidebar
-    ? { runtime: false, image: false, browser: false }
-    : controllerPendingRestartSections;
+  const sectionPending = (section: string) => !showSidebar && Boolean(settings?.restart_required_sections.includes(section));
 
   const runtimeConfiguration = (page: RuntimeConfigPage) => settings && (
     <RuntimeConfigSettings page={page} settings={settings} state={controller.runtimeConfigState} client={client}
@@ -223,7 +220,7 @@ export function SettingsPage({
           onSave={capabilityActions.saveNetworkSafetySettings}
           onRestart={restartViaSettingsSurface}
           isRestarting={restartInProgress}
-          requiresRestartPending={pendingRestartSections.runtime}
+          requiresRestartPending={!showSidebar && settings.restart_required_reasons.includes("tools.webui_allow_local_service_access")}
         />
       ) : null}
     </RuntimeConfigSettings>
@@ -234,6 +231,9 @@ export function SettingsPage({
     switch (section) {
       case "capabilities": {
         const state = controller.runtimeConfigState;
+        const pending = activeSection === "capabilities"
+          ? ["image", "browser", "voice"].some(sectionPending)
+          : sectionPending(activeSection);
         const toggleRuntime = (path: string, enabled: boolean) => {
           const field = RUNTIME_CONFIG_FIELDS.find((item) => item.path === path);
           if (field) state.change(field, enabled);
@@ -242,7 +242,7 @@ export function SettingsPage({
           <section className="settings-stack">
             <div className="settings-section-heading">
               <SettingsSectionTitle>{t("settings.nav.capabilities")}</SettingsSectionTitle>
-              {!showSidebar && settings.requires_restart ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}
+              {pending ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}
                 onRestart={restartViaSettingsSurface} isRestarting={restartInProgress} /> : null}
             </div>
             <SettingsFeature onClose={() => { void controller.imageEdits.commit(); }} title={t("settings.rows.imageGeneration")} enabled={capabilityState.imageGenerationForm.enabled}
@@ -407,7 +407,7 @@ export function SettingsPage({
               showBrandLogos={localPrefs.brandLogos}
               onRestart={restartViaSettingsSurface}
               isRestarting={restartInProgress}
-              requiresRestartPending={pendingRestartSections.image}
+              requiresRestartPending={sectionPending("image")}
             >
               {capabilityState.imageGenerationForm.enabled ? runtimeConfiguration("image") : null}
             </ImageGenerationSettings>
@@ -429,7 +429,7 @@ export function SettingsPage({
             showBrandLogos={localPrefs.brandLogos}
             onRestart={restartViaSettingsSurface}
             isRestarting={restartInProgress}
-            requiresRestartPending={pendingRestartSections.browser}
+            requiresRestartPending={sectionPending("voice")}
           />
         );
       case "browser":
@@ -461,7 +461,7 @@ export function SettingsPage({
               showBrandLogos={localPrefs.brandLogos}
               onRestart={restartViaSettingsSurface}
               isRestarting={restartInProgress}
-              requiresRestartPending={pendingRestartSections.browser}
+              requiresRestartPending={sectionPending("browser")}
               olostepFeature={featureCatalog.find((feature) => feature.name === "olostep")}
               olostepInstalling={systemState.nanobotFeatureAction === "enable:olostep"}
               capabilityError={systemState.nanobotFeaturesError}
@@ -480,7 +480,7 @@ export function SettingsPage({
               settings={settings}
               onRestart={showSidebar ? undefined : restartViaSettingsSurface}
               isRestarting={restartInProgress}
-              requiresRestartPending={pendingRestartSections.runtime}
+              requiresRestartPending={sectionPending("runtime")}
               langfuseFeature={featureCatalog.find((feature) => feature.name === "langfuse")}
               capabilitiesLoading={systemState.nanobotFeaturesLoading}
               capabilityAction={systemState.nanobotFeatureAction}
@@ -520,9 +520,9 @@ export function SettingsPage({
             chatAppsDocsUrl={settings?.docs?.chat_apps_url}
             showBrandLogos={localPrefs.brandLogos}
             error={systemState.nanobotFeaturesError}
-            requiresRestartPending={pendingRestartSections.runtime}
+            restartReasons={settings?.restart_required_reasons ?? []}
             onAction={systemActions.handleNanobotFeatureAction}
-            onFeaturesUpdate={systemState.setNanobotFeatures}
+            onFeaturesUpdate={systemActions.applyFeatureAction}
             onDismissStatus={() => {
               systemState.setNanobotFeaturesError(null);
             }}
@@ -557,7 +557,7 @@ export function SettingsPage({
               customMcpForm={systemState.customMcpForm}
               mcpConfigImport={systemState.mcpConfigImport}
               showBrandLogos={localPrefs.brandLogos}
-              requiresRestartPending={pendingRestartSections.runtime}
+              requiresRestartPending={!showSidebar && Boolean(settings?.restart_required_reasons.includes("mcp"))}
               onQueryChange={systemState.setAppsQuery}
               onCliAction={systemActions.handleCliAppAction}
               onMcpAction={systemActions.handleMcpPresetAction}

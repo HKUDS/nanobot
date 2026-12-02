@@ -60,6 +60,7 @@ from nanobot.command import CommandContext, CommandRouter
 from nanobot.command.builtin import register_core_commands
 from nanobot.command.results import as_text_message, message_text
 from nanobot.command.router import CommandExpansion, command_text
+from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ModelPresetConfig
 from nanobot.events import NO_EVENTS, AgentEvent, EventSink
@@ -118,6 +119,7 @@ from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.progress_events import output_events
 
 if TYPE_CHECKING:
+    from nanobot.agent.tools.web_config import WebToolsConfig
     from nanobot.config.schema import (
         Config,
         ToolsConfig,
@@ -263,9 +265,10 @@ class AgentLoop:
 
     def dream_runtime(self) -> LLMRuntime | None:
         """Resolve the optional preset used for Dream without changing defaults."""
-        if not self.dream_model_preset:
+        preset = self.settings_store.current.dream_model_preset
+        if not preset:
             return None
-        return self.runtime_resolver.resolve_preset(self.dream_model_preset)
+        return self.runtime_resolver.resolve_preset(preset)
 
     _RUNTIME_CHECKPOINT_KEY = "runtime_checkpoint"
     _PENDING_USER_TURN_KEY = "pending_user_turn"
@@ -297,18 +300,13 @@ class AgentLoop:
         else:
             self.turn_delivery_factory = TurnDeliveryFactory(bus)
         self.runtime_event_publisher = self.turn_delivery_factory.runtime_event_publisher
-        self.restart_mode = restart_mode
+        self.settings_store = SettingsStore.from_defaults(settings, restart_mode=restart_mode)
         self._runtime_model_publisher = runtime_model_publisher
         self.context = context_builder
         self.workspace = context_builder.workspace
         self.runtime_resolver = runtime_resolver
-        self.max_iterations = settings.max_tool_iterations
-        self.dream_model_preset = settings.dream.model_override
-        self.max_tool_result_chars = settings.max_tool_result_chars
-        self.provider_retry_mode = settings.provider_retry_mode
         self.tools_config = tools_config
         self.network_config = network_config
-        self.web_config = tools_config.web
         self.exec_config = tools_config.exec
         self.cron_service = cron_service
         self.local_trigger_store = local_trigger_store
@@ -345,10 +343,9 @@ class AgentLoop:
             bus=bus,
             tools_config=tools_config,
             network_config=self.network_config,
-            max_tool_result_chars=self.max_tool_result_chars,
+            settings_store=self.settings_store,
             restrict_to_workspace=self.restrict_to_workspace,
             disabled_skills=settings.disabled_skills,
-            max_iterations=self.max_iterations,
             max_concurrent_subagents=settings.max_concurrent_subagents,
             consolidator=self.consolidator,
             session_manager=self.sessions,
@@ -378,7 +375,7 @@ class AgentLoop:
         self.auto_compact = AutoCompact(
             sessions=self.sessions,
             consolidator=self.consolidator,
-            session_ttl_minutes=settings.session_ttl_minutes,
+            settings_store=self.settings_store,
             bind_events=self._idle_events,
             session_lock=self._get_session_lock,
         )
@@ -430,12 +427,9 @@ class AgentLoop:
             provider_snapshot_loader=provider_snapshot_loader,
         )
 
-    def _sync_subagent_runtime_limits(self) -> None:
-        self.subagents.max_iterations = self.max_iterations
-
-    def set_runtime_max_iterations(self, value: int) -> None:
-        self.max_iterations = value
-        self._sync_subagent_runtime_limits()
+    @property
+    def web_config(self) -> WebToolsConfig:
+        return self.tools_config.web
 
     def invalidate_runtime_config(self) -> None:
         """Invalidate runtime config for lazy refresh at the next admission."""
@@ -1072,7 +1066,7 @@ class AgentLoop:
         initial_message: InboundMessage | None = None,
         commit_session: bool = True,
     ) -> AgentRunResult:
-        self._sync_subagent_runtime_limits()
+        settings = self.settings_store.current
 
         ephemeral = ephemeral or (session is not None and not session.policy.persist)
         # Detached SDK turns can share a durable key without owning that session.
@@ -1207,8 +1201,8 @@ class AgentLoop:
                 ),
                 tools=effective_tools,
                 runtime=runtime,
-                max_iterations=self.max_iterations,
-                max_tool_result_chars=self.max_tool_result_chars,
+                max_iterations=settings.max_tool_iterations,
+                max_tool_result_chars=settings.max_tool_result_chars,
                 transcript_input=transcript_input,
                 transcript_builder=transcript_builder,
                 hook=hook,
@@ -1217,7 +1211,7 @@ class AgentLoop:
                 # never create durable spill files, even before discard/cancellation.
                 workspace=None if ephemeral else effective_scope.project_path,
                 session_key=session.key if session else None,
-                provider_retry_mode=self.provider_retry_mode,
+                provider_retry_mode=settings.provider_retry_mode,
                 checkpoint_callback=(
                     partial(self._checkpoint_turn, session)
                     if session is not None and retain_session_state else None
@@ -1254,7 +1248,7 @@ class AgentLoop:
         if session is not None and retain_session_state:
             session.provider_state = result.provider_state
         if result.stop_reason == "max_iterations":
-            logger.warning("Max iterations ({}) reached", self.max_iterations)
+            logger.warning("Max iterations ({}) reached", settings.max_tool_iterations)
         if result.stop_reason == "max_iterations" or result.pending_stream_content is not None:
             # Push final content through stream so streaming channels (e.g. Feishu)
             # update the card instead of leaving it empty.

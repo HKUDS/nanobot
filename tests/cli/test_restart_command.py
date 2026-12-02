@@ -48,6 +48,7 @@ class TestRestartCommand:
     async def test_restart_sends_message_and_calls_execv(self):
         from nanobot.command.builtin import cmd_restart
         from nanobot.command.router import CommandContext
+        from nanobot.config.schema import Config
         from nanobot.utils.restart import (
             RESTART_NOTIFY_CHANNEL_ENV,
             RESTART_NOTIFY_CHAT_ID_ENV,
@@ -55,15 +56,20 @@ class TestRestartCommand:
         )
 
         loop, _bus = _make_loop()
-        loop.restart_mode = "exec"
+        saved = Config()
+        saved.gateway.restart_mode = "exec"
+        paths = frozenset({"gateway.restart_mode"})
+        assert loop.settings_store.apply_config(saved, paths) == paths
         msg = InboundMessage(channel="cli", sender_id="user", chat_id="direct", content="/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
 
-        with patch.dict(os.environ, {}, clear=False), \
+        with patch.dict(os.environ, {}, clear=False), patch("nanobot.command.builtin.os._exit"), \
              patch("nanobot.command.builtin.os.execv") as mock_execv:
             out = await cmd_restart(ctx)
             assert "Restarting" in message_text(out)
             mock_execv.assert_not_called()
+            saved.gateway.restart_mode = "exit"
+            loop.settings_store.apply_config(saved, paths)
             out.confirm_sent()
             await asyncio.sleep(0)
             assert os.environ.get(RESTART_NOTIFY_CHANNEL_ENV) == "cli"
@@ -103,7 +109,7 @@ class TestRestartCommand:
         from nanobot.command.router import CommandContext
 
         loop, _bus = _make_loop()
-        loop.restart_mode = "exit"
+        loop.settings_store.update(restart_mode="exit")
         msg = InboundMessage(channel="cli", sender_id="user", chat_id="direct", content="/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
 
@@ -121,7 +127,7 @@ class TestRestartCommand:
     @pytest.mark.asyncio
     async def test_restart_intercepted_in_run_loop(self):
         loop, bus = _make_loop()
-        loop.restart_mode = "exec"
+        loop.settings_store.update(restart_mode="exec")
         msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/restart")
 
         from nanobot.channels.manager import ChannelManager
@@ -157,7 +163,7 @@ class TestRestartCommand:
         from nanobot.command.router import CommandContext
 
         loop, _ = _make_loop()
-        loop.restart_mode = "exec"
+        loop.settings_store.update(restart_mode="exec")
         msg = InboundMessage("telegram", "user", "chat", "/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw=msg.content, loop=loop)
         restarted = asyncio.Event()

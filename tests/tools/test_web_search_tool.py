@@ -1031,12 +1031,12 @@ async def test_duckduckgo_search_passes_proxy(monkeypatch):
     monkeypatch.setattr("ddgs.DDGS", ProxyCaptorDDGS)
 
     tool = WebSearchTool(
-        config=WebSearchConfig(provider="duckduckgo"),
+        config=WebSearchConfig(provider="duckduckgo", timeout=17),
         proxy=proxy_url,
     )
     result = await tool.execute(query="test")
     assert captured["proxy"] == proxy_url
-    assert captured["timeout"] == 10
+    assert captured["timeout"] == 17
     assert "Result" in result
 
 

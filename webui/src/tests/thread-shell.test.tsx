@@ -455,6 +455,8 @@ function modelSettings(model: string, provider: string): SettingsPayload {
       exec_path_append_set: false,
     },
     requires_restart: false,
+    restart_required_sections: [],
+    restart_required_reasons: [],
   };
 }
 

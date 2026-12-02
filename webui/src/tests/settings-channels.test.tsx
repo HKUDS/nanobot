@@ -492,7 +492,8 @@ describe("Settings channels", () => {
       finishInstall = resolve;
     }));
     const installedPayload = {
-      features: [{ ...whatsappFeature, installed: true, restart_pending: true }, weixinFeature],
+      restart_required_reasons: ["feature:whatsapp"], restart_required_sections: ["runtime"],
+      features: [{ ...whatsappFeature, installed: true }, weixinFeature],
       enabled_count: 0,
       requires_restart: true,
       last_action: {
@@ -523,13 +524,7 @@ describe("Settings channels", () => {
     finishInstall(installedPayload);
     expect(requestMutationMock).not.toHaveBeenCalledWith("settings.channel.connect.start", expect.anything(), expect.anything());
     const restartButton = await within(installationGroup).findByRole("button", { name: "Restart nanobot" });
-    const blockedInstallHint = within(installationGroup).getByRole("group", { name: "Install WeChat" });
-    expect(secondInstall).toBeDisabled();
-    await act(async () => { blockedInstallHint.focus(); });
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Restart nanobot before installing another channel.");
-    await userEvent.setup().keyboard("{Enter}");
-    fireEvent.click(secondInstall);
-    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    expect(secondInstall).toBeEnabled();
     expect(restartButton).toBeEnabled();
     await act(async () => { restartButton.focus(); });
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Restart nanobot to apply updated channel support.");
@@ -549,13 +544,18 @@ describe("Settings channels", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") {
-        return jsonResponse({ ...settingsPayload(), requires_restart: restartPending });
+        return jsonResponse({ ...settingsPayload(), requires_restart: restartPending,
+          restart_required_reasons: restartPending ? ["feature:whatsapp"] : [],
+          restart_required_sections: restartPending ? ["runtime"] : [],
+        });
       }
       if (url === "/api/settings/nanobot-features") {
         return jsonResponse({
-          features: [{ ...installed, restart_pending: restartPending }, other, uninstalledConnectFeature("weixin")],
+          features: [installed, other, uninstalledConnectFeature("weixin")],
           enabled_count: 0,
           requires_restart: restartPending,
+          restart_required_sections: restartPending ? ["runtime"] : [],
+          restart_required_reasons: restartPending ? ["feature:whatsapp"] : [],
         });
       }
       return jsonResponse({});
@@ -564,7 +564,7 @@ describe("Settings channels", () => {
 
     const installationGroup = await screen.findByRole("region", { name: "Requires dependencies" });
     expect(await within(installationGroup).findByRole("button", { name: "Restart nanobot" })).toBeEnabled();
-    expect(screen.getByRole("switch", { name: "Existing channel" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Existing channel" })).toBeEnabled();
 
     restartPending = false;
     await act(async () => { fireEvent(window, new Event("focus")); });
@@ -1517,7 +1517,7 @@ describe("Settings channels", () => {
     expect(screen.getByRole("button", { name: "View Email settings" })).toBeInTheDocument();
   });
 
-  it("saves Discord credentials from the channel setup panel", async () => {
+  it.each([true, false])("saves Discord credentials and reports whether they were applied (applied=%s)", async (applied) => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
@@ -1545,16 +1545,15 @@ describe("Settings channels", () => {
       return { ok: false, status: 404, json: async () => ({}) } as Response;
     });
     vi.stubGlobal("fetch", fetchMock);
-    requestMutationMock
-      .mockResolvedValueOnce({
+    const validation = {
         name: "discord",
         status: "ready",
         checks: [],
         missing_fields: [],
         can_enable: true,
         requires_restart: false,
-      })
-      .mockResolvedValueOnce({
+      };
+    const saved = {
           name: "discord",
           saved: true,
           saved_keys: [
@@ -1569,8 +1568,8 @@ describe("Settings channels", () => {
               webui: "webui/index.ts",
               type: "channel",
               enabled: true,
-              running: true,
-              runtime_status: "running",
+              running: applied,
+              runtime_status: applied ? "running" : "failed",
               configured: true,
               installed: true,
               ready: true,
@@ -1580,9 +1579,17 @@ describe("Settings channels", () => {
               setup: channelSetupContract("discord"),
             }],
             enabled_count: 1,
-            requires_restart: false,
+            requires_restart: !applied,
+            restart_required_reasons: applied ? [] : ["channel:discord"],
+            restart_required_sections: applied ? [] : ["runtime"],
+            last_action: { ok: applied, hot_reload: applied, message: applied ? "Started" : "Could not connect to Discord." },
           },
-      });
+      };
+    requestMutationMock.mockImplementation(async (method, args) => {
+      if (method === "settings.channel.validate") return validation;
+      if (method === "settings.channel.configure" && args.enable) return saved;
+      return { name: "discord", saved: true };
+    });
 
     renderSettingsView({ initialSection: "channels" });
 
@@ -1627,11 +1634,14 @@ describe("Settings channels", () => {
       },
       150_000,
     );
-    expect(await screen.findByText("Checked and enabled.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Discord channel")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    if (applied) {
+      expect(await screen.findByText("Checked and enabled.")).toBeVisible();
+    } else {
+      expect(await screen.findByText("Could not connect to Discord.")).toBeVisible();
+      expect(screen.getByText("Settings saved.")).toBeVisible();
+      expect(screen.queryByText("Checked and enabled.")).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("switch", { name: "Enable channel" })).toBeChecked();
   });
 
   it("requires Email consent to be granted before validating or enabling", async () => {

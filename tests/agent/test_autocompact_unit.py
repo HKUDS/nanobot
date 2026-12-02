@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from nanobot.agent.autocompact import AutoCompact
+from nanobot.config.live_settings import SettingsStore
+from nanobot.config.schema import AgentDefaults
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.session.manager import Session, SessionManager
 
@@ -63,7 +65,7 @@ def _make_autocompact(
     return AutoCompact(
         sessions=sessions,
         consolidator=consolidator,
-        session_ttl_minutes=ttl,
+        settings_store=SettingsStore.from_defaults(AgentDefaults(session_ttl_minutes=ttl)),
         session_lock=defaultdict(asyncio.Lock).__getitem__,
     )
 
@@ -75,16 +77,13 @@ def _add_turns(session: Session, turns: int, *, prefix: str = "msg") -> None:
         session.add_message("assistant", f"{prefix} assistant {i}")
 
 
-async def test_default_ttl_disables_idle_compaction():
+async def test_zero_ttl_disables_idle_compaction():
     sessions = _mock_sessions()
     sessions.state.list_session_activity.return_value = [("cli:idle", datetime.now() - timedelta(days=365))]
     sessions.get_or_create.return_value = _make_session(
         key="cli:idle", messages=[{"role": "user", "content": "pending"}],
     )
-    ac = AutoCompact(
-        sessions=sessions, consolidator=MagicMock(),
-        session_lock=defaultdict(asyncio.Lock).__getitem__,
-    )
+    ac = _make_autocompact(ttl=0, sessions=sessions)
     schedule = MagicMock(side_effect=lambda pending: pending.close())
 
     await ac.check_expired(schedule, _resolve_runtime)
@@ -371,7 +370,7 @@ class TestArchiveDelegates:
         ac = AutoCompact(
             sessions=sessions,
             consolidator=consolidator,
-            session_ttl_minutes=15,
+            settings_store=SettingsStore.from_defaults(AgentDefaults(session_ttl_minutes=15)),
             bind_events=bind,
             session_lock=defaultdict(asyncio.Lock).__getitem__,
         )

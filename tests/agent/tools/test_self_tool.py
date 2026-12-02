@@ -11,28 +11,26 @@ from nanobot.agent.tools.runtime_control import AgentRuntimeControl
 from nanobot.agent.tools.self import MyTool
 from nanobot.agent.tools.shell import ExecToolConfig
 from nanobot.agent.tools.web import WebSearchConfig, WebToolsConfig
-from nanobot.config.schema import ModelPresetConfig
+from nanobot.config.live_settings import SettingsStore
+from nanobot.config.schema import AgentDefaults, ModelPresetConfig
 
 
 def _make_mock_loop(**overrides):
     """Build a lightweight mock AgentLoop with the attributes MyTool reads."""
     loop = MagicMock()
     loop.model = "anthropic/claude-sonnet-4-6"
-    loop.max_iterations = 40
+    loop.settings_store = SettingsStore.from_defaults(AgentDefaults(max_tool_iterations=40))
     loop.context_window_tokens = 65_536
     loop.workspace = Path("/tmp/workspace")
     loop.restrict_to_workspace = False
     loop._start_time = 1000.0
     loop.exec_config = ExecToolConfig()
     loop.channels_config = MagicMock()
-    loop.provider_retry_mode = "standard"
-    loop.max_tool_result_chars = 16000
     loop.model_preset = None
     loop.model_presets = {}
     loop._concurrency_gate = None
     loop._extra_hooks = []
     loop.set_runtime_model.side_effect = lambda value: setattr(loop, "model", value)
-    loop.set_runtime_max_iterations.side_effect = lambda value: setattr(loop, "max_iterations", value)
     loop.set_runtime_context_window.side_effect = lambda value: setattr(
         loop,
         "context_window_tokens",

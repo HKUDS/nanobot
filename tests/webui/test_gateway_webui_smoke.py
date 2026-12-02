@@ -74,7 +74,38 @@ async def test_remote_proxy_with_real_gateway_chat_settings_and_renewal(
                                          "payload": {"values": {"agents.defaults.max_tool_iterations": 2}}}))
                 mutation = await _recv_until(ws, "webui_response")
                 assert mutation["ok"] is True, mutation
+                assert mutation["result"]["requires_restart"] is False
                 assert load_config(config_path).agents.defaults.max_tool_iterations == 2
+                # Change search while this exact chat/socket is active. /status reads
+                # the running agent, not the WebUI's persisted settings payload.
+                await ws.send(json.dumps({"type": "webui_request", "request_id": "live-search",
+                                         "action": "settings.web_search.update",
+                                         "payload": {"provider": "searxng", "base_url": "http://localhost:9", "use_jina_reader": False}}))
+                saved = await _recv_until(ws, "webui_response")
+                assert saved["ok"] and not saved["result"]["requires_restart"], saved
+                await ws.send(json.dumps({"type": "message", "chat_id": chat_id,
+                                         "content": "/status", "webui": True, "turn_id": "after-save"}))
+                assert "searxng" in (await _recv_until(ws, "message"))["text"].lower()
+                # An atomic external edit goes through the same gateway coordinator.
+                # Wait for its cold field to be observed rather than sleeping for a watcher tick.
+                from nanobot.config.loader import save_config
+
+                changed = load_config(config_path)
+                changed.tools.web.search.provider = "duckduckgo"
+                changed.gateway.port = _free_port()
+                save_config(changed, config_path)
+                async with asyncio.timeout(10):
+                    while True:
+                        state = (await client.get(proxy.origin + "/api/settings", headers={
+                            "Authorization": "Bearer " + first["api_token"],
+                        })).json()
+                        if state["restart_required_reasons"] == ["gateway.port"]:
+                            break
+                        await asyncio.sleep(0.1)
+                await ws.send(json.dumps({"type": "message", "chat_id": chat_id,
+                                         "content": "/status", "webui": True, "turn_id": "after-file-edit"}))
+                assert "duckduckgo" in (await _recv_until(ws, "message"))["text"].lower()
+                assert process.poll() is None
             renewed = (await client.get(proxy.origin + "/webui/bootstrap", headers={
                 "X-Nanobot-Auth": proxy.secret,
             })).json()

@@ -102,10 +102,10 @@ def test_channel_manager_preserves_weixin_quota_defaults(
     section: dict[str, object],
     send_progress: bool,
     send_tool_hints: bool,
+    tmp_path,
 ) -> None:
-    manager = ChannelManager.__new__(ChannelManager)
-    manager.config = Config.model_validate({"channels": {"weixin": section}})
-    manager.bus = MessageBus()
+    config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
+    manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
 
     channel = manager._build_channel(WeixinChannel, section)
 

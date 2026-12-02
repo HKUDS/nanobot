@@ -104,7 +104,7 @@ async def test_sdk_ephemeral_delegation_never_persists_on_later_flush(
     secret = "private-delegation-marker"
     source = loop.workspace / f"{secret}.txt"
     source.write_text(secret * 1000, encoding="utf-8")
-    loop.max_tool_result_chars = 2048
+    loop.settings_store.update(max_tool_result_chars=2048)
     responses = iter([
         LLMResponse(content=None, tool_calls=[ToolCallRequest(
             id="delegate", name="subagent", arguments={"action": "create", "task": secret},
@@ -826,7 +826,7 @@ async def test_cleanup_failure_survives_status_eviction_and_shutdown_retries(tmp
     manager, _, ctx = setup(tmp_path)
     manager.MAX_TERMINAL = 1
     manager.runner.run = AsyncMock(return_value=AgentRunResult(
-        messages=[], final_content="x" * (manager.max_tool_result_chars + 1),
+        messages=[], final_content="x" * (manager.settings_store.current.max_tool_result_chars + 1),
     ))
     task_id = await spawn(manager, ctx)
     exec_manager = manager._exec_session_manager
@@ -843,7 +843,7 @@ async def test_cleanup_failure_survives_status_eviction_and_shutdown_retries(tmp
     exec_manager.terminate_by_owner = original_cleanup
     assert manager.bus.inbound_size == 1
     assert task_id in manager._tasks
-    assert len(manager._tasks[task_id].outcome.result) == manager.max_tool_result_chars
+    assert len(manager._tasks[task_id].outcome.result) == manager.settings_store.current.max_tool_result_chars
     newer = await spawn(manager, ctx)
     await settled(manager)
     assert json.loads(await control(manager, ctx, newer))["state"] == "done"

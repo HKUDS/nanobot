@@ -556,7 +556,7 @@ async def test_agent_loop_no_hooks_backward_compat(tmp_path):
     ))
     loop.tools.get_definitions = MagicMock(return_value=[])
     loop.tools.execute = AsyncMock(return_value="ok")
-    loop.max_iterations = 2
+    loop.settings_store.update(max_tool_iterations=2)
 
     result = await loop._run_agent_loop(
         TranscriptInput(history=[], current_message=None),

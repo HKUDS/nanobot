@@ -37,8 +37,7 @@ class SettingsRouteResult:
     status: int = 200
     error: str | None = None
     decorate_restart: bool = False
-    restart_section: str | None = None
-    clear_restart_section: str | None = None
+    restart_reason: str | None = None
     restart_payload_key: str | None = None
 
     @classmethod
@@ -47,15 +46,13 @@ class SettingsRouteResult:
         payload: dict[str, Any],
         *,
         decorate_restart: bool = False,
-        restart_section: str | None = None,
-        clear_restart_section: str | None = None,
+        restart_reason: str | None = None,
         restart_payload_key: str | None = None,
     ) -> SettingsRouteResult:
         return cls(
             payload=payload,
             decorate_restart=decorate_restart,
-            restart_section=restart_section,
-            clear_restart_section=clear_restart_section,
+            restart_reason=restart_reason,
             restart_payload_key=restart_payload_key,
         )
 
@@ -111,3 +108,13 @@ def parse_bool(value: str, field: str) -> bool:
     if normalized not in {"1", "0", "true", "false", "yes", "no"}:
         raise WebUISettingsError(f"{field} must be boolean")
     return normalized in {"1", "true", "yes"}
+
+
+def bounded_int(raw: str, field: str, minimum: int, maximum: int) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        raise WebUISettingsError(f"{field} must be an integer") from None
+    if not minimum <= value <= maximum:
+        raise WebUISettingsError(f"{field} must be between {minimum} and {maximum}")
+    return value
