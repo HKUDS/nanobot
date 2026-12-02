@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { type ThreadCameraFollowResult } from "@/components/thread/thread-camera";
+import { ThreadCameraController, type ThreadCameraFollowResult } from "@/components/thread/thread-camera";
 import {
   ThreadMotionCoordinator,
   type ThreadMotionGeometry,
@@ -124,6 +124,28 @@ describe("ThreadMotionCoordinator", () => {
     expect(measure).toHaveBeenLastCalledWith("prompt-1", true);
     expect(camera.jumpTo).toHaveBeenCalledWith(620);
     expect(camera.navigateTo).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the prompt anchored when a resize clamps the viewport before reserved space grows", () => {
+    const viewport = { scrollTop: 400, scrollHeight: 900, clientHeight: 500 };
+    const camera = new ThreadCameraController(() => viewport);
+    let promptTop = 400;
+    const motion = new ThreadMotionCoordinator({
+      camera,
+      measure: () => {
+        viewport.scrollHeight = promptTop + viewport.clientHeight;
+        return { ...viewport, maxScrollTop: promptTop, composerHeight: 100, promptTop };
+      },
+      scheduler: motionHarness().scheduler,
+    });
+    motion.anchorSubmittedPrompt("prompt-1");
+    motion.reconcileObservedGeometry();
+
+    viewport.clientHeight += 1;
+    viewport.scrollTop = 399; // Browser clamp, not a user scroll.
+    promptTop = 500; // Earlier messages wrapped at the new width.
+    motion.reconcileObservedGeometry();
+    expect(viewport.scrollTop).toBe(500);
   });
 
   it("corrects reflow after a submitted prompt settles without animation", () => {
