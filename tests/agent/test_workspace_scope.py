@@ -313,7 +313,8 @@ async def test_exec_tool_uses_scope_project_as_default_cwd(
             command=(
                 f'{cmd_python} -c "from pathlib import Path; '
                 "Path('scoped-marker.txt').write_text('ok')\""
-            )
+            ),
+            yield_time_ms=tool.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
@@ -345,6 +346,7 @@ async def test_exec_tool_resolves_relative_working_dir_from_scope_project(
                 "print(Path.cwd())\""
             ),
             working_dir="subdir",
+            yield_time_ms=tool.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
@@ -376,6 +378,7 @@ async def test_exec_full_scope_allows_explicit_cwd_outside_project(
                 "Path('outside-marker.txt').write_text('ok')\""
             ),
             working_dir=str(outside),
+            yield_time_ms=tool.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
