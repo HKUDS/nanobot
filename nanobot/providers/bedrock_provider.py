@@ -19,12 +19,17 @@ from nanobot.providers.base import (
     resolve_stream_idle_timeout_s,
     tool_arguments_object_for_replay,
 )
+from nanobot.providers.claude_models import (
+    ADAPTIVE_ONLY_MIN_VERSIONS,
+    BETWEEN_TOOLS_MIN_VERSIONS,
+    THINKING_ALWAYS_ON_MIN_VERSIONS,
+    THINKING_DISABLE_MIN_VERSIONS,
+    model_version_at_least,
+)
 from nanobot.providers.images import prepare_message_images
 
 _IMAGE_DATA_URL = re.compile(r"^data:image/([a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
-_TEMPERATURE_UNSUPPORTED_MODEL_TOKENS = ("claude-opus-4-7",)
-_ADAPTIVE_THINKING_ONLY_MODEL_TOKENS = ("claude-opus-4-7",)
 _NOOP_TOOL_NAME = "nanobot_noop"
 # Bedrock models supporting four explicit checkpoints across tools, system and messages.
 # https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
@@ -118,17 +123,10 @@ class BedrockProvider(LLMProvider):
         return model
 
     @staticmethod
-    def _matches_model_token(model: str, tokens: tuple[str, ...]) -> bool:
-        model_lower = model.lower()
-        return any(token in model_lower for token in tokens)
-
-    @classmethod
-    def _supports_temperature(cls, model: str) -> bool:
-        return not cls._matches_model_token(model, _TEMPERATURE_UNSUPPORTED_MODEL_TOKENS)
-
-    @classmethod
-    def _uses_adaptive_thinking_only(cls, model: str) -> bool:
-        return cls._matches_model_token(model, _ADAPTIVE_THINKING_ONLY_MODEL_TOKENS)
+    def _uses_adaptive_thinking_only(model: str) -> bool:
+        # Same model rule as AnthropicProvider: these models reject sampling
+        # parameters and manual thinking budgets.
+        return model_version_at_least(model, ADAPTIVE_ONLY_MIN_VERSIONS)
 
     @staticmethod
     def _image_url_block(block: dict[str, Any]) -> dict[str, Any] | None:
@@ -402,16 +400,24 @@ class BedrockProvider(LLMProvider):
         return {"auto": {}}
 
     @staticmethod
-    def _adaptive_thinking(reasoning_effort: str | None) -> dict[str, Any] | None:
+    def _adaptive_thinking(model: str, reasoning_effort: str | None) -> dict[str, Any]:
         if not reasoning_effort:
-            return None
+            return {}
         effort = reasoning_effort.lower()
         if effort == "none":
-            return None
-        thinking: dict[str, Any] = {"type": "adaptive"}
-        if effort != "adaptive":
-            thinking["effort"] = effort
-        return thinking
+            # These models think by default, so omission would not honor an
+            # explicit request to disable thinking.
+            if model_version_at_least(model, THINKING_ALWAYS_ON_MIN_VERSIONS):
+                return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
+            if model_version_at_least(model, BETWEEN_TOOLS_MIN_VERSIONS):
+                return {"thinking": {"type": "between_tools"}}
+            if model_version_at_least(model, THINKING_DISABLE_MIN_VERSIONS):
+                return {"thinking": {"type": "disabled"}}
+            return {}
+        if effort == "adaptive":
+            return {"thinking": {"type": "adaptive"}}
+        # Effort is a separate output setting, not a thinking field.
+        return {"thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
 
     def _build_kwargs(
         self,
@@ -435,14 +441,13 @@ class BedrockProvider(LLMProvider):
         }
         if system:
             kwargs["system"] = system
-        if self._supports_temperature(model_id):
+        adaptive_only = self._uses_adaptive_thinking_only(model_id)
+        if not adaptive_only:
             kwargs["inferenceConfig"]["temperature"] = temperature
 
         additional: dict[str, Any] = {}
-        if self._uses_adaptive_thinking_only(model_id):
-            thinking = self._adaptive_thinking(reasoning_effort)
-            if thinking:
-                additional["thinking"] = thinking
+        if adaptive_only:
+            additional = self._adaptive_thinking(model_id, reasoning_effort)
         if self._extra_body:
             additional = _deep_merge(additional, self._extra_body)
         if additional:
