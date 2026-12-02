@@ -446,7 +446,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           if (anchor) {
             const anchorOffset = anchor.getBoundingClientRect().top - content.getBoundingClientRect().top;
             const fadeGap = endGapRef.current?.getBoundingClientRect().height ?? 0;
-            const height = Math.ceil(Math.max(0, anchorOffset + scrollEl.clientHeight - submittedPromptInset(scrollEl, anchor) - fadeGap));
+            const height = Math.ceil(Math.max(0, anchorOffset + scrollEl.clientHeight - submittedPromptInset(scrollEl, anchor) - fadeGap - 1));
             content.style.minHeight = `${height}px`;
           } else {
             content.style.removeProperty("min-height");

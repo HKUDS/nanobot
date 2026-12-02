@@ -1,19 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Collection
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Callable, Coroutine, Literal, cast
+from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
 from loguru import logger
 
-from nanobot.agent.memory import ArchiveError
 from nanobot.events import NO_EVENTS, EventSink
-from nanobot.providers.compaction import provider_compaction_scope
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.state import DEFERRED_ARCHIVE_KEY
 from nanobot.session.summary import (
     SessionSummary,
     session_summary_from_metadata,
@@ -27,26 +23,6 @@ if TYPE_CHECKING:
 SessionEventFactory = Callable[[str], EventSink]
 
 
-@dataclass(frozen=True, slots=True)
-class DeferredArchive:
-    end: int
-    reason: Literal["idle", "manual"]
-
-    @classmethod
-    def from_session(cls, session: Session) -> DeferredArchive | None:
-        raw: object = session.metadata.get(DEFERRED_ARCHIVE_KEY)
-        if not isinstance(raw, Mapping):
-            return None
-        data = cast(Mapping[str, object], raw)
-        end, reason = data.get("end"), data.get("reason")
-        if (
-            data.get("generation") != session.generation or data.get("start") != session.last_archived
-            or type(end) is not int or end <= session.last_archived or reason not in ("idle", "manual")
-        ):
-            return None
-        return cls(end, reason)
-
-
 class AutoCompact:
     def __init__(
         self,
@@ -58,7 +34,6 @@ class AutoCompact:
         session_lock: Callable[[str], asyncio.Lock],
     ):
         self.sessions = sessions
-        sessions.exclude_generation_metadata(frozenset({DEFERRED_ARCHIVE_KEY}))
         self.consolidator = consolidator
         self._settings_store = settings_store
         self._archiving: set[str] = set()
@@ -111,9 +86,7 @@ class AutoCompact:
                 continue
             if not await self.sessions.state.has_unarchived_messages(key):
                 continue
-            session = await self.sessions.state.get_header(key)
-            if DeferredArchive.from_session(session) is not None:
-                continue
+            session = await self.sessions.state.get(key)
             try:
                 runtime = await resolve_runtime(session)
             except (KeyError, ValueError):
@@ -128,19 +101,16 @@ class AutoCompact:
         try:
             async with self._session_lock(key):
                 # A turn may have refreshed activity while this archive waited.
-                session = await self.sessions.state.get(key)
-                if not self._is_expired(session.updated_at) or DeferredArchive.from_session(session):
+                session = await self.sessions.state.get_header(key)
+                if not self._is_expired(session.updated_at):
                     return
-                try:
-                    summary = await self.consolidator.compact_idle_session(
-                        key,
-                        runtime=runtime,
-                        events=self._bind_events(key) if self._bind_events else NO_EVENTS,
-                        reason="idle",
-                    )
-                except ArchiveError:
-                    await self.defer_retry(session, reason="idle")
-                    raise
+                # Idle compaction and turns share one transcript boundary.
+                summary = await self.consolidator.compact_idle_session(
+                    key,
+                    runtime=runtime,
+                    events=self._bind_events(key) if self._bind_events else NO_EVENTS,
+                    reason="idle",
+                )
                 if summary:
                     session = await self.sessions.state.get(key)
                     stored = session_summary_from_metadata(
@@ -153,34 +123,6 @@ class AutoCompact:
             logger.exception("Auto-compact: failed for {}", key)
         finally:
             self._archiving.discard(key)
-
-    async def defer_retry(self, session: Session, *, reason: Literal["manual", "idle"] = "manual") -> None:
-        """Retry this generation's failed prefix on user input, not on the idle timer."""
-        await self.sessions.state.update_metadata(
-            session.key,
-            {DEFERRED_ARCHIVE_KEY: {
-                "generation": session.generation, "start": session.last_archived,
-                "end": len(session.messages), "reason": reason,
-            }},
-            expected_generation=session.generation,
-        )
-
-    async def retry(
-        self, session: Session, archive: DeferredArchive, *, runtime: LLMRuntime, events: EventSink,
-    ) -> Session | None:
-        """Archive only the old prefix; return the committed draft including the new input."""
-        async with self.consolidator.get_lock(session.key), provider_compaction_scope(events) as phases:
-            await phases.start(archive.reason)
-            try:
-                summary = await self.consolidator.archive_session(session, archive_end=archive.end, runtime=runtime)
-            except ArchiveError:
-                logger.exception("Deferred compaction failed for {}", session.key)
-                return None
-            if not summary:
-                return None
-            updated = await self.sessions.state.commit_summary(session, summary, archive_end=archive.end)
-            await phases.finish("succeeded")
-            return updated
 
     def discard_summary(self, key: str) -> None:
         """A replaced history must reload its retained summary from the owner."""

@@ -30,7 +30,6 @@ from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.utils.cancellation import shield_and_drain
 
 _T = TypeVar("_T")
-DEFERRED_ARCHIVE_KEY = "_deferred_archive"
 _PENDING_KEY = "pending_user_turn"
 _CHECKPOINT_KEY = "runtime_checkpoint"
 _RESERVED_KEYS = frozenset({_PENDING_KEY, _CHECKPOINT_KEY, "pending_user_followups"})
@@ -283,7 +282,7 @@ class SessionState:
         session, result, publish_history = self._store.run_write(commit)
         self._publish(session, history=publish_history)
         if isinstance(result, Session):
-            # Returning a session must not expose the committed records.
+            # Only import returns a session; it must not expose the committed records.
             return cast(_T, self._draft(result))
         return result
 
@@ -847,21 +846,16 @@ class SessionState:
 
     async def commit_summary(
         self, source: Session, summary: str, *, archive_end: int,
-    ) -> Session:
+    ) -> None:
         prefix = deepcopy(source.messages[:archive_end])
-        def change(session: Session) -> Session:
-            if (
-                session.generation != source.generation or session.last_archived != source.last_archived
-                or session.messages[:archive_end] != prefix
-            ):
+        def change(session: Session) -> None:
+            if session.generation != source.generation or session.messages[:archive_end] != prefix:
                 raise SessionConflictError("summarized history was replaced")
             session.commit_summary_checkpoint(
                 summary, insert_at=archive_end, last_active=source.updated_at,
             )
             session.provider_state = None
-            session.metadata.pop(DEFERRED_ARCHIVE_KEY, None)
-            return session
-        return await self._execute(source.key, lambda: self._change(source.key, change))
+        await self._execute(source.key, lambda: self._change(source.key, change))
 
     async def read_metadata(self, key: str) -> dict[str, Any] | None:
         def read() -> dict[str, Any] | None:

@@ -149,20 +149,18 @@ async def test_compact_emits_one_lifecycle_and_keeps_the_session(loop, command) 
     loop.provider.chat_stream_with_retry.assert_awaited_once()
 
 
-async def test_failed_manual_compact_waits_for_input_and_retries_the_old_history(loop) -> None:
+async def test_failed_compact_keeps_history_available_for_chat_and_manual_retry(loop) -> None:
     key = "cli:compact-retry"
     session = loop.sessions.get_or_create(key)
     session.add_message("user", "Remember the archive policy.")
     loop.sessions.save(session)
     loop.provider.chat_stream_with_retry.side_effect = [
         LLMResponse(content=None, finish_reason="error"),
-        LLMResponse(content="The archive policy was discussed."),
         LLMResponse(content="The answer to the new question."),
+        LLMResponse(content="The archive policy was discussed."),
     ]
-    await loop._process_message(
-        InboundMessage(channel="cli", sender_id="user", chat_id="compact-retry", content="/compact"),
-        runtime=loop.llm_runtime(),
-    )
+    command = InboundMessage(channel="cli", sender_id="user", chat_id="compact-retry", content="/compact")
+    await loop._process_message(command, runtime=loop.llm_runtime())
     phases = [loop.bus.outbound.get_nowait().event.phase for _ in range(loop.bus.outbound_size)]
     assert phases == ["started", "failed"]
     assert loop.consolidator.store.read_unprocessed_history(0) == []
@@ -170,11 +168,13 @@ async def test_failed_manual_compact_waits_for_input_and_retries_the_old_history
     response = await loop.process_direct("My new question", session_key=key)
 
     assert message_text(response) == "The answer to the new question."
-    _, retry, answer = loop.provider.chat_stream_with_retry.await_args_list
-    assert "Remember the archive policy." in str(retry.kwargs["messages"])
-    assert "My new question" not in str(retry.kwargs["messages"])
-    assert "The archive policy was discussed." in str(answer.kwargs["messages"])
-    assert sum("My new question" in str(msg["content"]) for msg in answer.kwargs["messages"]) == 1
+    _, answer = loop.provider.chat_stream_with_retry.await_args_list
+    assert "Remember the archive policy." in str(answer.kwargs["messages"])
+    assert "My new question" in str(answer.kwargs["messages"])
+
+    await loop._process_message(command, runtime=loop.llm_runtime())
+    saved = await loop.sessions.state.get(key)
+    assert saved.metadata["_last_summary"]["text"] == "The archive policy was discussed."
 
 
 @pytest.mark.asyncio

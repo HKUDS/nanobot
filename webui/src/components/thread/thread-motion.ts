@@ -408,15 +408,13 @@ export class ThreadMotionCoordinator {
     if (!this.geometryDirty) return;
     this.geometryDirty = false;
 
-    // Measuring the prompt can enlarge the reserved space. Observe scrolling
-    // first, while a position clamped by the resize is still at the old limit.
-    this.observeUserScroll();
     const navigationPromptId = this.mode === "navigating-history"
       ? this.historyNavigationPromptId
       : null;
     const promptId = navigationPromptId ?? (this.isPromptMode() ? this.submittedPromptId : null);
     const geometry = this.measure(promptId, this.isPromptMode());
     if (!geometry) return;
+    this.observeUserScroll();
     this.onGeometry?.(geometry);
 
     if (this.mode === "navigating-history" && navigationPromptId !== null) {
