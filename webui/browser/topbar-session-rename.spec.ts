@@ -101,15 +101,22 @@ test.describe("mobile overflow menu", () => {
     await expect(page.getByTestId("topbar-search-button")).toBeHidden();
     await expect(page.locator("[data-host-switcher]")).toBeHidden();
     await expect(page.locator("[data-prompt-navigator-trigger]")).toBeHidden();
+    await expect(page.locator("[data-session-info-trigger]")).toBeHidden();
 
     const more = page.getByTestId("topbar-mobile-menu");
     await more.click();
     await expect(page.getByRole("menuitem", { name: "Message navigation" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Automations" }).first()).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Search" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /Switch host/ })).toBeVisible();
 
     await page.getByRole("menuitem", { name: "Message navigation" }).click();
     await expect(page.getByRole("dialog", { name: "My messages" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await more.click();
+    await page.getByRole("menuitem", { name: "Automations" }).first().click();
+    await expect(page.getByRole("dialog", { name: "Automations" })).toBeVisible();
     await page.keyboard.press("Escape");
 
     await more.click();

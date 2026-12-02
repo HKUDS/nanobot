@@ -1901,6 +1901,7 @@ export function ThreadComposer({
       setupAttempt={missingModelForDraft ? modelSetupAttempt : 0}
       isHero={isHero && !compactControls}
       compactMeta={mobileInlineThread}
+      iconOnly={mobileInlineThread && Boolean(footerGoal)}
       onClick={modelNeedsSetup ? onModelBadgeClick : undefined}
     />
   ) : null;
@@ -1909,17 +1910,20 @@ export function ThreadComposer({
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
   const inputTextClasses = cn(
     // The native input and its reference overlay must wrap and space text alike.
-    "inset-scrollbar w-full resize-none bg-transparent text-composer [scrollbar-gutter:stable] [text-autospace:no-autospace]",
+    "inset-scrollbar w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
-      ? "min-h-[36px] px-1.5 py-[7px] leading-[22px]"
-      : compactControls
-        ? "min-h-[52px] px-4 pb-2 pt-3"
-        : isHero
-          ? cn(
-              "min-h-[78px] px-4 sm:px-5",
-              relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4",
-            )
-          : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
+      ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[22px]"
+      : cn(
+          "[scrollbar-gutter:stable]",
+          compactControls
+            ? "min-h-[52px] px-4 pb-2 pt-3"
+            : isHero
+              ? cn(
+                  "min-h-[78px] px-4 sm:px-5",
+                  relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4",
+                )
+              : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
+        ),
   );
   const paletteBeside = showAnyPalette && slashPaletteLayout.placement === "beside";
   const draftResizeLabel = t(draftExpanded ? "thread.composer.collapseDraft" : "thread.composer.expandDraft");
@@ -2324,12 +2328,12 @@ export function ThreadComposer({
         )}>
           <div className={cn("thread-composer-workspace-group flex min-w-0 items-center gap-1", mobileWorkspaceControls ? "flex-1" : "flex-auto max-[359px]:flex-wrap")}>
             {workspaceControl}
-            {!workspaceControl && mobileInlineThread ? modelControl : null}
+            {!workspaceControl && !footerGoal && mobileInlineThread ? modelControl : null}
             {footerGoal}
           </div>
-          {(usageInMeta && usageControl) || (mobileWorkspaceControls && (accessControl || (workspaceControl && mobileInlineThread && modelControl))) ? (
+          {(usageInMeta && usageControl) || (mobileWorkspaceControls && (accessControl || ((workspaceControl || footerGoal) && mobileInlineThread && modelControl))) ? (
             <div className={cn("ml-auto flex shrink-0 items-center gap-1", mobileWorkspaceControls && "h-7 max-w-[calc(100%-3rem)]")}>
-              {workspaceControl && mobileInlineThread ? modelControl : null}
+              {(workspaceControl || footerGoal) && mobileInlineThread ? modelControl : null}
               {usageInMeta ? usageControl : null}
               {mobileWorkspaceControls ? accessControl : null}
             </div>

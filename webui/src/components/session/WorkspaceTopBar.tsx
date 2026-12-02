@@ -6,6 +6,7 @@ import {
   ArchiveIcon,
   ArchiveRestore,
   AutomationsIcon,
+  CalendarClock,
   Check,
   ChevronRight,
   ComposeIcon,
@@ -127,6 +128,7 @@ export function WorkspaceTopBar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [hostSheetOpen, setHostSheetOpen] = useState(false);
   const [hasPromptNavigator, setHasPromptNavigator] = useState(false);
+  const [hasSessionInfo, setHasSessionInfo] = useState(false);
   const threadActionsHostRef = useRef<HTMLDivElement | null>(null);
   const setThreadActionsHost = (element: HTMLDivElement | null) => {
     threadActionsHostRef.current = element;
@@ -545,7 +547,7 @@ export function WorkspaceTopBar({
           {inChat && <div
             ref={setThreadActionsHost}
             data-testid="topbar-thread-actions"
-            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-transparent [&_button:hover]:text-foreground [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden"
+            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-transparent [&_button:hover]:text-foreground [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
           />}
 
           {archiveActive ? (
@@ -642,6 +644,7 @@ export function WorkspaceTopBar({
             <DropdownMenu open={mobileMenuOpen} onOpenChange={(next) => {
               if (next) {
                 setHasPromptNavigator(Boolean(threadActionsHostRef.current?.querySelector("[data-prompt-navigator-available]")));
+                setHasSessionInfo(Boolean(threadActionsHostRef.current?.querySelector("[data-session-info-trigger]")));
               }
               setMobileMenuOpen(next);
             }}>
@@ -673,6 +676,12 @@ export function WorkspaceTopBar({
                       <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-prompt-navigator")))}>
                         <PromptNavigationIcon className="h-3.5 w-3.5" />
                         {t("thread.promptNavigator.open")}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {hasSessionInfo ? (
+                      <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-session-info")))}>
+                        <CalendarClock className="h-3.5 w-3.5" />
+                        {t("thread.sessionInfo.automations")}
                       </DropdownMenuItem>
                     ) : null}
                     {activeKey && <DropdownMenuItem onSelect={() => { pendingMenuRename.current = activeKey; }}>

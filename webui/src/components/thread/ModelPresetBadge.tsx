@@ -103,6 +103,7 @@ interface ModelPresetBadgeProps {
   setupAttempt?: number;
   isHero: boolean;
   compactMeta?: boolean;
+  iconOnly?: boolean;
   onClick?: () => void;
 }
 
@@ -123,6 +124,7 @@ export function ModelPresetBadge({
   setupAttempt = 0,
   isHero,
   compactMeta = false,
+  iconOnly = false,
   onClick,
 }: ModelPresetBadgeProps) {
   const { t } = useTranslation();
@@ -300,6 +302,7 @@ export function ModelPresetBadge({
       needsSetup={needsSetup}
       isHero={isHero}
       compactMeta={compactMeta}
+      iconOnly={iconOnly}
     />
   );
 
@@ -560,6 +563,7 @@ function PresetPill({
   needsSetup = false,
   isHero,
   compactMeta = false,
+  iconOnly = false,
   offset,
   scale,
 }: {
@@ -569,6 +573,7 @@ function PresetPill({
   needsSetup?: boolean;
   isHero: boolean;
   compactMeta?: boolean;
+  iconOnly?: boolean;
   offset?: number;
   scale?: number;
 }) {
@@ -597,7 +602,10 @@ function PresetPill({
         "w-fit",
         "transition-[color,background-color,border-color,transform] duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring/45",
         compactMeta
-          ? "gap-1.5 border border-transparent bg-transparent px-1.5 text-[12px] hover:bg-foreground/[0.04]"
+          ? cn(
+              "border border-transparent bg-transparent text-[12px] hover:bg-foreground/[0.04]",
+              iconOnly && !needsSetup ? "justify-center px-1.5" : "gap-1.5 px-1.5",
+            )
           : cn(
               "border border-border/55 bg-card",
               isHero ? "gap-1.5 px-2.5 text-[12px]" : "gap-2 px-3 text-[12.5px]",
@@ -620,15 +628,17 @@ function PresetPill({
           isHero={isHero || compactMeta}
         />
       ) : null}
-      <span
-        ref={labelRef}
-        className={cn(
-          "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center",
-          labelOverflows && "thread-composer-model-label-fade",
-        )}
-      >
-        {needsSetup ? <SetupPromptLabel label={label} /> : label}
-      </span>
+      {!(iconOnly && !needsSetup) ? (
+        <span
+          ref={labelRef}
+          className={cn(
+            "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center",
+            labelOverflows && "thread-composer-model-label-fade",
+          )}
+        >
+          {needsSetup ? <SetupPromptLabel label={label} /> : label}
+        </span>
+      ) : null}
     </span>
   );
 }

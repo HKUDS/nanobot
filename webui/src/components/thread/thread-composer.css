@@ -204,33 +204,38 @@
 [data-compact-controls] .composer-model-pill {
   height: 2.25rem;
 }
+[data-mobile-inline-thread="true"] .thread-composer-model-badge {
+  min-height: 1.75rem;
+}
 [data-mobile-inline-thread="true"] .composer-model-pill {
   height: 1.75rem;
 }
 
 /* WeChat-style single-row mobile thread bar: keep input and controls on one row
- * when short, while growing upward cleanly for multi-line drafts. */
+ * when short, while growing upward cleanly for multi-line drafts. Keep padding on
+ * the textarea and its reference overlay instead of this wrapper so `inset-0`
+ * overlays share identical scroll geometry. */
 .thread-composer-form[data-mobile-inline-thread="true"] {
   --composer-action-margin: 0px;
-  --composer-footer-inset: 0.375rem;
+  --composer-footer-inset: 0.25rem;
 }
 [data-mobile-inline-thread="true"] .thread-composer-input {
-  padding-block: 0.25rem;
-  padding-inline-start: 2.875rem;
-  padding-inline-end: 2.875rem;
+  margin-block: 0.25rem;
 }
 [data-mobile-inline-thread="true"] .thread-composer-input[data-recording="true"] {
   opacity: 0;
   pointer-events: none;
 }
 [data-mobile-inline-thread="true"] .thread-composer-input:is([data-overflowing], [data-expanded]) {
-  margin-block: 0;
+  margin-block: 0.25rem;
 }
 [data-mobile-inline-thread="true"] .thread-composer-footer {
+  position: relative;
+  z-index: 20;
   align-items: flex-end;
   min-height: 2.75rem;
   margin-top: -2.75rem;
-  padding: 0.25rem 0.375rem;
+  padding: 0.25rem;
   pointer-events: none;
 }
 [data-mobile-inline-thread="true"] .thread-composer-footer-primary > *,
@@ -254,7 +259,7 @@
   .thread-composer-meta .touch-target::before {
     content: "";
     position: absolute;
-    inset: -0.5rem -0.25rem;
+    inset: -0.75rem -0.25rem -0.25rem;
     border-radius: inherit;
   }
 }
