@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Search, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -86,6 +86,7 @@ interface SessionSearchDialogProps {
   defaultWorkspacePath?: string | null;
   messageCache?: ThreadMessageCache;
   onOpenChange: (open: boolean) => void;
+  onPresenceChange?: (present: boolean) => void;
   onSelect: (key: string) => void;
 }
 
@@ -126,11 +127,13 @@ export function SessionSearchDialog({
   defaultWorkspacePath = null,
   messageCache,
   onOpenChange,
+  onPresenceChange,
   onSelect,
 }: SessionSearchDialogProps) {
   const { t, i18n } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const contentRef = useCallback((node: HTMLDivElement | null) => onPresenceChange?.(!!node), [onPresenceChange]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -207,7 +210,6 @@ export function SessionSearchDialog({
   ]);
 
   const sessionResults = useMemo<SessionSearchResult[]>(() => {
-    if (!open) return [];
     const parsed = parseSessionSearchQuery(searchQuery);
     const results: SessionSearchResult[] = [];
     for (const entry of enrichedSessions) {
@@ -249,7 +251,6 @@ export function SessionSearchDialog({
   }, [
     enrichedSessions,
     messageCache,
-    open,
     searchQuery,
     searchRevision,
   ]);
@@ -335,12 +336,12 @@ export function SessionSearchDialog({
 
   const placeholderText = "in:project is:archived is:live @handle";
 
-  if (!open) return null;
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={contentRef}
         placement="top"
+        {...(!open ? { inert: "" } : {})}
         showCloseButton={false}
         overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
         onOpenAutoFocus={(event) => {

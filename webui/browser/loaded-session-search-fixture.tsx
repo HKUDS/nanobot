@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SessionSearchDialog } from "@/components/SessionSearchDialog";
 import { useAppViewport } from "@/hooks/useAppViewport";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
@@ -14,6 +14,8 @@ export function LoadedSessionSearchFixture() {
   useAppViewport();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const destination = useRef<HTMLOutputElement>(null);
+  useEffect(() => { if (selected) destination.current?.focus(); }, [selected]);
   const [cache] = useState(() => {
     const value = new ThreadMessageCache(() => false);
     value.set("topic-1", new ThreadTranscript([
@@ -23,7 +25,7 @@ export function LoadedSessionSearchFixture() {
   });
   return <main className="h-[100dvh] bg-background p-6 text-foreground">
     <button onClick={() => setOpen(true)}>Search</button>
-    <output aria-label="Selected topic">{selected}</output>
+    <output ref={destination} tabIndex={-1} aria-label="Selected topic">{selected}</output>
     <SessionSearchDialog open={open} onOpenChange={setOpen} sessions={sessions}
       activeKey={selected} loading={false} messageCache={cache} onSelect={setSelected} />
   </main>;

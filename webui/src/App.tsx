@@ -461,6 +461,7 @@ function Shell({
   const [overviewTab, setOverviewTab] = useState<"open" | "done">("open");
   const [overviewProjectId, setOverviewProjectId] = useState<string | null>(null);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const [sessionSearchPresent, setSessionSearchPresent] = useState(false);
   const mobileWorkbench = useMediaQuery("(max-width: 767px)");
   const workbenchState = sidebarState.workbench;
   const updateWorkbenchState = useCallback((
@@ -1963,10 +1964,11 @@ function Shell({
         />
 
         <div className="relative flex min-h-0 flex-1 w-full overflow-hidden">
-          {sessionSearchOpen ? (
+          {sessionSearchOpen || sessionSearchPresent ? (
             <Suspense fallback={null}>
               <SessionSearchDialog
-                open
+                open={sessionSearchOpen}
+                onPresenceChange={setSessionSearchPresent}
                 onOpenChange={setSessionSearchOpen}
                 sessions={topicSessions}
                 activeKey={chatVisible ? activeKey : null}
