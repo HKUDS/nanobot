@@ -57,6 +57,11 @@
         color: #fafafa;
       }
 
+      /* The native window buttons occupy the physical left edge, including during startup. */
+      html.window-controls-left :is(.startup-topbar, [data-workspace-topbar]) {
+        padding-left: 76px;
+      }
+
       /* Work around iOS standalone's scroll-edge blur with a fixed color surface.
          Keep this outside React's root for cold starts and route changes.
          See docs/guides/ios-pwa-status-bar.md for the WebKit sampling contract. */
@@ -81,6 +86,9 @@
     <!--startup-style-->
     <script>
       (function () {
+        if (navigator.userAgent.split(" ").includes("nanobot-window/overlay-left")) {
+          document.documentElement.classList.add("window-controls-left");
+        }
         try {
           var stored = null;
           try {

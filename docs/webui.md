@@ -46,6 +46,8 @@ On a local macOS desktop, `nanobot webui` adds a Dock shortcut to your running W
 
 ## Overview
 
+In a Mac desktop window with the red, yellow, and green buttons next to the toolbar, drag the window by the empty space between controls. The cat opens the overview, and toolbar buttons keep their usual actions. In a browser, use the browser's own title bar to move its window.
+
 | Area | What you can do |
 |---|---|
 | Topics | Start persistent topics or temporary chats; search, reorder, rename, archive, fork, or delete topics |
