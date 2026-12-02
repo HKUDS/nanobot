@@ -117,7 +117,7 @@ async def test_runner_returns_non_retryable_hint_on_ssrf_violation():
     assert result.tool_events and result.tool_events[0]["detail"].startswith("ssrf_violation:")
     tool_messages = [m for m in result.messages if m.get("role") == "tool"]
     assert tool_messages
-    assert "non-bypassable security boundary" in tool_messages[0]["content"]
+    assert "The URL safety check blocked this request" in tool_messages[0]["content"]
     assert "Do not retry" in tool_messages[0]["content"]
     assert "tools.ssrfWhitelist" in tool_messages[0]["content"]
 

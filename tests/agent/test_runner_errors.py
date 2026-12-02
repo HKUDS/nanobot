@@ -327,7 +327,7 @@ async def test_runner_recognizes_web_fetch_errors(monkeypatch, url, ssrf):
     )
     if ssrf:
         assert result.tool_events[0]["detail"].startswith("ssrf_violation:")
-        assert "non-bypassable security boundary" in content
+        assert "The URL safety check blocked this request" in content
         assert "Do not retry" in content
         assert "tools.ssrfWhitelist" in content
         assert error_hint not in content

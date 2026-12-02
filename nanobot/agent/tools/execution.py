@@ -28,12 +28,10 @@ _SSRF_MARKERS: tuple[str, ...] = (
     "private address",
 )
 _SSRF_BOUNDARY_NOTE = (
-    "This is a non-bypassable security boundary. Stop trying to access "
-    "private/internal URLs. Do not retry with curl, wget, encoded IPs, "
-    "alternate DNS, redirects, proxies, or another tool. Ask the user for "
-    "local files, logs, screenshots, or an explicit safe public URL instead. "
-    "If the user explicitly trusts this private URL, ask them to whitelist "
-    "the exact IP/CIDR via tools.ssrfWhitelist."
+    "The URL safety check blocked this request. Do not retry via another tool or route. "
+    "Ask for a local file, log, screenshot, or safe public URL instead. "
+    "If the user confirms this is a trusted private target, ask them to add "
+    "its exact IP/CIDR to tools.ssrfWhitelist."
 )
 _WORKSPACE_VIOLATION_MARKERS: tuple[str, ...] = (
     "outside the configured workspace",
