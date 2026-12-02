@@ -1005,10 +1005,10 @@ export function changeUpdateChannel(transport: WebUIMutationTransport, channel: 
 
 export async function fetchWorkspaces(
   token: string,
-  base: string = "",
+  { base = "", locations = false }: { base?: string; locations?: boolean } = {},
 ): Promise<WorkspacesPayload> {
   return request<WorkspacesPayload>(
-    `${base}/api/workspaces`,
+    `${base}/api/workspaces${locations ? "?locations=1" : ""}`,
     token,
     undefined,
     API_READ_TIMEOUT_MS,

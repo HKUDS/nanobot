@@ -449,7 +449,7 @@ function ThreadShellContent({
     (path: string) => client.requestMutation<ProjectDirectory>("workspace.resolve_project", { path }),
     [client],
   );
-  const loadWorkspaceProjects = useCallback(() => fetchWorkspaces(getToken()), [getToken]);
+  const loadWorkspaceProjects = useCallback(() => fetchWorkspaces(getToken(), { locations: true }), [getToken]);
   const browseWorkspaceDirectories = useCallback(
     (path: string, query: string, showHidden: boolean, allowPartial = false) =>
       fetchWorkspaceDirectories(getToken(), path, query, showHidden, allowPartial),
@@ -1301,6 +1301,7 @@ function ThreadShellContent({
           onResolveWorkspaceProject={resolveWorkspaceProject}
           onLoadWorkspaceProjects={loadWorkspaceProjects}
           workspacePickerLayoutAnchor={conversationElement}
+          hostOnline={online}
           onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
           workspaceScope={pendingWorkspaceScope ?? workspaceScope}
           workspaceControlsHidden={temporary}
@@ -1360,6 +1361,7 @@ function ThreadShellContent({
           onResolveWorkspaceProject={resolveWorkspaceProject}
           onLoadWorkspaceProjects={loadWorkspaceProjects}
           workspacePickerLayoutAnchor={conversationElement}
+          hostOnline={online}
           onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
           workspaceScope={workspaceScope}
           workspaceControlsHidden={temporary}

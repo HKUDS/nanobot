@@ -109,7 +109,7 @@ The composer supports text, images, documents, videos, voice input, slash comman
 
 ## Workspace and Access
 
-Click the workspace picker when starting a new topic to browse folders on the nanobot host, jump to recent or starred projects, or enter a path directly (`Cmd/Ctrl+Shift+G`). Changes apply when you click **Confirm**. Saved topics keep their project folder fixed; start a new topic to work in a different project.
+The workspace picker opens at the current project. Use the sidebar to start from your home folder, a saved project, or **Desktop** when available. On Windows, open **This PC** in the sidebar, then choose a drive by name and letter in the main pane. Unnamed fixed disks use **Local Disk**. Other drives remain available by letter without probing disconnected devices for a label. On macOS and Linux, click the computer name to browse from the root. The house icon opens your home folder, labeled with its folder name on macOS and **Home** on Linux. These locations belong to the computer running nanobot, even when you connect from another device. To type a path, click the pencil in the address bar or press `Cmd/Ctrl+L`. Choose a suggested folder with the mouse or ↑/↓, then Tab to continue typing or Enter to browse. Only **Confirm** changes the project. Saved topics keep their project folder fixed; start a new topic to work in a different project.
 
 Selecting a project folder sets the working directory for files and shell commands without changing your agent's identity or memory:
 
