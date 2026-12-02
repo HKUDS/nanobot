@@ -47,6 +47,21 @@ for (const locale of locales) {
   });
 }
 
+test("language options stay selectable during entry and respect reduced motion", async ({ page }) => {
+  await page.goto("/gallery.html");
+  const trigger = page.locator(".gallery-header").getByRole("combobox");
+  const list = page.getByRole("listbox");
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await trigger.press("Enter");
+    await expect(list).toHaveCSS("animation-name", reducedMotion === "reduce" ? "none" : "enter");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(trigger).toBeFocused();
+  }
+});
+
 for (const key of ["Enter", "Space"]) {
   test(`reselecting the detected language with ${key} saves it`, async ({ page }) => {
     await page.goto("/gallery.html");
