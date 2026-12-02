@@ -716,6 +716,14 @@ def _server_action_message(
     return payload
 
 
+def _restart_required_payload(
+    config_path: Path | None, last_action: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    payload = mcp_presets_payload(config_path=config_path, last_action=last_action)
+    payload["requires_restart"] = True
+    return payload
+
+
 def mcp_reconnect_action(
     query: QueryParams,
     *,
@@ -726,12 +734,7 @@ def mcp_reconnect_action(
     config = load_config(config_path) if config_path is not None else load_config()
     if name not in config.tools.mcp_servers:
         raise McpPresetError("unknown MCP server", status=404)
-    payload = mcp_presets_payload(
-        last_action=_server_action_message("reconnect", name),
-        config_path=config_path,
-    )
-    payload["requires_restart"] = True
-    return payload
+    return _restart_required_payload(config_path, _server_action_message("reconnect", name))
 
 
 def _scrub_test_error(text: str) -> str:
@@ -1164,44 +1167,6 @@ def custom_mcp_action(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     config = load_config(config_path) if config_path is not None else load_config()
-    if action == "custom":
-        name, cfg = _custom_server_from_query(query)
-        _validate_proxy(cfg, config.network)
-        delete_credentials = _oauth_credentials_replaced(config.tools.mcp_servers.get(name), cfg)
-        config.tools.mcp_servers[name] = cfg
-        save_config(config, config_path)
-        if delete_credentials:
-            delete_mcp_oauth_credentials(name)
-        payload = mcp_presets_payload(
-            last_action=_server_action_message(action, name),
-            config_path=config_path,
-        )
-        payload["requires_restart"] = True
-        return payload
-
-    if action in {"import", "import-cursor"}:
-        servers = _import_mcp_servers(parameter_value(query, "config"))
-        for cfg in servers.values():
-            _validate_proxy(cfg, config.network)
-        delete_credentials = [
-            name
-            for name, cfg in servers.items()
-            if _oauth_credentials_replaced(config.tools.mcp_servers.get(name), cfg)
-        ]
-        config.tools.mcp_servers.update(servers)
-        save_config(config, config_path)
-        for name in delete_credentials:
-            delete_mcp_oauth_credentials(name)
-        payload = mcp_presets_payload(
-            last_action={
-                "ok": True,
-                "message": f"Imported {len(servers)} MCP server(s).",
-            },
-            config_path=config_path,
-        )
-        payload["requires_restart"] = True
-        return payload
-
     if action == "tools":
         name = _validated_server_name((_query_first(query, "name") or "").strip())
         cfg = config.tools.mcp_servers.get(name)
@@ -1210,14 +1175,29 @@ def custom_mcp_action(
         cfg.enabled_tools = _parse_enabled_tools(parameter_value(query, "enabled_tools"))
         config.tools.mcp_servers[name] = cfg
         save_config(config, config_path)
-        payload = mcp_presets_payload(
-            last_action=_server_action_message(action, name),
-            config_path=config_path,
-        )
-        payload["requires_restart"] = True
-        return payload
+        return _restart_required_payload(config_path, _server_action_message(action, name))
 
-    raise McpPresetError(f"unknown MCP action '{action}'", status=404)
+    if action == "custom":
+        name, cfg = _custom_server_from_query(query)
+        servers = {name: cfg}
+        last_action = _server_action_message(action, name)
+    elif action in {"import", "import-cursor"}:
+        servers = _import_mcp_servers(parameter_value(query, "config"))
+        last_action = {"ok": True, "message": f"Imported {len(servers)} MCP server(s)."}
+    else:
+        raise McpPresetError(f"unknown MCP action '{action}'", status=404)
+
+    for cfg in servers.values():
+        _validate_proxy(cfg, config.network)
+    delete_credentials = [
+        name for name, cfg in servers.items()
+        if _oauth_credentials_replaced(config.tools.mcp_servers.get(name), cfg)
+    ]
+    config.tools.mcp_servers.update(servers)
+    save_config(config, config_path)
+    for name in delete_credentials:
+        delete_mcp_oauth_credentials(name)
+    return _restart_required_payload(config_path, last_action)
 
 
 def ensure_mcp_oauth_server(
@@ -1274,9 +1254,7 @@ def mcp_presets_action(
         _validate_proxy(cfg, config.network)
         config.tools.mcp_servers[name] = cfg
         save_config(config, config_path)
-        payload = mcp_presets_payload(config_path=config_path)
-        payload["requires_restart"] = True
-        return payload
+        return _restart_required_payload(config_path)
 
     if action == "enable":
         if preset is None:
@@ -1285,12 +1263,7 @@ def mcp_presets_action(
         _validate_proxy(cfg, config.network)
         config.tools.mcp_servers[preset.name] = cfg
         save_config(config, config_path)
-        payload = mcp_presets_payload(
-            last_action=_action_message(action, preset),
-            config_path=config_path,
-        )
-        payload["requires_restart"] = True
-        return payload
+        return _restart_required_payload(config_path, _action_message(action, preset))
 
     if action == "remove":
         if preset is None and name not in config.tools.mcp_servers:
@@ -1321,12 +1294,7 @@ def mcp_presets_action(
                 f"{last_action['message']} Could not remove managed runtime files: {cleanup_error}"
             )
             last_action["verification_failed"] = ["managed_paths_absent"]
-        payload = mcp_presets_payload(
-            last_action=last_action,
-            config_path=config_path,
-        )
-        payload["requires_restart"] = True
-        return payload
+        return _restart_required_payload(config_path, last_action)
 
     if action == "test":
         raise McpPresetError("MCP preset test must run through the async test action", status=500)
