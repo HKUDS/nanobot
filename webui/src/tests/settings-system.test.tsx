@@ -285,22 +285,22 @@ describe("Settings system domains", () => {
   });
 
   it.each(["apps", "skills", "automations", "channels"] as const)(
-    "keeps the standalone %s semantic heading and follows the main navigation state",
+    "keeps the standalone %s heading accessible when the breadcrumb supplies the visible title",
     (initialSection) => {
-      renderSettingsView({ initialSection, initialSettings: settingsPayload(), showSidebar: false, mainNavigationExpanded: true });
+      renderSettingsView({ initialSection, initialSettings: settingsPayload(), showSidebar: false });
       const page = screen.getByTestId("settings-section-transition");
-      expect(page).toHaveAttribute("data-main-navigation-expanded", "true");
+      expect(page).toHaveClass("settings-breadcrumb-page");
       const heading = within(page).getByRole("heading", { level: 1 });
       expect(heading.parentElement).toHaveClass("settings-feature-header");
       expect(heading).not.toHaveAttribute("aria-hidden");
     },
   );
 
-  it("does not hide a standalone heading when the navigation is collapsed or absent", () => {
-    renderSettingsView({ initialSection: "skills", initialSettings: settingsPayload(), showSidebar: false, mainNavigationExpanded: false });
-    expect(screen.getByTestId("settings-section-transition")).toHaveAttribute("data-main-navigation-expanded", "false");
-    expect(screen.getByRole("heading", { name: "Apps", level: 1 })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
+  it("keeps the selected Apps category visible beneath the breadcrumb", () => {
+    renderSettingsView({ initialSection: "skills", initialSettings: settingsPayload(), showSidebar: false });
+    const skills = screen.getByRole("button", { name: "Skills" });
+    expect(skills).toBeVisible();
+    expect(skills).toHaveAttribute("aria-pressed", "true");
   });
 
   it("uses the inline section heading layout to align Apps titles and counts", async () => {

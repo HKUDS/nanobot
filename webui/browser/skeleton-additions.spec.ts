@@ -147,7 +147,7 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
       }
     });
 
-    test("automation route boundary preserves the composer and calendar below the title", async ({ page }) => {
+    test("automation route boundary preserves the composer and calendar positions", async ({ page }) => {
       const fixture = "/browser/fixture.html?case=tools-catalog&layout&section=automations";
       await page.route("**/api/webui/automations", () => {});
       await page.goto(fixture);

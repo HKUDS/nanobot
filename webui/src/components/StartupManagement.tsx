@@ -79,9 +79,12 @@ export function StartupManagement() {
       {Array.from({ length: 8 }, (_, index) => <div key={index}><Block /><Block /></div>)}
     </div>
     <div className="startup-page">
-      <div className="startup-page-header"><div className="startup-back"><Block /></div><div className="startup-title"><Block /></div></div>
+      <div className="startup-back"><Block /></div>
       <Catalog /><AutomationCalendar /><Settings />
-      <div className="startup-remote"><div className="startup-remote-description"><Block /><Block /></div><RemoteDirectoryPlaceholder /></div>
+      <div className="startup-remote">
+        <div className="startup-title"><Block /></div>
+        <div className="startup-remote-description"><Block /><Block /></div><RemoteDirectoryPlaceholder />
+      </div>
     </div>
   </div></div>;
 }

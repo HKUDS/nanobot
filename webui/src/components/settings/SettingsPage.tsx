@@ -634,6 +634,7 @@ export function SettingsPage({
   };
   // Appearance reads only browser-local preferences, not the gateway settings snapshot.
   const appsSection = isAppsSection(activeSection);
+  const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
   const catalogSearch = activeSection === "skills" ? skillsSearch.search
     : activeSection === "channels" ? {
       type: "search",
@@ -769,7 +770,7 @@ export function SettingsPage({
         data-settings-scrollport=""
         className={cn(
           "min-w-0 flex-1 overflow-y-auto bg-settings-canvas [scrollbar-gutter:stable]",
-          !showSidebar && (appsSection || activeSection === "automations") && "sm:[scrollbar-gutter:stable_both-edges]",
+          breadcrumbPage && "sm:[scrollbar-gutter:stable_both-edges]",
         )}
       >
         <div
@@ -792,6 +793,7 @@ export function SettingsPage({
             showSidebar ? "flex-1 sm:py-8 lg:py-10" : "mx-auto sm:py-8 lg:py-12",
             "settings-grid",
             !showSidebar && "settings-feature-page",
+            breadcrumbPage && "settings-breadcrumb-page",
             hostChromeInset && "pt-[4.25rem] sm:pt-[4.25rem] lg:pt-[4.75rem]",
           )}
         >

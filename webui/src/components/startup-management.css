@@ -1,10 +1,9 @@
 .startup-scroll { height: 100%; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
 .startup-page { --startup-page-gutter: 0.75rem; container-type: inline-size; width: 100%; max-width: calc(var(--content-column-width) + 2 * var(--startup-page-gutter)); padding: 24px var(--startup-page-gutter); margin: 0 auto; }
-.startup-page-header { margin-bottom: 28px; }
 .startup-back { display: flex; align-items: center; height: 30px; margin-bottom: 16px; padding-left: 10px; }
 @media (pointer: coarse) { .startup-back { height: 44px; } }
 .startup-back .startup-block { width: 96px; height: 12px; }
-.startup-title { display: flex; align-items: center; height: 30px; }
+.startup-title { display: flex; align-items: center; height: 30px; margin-bottom: 28px; }
 .startup-title .startup-block { width: 112px; height: 24px; }
 .startup-tabs { display: flex; gap: 4px; width: 208px; height: 36px; padding: 4px; border-radius: 12px; background: var(--startup-surface); }
 .startup-tabs .startup-block { flex: 1; height: 28px; border-radius: 8px; }
@@ -104,7 +103,7 @@
 .startup-settings-nav > div > :first-child { display: none; }
 .startup-settings-nav > div > :last-child { width: 88px; }
 [data-startup-surface="settings"] .startup-page { min-width: 0; max-width: 720px; padding-inline: 16px; }
-[data-startup-surface="settings"] .startup-page-header, .startup-settings > div { display: none; }
+[data-startup-surface="settings"] .startup-back, .startup-settings > div { display: none; }
 [data-startup-surface="settings"] .startup-settings,
 [data-startup-section="overview"] .startup-settings-overview,
 [data-startup-section="notifications"] .startup-notifications,

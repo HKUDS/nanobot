@@ -935,7 +935,8 @@ describe("App layout", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
     expect(await screen.findByRole("region", { name: "Remote connections" })).toBeVisible();
     fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
-    expect(await screen.findByRole("heading", { name: "Apps" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Apps" })).toBeInTheDocument();
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Apps");
     expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument();
     expect(window.location.hash).toBe("#/apps");
   });
