@@ -48,13 +48,18 @@ describe("ThinkingReasoningShell", () => {
     const content = screen.getByTestId("agent-activity-content");
     const headerClass = button.className;
     const contentClass = content.className;
-    expect(button.querySelector("svg")).toHaveAttribute("data-icon", "activity");
+    const activitySvg = button.querySelector("svg");
+    expect(activitySvg).toHaveAttribute("data-icon", "activity");
+    const basePath = activitySvg?.querySelector("path:first-child");
+    const tracePath = activitySvg?.querySelector("path.activity-current-trace");
+    expect(tracePath).toHaveAttribute("d", basePath?.getAttribute("d"));
     expect(screen.getByText("Working")).toHaveAttribute("data-sheen-text", "Working");
     expect(view.container.querySelector("[data-contextual-activity-guide]")).toBeInTheDocument();
 
     view.rerender(shell(false));
 
     expect(screen.getByRole("button", { name: "Worked, Collapse activity details" })).toBe(button);
+    expect(button.querySelector("path.activity-current-trace")).toBeNull();
     expect(screen.getByText("Worked")).toHaveClass("text-muted-foreground");
     expect(screen.getByText("Worked")).not.toHaveAttribute("data-sheen-text");
     expect(button.className).toBe(headerClass);

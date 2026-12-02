@@ -54,7 +54,7 @@ export function ActivityStep({
     <span
       data-activity-marker=""
       className={cn(
-        "flex h-5 w-[1.125rem] shrink-0 items-start justify-center pt-[3px]",
+        "flex h-5 w-[1.125rem] shrink-0 items-center justify-center",
         markerLabel && ["rounded-sm", formControlFocusClassName],
       )}
       aria-hidden={markerLabel ? undefined : true}
