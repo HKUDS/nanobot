@@ -521,16 +521,30 @@ def _model_row_payload(
     model_id = _model_id_from_row(row)
     if not model_id:
         return None
+    normalized_row: object = row
+    if spec is not None and spec.name == "aimlapi_gateway" and isinstance(row, dict):
+        row_mapping = cast(dict[str, object], row)
+        info = row_mapping.get("info")
+        if isinstance(info, dict):
+            info_mapping = cast(dict[str, object], info)
+            row_mapping = dict(row_mapping)
+            if _model_context_window(row_mapping) is None:
+                row_mapping["context_window"] = info_mapping.get("contextLength")
+            if _model_positive_int(row_mapping.get("max_output_tokens")) is None:
+                row_mapping["max_output_tokens"] = info_mapping.get("outputMax")
+            if not row_mapping.get("name"):
+                row_mapping["name"] = info_mapping.get("name")
+            normalized_row = row_mapping
     metadata = spec.model_metadata(model_id) if spec is not None else None
-    context_window = _model_context_window(row)
+    context_window = _model_context_window(normalized_row)
     if context_window is None and metadata is not None:
         context_window = metadata.context_window
-    metadata_payload = _model_metadata_payload(row, metadata)
+    metadata_payload = _model_metadata_payload(normalized_row, metadata)
     label: str | None = None
     description: str | None = None
     owned_by: str | None = None
-    if isinstance(row, dict):
-        row_mapping = cast(dict[str, object], row)
+    if isinstance(normalized_row, dict):
+        row_mapping = cast(dict[str, object], normalized_row)
         raw_label = row_mapping.get("display_name") or row_mapping.get("label") or row_mapping.get("name")
         if isinstance(raw_label, str) and raw_label.strip() and raw_label.strip() != model_id:
             label = raw_label.strip()
@@ -566,11 +580,10 @@ def _extract_model_rows(
     for raw_row in cast(list[object], raw_rows):
         if not _model_catalog_row_active(raw_row):
             continue
-        if allowed_types and (
-            not isinstance(raw_row, dict)
-            or cast(dict[str, object], raw_row).get("type") not in allowed_types
-        ):
-            continue
+        if allowed_types and isinstance(raw_row, dict):
+            model_type = cast(dict[str, object], raw_row).get("type")
+            if model_type is not None and model_type not in allowed_types:
+                continue
         row = _model_row_payload(cast(object, raw_row), spec=spec)
         if row is None or row["id"] in seen:
             continue

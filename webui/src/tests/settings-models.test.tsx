@@ -2187,6 +2187,40 @@ describe("Settings models", () => {
     ));
   });
 
+  it.each([
+    { manual: undefined, expected: 4096 },
+    { manual: "2k", expected: 2000 },
+  ])("respects the model output limit for a new preset and preserves manual edits", async ({ manual, expected }) => {
+    const payload = settingsPayload();
+    payload.model_presets[0].provider = "aimlapi_gateway";
+    payload.agent.max_tokens = 8192;
+    payload.providers = [{ name: "aimlapi_gateway", label: "AI/ML API", configured: true }];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return new Promise<Response>(() => {});
+      if (url.includes("/provider-models?")) return jsonResponse({
+        provider: "aimlapi_gateway", status: "available", catalog_kind: "official",
+        models: [{ id: "catalog-model", context_window: 8192, max_output_tokens: 4096 }], model_count: 1,
+      });
+      return jsonResponse(payload);
+    }));
+    requestMutationMock.mockResolvedValue(payload);
+    renderSettingsView({ initialSection: "models", initialSettings: payload });
+    fireEvent.click(screen.getByRole("button", { name: "New preset" }));
+    if (manual) {
+      fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Max output tokens" }), { target: { value: manual } });
+      await returnToPresetEditor();
+    }
+    const modelSearch = await openModelPicker();
+    fireEvent.change(modelSearch, { target: { value: "catalog" } });
+    fireEvent.click(await screen.findByRole("option", { name: /catalog-model/ }));
+    fireEvent.click(presetSaveButton());
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.model_configuration.create", expect.objectContaining({ context_window_tokens: 8192, max_tokens: expected }), expect.any(Number),
+    ));
+  });
+
   it("offers catalog reasoning levels including max and none, distinct from Default, and retains manual values", async () => {
     const payload = settingsPayload();
     payload.model_presets[0].provider = "deepseek";
