@@ -577,6 +577,7 @@ export interface WorkspacesPayload {
   recent_projects?: ProjectDirectory[];
   favorite_projects?: ProjectDirectory[];
   host?: { name: string; platform: string };
+  locations?: { home: string; desktop: string | null; drives: (ProjectDirectory & { fixed: boolean })[] };
   controls: {
     can_change_project: boolean;
     can_browse_directories?: boolean;

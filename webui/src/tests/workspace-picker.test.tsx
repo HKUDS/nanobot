@@ -52,6 +52,87 @@ describe("Workspace project picker", () => {
     expect(workspaceBreadcrumbs(path).map(crumb => crumb.path)).toEqual(expected);
   });
 
+  it("distinguishes identically named shortcuts on two drives of a remote Windows host", async () => {
+    const user = userEvent.setup();
+    const windowsScope = { ...scope, project_path: "C:\\work" };
+    const other = { name: "work", path: "D:\\work" };
+    const host = { name: "render-node", platform: "Windows" };
+    const onChange = vi.fn();
+    const browse = vi.fn(async (path: string) => ({ path, parent: null, entries: path === "E:\\" ? [{ name: "Design", path: "E:\\Design" }] : [], truncated: false, host: host.name, platform: host.platform }));
+    render(<WorkspaceProjectPicker scope={windowsScope} defaultScope={windowsScope} controls={catalog.controls} onChange={onChange}
+      onLoadProjects={async () => ({ ...catalog, default_scope: windowsScope, host, recent_projects: [other], locations: { desktop: "D:\\OneDrive\\Desktop", home: "C:\\Users\\me", drives: [
+        { path: "C:\\", name: "", fixed: true }, { path: "D:\\", name: "Work", fixed: true }, { path: "E:\\", name: "", fixed: false },
+      ] } })}
+      onBrowseDirectories={browse} />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Locations" }));
+    expect(await sidebar.findByText(host.name)).toBeVisible();
+    expect(sidebar.getByRole("button", { name: windowsScope.project_path })).toHaveTextContent("C:");
+    const shortcut = sidebar.getByRole("button", { name: other.path });
+    expect(shortcut).toHaveTextContent("D:");
+    await user.click(shortcut);
+    await screen.findByRole("listbox", { name: other.path });
+    expect(shortcut).toHaveAttribute("aria-current", "location");
+    await user.click(sidebar.getByRole("button", { name: "Desktop" }));
+    await screen.findByRole("listbox", { name: "D:\\OneDrive\\Desktop" });
+    const beforeOverview = browse.mock.calls.length;
+    await user.click(sidebar.getByRole("button", { name: "This PC" }));
+    const drives = await screen.findByRole("listbox", { name: "This PC" });
+    expect(within(drives).getByRole("option", { name: "Local Disk (C:)" })).toBeVisible();
+    expect(within(drives).getByRole("option", { name: "Work (D:)" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    expect(browse).toHaveBeenCalledTimes(beforeOverview);
+    await user.click(within(drives).getByRole("option", { name: "Drive (E:)" }));
+    await screen.findByRole("listbox", { name: "E:\\" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("listbox", { name: "This PC" });
+    await user.click(screen.getByRole("button", { name: "Forward" }));
+    await user.click(await screen.findByRole("option", { name: "E:\\Design" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ project_path: "E:\\Design" }));
+  });
+
+  it.each([
+    { platform: "Darwin", home: "/Users/lin", label: "lin", desktop: "/Users/lin/Desktop" },
+    { platform: "Linux", home: "/home/lin", label: "Home", desktop: null },
+  ])("browses home and the device root without switching the project on $platform", async ({ platform, home, label, desktop }) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const host = { name: "studio", platform };
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onChange={onChange}
+      onLoadProjects={async () => ({ ...catalog, host, locations: { home, desktop, drives: [] } })}
+      onBrowseDirectories={async path => ({ ...directory, path, platform, host: host.name, entries: [] })} />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Locations" }));
+    await user.click(await sidebar.findByRole("button", { name: label }));
+    await screen.findByRole("listbox", { name: home });
+    if (desktop) {
+      await user.click(sidebar.getByRole("button", { name: "Desktop" }));
+      await screen.findByRole("listbox", { name: desktop });
+    } else {
+      expect(sidebar.queryByRole("button", { name: "Desktop" })).not.toBeInTheDocument();
+    }
+    await user.click(sidebar.getByRole("button", { name: host.name }));
+    await screen.findByRole("listbox", { name: "/" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("listbox", { name: desktop ?? home });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("drops the connected indicator when the host disconnects while browsing", async () => {
+    const user = userEvent.setup();
+    const props = { scope, defaultScope: scope, controls: catalog.controls, onChange: vi.fn(),
+      onLoadProjects: async () => catalog, onBrowseDirectories: async () => directory };
+    const { rerender } = render(<WorkspaceProjectPicker {...props} hostOnline />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Locations" }));
+    expect(await sidebar.findByRole("status")).toHaveTextContent("Connected");
+    rerender(<WorkspaceProjectPicker {...props} hostOnline={false} />);
+    expect(sidebar.queryByText("Connected")).not.toBeInTheDocument();
+    expect(sidebar.getByText("dev-server")).toBeVisible();
+  });
+
   it("separates navigation history from parent navigation and only applies on confirmation", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -246,11 +327,11 @@ describe("Workspace project picker", () => {
       await user.click(await screen.findByRole("option", { name: "/srv/workspace/alpha" }));
       expect(screen.getAllByRole("listbox")).toHaveLength(1);
       await screen.findByText("No subfolders");
-      await user.click(screen.getByRole("button", { name: "Saved locations" }));
+      await user.click(screen.getByRole("button", { name: "Locations" }));
       await user.click(await screen.findByRole("button", { name: "/srv/beta" }));
       await screen.findByRole("listbox", { name: "/srv/beta" });
       expect(screen.getAllByRole("listbox")).toHaveLength(1);
-      expect(screen.getByRole("button", { name: "Saved locations" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByRole("button", { name: "Locations" })).toHaveAttribute("aria-expanded", "false");
       expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     } finally { media.mockRestore(); }
   });
@@ -471,9 +552,10 @@ describe("Workspace project picker", () => {
     expect(onChange).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
     expect(within(recentSection).getByRole("button", { name: "Pin beta" })).toBeDisabled();
-    expect(within(favoriteSection).queryByRole("button", { name: "/srv/beta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Favorites" })).not.toBeInTheDocument();
     await act(async () => reject(new Error("disk full")));
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(screen.getByRole("heading", { name: "Favorites" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
     expect(await screen.findByRole("button", { name: "Pin beta" })).toHaveAttribute("aria-pressed", "false");
     expect(onFavorite).toHaveBeenLastCalledWith("/srv/beta", false);
@@ -525,7 +607,7 @@ describe("Workspace project picker", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ project_path: completed }));
   });
 
-  it("uses one list for partial paths and keyboard completion", async () => {
+  it("completes a partial path from the address suggestions without applying it", async () => {
     const user = userEvent.setup();
     const onBrowse = vi.fn((path: string) => Promise.resolve({ ...directory, path: path === "/srv/al" ? "/srv" : path, parent: "/srv", partial: path === "/srv/al", entries: path === "/srv/al" ? [{ name: "alpha", path: "/srv/alpha" }, { name: "alpine", path: "/srv/alpine" }] : [] }));
     render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
@@ -537,8 +619,12 @@ describe("Workspace project picker", () => {
     await screen.findByRole("option", { name: "/srv/alpine" });
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const popup = screen.getByRole("listbox", { name: "Suggested folders" });
+    expect(input).toHaveAttribute("aria-controls", popup.id);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(input).toHaveAttribute("aria-activedescendant", within(popup).getByRole("option", { name: "alpine" }).id);
     await user.keyboard("{Tab}");
-    expect(input).toHaveValue("/srv/alpha/");
+    expect(input).toHaveValue("/srv/alpine/");
     expect(screen.getAllByRole("combobox")).toHaveLength(1);
     expect(screen.getAllByRole("listbox")).toHaveLength(1);
     await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
@@ -560,8 +646,8 @@ describe("Workspace project picker", () => {
     if (loaded) await screen.findByRole("option", { name: "/srv/alpha/docs" });
     fireEvent.keyDown(input, { key: "Tab" });
     await waitFor(() => expect(input).toHaveValue("/srv/alpha/"));
-    expect(screen.getAllByRole("listbox")).toHaveLength(1);
     await screen.findByRole("option", { name: "/srv/alpha/docs" });
+    expect(within(screen.getByRole("listbox", { name: "Suggested folders" })).getByRole("option", { name: "docs" })).toBeVisible();
     await user.tab();
     expect(input).not.toHaveFocus();
     expect(input).toHaveValue("/srv/alpha/");

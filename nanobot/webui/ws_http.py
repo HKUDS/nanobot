@@ -133,7 +133,7 @@ from nanobot.webui.transcript import (
     build_webui_trace_detail_response,
     webui_transcript_revision,
 )
-from nanobot.webui.workspace_browser import browse_workspace_directories
+from nanobot.webui.workspace_browser import browse_workspace_directories, workspace_locations
 from nanobot.webui.workspaces import WebUIWorkspaceController
 
 _SLOW_WEBUI_HTTP_LOG_MS = 1_000
@@ -1374,11 +1374,10 @@ class GatewayHTTPHandler:
     def _handle_workspaces(self, connection: Any, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        return _http_json_response(
-            self.workspaces.payload(
-                can_change_project=True,  # This HTTP route requires owner API authentication.
-            )
-        )
+        payload = self.workspaces.payload(can_change_project=True)  # Owner API authentication above.
+        if _query_first(_parse_query(request.path), "locations") == "1":
+            payload["locations"] = workspace_locations()
+        return _http_json_response(payload)
 
     def _handle_workspace_favorite(self, payload: dict[str, Any]) -> MutationResult:
         try:
