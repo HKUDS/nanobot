@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Callable, NotRequired, TypedDict, cast
 
 import httpx
 
@@ -97,10 +97,6 @@ class ModelSettingsOperations:
     oauth_login: SettingsOperation
     oauth_complete: SettingsOperation
     oauth_logout: SettingsOperation
-    apply_image_runtime_change: Callable[
-        [dict[str, Any]],
-        Awaitable[tuple[dict[str, Any], bool]],
-    ]
 
 
 class ModelSettingsPayload(TypedDict):
@@ -1898,7 +1894,6 @@ class ModelSettingsHandler:
                 return SettingsRouteResult.success(
                     payload,
                     decorate_restart=True,
-                    restart_section="runtime",
                 )
 
             if action == "model-update":
@@ -1933,18 +1928,8 @@ class ModelSettingsHandler:
                     operations.update_provider,
                     request.query,
                 )
-                payload, image_restart_cleared = await operations.apply_image_runtime_change(
-                    payload
-                )
                 self._refresh_runtime_config()
-                return SettingsRouteResult.success(
-                    payload,
-                    decorate_restart=True,
-                    restart_section="image",
-                    clear_restart_section=(
-                        "image" if image_restart_cleared else None
-                    ),
-                )
+                return SettingsRouteResult.success(payload, decorate_restart=True)
 
             if action == "model-api":
                 payload = await asyncio.to_thread(

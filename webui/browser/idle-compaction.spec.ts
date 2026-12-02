@@ -1,5 +1,19 @@
 import { expect, test } from "@playwright/test";
 
+test("saving a live setting leaves an outstanding native restart to the user", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/browser/fixture.html?case=idle-compaction&native");
+  const pending = page.getByText("Saved. Restart to apply changes.");
+  const localAccess = page.getByRole("switch", { name: "Local services" });
+  await expect(pending).toHaveCount(1);
+  await localAccess.click();
+  await expect(page.getByRole("status", { name: "Saved local access" })).toHaveText("false");
+  await expect(pending).toHaveCount(1);
+  await page.getByRole("button", { name: "Restart", exact: true }).click();
+  await expect(pending).toHaveCount(0);
+  await expect(localAccess).not.toBeChecked();
+});
+
 for (const locale of ["en", "zh-CN"]) {
   for (const width of [390, 1280]) {
     test(`idle compaction settings in ${locale} at ${width}px`, async ({ page }) => {

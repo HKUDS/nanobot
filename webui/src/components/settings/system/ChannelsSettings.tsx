@@ -9,7 +9,7 @@ import { ChannelCatalogRow } from "@/components/settings/channels/ChannelCatalog
 import { localizedChannelDisplayName } from "@/components/settings/channels/ChannelIdentity";
 import { ChannelHelpMenu } from "@/components/settings/channels/ChannelHelpMenu";
 import { ChannelSetupPanel } from "@/components/settings/channels/ChannelSetupPanel";
-import { DismissibleStatusMessage, RestartRequiredNotice, SettingsGroup } from "@/components/settings/shared/SettingsControls";
+import { DismissibleStatusMessage, SettingsGroup } from "@/components/settings/shared/SettingsControls";
 import type { NanobotFeaturesPayload } from "@/lib/types";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
@@ -17,7 +17,7 @@ type ChannelFilter = "all" | "enabled";
 
 export function ChannelsSettings({
   token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos, query,
-  error, requiresRestartPending, onAction, onFeaturesUpdate, onDismissStatus,
+  error, restartReasons, onAction, onFeaturesUpdate, onDismissStatus,
   onRestart, isRestarting, onConfigureMcp, onBeforeCloseChange,
 }: {
   token: string;
@@ -28,7 +28,7 @@ export function ChannelsSettings({
   showBrandLogos: boolean;
   query: string;
   error: string | null;
-  requiresRestartPending: boolean;
+  restartReasons: string[];
   onAction: ChannelFeatureAction;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
   onDismissStatus: () => void;
@@ -52,8 +52,6 @@ export function ChannelsSettings({
       || localizedChannelDisplayName(left, t).localeCompare(localizedChannelDisplayName(right, t)));
   const hasEnabledConfigurableChannels = channels.some((feature) =>
     feature.enabled && !feature.capabilities?.includes("always_enabled"));
-  const restartRequired = requiresRestartPending || Boolean(nanobotFeatures?.requires_restart);
-  const hasPendingChannelRestart = channels.some((feature) => feature.restart_pending);
   useLayoutEffect(() => {
     if (!nanobotFeatures || filterInitializedRef.current) return;
     filterInitializedRef.current = true;
@@ -112,10 +110,6 @@ export function ChannelsSettings({
         </CatalogControls>
       </CatalogToolbar>
       {error && !selectedChannel ? <DismissibleStatusMessage message={error} isError onDismiss={onDismissStatus} /> : null}
-      {restartRequired && !hasPendingChannelRestart ? (
-        <RestartRequiredNotice message={t("settings.channels.restartRequired")}
-          onRestart={onRestart} isRestarting={isRestarting} />
-      ) : null}
       {loading && !nanobotFeatures ? (
         <SettingsGroup>
           <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
@@ -135,7 +129,9 @@ export function ChannelsSettings({
           <div className="grid grid-cols-1 gap-x-4 gap-y-1 min-[640px]:grid-cols-2">
           {group.channels.map((feature) => (
             <ChannelCatalogRow key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
-              actionKey={actionKey} restartRequired={restartRequired} onAction={onAction}
+              actionKey={actionKey} onAction={onAction}
+              installationPending={restartReasons.includes(`feature:${feature.name}`)}
+              channelPending={restartReasons.includes(`channel:${feature.name}`)}
               onRestart={onRestart} isRestarting={isRestarting}
               onSelect={(trigger, connect = false) => {
                 triggerRef.current = trigger;

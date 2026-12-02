@@ -297,10 +297,12 @@ class WebSearchTool(Tool):
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
         config_loader: Callable[[], WebSearchConfig] | None = None
-        if ctx.provider_snapshot_loader is not None:
+        if ctx.config_path is not None or ctx.provider_snapshot_loader is not None:
+            config_path = ctx.config_path
+
             def _load_search_config() -> WebSearchConfig:
                 from nanobot.config.loader import load_config, resolve_config_env_vars
-                return resolve_config_env_vars(load_config()).tools.web.search
+                return resolve_config_env_vars(load_config(config_path).tools.web.search, config_path=config_path)
             config_loader = _load_search_config
         return cls(
             config=ctx.config.web.search,
@@ -517,7 +519,7 @@ class WebSearchTool(Tool):
                         "https://api.search.brave.com/res/v1/web/search",
                         params={"q": query, "count": n},
                         headers=headers,
-                        timeout=10.0,
+                        timeout=float(self.config.timeout),
                     )
                     if r.status_code != 429:
                         break
@@ -552,7 +554,7 @@ class WebSearchTool(Tool):
                     "https://api.tavily.com/search",
                     headers={"Authorization": f"Bearer {api_key}", "User-Agent": self.user_agent},
                     json={"query": query, "max_results": n},
-                    timeout=15.0,
+                    timeout=float(self.config.timeout),
                 )
                 r.raise_for_status()
             return _format_results(query, r.json().get("results", []), n)
@@ -612,7 +614,7 @@ class WebSearchTool(Tool):
                     endpoint,
                     params={"q": query, "format": "json"},
                     headers={"User-Agent": self.user_agent},
-                    timeout=10.0,
+                    timeout=float(self.config.timeout),
                 )
                 r.raise_for_status()
             return _format_results(query, r.json().get("results", []), n)
@@ -635,7 +637,7 @@ class WebSearchTool(Tool):
                 r = await client.get(
                     f"https://s.jina.ai/{encoded_query}",
                     headers=headers,
-                    timeout=15.0,
+                    timeout=float(self.config.timeout),
                 )
                 r.raise_for_status()
             data = r.json().get("data", [])[:n]
@@ -662,7 +664,7 @@ class WebSearchTool(Tool):
                     "https://kagi.com/api/v1/search",
                     json={"query": query, "limit": n},
                     headers={"Authorization": f"Bearer {api_key}", "User-Agent": self.user_agent},
-                    timeout=10.0,
+                    timeout=float(self.config.timeout),
                 )
                 r.raise_for_status()
             items = [
@@ -1064,7 +1066,7 @@ class WebSearchTool(Tool):
             from ddgs import DDGS  # pyright: ignore[reportUnknownVariableType]
 
             ddgs_type = cast(Any, DDGS)
-            ddgs = ddgs_type(timeout=10, proxy=self.proxy)
+            ddgs = ddgs_type(timeout=self.config.timeout, proxy=self.proxy)
             raw = await asyncio.wait_for(
                 asyncio.to_thread(ddgs.text, query, max_results=n),
                 timeout=self.config.timeout,

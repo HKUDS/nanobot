@@ -56,6 +56,8 @@ if TYPE_CHECKING:
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.gateway_services import EnqueueIfIdle
+    from nanobot.webui.settings_apply import SettingsApplyState
+    from nanobot.webui.settings_services import ApplyRuntimeFields
 
 
 def _default_webui_dist() -> Path | None:
@@ -111,6 +113,8 @@ class ChannelManager:
         local_trigger_store: LocalTriggerStore | None = None,
         webui_runtime_model_name: Callable[[], str | None] | None = None,
         webui_refresh_runtime_config: Callable[[], None] | None = None,
+        webui_apply_runtime_fields: ApplyRuntimeFields | None = None,
+        webui_apply_state: SettingsApplyState | None = None,
         webui_cron_pending_job_ids: Callable[[str], set[str]] | None = None,
         webui_local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
         webui_static_dist: bool = True,
@@ -140,6 +144,8 @@ class ChannelManager:
         self._local_trigger_store = local_trigger_store
         self._webui_runtime_model_name = webui_runtime_model_name
         self._webui_refresh_runtime_config = webui_refresh_runtime_config
+        self._agent_apply_runtime_fields = webui_apply_runtime_fields
+        self._webui_apply_state = webui_apply_state
         self._webui_cron_pending_job_ids = webui_cron_pending_job_ids
         self._webui_local_trigger_pending_ids = webui_local_trigger_pending_ids
         self._webui_static_dist = webui_static_dist
@@ -178,6 +184,19 @@ class ChannelManager:
         self._remove_delivery_check: Callable[[], None] | None = (
             self.bus.admission.register_pending_work(lambda: self.has_pending_delivery)
         )
+
+    def apply_runtime_fields(self, config: Config, paths: frozenset[str]) -> frozenset[str]:
+        applied: frozenset[str] = frozenset()
+        if self._agent_apply_runtime_fields:
+            applied = self._agent_apply_runtime_fields(config, paths)
+        hint_path = "agents.defaults.tool_hint_max_length"
+        if hint_path in paths:
+            length = config.agents.defaults.tool_hint_max_length
+            self.config.agents.defaults.tool_hint_max_length = length
+            for channel in self.channels.values():
+                channel.tool_hint_max_length = length
+            applied |= {hint_path}
+        return applied
 
     def _channel_section(
         self,
@@ -225,6 +244,7 @@ class ChannelManager:
                 disabled_skills=set(self.config.agents.defaults.disabled_skills),
                 runtime_model_name=self._webui_runtime_model_name,
                 refresh_runtime_config=self._webui_refresh_runtime_config,
+                apply_runtime_fields=self.apply_runtime_fields, apply_state=self._webui_apply_state,
                 runtime_surface=self._webui_runtime_surface,
                 runtime_capabilities_overrides=self._webui_runtime_capabilities,
                 cron_service=self._cron_service,
@@ -487,7 +507,7 @@ class ChannelManager:
 
         from nanobot.config.loader import load_config
 
-        self.config = load_config()
+        self.config = load_config(self._config_path)
         section = self._channel_section(name, default_enabled=plugin.default_enabled)
         channel_setup_spec(name, plugin=plugin)
         instance_id = resolve_channel_action_target(instance_id)
@@ -599,6 +619,8 @@ class ChannelManager:
             self._channel_owners.pop(runtime_name, None)
 
         for runtime_name, channel in built:
+            # A settings edit can land while the previous instance is stopping.
+            channel.tool_hint_max_length = self.config.agents.defaults.tool_hint_max_length
             self.channels[runtime_name] = channel
             self._channel_owners[runtime_name] = name
             self._channel_errors.pop(runtime_name, None)

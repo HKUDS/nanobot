@@ -40,6 +40,10 @@ class AutoCompact:
         self._bind_events = bind_events
         self._session_lock = session_lock
 
+    def set_idle_ttl(self, minutes: int) -> None:
+        """The next idle tick and archive eligibility check observe this threshold."""
+        self._ttl = minutes
+
     @property
     def enabled(self) -> bool:
         return self._ttl > 0

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypedDict
+from typing import TYPE_CHECKING, Any, Callable, TypedDict
 
 from nanobot.agent.tools.web import SEARCH_PROVIDER_OPTIONS
 from nanobot.audio.transcription import resolve_transcription_config
@@ -54,7 +55,6 @@ class CapabilitySettingsOperations:
     update_image: SettingsOperation
     update_transcription: SettingsOperation
     update_network: SettingsOperation
-    reload_image: Callable[[], Awaitable[dict[str, Any]]]
 
 
 class CapabilitySettingsPayload(TypedDict):
@@ -549,9 +549,8 @@ def network_safety_payload(config: Config) -> dict[str, Any]:
 class CapabilitySettingsHandler:
     """Handle capability commands after transport authentication and decoding."""
 
-    def __init__(self, settings: WebUISettingsServices, logger: Any) -> None:
+    def __init__(self, settings: WebUISettingsServices) -> None:
         self.settings = settings
-        self.logger = logger
 
     async def handle(
         self,
@@ -560,69 +559,16 @@ class CapabilitySettingsHandler:
         operations: CapabilitySettingsOperations,
     ) -> SettingsRouteResult:
         mutation = {
-            "web-search-update": (
-                operations.update_web_search,
-                "browser",
-                False,
-            ),
-            "transcription-update": (
-                operations.update_transcription,
-                None,
-                False,
-            ),
-            "network-update": (
-                operations.update_network,
-                "runtime",
-                False,
-            ),
-            "image-update": (
-                operations.update_image,
-                "image",
-                True,
-            ),
+            "web-search-update": operations.update_web_search,
+            "transcription-update": operations.update_transcription,
+            "network-update": operations.update_network,
+            "image-update": operations.update_image,
         }.get(action)
         if mutation is None:
             return SettingsRouteResult.failure(404, "unknown settings action")
 
-        operation, section, apply_image_reload = mutation
         try:
-            payload = self.settings.mutate(operation, request.query)
+            payload = await asyncio.to_thread(self.settings.mutate, mutation, request.query)
         except WebUISettingsError as exc:
             return SettingsRouteResult.failure(exc.status, exc.message)
-        if apply_image_reload:
-            payload, image_restart_cleared = await self.apply_image_runtime_change(
-                payload,
-                operations.reload_image,
-            )
-        else:
-            image_restart_cleared = False
-        return SettingsRouteResult.success(
-            payload,
-            decorate_restart=True,
-            restart_section=section,
-            clear_restart_section=("image" if image_restart_cleared else None),
-        )
-
-    async def apply_image_runtime_change(
-        self,
-        payload: dict[str, Any],
-        reload_image: Callable[[], Awaitable[dict[str, Any]]],
-    ) -> tuple[dict[str, Any], bool]:
-        """Hot-apply image settings, preserving restart fallback on failure."""
-        if not payload.get("requires_restart"):
-            return payload, False
-        try:
-            result = await reload_image()
-        except Exception:
-            self.logger.exception("failed to hot-reload image generation settings")
-            return payload, False
-
-        applied = bool(result.get("ok")) and not result.get("requires_restart")
-        updated = dict(payload)
-        updated["requires_restart"] = not applied
-        if not applied:
-            self.logger.warning(
-                "image generation settings were saved but require restart: {}",
-                result.get("message") or "hot reload failed",
-            )
-        return updated, applied
+        return SettingsRouteResult.success(payload, decorate_restart=True)

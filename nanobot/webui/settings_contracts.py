@@ -37,8 +37,7 @@ class SettingsRouteResult:
     status: int = 200
     error: str | None = None
     decorate_restart: bool = False
-    restart_section: str | None = None
-    clear_restart_section: str | None = None
+    restart_reason: str | None = None
     restart_payload_key: str | None = None
 
     @classmethod
@@ -47,15 +46,13 @@ class SettingsRouteResult:
         payload: dict[str, Any],
         *,
         decorate_restart: bool = False,
-        restart_section: str | None = None,
-        clear_restart_section: str | None = None,
+        restart_reason: str | None = None,
         restart_payload_key: str | None = None,
     ) -> SettingsRouteResult:
         return cls(
             payload=payload,
             decorate_restart=decorate_restart,
-            restart_section=restart_section,
-            clear_restart_section=clear_restart_section,
+            restart_reason=restart_reason,
             restart_payload_key=restart_payload_key,
         )
 

@@ -4,6 +4,8 @@ import asyncio
 
 import pytest
 
+from nanobot.bus.events import OutboundMessage
+from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.contracts import (
@@ -13,6 +15,7 @@ from nanobot.channels.contracts import (
 )
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.plugin import ChannelPlugin
+from nanobot.config.loader import save_config
 from nanobot.config.schema import Config
 
 
@@ -110,7 +113,7 @@ def test_descriptor_rejects_runtime_class_owned_by_another_name():
 
 
 @pytest.mark.asyncio
-async def test_apply_channel_feature_action_starts_and_stops_channel(monkeypatch):
+async def test_apply_channel_feature_action_starts_and_stops_channel(monkeypatch, tmp_path):
     disabled = Config.model_validate({
         "channels": {
             "websocket": {"enabled": False},
@@ -124,11 +127,10 @@ async def test_apply_channel_feature_action_starts_and_stops_channel(monkeypatch
         }
     })
 
-    configs = iter([enabled, disabled])
     _stub_registry(monkeypatch, _plugin(_HotChannel))
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda: next(configs))
-
-    manager = ChannelManager(disabled, MessageBus())
+    config_path = tmp_path / "instance" / "custom.json"
+    save_config(enabled, config_path)
+    manager = ChannelManager(disabled, MessageBus(), config_path=config_path)
     manager._started = True
 
     enabled_result = await manager.apply_channel_feature_action("enable", "hot")
@@ -139,6 +141,16 @@ async def test_apply_channel_feature_action_starts_and_stops_channel(monkeypatch
     await asyncio.wait_for(channel.started.wait(), timeout=1)
     assert channel.is_running is True
 
+    hint = OutboundMessage(channel="hot", chat_id="chat", content="", event=ProgressEvent(tool_hint=True, tool_events=[{
+        "phase": "start", "name": "web_search", "arguments": {"query": "x" * 100},
+    }]))
+    before = channel.prepare_tool_events(hint).content
+    enabled.agents.defaults.tool_hint_max_length = 20
+    paths = frozenset({"agents.defaults.tool_hint_max_length"})
+    assert manager.apply_runtime_fields(enabled, paths) == paths
+    assert 0 < len(channel.prepare_tool_events(hint).content) < len(before)
+
+    save_config(disabled, config_path)
     disabled_result = await manager.apply_channel_feature_action("disable", "hot")
 
     assert disabled_result["handled"] is True
@@ -157,7 +169,7 @@ async def test_apply_channel_feature_action_keeps_running_channel_when_rebuild_f
     })
 
     _stub_registry(monkeypatch, _plugin(_HotChannel))
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda: enabled)
+    monkeypatch.setattr("nanobot.config.loader.load_config", lambda _path: enabled)
 
     manager = ChannelManager(enabled, MessageBus())
     old_channel = manager.channels["hot"]
@@ -193,7 +205,7 @@ async def test_apply_channel_feature_action_uses_channel_runtime_name(monkeypatc
     })
 
     _stub_registry(monkeypatch, _plugin(_MultiHotChannel, multi_instance=True))
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda: config)
+    monkeypatch.setattr("nanobot.config.loader.load_config", lambda _path: config)
 
     manager = ChannelManager(config, MessageBus())
     product = manager.channels["multi.product"]
@@ -248,7 +260,7 @@ async def test_default_multi_channel_action_reconciles_only_default_runtime(monk
 
     _stub_registry(monkeypatch, _plugin(_MultiHotChannel, multi_instance=True))
     configs = iter([disabled, enabled])
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda: next(configs))
+    monkeypatch.setattr("nanobot.config.loader.load_config", lambda _path: next(configs))
 
     manager = ChannelManager(initial, MessageBus())
     default = manager.channels["multi"]

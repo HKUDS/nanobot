@@ -23,7 +23,8 @@ export function ChannelCatalogRow({
   showBrandLogos,
   onSelect,
   actionKey,
-  restartRequired = false,
+  installationPending = false,
+  channelPending = false,
   onAction,
   onRestart,
   isRestarting = false,
@@ -32,7 +33,8 @@ export function ChannelCatalogRow({
   showBrandLogos: boolean;
   onSelect: (trigger: HTMLButtonElement | null, connect?: boolean) => void;
   actionKey: string | null;
-  restartRequired?: boolean;
+  installationPending?: boolean;
+  channelPending?: boolean;
   onAction: ChannelFeatureAction;
   onRestart?: () => void;
   isRestarting?: boolean;
@@ -46,7 +48,9 @@ export function ChannelCatalogRow({
   const installing = actionKey === `install:${feature.name}`;
   const checked = alwaysEnabled || (pendingChecked ?? feature.enabled);
   const anyActionBusy = Boolean(actionKey);
-  const actionsDisabled = restartRequired || isRestarting;
+  const restartRequired = installationPending || channelPending;
+  // A failed live reload can be repaired in setup; only a pending installation blocks editing.
+  const actionsDisabled = installationPending || isRestarting;
   const showInstallRestartHint = feature.install_supported && actionsDisabled;
   const installButtonRef = useRef<HTMLButtonElement | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
@@ -134,7 +138,7 @@ export function ChannelCatalogRow({
               </Button>
             </span>
           </HoverHint>
-        ) : feature.restart_pending ? (
+        ) : restartRequired ? (
           <HoverHint content={t("settings.channels.restartRequired")}>
             <Button type="button" variant="outline" size="icon"
               className={CHANNEL_ACTION_CLASS}
@@ -148,7 +152,7 @@ export function ChannelCatalogRow({
             </Button>
           </HoverHint>
         ) : null}
-        {!feature.restart_pending && (feature.installed || feature.enabled) ? (
+        {!restartRequired && (feature.installed || feature.enabled) ? (
           <ToggleButton ref={toggleRef} checked={checked}
             label={checked ? tx("settings.values.on", "On") : tx("settings.values.off", "Off")}
             disabled={alwaysEnabled || actionsDisabled || anyActionBusy}

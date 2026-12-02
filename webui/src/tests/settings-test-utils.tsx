@@ -106,7 +106,7 @@ export function settingsPayload(): SettingsPayload {
       exec_path_prepend_set: false,
       exec_path_append_set: false,
     },
-    requires_restart: false,
+    requires_restart: false, restart_required_sections: [], restart_required_reasons: [],
     version: {
       current: "0.2.2",
     },

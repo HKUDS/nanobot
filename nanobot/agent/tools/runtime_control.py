@@ -124,9 +124,11 @@ class _RuntimeControlTarget(Protocol):
     max_iterations: int
     provider_retry_mode: str
     max_tool_result_chars: int
-    web_config: WebToolsConfig
     exec_config: ExecToolConfig
     restrict_to_workspace: bool
+
+    @property
+    def web_config(self) -> WebToolsConfig: ...
 
     @property
     def model(self) -> str: ...

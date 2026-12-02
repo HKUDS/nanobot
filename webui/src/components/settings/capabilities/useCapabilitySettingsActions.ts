@@ -1,4 +1,4 @@
-import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef } from "react";
 import type { TFunction } from "i18next";
 
 import {
@@ -6,11 +6,7 @@ import {
   webSearchDraftState,
 } from "@/components/settings/capabilities/WebSettings";
 import type { CapabilitySettingsState } from "@/components/settings/capabilities/useCapabilitySettingsState";
-import type {
-  ApplySettingsPayload,
-  MaybeRestartHostEngine,
-  PendingRestartSections,
-} from "@/components/settings/contracts";
+import type { ApplySettingsPayload } from "@/components/settings/contracts";
 import {
   updateImageGenerationSettings,
   updateNetworkSafetySettings,
@@ -29,8 +25,6 @@ interface CapabilitySettingsActionsOptions {
   client: NanobotClient;
   t: TFunction;
   applyPayload: ApplySettingsPayload;
-  maybeRestartHostEngine: MaybeRestartHostEngine;
-  setPendingRestartSections: Dispatch<SetStateAction<PendingRestartSections>>;
   installCapabilities: (names: string[]) => Promise<boolean>;
 }
 
@@ -40,8 +34,6 @@ export function useCapabilitySettingsActions({
   client,
   t,
   applyPayload,
-  maybeRestartHostEngine,
-  setPendingRestartSections,
   installCapabilities,
 }: CapabilitySettingsActionsOptions) {
   const {
@@ -70,10 +62,6 @@ export function useCapabilitySettingsActions({
       const payload = await updateImageGenerationSettings(client, values);
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
       state.setImageGenerationForm((current) => current === imageGenerationForm ? imageGenerationFormFromPayload(payload) : current);
-      if (!payload.restart_required_sections && payload.requires_restart) {
-        setPendingRestartSections((prev) => ({ ...prev, image: true }));
-      }
-      await maybeRestartHostEngine(payload);
       setError("image");
     } finally {
       setImageGenerationSaving(false);
@@ -107,10 +95,6 @@ export function useCapabilitySettingsActions({
       const payload = await updateTranscriptionSettings(client, transcriptionForm);
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
       state.setTranscriptionForm((current) => current === transcriptionForm ? transcriptionFormFromPayload(payload) : current);
-      if (!payload.restart_required_sections && payload.requires_restart) {
-        setPendingRestartSections((prev) => ({ ...prev, browser: true }));
-      }
-      await maybeRestartHostEngine(payload);
       setError("voice");
       return true;
     } catch (err) {
@@ -129,10 +113,6 @@ export function useCapabilitySettingsActions({
       const payload = await updateNetworkSafetySettings(client, networkSafetyForm);
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
       state.setNetworkSafetyForm((current) => current === networkSafetyForm ? networkSafetyFormFromPayload(payload) : current);
-      if (!payload.restart_required_sections && payload.requires_restart) {
-        setPendingRestartSections((prev) => ({ ...prev, runtime: true }));
-      }
-      await maybeRestartHostEngine(payload);
       setError("safety");
       return true;
     } catch (err) {
@@ -156,9 +136,6 @@ export function useCapabilitySettingsActions({
     setWebSearchSaving(true);
     try {
       if (provider.name === "olostep" && !(await installCapabilities(["olostep"]))) return false;
-      const webFetchRestartRequired =
-        (webSearchForm.useJinaReader ?? settings.web.fetch.use_jina_reader) !==
-        settings.web.fetch.use_jina_reader;
       const update: WebSearchSettingsUpdate = {
         provider: webSearchForm.provider,
         maxResults: webSearchForm.maxResults,
@@ -174,10 +151,6 @@ export function useCapabilitySettingsActions({
       if (provider.credential === "base_url") update.baseUrl = baseUrl;
       const payload = await updateWebSearchSettings(client, update);
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
-      if (!payload.restart_required_sections && (payload.requires_restart || webFetchRestartRequired)) {
-        setPendingRestartSections((prev) => ({ ...prev, browser: true }));
-      }
-      await maybeRestartHostEngine(payload);
       setWebSearchForm((prev) => prev !== webSearchForm ? prev : ({
         provider: payload.web_search.provider,
         apiKey: "",

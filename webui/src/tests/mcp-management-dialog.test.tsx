@@ -502,8 +502,7 @@ function renderMcpActions() {
       client,
       getToken: () => "tok",
       t: i18n.t,
-      maybeRestartHostEngine: vi.fn(),
-      setPendingRestartSections: vi.fn(),
+      applyRestartState: vi.fn(),
       refreshAutomations: vi.fn(),
     });
     return { state, actions };

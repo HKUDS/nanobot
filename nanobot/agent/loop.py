@@ -118,6 +118,7 @@ from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.progress_events import output_events
 
 if TYPE_CHECKING:
+    from nanobot.agent.tools.web_config import WebToolsConfig
     from nanobot.config.schema import (
         Config,
         ToolsConfig,
@@ -308,7 +309,6 @@ class AgentLoop:
         self.provider_retry_mode = settings.provider_retry_mode
         self.tools_config = tools_config
         self.network_config = network_config
-        self.web_config = tools_config.web
         self.exec_config = tools_config.exec
         self.cron_service = cron_service
         self.local_trigger_store = local_trigger_store
@@ -349,6 +349,7 @@ class AgentLoop:
             restrict_to_workspace=self.restrict_to_workspace,
             disabled_skills=settings.disabled_skills,
             max_iterations=self.max_iterations,
+            provider_retry_mode=self.provider_retry_mode,
             max_concurrent_subagents=settings.max_concurrent_subagents,
             consolidator=self.consolidator,
             session_manager=self.sessions,
@@ -436,6 +437,38 @@ class AgentLoop:
     def set_runtime_max_iterations(self, value: int) -> None:
         self.max_iterations = value
         self._sync_subagent_runtime_limits()
+
+    @property
+    def web_config(self) -> WebToolsConfig:
+        return self.tools_config.web
+
+    def apply_runtime_fields(self, config: Config, paths: frozenset[str], *, config_path: Path) -> frozenset[str]:
+        """Apply only requested defaults; admitted runs keep their own limits."""
+        from nanobot.agent.web_runtime import apply_web_fields
+
+        defaults = config.agents.defaults
+        applied = set(apply_web_fields(
+            config.tools.web, paths, active=self.tools_config, registry=self.tools,
+            network=self.network_config, saved_network=config.network, workspace=self.workspace, config_path=config_path,
+        ))
+        for path in paths:
+            match path:
+                case "agents.defaults.max_tool_iterations":
+                    self.set_runtime_max_iterations(defaults.max_tool_iterations)
+                case "agents.defaults.max_tool_result_chars":
+                    self.max_tool_result_chars = self.subagents.max_tool_result_chars = defaults.max_tool_result_chars
+                case "agents.defaults.provider_retry_mode":
+                    self.provider_retry_mode = self.subagents.provider_retry_mode = defaults.provider_retry_mode
+                case "agents.defaults.session_ttl_minutes":
+                    self.auto_compact.set_idle_ttl(defaults.session_ttl_minutes)
+                case "agents.defaults.dream.model_override":
+                    self.dream_model_preset = defaults.dream.model_override
+                case "gateway.restart_mode":
+                    self.restart_mode = config.gateway.restart_mode
+                case _:
+                    continue
+            applied.add(path)
+        return frozenset(applied)
 
     def invalidate_runtime_config(self) -> None:
         """Invalidate runtime config for lazy refresh at the next admission."""
@@ -1073,6 +1106,9 @@ class AgentLoop:
         commit_session: bool = True,
     ) -> AgentRunResult:
         self._sync_subagent_runtime_limits()
+        max_iterations = self.max_iterations
+        max_tool_result_chars = self.max_tool_result_chars
+        retry_mode = self.provider_retry_mode
 
         ephemeral = ephemeral or (session is not None and not session.policy.persist)
         # Detached SDK turns can share a durable key without owning that session.
@@ -1207,8 +1243,8 @@ class AgentLoop:
                 ),
                 tools=effective_tools,
                 runtime=runtime,
-                max_iterations=self.max_iterations,
-                max_tool_result_chars=self.max_tool_result_chars,
+                max_iterations=max_iterations,
+                max_tool_result_chars=max_tool_result_chars,
                 transcript_input=transcript_input,
                 transcript_builder=transcript_builder,
                 hook=hook,
@@ -1217,7 +1253,7 @@ class AgentLoop:
                 # never create durable spill files, even before discard/cancellation.
                 workspace=None if ephemeral else effective_scope.project_path,
                 session_key=session.key if session else None,
-                provider_retry_mode=self.provider_retry_mode,
+                provider_retry_mode=retry_mode,
                 checkpoint_callback=(
                     partial(self._checkpoint_turn, session)
                     if session is not None and retain_session_state else None
@@ -1254,7 +1290,7 @@ class AgentLoop:
         if session is not None and retain_session_state:
             session.provider_state = result.provider_state
         if result.stop_reason == "max_iterations":
-            logger.warning("Max iterations ({}) reached", self.max_iterations)
+            logger.warning("Max iterations ({}) reached", max_iterations)
         if result.stop_reason == "max_iterations" or result.pending_stream_content is not None:
             # Push final content through stream so streaming channels (e.g. Feishu)
             # update the card instead of leaving it empty.

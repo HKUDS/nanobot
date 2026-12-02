@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TFunction } from "i18next";
 
-import type {
-  ApplySettingsPayload,
-  MaybeRestartHostEngine,
-  PendingRestartSections,
-} from "@/components/settings/contracts";
+import type { ApplySettingsPayload } from "@/components/settings/contracts";
 import { agentDraftFromPayload } from "@/components/settings/models/ModelsSettings";
 import { modelAPISelection } from "@/components/settings/models/modelAPI";
 import type { RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
@@ -60,8 +56,6 @@ interface ModelSettingsActionsOptions {
   client: NanobotClient;
   t: TFunction;
   applyPayload: ApplySettingsPayload;
-  maybeRestartHostEngine: MaybeRestartHostEngine;
-  setPendingRestartSections: Dispatch<SetStateAction<PendingRestartSections>>;
   setError: Dispatch<SetStateAction<string | null>>;
   onModelNameChange: (modelName: string | null) => void;
   remoteBrowserAccess: boolean;
@@ -77,8 +71,6 @@ export function useModelSettingsActions({
   client,
   t,
   applyPayload,
-  maybeRestartHostEngine,
-  setPendingRestartSections,
   setError,
   onModelNameChange,
   remoteBrowserAccess,
@@ -504,10 +496,6 @@ export function useModelSettingsActions({
       }
       const payload = await updateProviderSettings(client, update);
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
-      if (payload.requires_restart) {
-        setPendingRestartSections((prev) => ({ ...prev, image: true }));
-      }
-      await maybeRestartHostEngine(payload);
       setProviderForms((prev) => {
         const next = { ...prev };
         delete next[providerName];

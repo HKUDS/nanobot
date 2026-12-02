@@ -538,7 +538,7 @@ class SystemSettingsHandler:
             except WebUISettingsError as exc:
                 return SettingsRouteResult.failure(exc.status, exc.message)
             return SettingsRouteResult.success(
-                payload, decorate_restart=True, restart_section="runtime",
+                payload, decorate_restart=True,
             )
         if action == "cli-list":
             return await self._cli_apps(request, operations)
@@ -756,7 +756,7 @@ class SystemSettingsHandler:
             self.logger.exception("failed to load nanobot features")
             return SettingsRouteResult.failure(500, "failed to load nanobot features")
         return SettingsRouteResult.success(
-            self._with_channel_runtime_status(payload, operations)
+            self._with_channel_runtime_status(payload, operations), decorate_restart=True,
         )
 
     def _nanobot_features_payload(
@@ -823,10 +823,12 @@ class SystemSettingsHandler:
                 operations,
             )
         payload = self._with_channel_runtime_status(payload, operations)
+        name = query_first(request.query, "name") or ""
         return SettingsRouteResult.success(
-            payload,
-            decorate_restart=True,
-            restart_section="runtime",
+            payload, decorate_restart=True,
+            restart_reason=f"feature:{name}" if install_only or payload.get("installed_now") or not any(
+                row["name"] == name and row["type"] == "channel" for row in payload["features"]
+            ) else f"channel:{name}",
         )
 
     def _with_channel_runtime_status(
@@ -858,10 +860,14 @@ class SystemSettingsHandler:
         payload: dict[str, Any],
         operations: SystemSettingsOperations,
     ) -> dict[str, Any]:
-        if operations.channel_feature_action is None:
-            return payload
         name = (query_first(query, "name") or "").strip()
-        if not name:
+        if payload.get("installed_now") and any(
+            row["name"] == name and row["type"] == "channel" for row in payload["features"]
+        ):
+            self._pending_channel_restarts.add(name)
+        if action == "enable" and name in self._pending_channel_restarts:
+            return self.feature_runtime_fallback(payload, message="Restart nanobot to load the newly installed channel dependencies.")
+        if operations.channel_feature_action is None or not name:
             return payload
         try:
             instance_id = operations.nanobot_feature_instance_target(query)
@@ -894,7 +900,7 @@ class SystemSettingsHandler:
                 if isinstance(previous, str) and previous
                 else message
             )
-            last_action["hot_reload"] = not updated["requires_restart"]
+            last_action["hot_reload"] = bool(result.get("ok")) and not updated["requires_restart"]
             if "ok" in result:
                 last_action["ok"] = bool(result["ok"])
             updated["last_action"] = last_action
@@ -964,7 +970,6 @@ class SystemSettingsHandler:
             return SettingsRouteResult.success(
                 payload,
                 decorate_restart=True,
-                restart_section="runtime",
                 restart_payload_key="nanobot_features",
             )
 
@@ -1007,7 +1012,7 @@ class SystemSettingsHandler:
         return SettingsRouteResult.success(
             payload,
             decorate_restart=True,
-            restart_section="runtime",
+            restart_reason=f"feature:{name}" if name in self._pending_channel_restarts else f"channel:{name}",
             restart_payload_key="nanobot_features",
         )
 
@@ -1124,7 +1129,7 @@ class SystemSettingsHandler:
         return SettingsRouteResult.success(
             payload,
             decorate_restart=True,
-            restart_section="runtime",
+            restart_reason=f"feature:{channel_name}" if channel_name in self._pending_channel_restarts else f"channel:{channel_name}",
             restart_payload_key="nanobot_features",
         )
 
@@ -1252,8 +1257,7 @@ class SystemSettingsHandler:
             return SettingsRouteResult.failure(status, message)
         return SettingsRouteResult.success(
             payload,
-            decorate_restart=action is not None,
-            restart_section="runtime" if action is not None else None,
+            decorate_restart=True,
         )
 
     async def _version_check(

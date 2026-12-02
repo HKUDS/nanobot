@@ -67,7 +67,7 @@ export const settings: SettingsPayload = {
   advanced: { restrict_to_workspace: true, ssrf_whitelist_count: 0, webui_allow_local_service_access: true,
     webui_default_access_mode: "default", private_service_protection_enabled: true, mcp_server_count: 0,
     exec_enabled: true, exec_path_prepend_set: false, exec_path_append_set: false },
-  requires_restart: false,
+  requires_restart: false, restart_required_sections: [], restart_required_reasons: [],
 };
 
 function usePreviewForm<T>(initial: T) {

@@ -722,6 +722,9 @@ def _run_claimed_gateway(
     def _webui_refresh_runtime_config() -> None:
         agent.refresh_runtime_config()
 
+    def _webui_apply_runtime_fields(saved: Config, paths: frozenset[str]) -> frozenset[str]:
+        return agent.apply_runtime_fields(saved, paths, config_path=Path(config_path))
+
     def _webui_skill_state_action(disabled_skills: set[str]) -> None:
         config.agents.defaults.disabled_skills = sorted(disabled_skills)
         agent.context.skills.disabled_skills = set(disabled_skills)
@@ -734,6 +737,13 @@ def _run_claimed_gateway(
             registry=tools,
         )
 
+    from nanobot.config.loader import load_config
+    from nanobot.webui.settings_apply import SettingsApplyState
+
+    def load_saved_config() -> Config:
+        return load_config(Path(config_path))
+
+    apply_state = SettingsApplyState(load_saved_config())
     channels = ChannelManager(
         config,
         bus,
@@ -742,6 +752,7 @@ def _run_claimed_gateway(
         local_trigger_store=trigger_store,
         webui_runtime_model_name=_webui_runtime_model_name,
         webui_refresh_runtime_config=_webui_refresh_runtime_config,
+        webui_apply_runtime_fields=_webui_apply_runtime_fields, webui_apply_state=apply_state,
         webui_cron_pending_job_ids=agent.pending_cron_job_ids_for_session,
         webui_local_trigger_pending_ids=agent.pending_local_trigger_ids_for_session,
         webui_static_dist=webui_static_dist,
@@ -757,6 +768,15 @@ def _run_claimed_gateway(
         enqueue_if_idle=agent.enqueue_if_idle,
         config_path=Path(config_path),
     )
+
+    async def _config_file_changed() -> None:
+        agent.invalidate_runtime_config()
+        try:
+            await apply_state.file_changed(load_saved_config, channels.apply_runtime_fields, _webui_image_generation_reload)
+        except Exception:
+            # An editor may leave an invalid or incomplete file. Keep the running
+            # configuration and the watcher so the next valid save can recover.
+            logger.exception("Could not apply the changed gateway configuration")
 
     async def _pick_heartbeat_target() -> tuple[str, str]:
         archived_keys = await ensure_webui_session_archives(session_manager.state)
@@ -961,7 +981,7 @@ def _run_claimed_gateway(
                 asyncio.create_task(
                     watch_config_file(
                         Path(config_path),
-                        lambda: agent.invalidate_runtime_config(),
+                        _config_file_changed,
                     ),
                     name="nanobot-config-watcher",
                 ),

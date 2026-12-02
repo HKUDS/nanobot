@@ -15,8 +15,6 @@ import { useCapabilitySettingsState } from "@/components/settings/capabilities/u
 import { webSearchDraftState, webSearchFormFromPayload } from "@/components/settings/capabilities/WebSettings";
 import type {
   ApplySettingsPayload,
-  PendingRestartSections,
-  RestartAwarePayload,
   SettingsSectionKey,
 } from "@/components/settings/contracts";
 import { agentDraftFromPayload } from "@/components/settings/models/ModelsSettings";
@@ -44,7 +42,7 @@ import {
   type LocalPreferences,
 } from "@/lib/local-preferences";
 import { isLoopbackHost } from "@/lib/network";
-import type { SettingsPayload } from "@/lib/types";
+import type { RestartState, SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
 interface SettingsControllerOptions {
@@ -57,19 +55,8 @@ interface SettingsControllerOptions {
   onNativeEngineRestart?: () => Promise<string>;
 }
 
-const EMPTY_PENDING_RESTART_SECTIONS: PendingRestartSections = {
-  runtime: false,
-  browser: false,
-  image: false,
-};
-
-function pendingRestartSectionsFromPayload(payload: SettingsPayload): PendingRestartSections {
-  const sections = payload.restart_required_sections ?? [];
-  return {
-    runtime: sections.includes("runtime"),
-    browser: sections.includes("browser"),
-    image: sections.includes("image"),
-  };
+function sameList(left: string[], right: string[]) {
+  return left.length === right.length && left.every((value, i) => value === right[i]);
 }
 
 export function useSettingsController({
@@ -91,9 +78,8 @@ export function useSettingsController({
   const [hostEngineApplying, setHostEngineApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsSectionKey>(initialSection);
-  const [pendingRestartSections, setPendingRestartSections] = useState<PendingRestartSections>(
-    EMPTY_PENDING_RESTART_SECTIONS,
-  );
+  const latestSettings = useRef(initialSettings);
+  const earlyCatalogRestart = useRef<RestartState | null>(null);
   const previousInitialSettingsRef = useRef(initialSettings);
   const latestInitialSettingsRef = useRef(initialSettings);
   latestInitialSettingsRef.current = initialSettings;
@@ -133,6 +119,11 @@ export function useSettingsController({
       payload: SettingsPayload,
       options: { preserveAgentForm?: boolean; preserveCapabilityForms?: boolean } = {},
     ) => {
+      if (!latestSettings.current && earlyCatalogRestart.current) {
+        payload = { ...payload, ...earlyCatalogRestart.current };
+        earlyCatalogRestart.current = null;
+      }
+      latestSettings.current = payload;
       setSettings(payload);
       if (!options.preserveAgentForm) {
         const nextForm = agentDraftFromPayload(payload);
@@ -147,13 +138,29 @@ export function useSettingsController({
         setTranscriptionForm(transcriptionFormFromPayload(payload));
         setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
       }
-      if (payload.restart_required_sections) {
-        setPendingRestartSections(pendingRestartSectionsFromPayload(payload));
-      }
       onSettingsChange?.(payload);
     },
     [onSettingsChange],
   );
+
+  // Catalog reads can omit restart metadata. Only a complete snapshot can replace it.
+  const applyRestartState = useCallback((payload: Partial<RestartState>) => {
+    const { requires_restart, restart_required_sections, restart_required_reasons } = payload;
+    if (requires_restart === undefined || !restart_required_sections || !restart_required_reasons) return;
+    const state = { requires_restart, restart_required_sections, restart_required_reasons };
+    const current = latestSettings.current;
+    if (!current) {
+      earlyCatalogRestart.current = state;
+      return;
+    }
+    if (current.requires_restart === requires_restart &&
+      sameList(current.restart_required_sections, restart_required_sections) &&
+      sameList(current.restart_required_reasons, restart_required_reasons)) return;
+    const next = { ...current, ...state };
+    latestSettings.current = next;
+    setSettings(next);
+    onSettingsChange?.(next);
+  }, [onSettingsChange]);
 
   const runtimeConfigState = useRuntimeConfigSettings(settings, client, applyPayload);
 
@@ -201,12 +208,13 @@ export function useSettingsController({
   useEffect(() => {
     let cancelled = false;
     const showLoading = settings === null;
+    const requestSettings = latestSettings.current;
     const requestInitialSettings = latestInitialSettingsRef.current;
     const requestDrafts = draftsRef.current;
     if (showLoading) setLoading(true);
     fetchSettings(getToken(), "", client)
       .then((payload) => {
-        if (!cancelled && latestInitialSettingsRef.current === requestInitialSettings) {
+        if (!cancelled && latestSettings.current === requestSettings && latestInitialSettingsRef.current === requestInitialSettings) {
           const current = draftsRef.current;
           applyPayload(payload, {
             preserveAgentForm: current.form !== requestDrafts.form,
@@ -235,6 +243,8 @@ export function useSettingsController({
     activeSection,
     getToken,
     pageVisible,
+    latestSettings,
+    applyRestartState,
   });
 
   useEffect(() => {
@@ -344,7 +354,6 @@ export function useSettingsController({
             current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
             current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
         });
-        setPendingRestartSections(EMPTY_PENDING_RESTART_SECTIONS);
         setError(null);
       } catch (err) {
         setError((err as Error).message);
@@ -356,42 +365,13 @@ export function useSettingsController({
     onRestart?.();
   }, [applyPayload, onNativeEngineRestart, onRestart, settings]);
 
-  const maybeRestartHostEngine = useCallback(
-    async (payload: RestartAwarePayload) => {
-      const surface = payload.surface ?? payload.runtime_surface ?? settings?.surface ?? settings?.runtime_surface;
-      const capabilities = payload.runtime_capabilities ?? settings?.runtime_capabilities;
-      const isNativeHost = surface === "native";
-      if (
-        !payload.requires_restart ||
-        !isNativeHost ||
-        !capabilities?.can_restart_engine ||
-        !onNativeEngineRestart
-      ) {
-        return;
-      }
-      setHostEngineApplying(true);
-      try {
-        const nextToken = await onNativeEngineRestart();
-        const refreshed = await fetchSettings(nextToken, "", client);
-        applyPayload(refreshed, { preserveAgentForm: true, preserveCapabilityForms: true });
-        setPendingRestartSections(EMPTY_PENDING_RESTART_SECTIONS);
-        setError(null);
-      } catch (err) {
-        setError((err as Error).message);
-      } finally {
-        setHostEngineApplying(false);
-      }
-    },
-    [applyPayload, onNativeEngineRestart, settings],
-  );
   const systemActions = createSystemSettingsActions({
     state: systemState,
     featureCatalog,
     client,
     getToken,
     t,
-    maybeRestartHostEngine,
-    setPendingRestartSections,
+    applyRestartState,
     refreshAutomations,
   });
   const { installCapabilities } = systemActions;
@@ -401,8 +381,6 @@ export function useSettingsController({
     client,
     t,
     applyPayload,
-    maybeRestartHostEngine,
-    setPendingRestartSections,
     setError,
     onModelNameChange,
     remoteBrowserAccess,
@@ -417,8 +395,6 @@ export function useSettingsController({
     client,
     t,
     applyPayload,
-    maybeRestartHostEngine,
-    setPendingRestartSections,
     installCapabilities,
   });
   const modelEdits = useEditCompletion(form, modelDirty, modelActions.saveModelSettings,
@@ -457,7 +433,6 @@ export function useSettingsController({
     localPrefs,
     modelDirty,
     networkSafetyDirty,
-    pendingRestartSections,
     remoteBrowserAccess,
     restartViaSettingsSurface,
     selectSection,

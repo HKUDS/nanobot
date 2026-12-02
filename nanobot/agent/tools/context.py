@@ -106,3 +106,4 @@ class ToolContext:
     workspace_sandbox: WorkspaceSandboxStatus | None = None
     runtime_control: RuntimeControl | None = None
     exec_owner_key: Callable[[], str] | None = None
+    config_path: Path | None = None

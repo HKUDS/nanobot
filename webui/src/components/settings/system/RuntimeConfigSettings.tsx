@@ -192,8 +192,8 @@ export function RuntimeConfigSettings({
     {children}
   </div>;
   const groups = RUNTIME_CONFIG_GROUPS.filter((group) => group.page === page);
-  const restartPending = settings.restart_required_sections?.includes("runtime")
-    || (settings.requires_restart && Object.values(state.saved).some(Boolean));
+  const restartPending = RUNTIME_CONFIG_FIELDS.some((field) =>
+    groups.some((group) => group.id === field.group) && settings.restart_required_reasons.includes(field.path));
   return (
     <div className="settings-stack">
       {restartPending && onRestart ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}

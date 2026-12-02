@@ -1190,3 +1190,28 @@ async def test_usage_query_supports_lazy_details_and_conditional_compressed_resp
     assert (await router.dispatch(None, request, path)).status_code == 400
     unauthorized = _router(authorized=False)
     assert (await unauthorized.dispatch(None, request, path)).status_code == 401
+
+
+async def test_restart_reasons_follow_fields_across_forms_and_mcp_recovery(tmp_path):
+    from nanobot.config.loader import save_config
+    from nanobot.config.schema import Config
+
+    config = Config.model_validate({"tools": {"mcpServers": {"demo": {"command": "fixture-not-executed"}}}})
+    path = tmp_path / "config.json"
+    save_config(config, path)
+    router = _router(config_path=path, mcp_reload=AsyncMock(side_effect=[
+        {"ok": False, "requires_restart": True}, {"ok": True, "requires_restart": False},
+    ]))
+
+    async def save(route, values):
+        response = await _mutate(router, _mutation_request("/api/settings/" + route, values))
+        assert response.status_code == 200, response
+        return response.result["restart_required_reasons"]
+
+    cold = "gateway.port"
+    hint = "agents.defaults.tool_hint_max_length"
+    assert await save("runtime-config/update", {"values": {cold: 19001, hint: 38}}) == [hint, cold]
+    assert await save("update", {"tool_hint_max_length": config.agents.defaults.tool_hint_max_length}) == [cold]
+    assert await save("mcp-presets/tools", {"name": "demo", "enabled_tools": ["read"]}) == [cold, "mcp"]
+    assert await save("mcp-presets/tools", {"name": "demo", "enabled_tools": ["list"]}) == [cold]
+    assert await save("runtime-config/update", {"values": {cold: config.gateway.port}}) == []

@@ -20,7 +20,7 @@ from nanobot.webui.ingress_policy import DEFAULT_WEBUI_INGRESS_POLICY, WebUIIngr
 from nanobot.webui.link_preview import LINK_PREVIEW_PATH, LinkPreviewHTTP
 from nanobot.webui.media_gateway import WebUIMediaGateway
 from nanobot.webui.session_projection import WebUISessionProjection
-from nanobot.webui.settings_services import WebUISettingsServices
+from nanobot.webui.settings_services import ApplyRuntimeFields, WebUISettingsServices
 from nanobot.webui.temporary_chats import WebUITemporaryChats
 from nanobot.webui.transcript import WebUITranscriptRecorder
 from nanobot.webui.workspaces import WebUIWorkspaceController
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from nanobot.cron.service import CronService
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
+    from nanobot.webui.settings_apply import SettingsApplyState
 
 
 EnqueueIfIdle = Callable[[InboundMessage, Callable[[], Awaitable[bool]]], Awaitable[bool]]
@@ -80,6 +81,8 @@ def build_gateway_services(
     config_path: Path | None = None,
     runtime_model_name: Callable[[], str | None] | None,
     refresh_runtime_config: Callable[[], None] | None = None,
+    apply_runtime_fields: ApplyRuntimeFields | None = None,
+    apply_state: SettingsApplyState | None = None,
     runtime_surface: str,
     runtime_capabilities_overrides: dict[str, Any] | None,
     disabled_skills: set[str] | None = None,
@@ -107,6 +110,7 @@ def build_gateway_services(
             else None
         ),
         refresh_runtime_config=refresh_runtime_config,
+        apply_runtime_fields=apply_runtime_fields, apply_state=apply_state,
     )
 
     def resolve_link_preview_proxy() -> str | None:
