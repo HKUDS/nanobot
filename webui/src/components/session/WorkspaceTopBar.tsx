@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { type MouseEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -55,6 +55,16 @@ function isApplePlatform(): boolean {
 
 function BreadcrumbChevron({ className }: { className?: string }) {
   return <ChevronRight className={className} />;
+}
+
+// Only the bare layout surface can move the Mac window. Children (including
+// controls added later or rendered through a portal) keep ordinary web input.
+function dragWindowFromBackground(event: MouseEvent<HTMLElement>) {
+  if (event.button !== 0 || !event.nativeEvent.isTrusted || event.target !== event.currentTarget) return;
+  const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
+  if (!drag) return;
+  event.preventDefault();
+  drag.postMessage(null);
 }
 
 export interface WorkspaceTopBarProps {
@@ -324,6 +334,7 @@ export function WorkspaceTopBar({
       data-testid="workspace-top-bar"
       data-workspace-topbar=""
       data-theme-surface
+      onMouseDown={dragWindowFromBackground}
       className={cn(
         "group/topbar relative z-30 -mb-3 flex h-12 shrink-0 items-center justify-between gap-2 bg-gradient-to-b to-transparent px-3 pb-2 transition-colors sm:gap-3 sm:px-4",
         view === "settings"
@@ -343,6 +354,7 @@ export function WorkspaceTopBar({
       <div
         className={cn("flex min-w-0 items-center gap-0.5", inChat && activeSession && !mobile && !isSplitChat && !editing ? "session-crumb-region" : "flex-1")}
         data-menu-open={rootMenuOpen || switcherOpen || undefined}
+        onMouseDown={dragWindowFromBackground}
       >
         <HoverHint
           side="bottom"
