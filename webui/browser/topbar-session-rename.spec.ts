@@ -43,11 +43,22 @@ test("renames from the breadcrumb without shifting the title and reopens from mo
   await input.fill("Reviewed release checklist");
   await input.press("Enter");
   await expect(breadcrumb.getByText("Reviewed release checklist")).toBeVisible();
+  // On a cold reload the top bar can be interactive before the chat composer mounts.
+  let loadThread!: () => void;
+  const threadGate = new Promise<void>(resolve => { loadThread = resolve; });
+  await page.route("**/components/thread/ThreadShell.tsx*", async route => {
+    await threadGate;
+    await route.continue();
+  });
   await page.reload();
   await page.setViewportSize({ width: 390, height: 844 });
   const more = page.getByTestId("topbar-mobile-menu");
   await more.click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
+  await expect(input).toBeFocused();
+  loadThread();
+  await expect(page.getByPlaceholder("Type a message")).toBeVisible();
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("Reviewed release checklist");
   await input.fill("Discard this draft");
