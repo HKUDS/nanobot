@@ -2775,7 +2775,6 @@
       "unpin": "Desafixar {{name}}",
       "description": "Escolha uma pasta neste host e confirme para aplicar.",
       "shortcuts": "Locais salvos",
-      "favoriteHint": "Clique na estrela de uma pasta para adicioná-la aqui.",
       "loading": "Carregando pastas",
       "truncated": "Exibindo 500 pastas. Continue digitando o caminho para reduzir a lista.",
       "hidden": "Mostrar ocultos",

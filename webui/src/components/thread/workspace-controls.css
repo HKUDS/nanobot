@@ -4,6 +4,7 @@
   transition: opacity 120ms ease-out;
 }
 
+.workspace-picker-row [aria-current="location"] ~ .workspace-picker-favorite,
 .workspace-picker-row:hover .workspace-picker-favorite,
 .workspace-picker-row:focus-within .workspace-picker-favorite,
 .workspace-picker-row[data-keyboard-active] .workspace-picker-favorite {

@@ -2775,7 +2775,6 @@
       "unpin": "Lepas {{name}}",
       "description": "Pilih folder di host ini, lalu konfirmasi untuk menerapkan.",
       "shortcuts": "Lokasi tersimpan",
-      "favoriteHint": "Klik bintang di samping folder untuk menambahkannya di sini.",
       "loading": "Memuat folder",
       "truncated": "Menampilkan 500 folder. Lanjutkan mengetik jalur untuk mempersempit daftar.",
       "hidden": "Tampilkan tersembunyi",

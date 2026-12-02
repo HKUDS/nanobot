@@ -2775,7 +2775,6 @@
       "unpin": "Desfijar {{name}}",
       "description": "Elige una carpeta de este equipo y confirma para aplicar.",
       "shortcuts": "Ubicaciones guardadas",
-      "favoriteHint": "Pulsa la estrella de una carpeta para añadirla aquí.",
       "loading": "Cargando carpetas",
       "truncated": "Se muestran 500 carpetas. Sigue escribiendo la ruta para reducir la lista.",
       "hidden": "Mostrar ocultos",

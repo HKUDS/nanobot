@@ -2775,7 +2775,6 @@
       "unpin": "Bỏ ghim {{name}}",
       "description": "Chọn thư mục trên máy này rồi xác nhận để áp dụng.",
       "shortcuts": "Vị trí đã lưu",
-      "favoriteHint": "Nhấn ngôi sao bên cạnh thư mục để thêm vào đây.",
       "loading": "Đang tải thư mục",
       "truncated": "Hiển thị 500 thư mục. Tiếp tục nhập đường dẫn để thu hẹp danh sách.",
       "hidden": "Hiện thư mục ẩn",

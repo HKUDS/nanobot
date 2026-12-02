@@ -2775,7 +2775,6 @@
       "unpin": "取消收藏 {{name}}",
       "description": "选择当前主机已有文件夹，确认后生效",
       "shortcuts": "快捷位置",
-      "favoriteHint": "点击文件夹旁的星标收藏。",
       "loading": "正在加载文件夹",
       "truncated": "已显示 500 个文件夹，继续输入路径以缩小范围。",
       "hidden": "显示隐藏",

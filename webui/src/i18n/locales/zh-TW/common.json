@@ -2775,7 +2775,6 @@
       "unpin": "取消收藏 {{name}}",
       "description": "選擇當前主機已有資料夾，確認後生效",
       "shortcuts": "快捷位置",
-      "favoriteHint": "點擊資料夾旁的星號收藏。",
       "loading": "正在載入資料夾",
       "truncated": "已顯示 500 個資料夾，繼續輸入路徑以縮小範圍。",
       "hidden": "顯示隱藏",

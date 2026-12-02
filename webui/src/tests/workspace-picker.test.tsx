@@ -52,6 +52,25 @@ describe("Workspace project picker", () => {
     expect(workspaceBreadcrumbs(path).map(crumb => crumb.path)).toEqual(expected);
   });
 
+  it("distinguishes identically named shortcuts on two drives of a remote Windows host", async () => {
+    const user = userEvent.setup();
+    const windowsScope = { ...scope, project_path: "C:\\work" };
+    const other = { name: "work", path: "D:\\work" };
+    const host = { name: "render-node", platform: "Windows" };
+    render(<WorkspaceProjectPicker scope={windowsScope} defaultScope={windowsScope} controls={catalog.controls} onChange={vi.fn()}
+      onLoadProjects={async () => ({ ...catalog, default_scope: windowsScope, host, recent_projects: [other] })}
+      onBrowseDirectories={async path => ({ path, parent: null, entries: [], truncated: false, host: host.name, platform: host.platform })} />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Saved locations" }));
+    expect(await sidebar.findByText(host.name)).toBeVisible();
+    expect(sidebar.getByRole("button", { name: windowsScope.project_path })).toHaveTextContent("C:");
+    const shortcut = sidebar.getByRole("button", { name: other.path });
+    expect(shortcut).toHaveTextContent("D:");
+    await user.click(shortcut);
+    await screen.findByRole("listbox", { name: other.path });
+    expect(shortcut).toHaveAttribute("aria-current", "location");
+  });
+
   it("separates navigation history from parent navigation and only applies on confirmation", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -471,9 +490,10 @@ describe("Workspace project picker", () => {
     expect(onChange).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
     expect(within(recentSection).getByRole("button", { name: "Pin beta" })).toBeDisabled();
-    expect(within(favoriteSection).queryByRole("button", { name: "/srv/beta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Favorites" })).not.toBeInTheDocument();
     await act(async () => reject(new Error("disk full")));
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(screen.getByRole("heading", { name: "Favorites" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
     expect(await screen.findByRole("button", { name: "Pin beta" })).toHaveAttribute("aria-pressed", "false");
     expect(onFavorite).toHaveBeenLastCalledWith("/srv/beta", false);

@@ -2775,7 +2775,6 @@
       "unpin": "Unpin {{name}}",
       "description": "Choose a folder on this host, then confirm to apply.",
       "shortcuts": "Saved locations",
-      "favoriteHint": "Use a folder’s star to add it here.",
       "loading": "Loading folders",
       "truncated": "Showing 500 folders. Continue typing the path to narrow the list.",
       "hidden": "Show hidden",

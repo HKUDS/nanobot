@@ -9,6 +9,7 @@ import {
   FolderSearch,
   FullAccessIcon,
   History,
+  Monitor,
   RestrictedAccessIcon,
   Search,
   Star,
@@ -609,7 +610,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
             </button>
           </DialogTrigger>
         </HoverHint>
-        <DialogContent showCloseButton={false} layoutAnchor={layoutAnchor} centerInLayoutAnchor className="flex h-[min(37rem,calc(100%-2rem))] max-w-5xl flex-col gap-0 overflow-hidden p-0 text-[13px] leading-5 [--picker-sidebar-width:11rem] [--picker-toolbar-inset:0.75rem] [--picker-field-radius:calc(var(--radius-modal)_-_var(--picker-toolbar-inset))] sm:[--picker-toolbar-inset:1rem] dark:bg-background"
+        <DialogContent showCloseButton={false} layoutAnchor={layoutAnchor} centerInLayoutAnchor className="flex h-[min(37rem,calc(100%-2rem))] max-w-5xl flex-col gap-0 overflow-hidden p-0 text-[13px] leading-5 [--picker-sidebar-width:12rem] [--picker-toolbar-inset:0.75rem] [--picker-field-radius:calc(var(--radius-modal)_-_var(--picker-toolbar-inset))] sm:[--picker-toolbar-inset:1rem] dark:bg-background"
           onOpenAutoFocus={event => { event.preventDefault(); if (canBrowse) focusDirectory(); else inputRef.current?.focus(); }}
           onPointerDownCapture={() => setKeyboardInteraction(false)}
           onKeyDownCapture={event => {
@@ -669,7 +670,10 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
           <div className={cn("flex min-h-0 flex-1 bg-muted", compact && !canBrowse && "flex-col")}>
             {(!compact || showLocations || !canBrowse) && <nav aria-label={t("workspace.picker.shortcuts")}
               className={cn("sidebar-scrollbar flex shrink-0 flex-col overflow-auto bg-muted p-2", compact && canBrowse ? "w-full px-[var(--picker-toolbar-inset)]" : compact && !canBrowse ? "max-h-[45%] w-full px-[var(--picker-toolbar-inset)]" : "w-[var(--picker-sidebar-width)]")}>
-              {hostName && <p className="shrink-0 truncate px-3 py-1.5 text-xs leading-4 text-muted-foreground">{hostName}</p>}
+              {hostName && <p className="flex shrink-0 items-center gap-2 px-3 py-1.5 text-ui-label font-medium" title={hostName}>
+                <Monitor className="size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{hostName}</span>
+              </p>}
               {canBrowse && windowsDrives.length > 0 ? (
                 <div className="mb-2 flex flex-wrap items-center gap-1.5 px-3 pt-0.5">
                   {windowsDrives.map(drive => (
@@ -692,7 +696,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
               ) : null}
               <SidebarSelectionHighlight scope="workspace-saved-location" activeId={currentPath} targetSelector='button[aria-current="location"]' className="relative flex shrink-0 flex-col gap-3"
                 highlightClassName={savedSelectionJoin === "top" ? "rounded-t-none" : savedSelectionJoin === "bottom" ? "rounded-b-none" : undefined}>
-              {[{ label: t("workspace.picker.favorites"), projects: favorites, favorite: true }, { label: t("workspace.picker.recent"), projects: recentProjects, favorite: false }].map(section => (
+              {[{ label: t("workspace.picker.favorites"), projects: favorites }, { label: t("workspace.picker.recent"), projects: recentProjects }].map(section => section.projects.length > 0 && (
                 <section key={section.label} className="min-w-0 shrink-0">
                   <h3 className="px-3 py-2 text-xs font-medium leading-4 text-muted-foreground">{section.label}</h3>
                   {section.projects.map(project => {
@@ -704,13 +708,13 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
                         className={cn(floatingItemClassName, "flex h-11 min-h-11 w-full min-w-0 items-center gap-2 px-3 py-2 text-left group-hover/workspace-saved-row:bg-foreground/[0.055] dark:group-hover/workspace-saved-row:bg-white/[0.08] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring", canFavorite && "pr-12",
                           sameWorkspacePath(currentPath, project.path) && "font-medium text-foreground group-hover/workspace-saved-row:bg-transparent dark:group-hover/workspace-saved-row:bg-transparent",
                           sameWorkspacePath(hoveredLocation, project.path) && (savedSelectionJoin === "top" ? "rounded-b-none" : savedSelectionJoin === "bottom" ? "rounded-t-none" : undefined))}>
+                        <WorkspaceIcon className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1 truncate">{projectNameFromPath(project.path)}</span>
                         {projectDrive ? <span className="shrink-0 font-mono text-[11px] text-muted-foreground/70">{projectDrive.slice(0, 2)}</span> : null}
                       </button>
                     {favoriteButton(project.path)}
                   </div>;
                   })}
-                  {section.favorite && !favorites.length && canFavorite && <p className="px-3 text-xs leading-5 text-muted-foreground">{t("workspace.picker.favoriteHint")}</p>}
                 </section>
               ))}
               </SidebarSelectionHighlight>
@@ -736,6 +740,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
                     onMouseDown={event => event.preventDefault()} onClick={() => activate(option, columnIndex)}
                     className={cn(floatingItemClassName, floatingItemFocusClassName, "flex min-h-11 w-full min-w-0 items-center gap-2 px-3 py-2 text-left hover:bg-foreground/[0.055] dark:hover:bg-white/[0.08] disabled:opacity-50", canFavorite && "pr-12",
                       sameWorkspacePath(column.selectedPath, option.path) && "font-medium text-foreground hover:bg-transparent dark:hover:bg-transparent focus:bg-transparent dark:focus:bg-transparent")}>
+                    <WorkspaceIcon className="size-4 shrink-0 text-muted-foreground" />
                     {option.kind === "directory" ? <span className="min-w-0 flex-1 truncate">{option.name}</span> : <WorkspacePickerPath path={option.path} />}
                     {sameWorkspacePath(option.path, scope?.project_path ?? defaultScope.project_path) && <Check className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   </button>
