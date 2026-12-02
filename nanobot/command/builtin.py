@@ -12,6 +12,7 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot import __version__
+from nanobot.agent.memory import ArchiveError
 from nanobot.agent.model_presets import UnknownModelPresetError
 from nanobot.bus.events import INBOUND_META_MODEL_CONTROL, OutboundMessage
 from nanobot.bus.outbound_events import CommandLine
@@ -225,8 +226,10 @@ async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
             notify=True,
             reason="manual",
         )
-    except Exception:
+    except Exception as exc:
         logger.exception("Manual context compaction failed for {}", ctx.key)
+        if isinstance(exc, ArchiveError):
+            await loop.auto_compact.defer_retry(session, reason="manual")
         return None
     if summary == "":
         # A no-op should not create new history or reset the archive's idle timer.

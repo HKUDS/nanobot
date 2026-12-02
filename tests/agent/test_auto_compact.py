@@ -11,6 +11,7 @@ import pytest
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import ContextBuilder
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.memory import ArchiveError
 from nanobot.agent.subagent_status import SubagentStatus
 from nanobot.agent.tools.context import current_request_context
 from nanobot.agent.tools.registry import ToolRegistry
@@ -189,6 +190,102 @@ async def test_idle_compaction_emits_its_real_trigger_for_each_phase(tmp_path, m
         assert [event.reason for event in events] == ["idle", "idle"]
         assert events[0].compaction_id == events[1].compaction_id
         assert all(event.notify is False for event in events)
+    finally:
+        await loop.aclose()
+
+
+async def test_failed_idle_prefix_waits_for_durable_user_input_even_after_restart(tmp_path):
+    loop = _make_loop(tmp_path)
+    key = "cli:retry"
+    session = loop.sessions.get_or_create(key)
+    _add_turns(session, 1, prefix="already archived")
+    session.commit_summary_checkpoint("Earlier summary.")
+    prior_summary = session.metadata["_last_summary"]
+    _add_turns(session, 1, prefix="unarchived")
+    archive_end = len(session.messages)
+    session.updated_at = datetime.now() - timedelta(minutes=20)
+    loop.sessions.save(session)
+
+    async def scan():
+        await loop.auto_compact.check_expired(loop.schedule_background, loop.runtime_for_session)
+        await _drain_background_tasks(loop)
+
+    try:
+        loop.consolidator.archive_session = AsyncMock(side_effect=ArchiveError("unavailable"))
+        await scan()
+        await scan()
+        loop.consolidator.archive_session.assert_awaited_once()
+        await loop.aclose()
+        loop = _make_loop(tmp_path)
+        attempts = []
+
+        async def archive(source, *, archive_end, runtime):
+            saved = await loop.sessions.state.get(key)
+            attempts.append(([m["content"] for m in source.messages[source.last_archived:archive_end]],
+                             public_history_message(saved.messages[-1])["content"]))
+            if len(attempts) == 1:
+                raise ArchiveError("still unavailable")
+            return "Combined summary."
+
+        loop.consolidator.archive_session = archive
+        await scan()
+        assert not attempts
+        failure = await loop.process_direct("first input", session_key=key)
+        assert failure is not None and "compact" in failure.content.lower()
+        saved = await loop.sessions.state.get(key)
+        assert saved.metadata["_last_summary"] == prior_summary
+        assert saved.last_archived == session.last_archived
+        assert len(attempts) == 1
+        assert attempts[0][1] == "first input"
+        loop.provider.chat_stream_with_retry.assert_not_awaited()
+
+        reply = await loop.process_direct("second input", session_key=key)
+        assert reply is not None and reply.content == "ok"
+        assert len(attempts) == 2
+        assert attempts[1] == (attempts[0][0], "second input")
+        assert attempts[0][0] == [m["content"] for m in session.messages[session.last_archived:archive_end]]
+        loop.provider.chat_stream_with_retry.assert_awaited_once()
+        prompt = str(loop.provider.chat_stream_with_retry.await_args.kwargs["messages"])
+        assert "Combined summary." in prompt and "unarchived user" not in prompt
+        assert prompt.count("first input") == prompt.count("second input") == 1
+        saved = await loop.sessions.state.get(key)
+        contents = [public_history_message(m)["content"] for m in saved.messages]
+        assert contents.count("first input") == contents.count("second input") == 1
+        assert contents[-2:] == ["second input", "ok"]
+        assert saved.last_archived == archive_end
+        assert saved.metadata["_last_summary"]["text"] == "Combined summary."
+    finally:
+        await loop.aclose()
+
+
+async def test_replaced_generation_does_not_inherit_failed_archive(tmp_path):
+    loop = _make_loop(tmp_path)
+    key = "cli:replaced"
+    state = loop.sessions.state
+    try:
+        session = loop.sessions.get_or_create(key)
+        _add_turns(session, 1)
+        session.updated_at = datetime.now() - timedelta(minutes=20)
+        loop.sessions.save(session)
+
+        async def replace_then_fail(*_args, **_kwargs):
+            await state.reset(key)
+            await state.import_messages(key, [
+                {"role": "user", "content": "replacement history"},
+                {"role": "assistant", "content": "replacement reply"},
+            ])
+            raise ArchiveError("old generation failed")
+
+        loop.consolidator.archive_session = AsyncMock(side_effect=replace_then_fail)
+        await loop.auto_compact.check_expired(loop.schedule_background, loop.runtime_for_session)
+        await _drain_background_tasks(loop)
+        reply = await loop.process_direct("continue replacement", session_key=key)
+        assert reply is not None and reply.content == "ok"
+        loop.consolidator.archive_session.assert_awaited_once()
+        saved = await state.get(key)
+        assert saved.generation != session.generation
+        assert saved.messages[0]["content"] == "replacement history"
+        assert saved.last_archived == 0
     finally:
         await loop.aclose()
 
@@ -752,8 +849,10 @@ class TestAutoCompactEdgeCases:
         await loop.auto_compact._archive("cli:test", runtime=loop.llm_runtime())
 
         session_after = loop.sessions.get_or_create("cli:test")
-        assert len(session_after.messages) == 13
-        assert session_after.get_history(max_messages=12) == []
+        assert session_after.messages == session.messages
+        assert len(session_after.get_history()) == 12
+        assert session_after.last_archived == 0
+        assert "_last_summary" not in session_after.metadata
 
         await loop.aclose()
 

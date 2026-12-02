@@ -19,7 +19,7 @@ from loguru import logger
 
 from nanobot.agent import context as agent_context
 from nanobot.agent import model_presets as preset_helpers
-from nanobot.agent.autocompact import AutoCompact
+from nanobot.agent.autocompact import AutoCompact, DeferredArchive
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
 from nanobot.agent.execution_policy import ExecutionControlError, ExecutionPolicy, ExecutionScope
@@ -60,6 +60,7 @@ from nanobot.command import CommandContext, CommandRouter
 from nanobot.command.builtin import register_core_commands
 from nanobot.command.results import as_text_message, message_text
 from nanobot.command.router import CommandExpansion, command_text
+from nanobot.command_copy import command_text as localized_text
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ModelPresetConfig
@@ -111,6 +112,7 @@ from nanobot.session.state import SessionOperationQueueFullError
 from nanobot.session.summary import (
     SessionSummary,
     SessionSummaryCheckpoint,
+    session_summary_from_metadata,
 )
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
@@ -135,6 +137,14 @@ _SUBAGENT_TERMINAL_WAIT_SECONDS = 300.0
 def _prompt_scope_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     key = WORKSPACE_SCOPE_METADATA_KEY
     return {key: deepcopy(metadata[key])} if key in metadata else {}
+
+
+def _is_user_turn(msg: InboundMessage) -> bool:
+    return (
+        msg.is_user_input and msg.channel != "system" and msg.sender_id != "subagent"
+        and not turn_continuation.internal_continuation_inbound(msg.metadata)
+        and not automation_history_overrides(msg.metadata)[1]
+    )
 
 
 class TurnKind(Enum):
@@ -802,14 +812,9 @@ class AgentLoop:
             return
 
         async def dispatch_and_publish() -> None:
-            _, automation_metadata = automation_history_overrides(msg.metadata)
             ctx = CommandContext(
                 msg=msg, session=None, key=msg.session_key, raw=raw, loop=self,
-                is_user_turn=(
-                    msg.is_user_input and msg.channel != "system"
-                    and msg.sender_id != "subagent" and not automation_metadata
-                    and not turn_continuation.internal_continuation_inbound(msg.metadata)
-                ),
+                is_user_turn=_is_user_turn(msg),
             )
             result = await dispatch_fn(ctx)
             if isinstance(result, CommandExpansion):
@@ -1821,6 +1826,9 @@ class AgentLoop:
                 self._log_turn_completion(ctx, outcome="command")
                 return ctx.outbound
             await self._run_turn_stage(ctx, "build", self._build_turn)
+            if ctx.outbound is not None:
+                self._log_turn_completion(ctx, outcome="compaction_failed")
+                return ctx.outbound
             await self._run_turn_stage(ctx, "run", self._run_turn)
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
@@ -2004,13 +2012,6 @@ class AgentLoop:
             return False
         session = ctx.require_session()
         raw = command_text(ctx.msg)
-        _, automation_metadata = automation_history_overrides(ctx.msg.metadata)
-        is_user_turn = (
-            ctx.original_user_text is not None
-            and not automation_metadata
-            and ctx.msg.channel != "system"
-            and ctx.msg.sender_id != "subagent"
-        )
         cmd_ctx = CommandContext(
             msg=ctx.msg,
             session=session,
@@ -2018,7 +2019,7 @@ class AgentLoop:
             raw=raw,
             loop=self,
             runtime=ctx.runtime,
-            is_user_turn=is_user_turn,
+            is_user_turn=_is_user_turn(ctx.msg),
         )
         command_matched = self.commands.command_name(raw) is not None
         result = await self.commands.dispatch(cmd_ctx)
@@ -2076,9 +2077,15 @@ class AgentLoop:
             await ctx.on_runtime_admitted(runtime)
         is_subagent = ctx.kind is TurnKind.SYSTEM and ctx.msg.sender_id == "subagent"
 
-        ctx.history = await self.runner.prepare_prompt(
-            session.get_history, extend_to_user=is_subagent,
-        )
+        deferred = DeferredArchive.from_session(session)
+        if deferred and (ctx.ephemeral or not _is_user_turn(ctx.msg) or deferred.end > len(session.messages)):
+            deferred = None
+        # A successful retry replaces this history. Do not replay the failed prefix
+        # (or resume its opaque provider continuation) just to prepare the new input.
+        if deferred is None:
+            ctx.history = await self.runner.prepare_prompt(session.get_history, extend_to_user=is_subagent)
+        else:
+            session.provider_state = None
         stored_state = session.provider_state
         subagent_followup_persisted = False
         if is_subagent:
@@ -2166,8 +2173,35 @@ class AgentLoop:
             await self.sessions.state.prepare_input(session)
         if not session.persisted and ctx.commit_session:
             await self.sessions.state.prepare_input(session)
+        if deferred is not None:
+            if ctx.input_persisted_early:
+                await self._retry_deferred_archive(ctx, deferred)
+                if ctx.outbound is not None:
+                    return
+            else:
+                ctx.history = await self.runner.prepare_prompt(session.get_history)
         ctx.transcript_input = self._build_transcript_input(ctx)
 
+    async def _retry_deferred_archive(self, ctx: TurnContext, archive: DeferredArchive) -> None:
+        session = ctx.require_session()
+        updated = await self.auto_compact.retry(session, archive, runtime=ctx.require_runtime(), events=ctx.events)
+        if updated is None:
+            await self.sessions.state.finish_turn(session)
+            await self.runtime_event_publisher.session_turn_persisted(
+                ctx.msg, ctx.session_key, turn_id=ctx.turn_id, attributes=ctx.attributes,
+            )
+            ctx.delivery.record_stop_reason("error")
+            ctx.outbound = self._assemble_outbound(
+                ctx.msg, localized_text("compact.failed", ctx.msg.metadata.get("locale")), False,
+            )
+            return
+
+        ctx.session = updated
+        ctx.pending_summary = session_summary_from_metadata(updated.metadata, fallback_last_active=updated.updated_at)
+        # The inserted checkpoint shifts the already-persisted input one row to
+        # the right. Keep earlier unarchived turns, but supply this input only as current_message.
+        before_input = dataclasses.replace(updated, messages=updated.messages[:len(session.messages)])
+        ctx.history = await self.runner.prepare_prompt(before_input.get_history)
 
     async def _run_turn(self, ctx: TurnContext) -> None:
         runtime = ctx.require_runtime()
