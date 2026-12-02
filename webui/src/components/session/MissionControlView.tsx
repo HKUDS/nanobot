@@ -5,13 +5,13 @@ import {
   ArrowLeft,
   Check,
   Columns2,
+  ComposeIcon,
   ListChecks,
   MoreHorizontal,
   PanelsTopLeft,
   Pencil,
   Pin,
   PinOff,
-  Plus,
   Search,
   Trash2,
   Ungroup,
@@ -750,7 +750,7 @@ export function MissionControlView({
                   onClick={handleEmptyNewChat}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
                 >
-                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                  <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
                   <span>
                     {selectedProject && !selectedProject.project.isGeneral
                       ? t("chat.newInProject", { project: selectedProject.project.name })
@@ -1161,7 +1161,7 @@ function ProjectSection({
             }}
             className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.05] hover:text-foreground"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden />
+            <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
           </button>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>

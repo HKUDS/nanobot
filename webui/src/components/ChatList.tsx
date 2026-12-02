@@ -15,6 +15,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronDown,
+  ComposeIcon,
   ListChecks,
   MessageCircleDashed,
   MoreHorizontal,
@@ -23,7 +24,6 @@ import {
   Pencil,
   Pin,
   PinOff,
-  Plus,
   Square,
   SquareCheckBig,
   SquareMinus,
@@ -1764,7 +1764,7 @@ function ProjectGroupHeader({
             <SidebarActionMenuContent>
               {onNewChat ? (
                 <DropdownMenuItem onSelect={onNewChat}>
-                  <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                  <ComposeIcon className="h-4 w-4 shrink-0" aria-hidden />
                   {t("sidebar.newChat")}
                 </DropdownMenuItem>
               ) : null}
