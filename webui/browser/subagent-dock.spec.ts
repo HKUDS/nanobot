@@ -461,6 +461,41 @@ test("keeps long task names, stop controls and detail handoff usable on a narrow
   await expect(row).toBeFocused();
 });
 
+test("carries a flick further into the settle than a stationary release at the same height", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=subagent-dock");
+  const trigger = page.getByTestId("subagent-task-dock-trigger");
+  const panel = page.getByTestId("subagent-task-dock").locator("[role=region]");
+  const cdp = await page.context().newCDPSession(page);
+  const heights: number[] = [];
+  for (const hold of [0.15, 0]) {
+    await settledMotion(page.getByTestId("subagent-task-dock"));
+    const bounds = (await trigger.boundingBox())!;
+    const x = bounds.x + 16;
+    const y = bounds.y + bounds.height / 2;
+    await page.mouse.move(x, y);
+    const time = Date.now() / 1000 - 0.25;
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, x, y, timestamp: time });
+    for (let i = 1; i <= 4; i++) {
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "left", buttons: 1, x, y: y - 10 * i, timestamp: time + 0.005 * i });
+    }
+    await expect.poll(async () => (await panel.boundingBox())?.height).toBe(40);
+    const sample = await panel.evaluateHandle(node => ({
+      height: new Promise<number>(resolve => node.addEventListener("transitionrun", () => {
+        const motion = node.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === "height")!;
+        motion.currentTime = Number(motion.effect!.getTiming().duration) / 4;
+        resolve(node.getBoundingClientRect().height);
+      }, { once: true })),
+    }));
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", x, y: y - 40, timestamp: time + 0.021 + hold });
+    heights.push(await sample.evaluate(result => result.height));
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await settledMotion(panel);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("subagent-task-tree")).toHaveCount(0);
+  }
+  expect(heights[1]).toBeGreaterThan(heights[0] + 5);
+});
+
 test("follows the mouse before release and snaps without double toggling", async ({ page }, info) => {
   await page.goto("/browser/fixture.html?case=subagent-dock");
   const trigger = page.getByTestId("subagent-task-dock-trigger");
@@ -493,6 +528,8 @@ test("follows the mouse before release and snaps without double toggling", async
   };
   await swipe(40, 2);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await swipe(0, -16);
+  await expect(tree).toHaveCount(0);
   await swipe(0, -60);
   await expect(tree).toBeVisible();
   await settledMotion(page.getByTestId("subagent-task-dock"));
