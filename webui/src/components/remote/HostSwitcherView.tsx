@@ -11,10 +11,12 @@ import {
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { floatingPanelRowClassName } from "@/components/ui/floating-surface";
 import { cn } from "@/lib/utils";
 import type { ConnectionStatus } from "@/lib/types";
 import type { HostAnchor } from "./host-bridge";
@@ -31,7 +33,11 @@ function HostMenuContent({ picker, side = "top" }: { picker: HostPicker; side?: 
 }
 
 /** Mounted with the menu so every opening starts with a fresh, stable list. */
-function HostMenuItems({ picker }: { picker: HostPicker }) {
+function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
+  picker: HostPicker;
+  variant?: "menu" | "sheet";
+  onSelectDone?: () => void;
+}) {
   const { t } = useTranslation();
   useEffect(() => picker.watchDirectory?.(), [picker.watchDirectory]);
   const [searchable] = useState(() => picker.profiles.length > 5);
@@ -54,11 +60,36 @@ function HostMenuItems({ picker }: { picker: HostPicker }) {
     return () => cancelAnimationFrame(frame);
   }, [searchable]);
 
+  const isSheet = variant === "sheet";
+  const renderEntry = (
+    key: string,
+    onAction: () => void,
+    content: JSX.Element,
+    props: { "aria-label"?: string; "aria-describedby"?: string; title?: string; "aria-current"?: "true" | undefined },
+  ) => isSheet ? (
+    <button
+      key={key}
+      type="button"
+      onClick={() => { onAction(); onSelectDone?.(); }}
+      className={cn(floatingPanelRowClassName, "min-h-11 gap-2.5 px-3 py-2 text-start")}
+      {...props}
+    >
+      {content}
+    </button>
+  ) : (
+    <DropdownMenuItem key={key} onSelect={onAction} className="gap-2.5" {...props}>
+      {content}
+    </DropdownMenuItem>
+  );
+  const divider = isSheet
+    ? <div role="separator" className="my-1 h-px bg-border/60" />
+    : <DropdownMenuSeparator />;
+
   return <div className="flex min-h-0 flex-col"
-    onPointerMoveCapture={(event) => { if (document.activeElement === search.current) event.preventDefault(); }}
-    onPointerOutCapture={(event) => { if (document.activeElement === search.current) event.preventDefault(); }}
+    onPointerMoveCapture={(event) => { if (!isSheet && document.activeElement === search.current) event.preventDefault(); }}
+    onPointerOutCapture={(event) => { if (!isSheet && document.activeElement === search.current) event.preventDefault(); }}
     onKeyDownCapture={(event) => {
-    if (!searchable) return;
+    if (!searchable || isSheet) return;
     if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
     if (event.target === search.current) {
@@ -80,32 +111,35 @@ function HostMenuItems({ picker }: { picker: HostPicker }) {
       <input ref={search} aria-label={t("remote.searchHosts")} placeholder={t("remote.searchHosts")}
         value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false}
         className="touch-text-input h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground" />
-    </div> : <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel>}
+    </div> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
     <div ref={list} role="group" aria-label={t("remote.switchHost")}
       className="min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-track-transparent">
-    {showLocal && <DropdownMenuItem onSelect={() => picker.select(null)} className="gap-2.5" aria-current={!picker.currentId || undefined}>
+    {showLocal && renderEntry("local", () => picker.select(null), <>
       <Laptop className="h-4 w-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1"><span className="block">{t("remote.local")}</span><span className="block truncate text-xs text-muted-foreground">{picker.localName}</span></span>
-      {!picker.currentId && <Check className="h-4 w-4" />}
-    </DropdownMenuItem>}
-    {showLocal && !!profiles.length && <DropdownMenuSeparator />}
-    {profiles.map((profile) => <DropdownMenuItem key={profile.id} onSelect={() => picker.select(profile.id)} className="gap-2.5"
-      aria-label={`${profile.name} ${profile.host}`} aria-describedby={`host-state-${profile.id}`}
-      title={`${profile.name}\n${profile.host}`} aria-current={picker.currentId === profile.id || undefined}>
+      {!picker.currentId && <Check className="h-4 w-4 shrink-0" />}
+    </>, { "aria-current": !picker.currentId ? "true" : undefined })}
+    {showLocal && !!profiles.length && divider}
+    {profiles.map((profile) => renderEntry(profile.id, () => picker.select(profile.id), <>
       <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1"><span className="block truncate">{profile.name}</span><span className="block truncate text-xs text-muted-foreground">{profile.host}</span></span>
       <span id={`host-state-${profile.id}`}><HostConnectionStatus state={profile.state} compact /></span>
       {picker.currentId === profile.id && <Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0" />}
-    </DropdownMenuItem>)}
+    </>, {
+      "aria-label": `${profile.name} ${profile.host}`,
+      "aria-describedby": `host-state-${profile.id}`,
+      title: `${profile.name}\n${profile.host}`,
+      "aria-current": picker.currentId === profile.id ? "true" : undefined,
+    }))}
     {!showLocal && !profiles.length && <p role="status" className="px-2.5 py-6 text-center text-xs text-muted-foreground">{t("remote.noMatchingHosts")}</p>}
     </div>
     <div className="shrink-0">
-    {picker.pending && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={picker.cancel} className="gap-2.5"><X className="h-4 w-4" />{t("remote.cancelSwitch")}</DropdownMenuItem></>}
+    {picker.pending && <>{divider}{renderEntry("cancel", picker.cancel, <><X className="h-4 w-4" /><span>{t("remote.cancelSwitch")}</span></>, {})}</>}
     {picker.error && <div role="alert" className="flex items-start gap-2 px-2.5 py-2 text-xs leading-5 text-foreground">
       <CircleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><span>{picker.error}<button className="ml-2 underline underline-offset-2" onClick={picker.clearError}>{t("common.close")}</button></span>
     </div>}
-    <DropdownMenuSeparator />
-    <DropdownMenuItem className="gap-2.5" onSelect={picker.manage}><Settings2 className="h-4 w-4 text-muted-foreground" />{t("remote.manageConnections")}</DropdownMenuItem>
+    {divider}
+    {renderEntry("manage", picker.manage, <><Settings2 className="h-4 w-4 text-muted-foreground" /><span>{t("remote.manageConnections")}</span></>, {})}
     </div>
   </div>;
 }
@@ -120,7 +154,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
 }) {
   const { t } = useTranslation();
   const buttonRef = useRef<HTMLButtonElement>(null);
-  if (!picker) return <ConnectionBadge status={status} />;
+  if (!picker) return <ConnectionBadge status={status} className={className} />;
   const shell = picker.kind === "shell" ? picker : null;
   const remote = picker.kind === "embedded" || !!shell?.currentId;
   const pendingName = picker.kind === "shell" ? picker.pending?.name : picker.pendingName;
@@ -174,4 +208,50 @@ export function RemoteHostMenu({ picker, anchor, onClose }: { picker: HostPicker
     } : { width: 0, height: 0 }} /></DropdownMenuTrigger>
     <HostMenuContent picker={picker} />
   </DropdownMenu>;
+}
+
+export function HostSwitcherMenuItemView({ picker, onOpenSheet }: {
+  picker: HostPicker | EmbeddedPicker | null;
+  onOpenSheet: () => void;
+}) {
+  const { t } = useTranslation();
+  if (!picker) return null;
+  const remote = picker.kind === "embedded" || !!picker.currentId;
+  const Icon = remote ? Server : Laptop;
+  return (
+    <DropdownMenuItem
+      onSelect={() => {
+        if (picker.kind === "embedded") picker.open({ left: 16, top: 48, width: 160, height: 32 });
+        else onOpenSheet();
+      }}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{t("remote.switchHost")}</span>
+      <span className="max-w-[5.5rem] truncate text-[11px] text-muted-foreground">{picker.name}</span>
+    </DropdownMenuItem>
+  );
+}
+
+export function HostSwitcherSheetView({ picker, open, onOpenChange }: {
+  picker: HostPicker | EmbeddedPicker | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  if (!picker || picker.kind !== "shell") return null;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        placement="bottom"
+        aria-describedby={undefined}
+        overlayClassName="bg-black/25 backdrop-blur-[8px]"
+        className="gap-2 p-4 pt-5 pb-[max(1rem,env(safe-area-inset-bottom))] outline-none"
+      >
+        <DialogTitle className="px-2 pb-1 text-sm font-medium text-muted-foreground">
+          {t("remote.switchHost")}
+        </DialogTitle>
+        <HostMenuItems picker={picker} variant="sheet" onSelectDone={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  );
 }

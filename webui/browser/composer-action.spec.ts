@@ -108,8 +108,14 @@ for (const width of [1280, 390]) {
       await expect(action).toHaveAccessibleName("Voice input");
       const bounds = await action.boundingBox();
       const pillBounds = await page.locator(".composer-model-pill").boundingBox();
-      expect(bounds!.height).toBe(pillBounds!.height);
-      expect(bounds!.y + bounds!.height / 2).toBe(pillBounds!.y + pillBounds!.height / 2);
+      if (width < 640 && variant === "thread") {
+        expect(pillBounds!.height).toBe(28);
+        const surface = (await page.locator(".thread-composer-surface").boundingBox())!;
+        expect(pillBounds!.y).toBeGreaterThanOrEqual(surface.y + surface.height);
+      } else {
+        expect(bounds!.height).toBe(pillBounds!.height);
+        expect(bounds!.y + bounds!.height / 2).toBe(pillBounds!.y + pillBounds!.height / 2);
+      }
       const model = page.getByText("Preview", { exact: true });
       const modelBounds = await model.boundingBox();
       const send = action.locator('[data-action-icon="send"]');

@@ -43,17 +43,30 @@ export function PromptNavigator({
   const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const keyDown = (event: KeyboardEvent) => {
-      if (!shortcutEnabled || !prompts.length || event.defaultPrevented || event.repeat || event.isComposing
-        || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
+    const openNavigator = (requireVisibleAria = true) => {
+      if (!shortcutEnabled || !prompts.length) return;
       const hostNode = triggerRef.current ?? anchorRef.current?.parentElement ?? null;
-      if (!open && (hostNode?.closest("[hidden], [aria-hidden=true]") || hasOpenDialogSurface())) return;
-      event.preventDefault();
+      const hiddenSelector = requireVisibleAria ? "[hidden], [aria-hidden=true]" : "[hidden]";
+      if (!open && (hostNode?.closest(hiddenSelector) || hasOpenDialogSurface())) return;
       setListTop(0); setOpen(true);
       inputRef.current?.focus(); inputRef.current?.select();
     };
+    const onOpenAction = () => openNavigator(false);
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing
+        || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
+      if (!shortcutEnabled || !prompts.length) return;
+      const hostNode = triggerRef.current ?? anchorRef.current?.parentElement ?? null;
+      if (!open && (hostNode?.closest("[hidden], [aria-hidden=true]") || hasOpenDialogSurface())) return;
+      event.preventDefault();
+      openNavigator(true);
+    };
     window.addEventListener("keydown", keyDown);
-    return () => window.removeEventListener("keydown", keyDown);
+    window.addEventListener("nanobot:open-prompt-navigator", onOpenAction);
+    return () => {
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("nanobot:open-prompt-navigator", onOpenAction);
+    };
   }, [shortcutEnabled, prompts.length, open]);
   useEffect(() => { if (open) { setQuery(""); setHighlighted(0); setListTop(0); } }, [open]);
 
@@ -77,13 +90,15 @@ export function PromptNavigator({
   return (
     <>
       {hideTrigger ? (
-        <span ref={anchorRef} className="hidden" aria-hidden />
+        <span ref={anchorRef} data-prompt-navigator-available="true" className="hidden" aria-hidden />
       ) : (
         <Button
           ref={triggerRef}
           type="button"
           variant="ghost"
           size="icon"
+          data-prompt-navigator-trigger
+          data-prompt-navigator-available="true"
           className={cn(
             "host-no-drag h-8 w-8 rounded-control text-muted-foreground/80",
             "hover:text-foreground",
