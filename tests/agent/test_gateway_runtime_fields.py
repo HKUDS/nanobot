@@ -8,6 +8,7 @@ import pytest
 
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.runner import AgentRunResult
+from nanobot.agent.tools.runtime_control import AgentRuntimeControl
 from nanobot.agent.tools.web import WebSearchTool
 from nanobot.channels.manager import ChannelManager
 from nanobot.config.loader import save_config
@@ -22,7 +23,7 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
     config.agents.defaults.workspace = str(tmp_path)
     save_config(config, path)
     manager = ChannelManager(
-        config, agent.bus, config_path=path, session_manager=agent.sessions,
+        config, agent.bus, config_path=path, session_manager=agent.sessions, settings_store=agent.settings_store,
         webui_apply_runtime_fields=partial(agent.apply_runtime_fields, config_path=path),
     )
     settings = manager.channels["websocket"].gateway.settings
@@ -43,6 +44,14 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
         await release.wait()
         return result
 
+    # A runtime-only override and an unrelated persisted save have separate lifetimes.
+    # Another gateway in this process must keep its own defaults.
+    other = loop_factory()
+    original_limit = other.settings_store.current.max_tool_iterations
+    AgentRuntimeControl(agent).set_max_iterations(17)
+    saved.agents.defaults.tool_hint_max_length = 12
+    hint = frozenset({"agents.defaults.tool_hint_max_length"})
+    assert settings.apply_runtime_fields(saved, hint) == hint
     agent.subagents.runner.run = AsyncMock(side_effect=child_run)
     agent.runner.run = AsyncMock(return_value=result)
     child = asyncio.create_task(agent.subagents.run_inline("first", runtime=runtime))
@@ -54,7 +63,8 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
         await agent.subagents.run_inline("second", runtime=runtime)
         await agent._run_agent_loop(TranscriptInput(history=[], current_message=None), runtime=runtime)
         old, new = child_specs
-        assert old.max_iterations != new.max_iterations
+        assert old.max_iterations == 17
+        assert other.settings_store.current.max_tool_iterations == original_limit
         assert old.provider_retry_mode == "standard"
         for spec in (new, agent.runner.run.call_args.args[0]):
             assert (spec.max_iterations, spec.max_tool_result_chars, spec.provider_retry_mode) == (3, 8, "persistent")
@@ -63,6 +73,7 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
     finally:
         release.set()
         await agent.aclose()
+        await other.aclose()
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,6 @@
 import asyncio
 import threading
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -238,7 +239,7 @@ async def test_rejected_input_does_not_stop_other_sessions(loop, monkeypatch, re
 
     loop.provider.chat_stream_with_retry = chat
     if rejection == "idle":
-        loop.auto_compact._ttl = 15
+        loop.settings_store.update(lambda s: replace(s, session_ttl_minutes=15))
         original_check = loop.auto_compact.check_expired
 
         async def observed_check(*args, **kwargs):
@@ -1046,7 +1047,7 @@ async def test_cron_restriction_follows_the_current_turn(loop, tmp_path, start_w
 
 @pytest.mark.parametrize("complete_on_followup", [False, True])
 async def test_active_goal_prioritizes_real_followup_before_internal_prompt(loop, complete_on_followup):
-    loop.max_iterations = 1
+    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=1))
     loop.tools.prepare_call = MagicMock(return_value=(None, {}, None))
     loop.tools.execute = AsyncMock(return_value="ok")
     session = loop.sessions.get_or_create("cli:test")
@@ -1100,7 +1101,7 @@ async def test_active_goal_prioritizes_real_followup_before_internal_prompt(loop
 
 
 async def test_active_goal_keeps_origin_until_queued_independent_command_runs(loop):
-    loop.max_iterations = 1
+    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=1))
     loop.tools.prepare_call = MagicMock(return_value=(None, {}, None))
     loop.tools.execute = AsyncMock(return_value="ok")
     key = "feishu:chat-a"

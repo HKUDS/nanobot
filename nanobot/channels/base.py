@@ -13,7 +13,9 @@ from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import as_text_message
+from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
+from nanobot.config.schema import AgentDefaults
 from nanobot.pairing import (
     PAIRING_CODE_META_KEY,
     format_pairing_reply,
@@ -39,7 +41,6 @@ class BaseChannel(ABC):
     uses_shared_proxy: bool = False
     send_progress: bool = True
     send_tool_hints: bool = True
-    tool_hint_max_length: int = 40
     show_reasoning: bool = True
     show_compaction_notices: bool = False
 
@@ -58,6 +59,7 @@ class BaseChannel(ABC):
         self.network = network if network is not None else NetworkConfig()
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
+        self._settings_store: SettingsStore | None = None
         self._running = False
 
     async def transcribe_audio(self, file_path: str | Path) -> str:
@@ -146,6 +148,16 @@ class BaseChannel(ABC):
         Scheduled delivery persists this projection so retries do not render it again.
         """
         return turn_failure_notice_text(notice)
+
+    def bind_settings(self, store: SettingsStore) -> None:
+        self._settings_store = store
+
+    @property
+    def tool_hint_max_length(self) -> int:
+        """Read the current hint limit when projecting structured tool activity."""
+        if self._settings_store is None:  # Channel constructed without a manager.
+            self._settings_store = SettingsStore.from_defaults(AgentDefaults())
+        return self._settings_store.current.tool_hint_max_length
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         """Project tool activity once before delivery; override for native UI.

@@ -1,27 +1,31 @@
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop
 from nanobot.agent.tools.runtime_control import AgentRuntimeControl
 from nanobot.agent.tools.self import MyTool
-from nanobot.bus.queue import MessageBus
+from nanobot.providers.base import LLMResponse, ToolCallRequest
 
 
 @pytest.mark.asyncio
-async def test_my_tool_max_iterations_syncs_subagent_limit(tmp_path) -> None:
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    loop = make_agent_loop(
-        bus=MessageBus(),
-        provider=provider,
-        workspace=tmp_path,
-        max_tool_iterations=40,
-    )
+async def test_my_overrides_apply_to_next_child_without_an_intervening_main_turn(loop_factory) -> None:
+    loop = loop_factory()
     tool = MyTool(runtime_control=AgentRuntimeControl(loop))
+    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+        content="Partial findings from the child.",
+        tool_calls=[ToolCallRequest("list", "list_dir", {"path": "."})],
+    ))
+    try:
+        for key, value in [("max_iterations", 1), ("max_tool_result_chars", 8), ("provider_retry_mode", "persistent")]:
+            result = await tool.execute(action="set", key=key, value=value)
+            assert f"Set {key} =" in result
 
-    result = await tool.execute(action="set", key="max_iterations", value=80)
+        await loop.subagents.run_inline("Inspect the directory", runtime=loop.llm_runtime())
 
-    assert "Set max_iterations = 80" in result
-    assert loop.max_iterations == 80
-    assert loop.subagents.max_iterations == 80
+        loop.provider.chat_stream_with_retry.assert_awaited_once()
+        assert loop.provider.chat_stream_with_retry.call_args.kwargs["retry_mode"] == "persistent"
+        status, = loop.subagents.statuses_for_session("cli:direct").values()
+        assert status.stop_reason == "max_iterations"
+        assert status.result == "Partial "
+    finally:
+        await loop.aclose()

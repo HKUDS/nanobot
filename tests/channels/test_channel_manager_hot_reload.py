@@ -15,6 +15,7 @@ from nanobot.channels.contracts import (
 )
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.plugin import ChannelPlugin
+from nanobot.config.live_settings import SettingsStore
 from nanobot.config.loader import save_config
 from nanobot.config.schema import Config
 
@@ -141,15 +142,6 @@ async def test_apply_channel_feature_action_starts_and_stops_channel(monkeypatch
     await asyncio.wait_for(channel.started.wait(), timeout=1)
     assert channel.is_running is True
 
-    hint = OutboundMessage(channel="hot", chat_id="chat", content="", event=ProgressEvent(tool_hint=True, tool_events=[{
-        "phase": "start", "name": "web_search", "arguments": {"query": "x" * 100},
-    }]))
-    before = channel.prepare_tool_events(hint).content
-    enabled.agents.defaults.tool_hint_max_length = 20
-    paths = frozenset({"agents.defaults.tool_hint_max_length"})
-    assert manager.apply_runtime_fields(enabled, paths) == paths
-    assert 0 < len(channel.prepare_tool_events(hint).content) < len(before)
-
     save_config(disabled, config_path)
     disabled_result = await manager.apply_channel_feature_action("disable", "hot")
 
@@ -157,6 +149,65 @@ async def test_apply_channel_feature_action_starts_and_stops_channel(monkeypatch
     assert disabled_result["requires_restart"] is False
     assert "hot" not in manager.channels
     assert channel.is_running is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shared_store", [False, True], ids=["standalone", "gateway"])
+async def test_live_hints_on_running_and_replaced_channels(monkeypatch, tmp_path, shared_store):
+    _stub_registry(monkeypatch, _plugin(_HotChannel))
+    config = Config.model_validate({"channels": {"hot": {"enabled": True}}})
+    path = tmp_path / "config.json"
+    store = SettingsStore.from_defaults(config.agents.defaults) if shared_store else None
+    manager = ChannelManager(config, MessageBus(), config_path=path, settings_store=store)
+    channel = manager.channels["hot"]
+    serving = asyncio.create_task(manager.start_all())
+    hint = OutboundMessage(channel="hot", chat_id="chat", content="", event=ProgressEvent(tool_hint=True, tool_events=[{
+        "phase": "start", "name": "web_search", "arguments": {"query": "abcdefghijklmnopqrstuvwxyz"},
+    }]))
+    try:
+        await asyncio.wait_for(channel.started.wait(), timeout=1)
+        saved = config.model_copy(deep=True)
+        saved.agents.defaults.tool_hint_max_length = 20
+        saved.agents.defaults.max_tool_iterations = 3
+        save_config(saved, path)
+        hint_path = frozenset({"agents.defaults.tool_hint_max_length"})
+        paths = hint_path | {"agents.defaults.max_tool_iterations"}
+        assert manager.apply_runtime_fields(saved, paths) == (paths if shared_store else hint_path)
+        expected = 'search "abcdefghijklmnopqrs…"'
+        assert channel.prepare_tool_events(hint).content == expected
+
+        assert (await manager.apply_channel_feature_action("enable", "hot"))["ok"]
+        replacement = manager.channels["hot"]
+        assert replacement is not channel and replacement.is_running
+        assert replacement.prepare_tool_events(hint).content == expected
+        if store is not None:
+            saved.agents.defaults.tool_hint_max_length = 25
+            store.apply_config(saved, hint_path)
+            assert replacement.prepare_tool_events(hint).content == 'search "abcdefghijklmnopqrstuvwx…"'
+    finally:
+        await manager.stop_all()
+        await serving
+
+
+def test_resource_reload_failure_preserves_published_scalar(monkeypatch, tmp_path):
+    _stub_registry(monkeypatch)
+    config = Config()
+    store = SettingsStore.from_defaults(config.agents.defaults)
+    requests = []
+
+    def fail_reload(_config, paths):
+        requests.append((paths, store.current.tool_hint_max_length))
+        raise RuntimeError("could not reload tools")
+
+    manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json",
+                             settings_store=store, webui_apply_runtime_fields=fail_reload)
+    saved = config.model_copy(deep=True)
+    saved.agents.defaults.tool_hint_max_length = 55
+    saved.tools.web.search.max_results = 2
+    hint = frozenset({"agents.defaults.tool_hint_max_length"})
+    resources = frozenset({"tools.web.search.max_results"})
+    assert manager.apply_runtime_fields(saved, hint | resources) == hint
+    assert requests == [(resources, 55)]
 
 
 @pytest.mark.asyncio

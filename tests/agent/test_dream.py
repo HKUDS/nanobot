@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from agent.session_helpers import make_agent_loop
@@ -394,7 +396,7 @@ class TestEphemeralDirect:
         loop.runtime_resolver._model_presets = {
             "dream": ModelPresetConfig(model="dream-model"),
         }
-        loop.dream_model_preset = "dream"
+        loop.settings_store.update(lambda s: replace(s, dream_model_preset="dream"))
 
         runtime = loop.dream_runtime()
 

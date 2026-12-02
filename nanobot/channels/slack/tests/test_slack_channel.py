@@ -18,7 +18,9 @@ from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_even
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.slack.runtime import SLACK_MAX_MESSAGE_LEN, SlackChannel, SlackConfig
+from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
+from nanobot.config.schema import AgentDefaults
 
 
 class _FakeAsyncWebClient:
@@ -147,7 +149,7 @@ async def test_structured_tool_start_sends_text_in_thread() -> None:
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     channel._web_client = fake_web
-    channel.tool_hint_max_length = 20
+    channel.bind_settings(SettingsStore.from_defaults(AgentDefaults(tool_hint_max_length=20)))
     msg = outbound_message_for_event(
         channel="slack",
         chat_id="C123",

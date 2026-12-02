@@ -138,7 +138,7 @@ async def test_live_ttl_gates_idle_scans_without_restarting_the_loop(tmp_path):
     loop.sessions.state.list_session_activity = activity
     for ttl, expected_scans in [(0, 0), (5, 1), (0, 1), (1, 2)]:
         saved.agents.defaults.session_ttl_minutes = ttl
-        assert loop.apply_runtime_fields(saved, paths, config_path=tmp_path / "custom.json") == paths
+        assert loop.settings_store.apply_config(saved, paths) == paths
         await loop._check_expired_sessions_if_due()
         assert activity.await_count == expected_scans
 

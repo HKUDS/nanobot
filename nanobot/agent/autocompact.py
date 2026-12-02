@@ -27,30 +27,27 @@ class AutoCompact:
         self,
         sessions: SessionManager,
         consolidator: Consolidator,
-        session_ttl_minutes: int = 0,
+        get_session_ttl: Callable[[], int] = lambda: 0,
         bind_events: SessionEventFactory | None = None,
         *,
         session_lock: Callable[[str], asyncio.Lock],
     ):
         self.sessions = sessions
         self.consolidator = consolidator
-        self._ttl = session_ttl_minutes
+        self._get_session_ttl = get_session_ttl
         self._archiving: set[str] = set()
         self._summaries: dict[str, SessionSummary] = {}
         self._bind_events = bind_events
         self._session_lock = session_lock
 
-    def set_idle_ttl(self, minutes: int) -> None:
-        """The next idle tick and archive eligibility check observe this threshold."""
-        self._ttl = minutes
-
     @property
     def enabled(self) -> bool:
-        return self._ttl > 0
+        return self._get_session_ttl() > 0
 
     def _is_expired(self, ts: datetime | str | None,
                     now: datetime | None = None) -> bool:
-        if not self.enabled or not ts:
+        ttl = self._get_session_ttl()
+        if ttl <= 0 or not ts:
             return False
         try:
             if isinstance(ts, str):
@@ -63,7 +60,7 @@ class AutoCompact:
         except (OSError, OverflowError, TypeError, ValueError):
             # An unusable persisted timestamp must not stop the idle scan.
             return False
-        return idle_seconds >= self._ttl * 60
+        return idle_seconds >= ttl * 60
 
     async def check_expired(
         self,

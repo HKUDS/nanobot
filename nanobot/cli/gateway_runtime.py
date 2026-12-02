@@ -752,6 +752,7 @@ def _run_claimed_gateway(
         local_trigger_store=trigger_store,
         webui_runtime_model_name=_webui_runtime_model_name,
         webui_refresh_runtime_config=_webui_refresh_runtime_config,
+        settings_store=agent.settings_store,
         webui_apply_runtime_fields=_webui_apply_runtime_fields, webui_apply_state=apply_state,
         webui_cron_pending_job_ids=agent.pending_cron_job_ids_for_session,
         webui_local_trigger_pending_ids=agent.pending_local_trigger_ids_for_session,

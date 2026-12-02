@@ -10,6 +10,8 @@ Runtime state fan-out follows the same boundary. `MessageBus.publish` awaits loc
 
 Tools and channels own their configuration, metadata, and activation behavior. Tool configuration models live beside their implementations in `agent/tools/*_config.py`; channel descriptors and configuration stay in their channel packages. The root schema in `config/schema.py` assembles these contracts without importing their runtime implementations. Tool classes expose their configuration through `config_key` and `config_cls()`.
 
+Live scalar settings belong to one `SettingsStore` per gateway, shared by reference. A run captures its immutable snapshot at admission; publishing new values does not change admitted work. Both WebUI saves and file edits publish only changed fields, so unrelated saves preserve runtime-only overrides. Resource settings (such as a listener address or tool connection) are applied only when the resource owner can adopt them; saving the configuration is not an acknowledgement.
+
 Generic recovery checkpoints belong in `session/recovery.py`; WebUI recovery and turn coordination belong in `webui/recovery.py` and `session/webui_turns.py`. Gateway startup supplies WebUI turn policy. Channels own the pure address contract in `channels/notification_routes.py`, which core turn delivery consumes for default replies and durable notifications without loading channel runtime implementations.
 
 ## Executable import boundaries

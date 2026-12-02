@@ -14,6 +14,8 @@ from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_even
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.feishu.runtime import FeishuChannel, FeishuConfig, _FeishuStreamBuf
 from nanobot.channels.manager import ChannelManager
+from nanobot.config.live_settings import SettingsStore
+from nanobot.config.schema import AgentDefaults
 
 
 def _make_channel(streaming: bool = True, reply_to_message: bool = False) -> FeishuChannel:
@@ -530,7 +532,7 @@ class TestToolHintInlineStreaming:
     @pytest.mark.asyncio
     async def test_tool_hint_keeps_existing_topic_when_reply_disabled(self):
         ch = _make_channel(reply_to_message=False)
-        ch.tool_hint_max_length = 20
+        ch.bind_settings(SettingsStore.from_defaults(AgentDefaults(tool_hint_max_length=20)))
         reply_resp = MagicMock()
         reply_resp.success.return_value = True
         ch._client.im.v1.message.reply.return_value = reply_resp

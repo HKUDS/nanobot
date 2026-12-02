@@ -37,6 +37,7 @@ from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventContext, SubagentTaskChanged
+from nanobot.config.live_settings import SettingsSnapshot
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ToolsConfig
 from nanobot.context_sources import without_source_capture
@@ -96,9 +97,7 @@ class _SubagentTask:
     status: SubagentStatus
     session: Session
     runtime: LLMRuntime
-    max_iterations: int
-    max_tool_result_chars: int
-    provider_retry_mode: str
+    settings: SettingsSnapshot
     tools_config: ToolsConfig
     origin: _SubagentOrigin
     origin_message_id: str | None = None
@@ -127,7 +126,7 @@ class _SubagentTask:
         return True
 
     def finish(self, cleanup_error: str | None = None) -> _SubagentOutcome:
-        max_chars = self.max_tool_result_chars
+        max_chars = self.settings.max_tool_result_chars
         execution_outcome = self.outcome
         if execution_outcome is None:
             raise RuntimeError("cannot finish a task before execution has an outcome")
@@ -231,6 +230,7 @@ class SubagentManager:
         *,
         consolidator: Consolidator,
         provider_retry_mode: str = "standard",
+        get_settings: Callable[[], SettingsSnapshot] | None = None,
         network_config: NetworkConfig | None = None,
         session_manager: SessionManager | None = None,
         exec_session_manager: ExecSessionManager | None = None,
@@ -241,10 +241,6 @@ class SubagentManager:
             raise TypeError("SubagentManager.__init__() missing required argument: 'workspace'")
         if bus is None:
             raise TypeError("SubagentManager.__init__() missing required argument: 'bus'")
-        if max_tool_result_chars is None:
-            raise TypeError(
-                "SubagentManager.__init__() missing required argument: 'max_tool_result_chars'"
-            )
         if model is not None and provider is None:
             raise TypeError("SubagentManager model compatibility argument requires provider")
 
@@ -266,15 +262,20 @@ class SubagentManager:
         self.bus = bus
         self.tools_config = tools_config or ToolsConfig()
         self.network_config = network_config or NetworkConfig()
-        self.max_tool_result_chars = max_tool_result_chars
-        self.provider_retry_mode = provider_retry_mode
+        if get_settings is None:
+            if max_tool_result_chars is None:
+                raise TypeError("SubagentManager.__init__() missing required argument: 'max_tool_result_chars'")
+            snapshot = replace(
+                SettingsSnapshot.from_defaults(defaults, restart_mode="auto"),
+                max_tool_result_chars=max_tool_result_chars,
+                max_tool_iterations=max_iterations if max_iterations is not None else defaults.max_tool_iterations,
+                provider_retry_mode=provider_retry_mode,
+            )
+            self.get_settings: Callable[[], SettingsSnapshot] = lambda: snapshot
+        else:
+            self.get_settings = get_settings
         self.restrict_to_workspace = restrict_to_workspace
         self.disabled_skills = set(disabled_skills or [])
-        self.max_iterations = (
-            max_iterations
-            if max_iterations is not None
-            else defaults.max_tool_iterations
-        )
         self.max_concurrent_subagents = (
             max_concurrent_subagents
             if max_concurrent_subagents is not None
@@ -622,6 +623,7 @@ class SubagentManager:
             origin_message_id=origin_message_id,
             origin_turn_id=origin_turn_id,
         )
+        settings = self.get_settings()
         self._admitting += 1
         try:
             if self.sessions is not None:
@@ -648,9 +650,7 @@ class SubagentManager:
             status=status,
             session=child,
             runtime=runtime,
-            max_iterations=self.max_iterations,
-            max_tool_result_chars=self.max_tool_result_chars,
-            provider_retry_mode=self.provider_retry_mode,
+            settings=settings,
             tools_config=self._subagent_tools_config(),
             origin={
                 "channel": origin_channel, "chat_id": origin_chat_id,
@@ -867,7 +867,7 @@ class SubagentManager:
             registered_hook_factories=[create_file_edit_activity_hook],
             turn_hooks=[activity, _SubagentHook(
                 status, check_active=record.raise_if_stopping,
-                max_result_chars=record.max_tool_result_chars,
+                max_result_chars=record.settings.max_tool_result_chars,
                 on_status=save_observation,
             )],
             ephemeral=not record.session.policy.persist,
@@ -905,9 +905,9 @@ class SubagentManager:
                 initial_messages=messages,
                 tools=tools,
                 runtime=runtime,
-                max_iterations=record.max_iterations,
-                max_tool_result_chars=record.max_tool_result_chars,
-                provider_retry_mode=record.provider_retry_mode,
+                max_iterations=record.settings.max_tool_iterations,
+                max_tool_result_chars=record.settings.max_tool_result_chars,
+                provider_retry_mode=record.settings.provider_retry_mode,
                 hook=hook,
                 max_iterations_message="Task stopped at its iteration limit before producing a final response.",
                 finalize_on_max_iterations=False,

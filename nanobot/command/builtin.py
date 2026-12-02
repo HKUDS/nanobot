@@ -98,7 +98,7 @@ async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
 async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
     """Restart the process."""
     msg = ctx.msg
-    restart_mode = ctx.loop.restart_mode or "auto"
+    restart_mode = ctx.loop.settings_store.current.restart_mode or "auto"
 
     def _do_restart(confirmed: bool) -> None:
         if deadline.cancelled():

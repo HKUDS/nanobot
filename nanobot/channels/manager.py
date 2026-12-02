@@ -41,6 +41,7 @@ from nanobot.channels.contracts import (
 from nanobot.channels.outbox import RETRY_SECONDS, DeliveryOutbox
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import command_result
+from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import Config
 from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.security.workspace_policy import resolve_allowed_path
@@ -109,6 +110,7 @@ class ChannelManager:
         bus: MessageBus,
         *,
         session_manager: "SessionManager | None" = None,
+        settings_store: SettingsStore | None = None,
         cron_service: CronService | None = None,
         local_trigger_store: LocalTriggerStore | None = None,
         webui_runtime_model_name: Callable[[], str | None] | None = None,
@@ -137,6 +139,8 @@ class ChannelManager:
 
             config_path = get_config_path()
         self.config = config
+        self._shares_agent_settings = settings_store is not None
+        self._settings_store = settings_store or SettingsStore.from_defaults(config.agents.defaults)
         self._config_path = config_path.expanduser().resolve(strict=False)
         self.bus = bus
         self._session_manager = session_manager
@@ -186,16 +190,14 @@ class ChannelManager:
         )
 
     def apply_runtime_fields(self, config: Config, paths: frozenset[str]) -> frozenset[str]:
-        applied: frozenset[str] = frozenset()
-        if self._agent_apply_runtime_fields:
-            applied = self._agent_apply_runtime_fields(config, paths)
-        hint_path = "agents.defaults.tool_hint_max_length"
-        if hint_path in paths:
-            length = config.agents.defaults.tool_hint_max_length
-            self.config.agents.defaults.tool_hint_max_length = length
-            for channel in self.channels.values():
-                channel.tool_hint_max_length = length
-            applied |= {hint_path}
+        scalar_paths = paths if self._shares_agent_settings else paths & {"agents.defaults.tool_hint_max_length"}
+        applied = self._settings_store.apply_config(config, scalar_paths)
+        remaining = paths - applied
+        if remaining and self._agent_apply_runtime_fields:
+            try:
+                applied |= self._agent_apply_runtime_fields(config, remaining)
+            except Exception:
+                logger.exception("Failed to apply runtime resource settings")
         return applied
 
     def _channel_section(
@@ -265,7 +267,7 @@ class ChannelManager:
             )
             kwargs["gateway"] = gateway
         channel = cls(section, self.bus, **kwargs)
-        channel.tool_hint_max_length = self.config.agents.defaults.tool_hint_max_length
+        channel.bind_settings(self._settings_store)
         if runtime_name and runtime_name != channel.name:
             channel.name = runtime_name
         progress_default, tool_hints_default = channel.progress_transport_defaults() or (
@@ -619,8 +621,6 @@ class ChannelManager:
             self._channel_owners.pop(runtime_name, None)
 
         for runtime_name, channel in built:
-            # A settings edit can land while the previous instance is stopping.
-            channel.tool_hint_max_length = self.config.agents.defaults.tool_hint_max_length
             self.channels[runtime_name] = channel
             self._channel_owners[runtime_name] = name
             self._channel_errors.pop(runtime_name, None)

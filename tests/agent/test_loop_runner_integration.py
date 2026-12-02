@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -353,7 +354,7 @@ async def test_loop_max_iterations_message_stays_stable(tmp_path):
     ))
     loop.tools.get_definitions = MagicMock(return_value=[])
     loop.tools.execute = AsyncMock(return_value="ok")
-    loop.max_iterations = 2
+    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=2))
 
     result = await loop._run_agent_loop(
         TranscriptInput(history=[], current_message=None),
@@ -375,7 +376,7 @@ async def test_loop_goal_turn_uses_standard_iteration_budget(tmp_path):
     ))
     loop.tools.get_definitions = MagicMock(return_value=[])
     loop.tools.execute = AsyncMock(return_value="ok")
-    loop.max_iterations = 2
+    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=2))
 
     runtime = loop.llm_runtime()
     result = await loop._run_agent_loop(

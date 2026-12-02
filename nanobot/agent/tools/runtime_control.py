@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeAlias, runtime_checkable
 
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from nanobot.agent.tools.context import RequestContext
     from nanobot.agent.tools.shell import ExecToolConfig
     from nanobot.agent.tools.web import WebToolsConfig
+    from nanobot.config.live_settings import SettingsStore
     from nanobot.config.schema import ModelPresetConfig
     from nanobot.utils.llm_runtime import LLMRuntime
 
@@ -121,9 +122,7 @@ class RuntimeControl(Protocol):
 class _RuntimeControlTarget(Protocol):
     """Narrow structural dependency required by ``AgentRuntimeControl``."""
 
-    max_iterations: int
-    provider_retry_mode: str
-    max_tool_result_chars: int
+    settings_store: SettingsStore
     exec_config: ExecToolConfig
     restrict_to_workspace: bool
 
@@ -151,8 +150,6 @@ class _RuntimeControlTarget(Protocol):
     def set_runtime_model(self, model: str) -> LLMRuntime: ...
 
     def set_runtime_context_window(self, context_window_tokens: int) -> LLMRuntime: ...
-
-    def set_runtime_max_iterations(self, value: int) -> None: ...
 
     def set_model_preset(self, name: str | None) -> LLMRuntime: ...
 
@@ -202,19 +199,20 @@ class AgentRuntimeControl:
 
     def snapshot(self) -> RuntimeSnapshot:
         target = self.__target
+        settings = target.settings_store.current
         return RuntimeSnapshot(
             model=target.model,
             model_preset=target.model_preset,
             model_presets=_snapshot_model_presets(target.model_presets),
-            max_iterations=target.max_iterations,
+            max_iterations=settings.max_tool_iterations,
             context_window_tokens=target.context_window_tokens,
             workspace=(
                 self.__workspace_display
                 if self.__workspace_display is not None
                 else target.workspace
             ),
-            provider_retry_mode=target.provider_retry_mode,
-            max_tool_result_chars=target.max_tool_result_chars,
+            provider_retry_mode=settings.provider_retry_mode,
+            max_tool_result_chars=settings.max_tool_result_chars,
             tool_names=list(target.tool_names),
             web_config=_snapshot_web_config(target.web_config),
             exec_config=_snapshot_exec_config(target.exec_config),
@@ -236,16 +234,16 @@ class AgentRuntimeControl:
         return self.__target.set_model_preset(name)
 
     def set_max_iterations(self, value: int) -> None:
-        self.__target.set_runtime_max_iterations(value)
+        self.__target.settings_store.update(lambda s: replace(s, max_tool_iterations=value))
 
     def set_context_window_tokens(self, value: int) -> LLMRuntime:
         return self.__target.set_runtime_context_window(value)
 
     def set_provider_retry_mode(self, value: str) -> None:
-        self.__target.provider_retry_mode = value
+        self.__target.settings_store.update(lambda s: replace(s, provider_retry_mode=value))
 
     def set_max_tool_result_chars(self, value: int) -> None:
-        self.__target.max_tool_result_chars = value
+        self.__target.settings_store.update(lambda s: replace(s, max_tool_result_chars=value))
 
     def set_workspace_display(self, value: str) -> None:
         """Preserve MyTool display compatibility without changing path enforcement."""
