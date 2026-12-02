@@ -307,15 +307,6 @@
     "cancelled": "Example host switch cancelled.",
     "selected": "Preview host: {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Chat list",
-    "description": "Select chats and try pinning, archiving and deleting from their menus.",
-    "options": "The caller supplies sessions, activeKey and pinned/archived keys. Action callbacks update the example list.",
-    "state": "Chat list state",
-    "renamed": "Renamed: {{name}}",
-    "selected": "Selected chat: {{name}}",
-    "none": "None"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · Sidebar size",
     "description": "Resize, collapse and expand the sidebar with the mouse or keyboard.",

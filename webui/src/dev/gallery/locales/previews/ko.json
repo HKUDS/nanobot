@@ -307,15 +307,6 @@
     "cancelled": "예제 호스트 전환을 취소했습니다.",
     "selected": "미리보기 호스트: {{name}}"
   },
-  "chats": {
-    "title": "ChatList · 채팅 목록",
-    "description": "채팅을 선택하고 메뉴에서 고정, 보관, 삭제를 시험합니다.",
-    "options": "호출자가 sessions, activeKey, 고정 및 보관 키를 제공합니다. 동작 콜백이 예제 목록을 갱신합니다.",
-    "state": "채팅 목록 상태",
-    "renamed": "변경된 이름: {{name}}",
-    "selected": "선택한 채팅: {{name}}",
-    "none": "없음"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · 사이드바 크기",
     "description": "마우스나 키보드로 사이드바 크기를 바꾸고 접거나 펼칩니다.",

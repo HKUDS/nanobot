@@ -307,15 +307,6 @@
     "cancelled": "Đã hủy chuyển máy chủ ví dụ.",
     "selected": "Máy chủ xem trước: {{name}}"
   },
-  "chats": {
-    "title": "ChatList · Danh sách trò chuyện",
-    "description": "Chọn cuộc trò chuyện và thử ghim, lưu trữ hoặc xóa từ menu.",
-    "options": "Bên gọi cung cấp sessions, activeKey và khóa đã ghim hoặc lưu trữ. Hàm gọi lại thao tác cập nhật danh sách ví dụ.",
-    "state": "Trạng thái danh sách trò chuyện",
-    "renamed": "Đã đổi tên: {{name}}",
-    "selected": "Cuộc trò chuyện đã chọn: {{name}}",
-    "none": "Không có"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · Kích thước thanh bên",
     "description": "Đổi kích thước, thu gọn và mở rộng thanh bên bằng chuột hoặc bàn phím.",

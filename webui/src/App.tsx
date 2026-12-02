@@ -20,7 +20,6 @@ import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnect
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { matchSidebarShortcut } from "@/lib/sidebar-shortcuts";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
-import type { SidebarDeleteItem } from "@/components/ChatList";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { StartupShell } from "@/components/StartupShell";
 import { ComposerDraftStore } from "@/lib/composer-draft";
@@ -76,9 +75,8 @@ import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
-import { displayTitle } from "@/lib/chat-groups";
 import { buildSessionIntelligence } from "@/lib/session-intelligence";
-import { deriveTitle } from "@/lib/format";
+import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
@@ -89,6 +87,7 @@ import { useVersionCheck } from "@/providers/VersionCheckProvider";
 import { useUpdateFlow } from "@/providers/UpdateFlowProvider";
 import type {
   ChatSummary,
+  SessionDeleteItem,
   RuntimeSurface,
   SessionAutomationJob,
   SettingsPayload,
@@ -1618,7 +1617,7 @@ function Shell({
   deleteContext.current = { topicSessions, activeKey, activeTabState, view };
   // A blocked row is visible again, but its confirmation still owns the key.
   const pendingDeleteKeys = useRef(new Set<string>());
-  const onRequestDeleteMany = useCallback((requested: SidebarDeleteItem[]) => {
+  const onRequestDeleteMany = useCallback((requested: SessionDeleteItem[]) => {
     const pending = pendingDeleteKeys.current;
     const live = new Set(deleteContext.current.topicSessions.map(session => session.key));
     const unique = requested.filter(item => {
@@ -1628,7 +1627,7 @@ function Shell({
     });
     if (!unique.length) return;
 
-    function reveal(items: SidebarDeleteItem[]) {
+    function reveal(items: SessionDeleteItem[]) {
       setDeletingKeys(current => {
         const next = new Set(current);
         for (const item of items) next.delete(item.key);
@@ -1636,7 +1635,7 @@ function Shell({
       });
     }
 
-    function stage(items: SidebarDeleteItem[], confirmedAutomationIds?: string[]): ToastNotice {
+    function stage(items: SessionDeleteItem[], confirmedAutomationIds?: string[]): ToastNotice {
       const keys = new Set(items.map(item => item.key));
       setDeletingKeys(current => new Set([...current, ...keys]));
       const { topicSessions: listed, activeKey: active, activeTabState: tab, view } = deleteContext.current;
@@ -1660,7 +1659,7 @@ function Shell({
       };
     }
 
-    async function commit(item: SidebarDeleteItem, confirmedAutomationIds?: string[]) {
+    async function commit(item: SessionDeleteItem, confirmedAutomationIds?: string[]) {
       try {
         const result = confirmedAutomationIds
           ? await deleteChat(item.key, { confirmedAutomationIds }) : await deleteChat(item.key);
@@ -1681,7 +1680,7 @@ function Shell({
       reveal([item]);
     }
 
-    function confirm(item: SidebarDeleteItem, jobs: SessionAutomationJob[]): ToastNotice {
+    function confirm(item: SessionDeleteItem, jobs: SessionAutomationJob[]): ToastNotice {
       const cancel = () => { pending.delete(item.key); };
       return {
         message: t("toast.confirmDeleteAutomationsSingle"),

@@ -343,32 +343,48 @@ test("a browser-skipped transition still applies the theme and releases the togg
   await expect(page.locator("html")).not.toHaveClass(/dark/);
 });
 
-test("selection highlights keep geometry easing and only fade paint with reduced motion", async ({ page }) => {
+test("the settings selection highlight keeps geometry easing and only fades paint with reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 844 });
   await page.addInitScript(() => {
     localStorage.setItem("nanobot.locale", "en");
-    localStorage.setItem("nanobot-webui.theme", "light");
+    if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
   });
-  await page.goto("/browser/fixture.html?case=sidebar-activity");
-  const highlight = page.getByTestId("chats-selection-highlight");
+  await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
+    token: "fixture", api_token: "fixture", ws_path: "/theme-events",
+  } }));
+  await page.routeWebSocket("**/theme-events*", () => {});
+  await page.route("**/api/**", route => route.fulfill({ status: 404, json: {} }));
+  await page.goto("/#/settings?section=appearance");
+  const highlight = page.getByTestId("settings-selection-highlight");
+  await expect(highlight).toHaveAttribute("data-active-id", "appearance");
   await expect(highlight).toHaveCSS("transition-property", "transform, width, height, background-color");
   await expect(highlight).toHaveCSS("transition-duration", "0.3s, 0.3s, 0.3s, 0s");
   await expect(highlight).toHaveCSS("transition-timing-function", "ease-out, ease-out, ease-out, ease");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(highlight).toHaveCSS("transition-property", "none");
-  const paint = await highlight.evaluate(node => {
-    Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Toggle theme")!.click();
-    const rowAction = getComputedStyle(document.querySelector(".sidebar-action-trigger")!).transitionProperty;
-    const style = getComputedStyle(node);
-    return { property: style.transitionProperty, duration: style.transitionDuration, rowAction };
+  const lightPaint = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
+  // Sample the transition at the class change, not after the click's protocol round trip.
+  const sample = await highlight.evaluateHandle(node => {
+    const paint = { property: "", duration: "" };
+    const observer = new MutationObserver(() => {
+      if (!document.documentElement.classList.contains("dark")) return;
+      observer.disconnect();
+      const style = getComputedStyle(node);
+      paint.property = style.transitionProperty;
+      paint.duration = style.transitionDuration;
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return paint;
   });
-  expect(paint).toEqual({
-    rowAction: "opacity",
+  await page.getByRole("radio", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(await sample.jsonValue()).toEqual({
     property: "background-color, border-color, box-shadow",
     duration: "0.28s, 0.28s, 0.28s",
   });
-  await expect(page.locator("html")).toHaveClass(/dark/);
+  await sample.dispose();
   await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
   await expect(highlight).toHaveCSS("transition-property", "none");
+  await expect(highlight).not.toHaveCSS("background-color", lightPaint);
 });

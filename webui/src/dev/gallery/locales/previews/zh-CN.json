@@ -307,15 +307,6 @@
     "cancelled": "已取消示例切换。",
     "selected": "预览中的主机：{{name}}"
   },
-  "chats": {
-    "title": "ChatList · 会话列表",
-    "description": "选择会话并试用置顶、归档和删除。",
-    "options": "sessions、activeKey 和置顶或归档的 key 由调用方提供；操作回调更新示例列表。",
-    "state": "会话列表状态",
-    "renamed": "已重命名：{{name}}",
-    "selected": "选择的会话：{{name}}",
-    "none": "无"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · 侧栏尺寸",
     "description": "用鼠标或键盘调整、收起和展开侧栏。",

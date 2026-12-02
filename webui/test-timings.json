@@ -49,7 +49,6 @@
     "browser/queued-guidance.spec.ts": 9712,
     "browser/session-messages.spec.ts": 8450,
     "browser/session-transition.spec.ts": 81360,
-    "browser/sidebar-activity.spec.ts": 6060,
     "browser/sidebar-brand-theme.spec.ts": 7475,
     "browser/skeleton-additions.spec.ts": 103459,
     "browser/skeleton-layout.spec.ts": 85583,

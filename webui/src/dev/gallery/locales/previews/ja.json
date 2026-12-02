@@ -307,15 +307,6 @@
     "cancelled": "サンプルホストの切り替えをキャンセルしました。",
     "selected": "プレビューのホスト：{{name}}"
   },
-  "chats": {
-    "title": "ChatList · チャット一覧",
-    "description": "チャットを選び、メニューから固定、アーカイブ、削除を試せます。",
-    "options": "呼び出し元が sessions、activeKey、固定・アーカイブのキーを提供します。操作コールバックがサンプル一覧を更新します。",
-    "state": "チャット一覧の状態",
-    "renamed": "名前を変更しました：{{name}}",
-    "selected": "選択したチャット：{{name}}",
-    "none": "なし"
-  },
   "sidebarResize": {
     "title": "SidebarResizeHandle · サイドバーのサイズ",
     "description": "マウスやキーボードでサイドバーのサイズ変更、折りたたみ、展開を試せます。",
