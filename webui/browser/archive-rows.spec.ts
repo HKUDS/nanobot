@@ -8,18 +8,22 @@ for (const reduced of [false, true]) {
     await page.goto("/#/overview");
     const row = (i: number) => page.locator(`[data-mission-session-row="websocket:sample-${i}"]`);
     await row(1).focus();
-    // Observe the first committed frame rather than racing the short animation in a remote assertion.
-    const moving = page.evaluate(() => new Promise<string[]>(resolve => {
-      const list = document.activeElement!.closest("ul")!;
+    // Arm the observer before sending the key; [] is a valid sample only after removal.
+    const sample = await row(1).evaluateHandle(archived => {
+      const result = { moving: null as string[] | null };
       const observer = new MutationObserver(() => {
+        if (archived.isConnected) return;
         observer.disconnect();
-        resolve([...document.querySelectorAll("li")].filter(li => li.getAnimations().length)
-          .map(li => li.querySelector<HTMLElement>("[data-mission-session-row]")?.dataset.missionSessionRow ?? ""));
+        result.moving = [...document.querySelectorAll("li")].filter(li => li.getAnimations().length)
+          .map(li => li.querySelector<HTMLElement>("[data-mission-session-row]")?.dataset.missionSessionRow ?? "");
       });
-      observer.observe(list, { childList: true });
-    }));
+      observer.observe(archived.closest("ul")!, { childList: true });
+      return result;
+    });
     await page.keyboard.press("e");
-    expect(await moving).toEqual(reduced ? [] : ["websocket:sample-2", "websocket:sample-3"]);
+    await expect(row(1)).toHaveCount(0);
+    await expect.poll(() => sample.evaluate(result => result.moving)).toEqual(reduced ? [] : ["websocket:sample-2", "websocket:sample-3"]);
+    await sample.dispose();
     await expect(row(2)).toBeFocused();
     await page.keyboard.press("j");
     await expect(row(3)).toBeFocused();
