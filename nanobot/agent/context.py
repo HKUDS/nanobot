@@ -1,5 +1,4 @@
 import base64
-import hashlib
 import mimetypes
 import platform
 from collections.abc import Callable
@@ -24,22 +23,6 @@ from nanobot.session.manager import Session
 from nanobot.session.summary import SessionSummary, is_empty_summary
 from nanobot.utils.helpers import detect_image_mime, load_bundled_template
 from nanobot.utils.prompt_templates import render_template
-
-# Workspace setup never overwrites existing files. Recognize unchanged copies of
-# previously bundled AGENTS.md by content without shipping their obsolete instructions.
-_LEGACY_AGENTS_DIGESTS = frozenset({
-    "1819a9595c164eb0be49215828d83a6de2c51cf76fa828eb56b01059ebb22146",  # b21d70ef8
-    "bb4c73a88679380d74b4e60372141b9d9741333d06d988a5afb9713e2b8330b6",  # 052ad0998
-    "b5d3a9f71da9ae2f28a431ed3edb32a622b56d9b7501aa8ae75dad87ea692dfd",  # 9ce9d2235
-    "61b941bbfc6b64948fcaf367c261f0c3e000bf1f645d8626b9edaaf7830cf73c",  # 4a58b83ac
-    "25219951efc876b51d26b6a0d1b77cb98531024ae3a86193583568eb6043d056",  # fe2af64e0
-    "e657ecae2af50cf0846a9f7e57c476cffbcb272d37864fdc43983b02c6a08687",  # d29fcaf5d
-    "ef9a32c25961bc7af900cd39565c1fb3b7c1ff153f69c738f5ca81f9815d6ee4",  # edb821e10
-    "15d53dd70ccb682673b87ef7d7c526d54db61e7a6b877253088370a7a0058cd4",  # c05cb2ef6
-    "fcbccac743655289514e9c4ceb0f61482a108030f08c3affd6f2b7be68ae6e9b",  # cdbede2fa
-    "277d2bb295247b210b5af198d58a137f6aa1bc774690f7dad80ef0b7f6835ec7",  # 35e3f7ed2
-    "c1881a6e10b086dc875e022a6bf237985e89a76a5ab09548af800ed7e663c730",  # 577b3d104
-})
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -236,12 +219,11 @@ class ContextBuilder:
 
     @staticmethod
     def _is_template_content(content: str, template_path: str) -> bool:
-        """Recognize uncustomized templates, including AGENTS.md from older installs."""
-        text = content.strip()
+        """Check if *content* is identical to the bundled template (user hasn't customized it)."""
         tpl = load_bundled_template(template_path)
-        if tpl is not None and text == tpl.strip():
-            return True
-        return template_path == "AGENTS.md" and hashlib.sha256(text.encode()).hexdigest() in _LEGACY_AGENTS_DIGESTS
+        if tpl is not None:
+            return content.strip() == tpl.strip()
+        return False
 
     def build_messages(
         self,
