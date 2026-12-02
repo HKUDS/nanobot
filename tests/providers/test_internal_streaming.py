@@ -537,9 +537,9 @@ async def test_chat_sdk_chunks_are_not_retained_during_stream(chat_sdk, monkeypa
     deltas = []
     original_add = OpenAICompatProvider._ChatStreamAccumulator.add
 
-    def track_add(accumulator, chunk):
+    def track_add(accumulator, chunk, *args):
         references.append(weakref.ref(chunk))
-        original_add(accumulator, chunk)
+        original_add(accumulator, chunk, *args)
 
     monkeypatch.setattr(OpenAICompatProvider._ChatStreamAccumulator, "add", track_add)
 
@@ -565,18 +565,19 @@ async def test_chat_sdk_normal_deltas_usage_and_tool_metadata(chat_sdk):
         _chat_event({
             "content": "hello ", "reasoning_content": "think ",
             "tool_calls": [{
-                "index": 0, "id": "call_1", "type": "function",
+                "id": "call_1", "type": "function",
                 "function": {"name": "write_file", "arguments": '{"path":', "vendor_fn": "f"},
                 "extra_content": {"google": {"thought_signature": "signed"}},
                 "vendor_call": "c",
             }],
         }),
+        _chat_event({"tool_calls": [{"id": "call_2", "function": {"name": "read_file", "arguments": '{"path":'}}]}),
         _chat_event({
             "content": "world", "reasoning": "more",
-            "tool_calls": [{"index": 0, "function": {"arguments": '"a.txt"}'}}],
+            "tool_calls": [{"function": {"arguments": '"a.txt"}'}}, {"function": {"arguments": '"b.txt"}'}}],
         }),
         _chat_event({"tool_calls": [{
-            "index": 1, "id": "call_1", "type": "function",
+            "index": 2, "id": "call_1", "type": "function",
             "function": {"name": "read_file", "arguments": '{"path":"b.txt"}'},
         }]}),
         _chat_event({}, finish="tool_calls"),
@@ -604,9 +605,11 @@ async def test_chat_sdk_normal_deltas_usage_and_tool_metadata(chat_sdk):
     assert callbacks == [
         ("content", "hello "), ("thinking", "think "),
         ("tool", {"index": 0, "call_id": "call_1", "name": "write_file", "arguments_delta": '{"path":'}),
+        ("tool", {"index": 1, "call_id": "call_2", "name": "read_file", "arguments_delta": '{"path":'}),
         ("content", "world"), ("thinking", "more"),
         ("tool", {"index": 0, "call_id": "", "name": "", "arguments_delta": '"a.txt"}'}),
-        ("tool", {"index": 1, "call_id": "call_1", "name": "read_file", "arguments_delta": '{"path":"b.txt"}'}),
+        ("tool", {"index": 1, "call_id": "", "name": "", "arguments_delta": '"b.txt"}'}),
+        ("tool", {"index": 2, "call_id": "call_1", "name": "read_file", "arguments_delta": '{"path":"b.txt"}'}),
     ]
     assert len(requests) == 1 and stream.closed
     assert result.finish_reason == "tool_calls"
@@ -614,13 +617,14 @@ async def test_chat_sdk_normal_deltas_usage_and_tool_metadata(chat_sdk):
     assert result.usage is not None
     assert (result.usage.input_tokens, result.usage.output_tokens, result.usage.total_tokens) == (10, 5, 16)
     assert result.usage.cache_read_tokens == 3
-    first, second = result.tool_calls
+    first, second, duplicate = result.tool_calls
     assert (first.id, first.name, first.arguments) == ("call_1", "write_file", {"path": "a.txt"})
     assert first.extra_content == {"google": {"thought_signature": "signed"}}
     assert first.provider_specific_fields == {"vendor_call": "c"}
     assert first.function_provider_specific_fields == {"vendor_fn": "f"}
-    assert second.id and second.id != first.id
-    assert (second.name, second.arguments) == ("read_file", {"path": "b.txt"})
+    assert (second.id, second.name, second.arguments) == ("call_2", "read_file", {"path": "b.txt"})
+    assert duplicate.id and duplicate.id not in {first.id, second.id}
+    assert (duplicate.name, duplicate.arguments) == ("read_file", {"path": "b.txt"})
 
 
 async def test_chat_sdk_mistral_thinking_and_legacy_function_call(chat_sdk):

@@ -409,7 +409,7 @@ def test_gemini_requires_signature_on_first_parallel_call() -> None:
 def test_gemini_replay_preserves_signed_tool_calls() -> None:
     provider = _gemini_provider()
     messages = [
-        {"role": "user", "content": "hi"},
+        {"role": "system", "content": "Working-memory checkpoint"},
         {
             "role": "assistant",
             "content": None,
@@ -421,11 +421,11 @@ def test_gemini_replay_preserves_signed_tool_calls() -> None:
 
     sanitized = provider._sanitize_messages(messages)
 
-    assert [m["role"] for m in sanitized] == ["user", "assistant", "tool", "user"]
-    calls = sanitized[1]["tool_calls"]
+    assert [m["role"] for m in sanitized] == ["system", "user", "assistant", "tool", "user"]
+    calls = sanitized[2]["tool_calls"]
     assert len(calls) == 1
     assert calls[0]["extra_content"] == GEMINI_EXTRA
-    assert sanitized[2]["tool_call_id"] == calls[0]["id"]
+    assert sanitized[3]["tool_call_id"] == calls[0]["id"]
 
 
 def test_non_gemini_provider_keeps_unsigned_tool_calls() -> None:
@@ -433,7 +433,7 @@ def test_non_gemini_provider_keeps_unsigned_tool_calls() -> None:
         provider = OpenAICompatProvider()
 
     messages = [
-        {"role": "user", "content": "hi"},
+        {"role": "system", "content": "Working-memory checkpoint"},
         {
             "role": "assistant",
             "content": None,

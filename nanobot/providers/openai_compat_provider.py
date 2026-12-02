@@ -22,6 +22,7 @@ from loguru import logger
 
 from nanobot.providers import langfuse as tracing
 from nanobot.providers.base import (
+    SYNTHETIC_USER_CONTENT,
     LLMProvider,
     LLMResponse,
     LLMUsage,
@@ -651,7 +652,8 @@ class OpenAICompatProvider(LLMProvider):
         if strip_reasoning:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
-        if self._spec and self._spec.name == "gemini":
+        is_gemini = self._spec is not None and self._spec.name == "gemini"
+        if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
         def map_id(value: Any) -> Any:
@@ -725,7 +727,15 @@ class OpenAICompatProvider(LLMProvider):
                 and not (clean.get("role") == "assistant" and clean.get("tool_calls"))
             ):
                 clean["content"] = self._coerce_content_to_string(clean.get("content"))
-        return self._enforce_role_alternation(sanitized)
+        messages = self._enforce_role_alternation(sanitized)
+        if is_gemini:
+            # A checkpoint can leave an intact call/result pair as the first turn.
+            for i, msg in enumerate(messages):
+                if msg.get("role") != "system":
+                    if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                        messages.insert(i, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
+                    break
+        return messages
 
     @staticmethod
     def _gemini_thought_signature(tool_call: dict[str, Any]) -> str | None:
@@ -1688,6 +1698,7 @@ class OpenAICompatProvider(LLMProvider):
                         )
                     except StopAsyncIteration:
                         break
+                    indexed_calls = None
                     if chunk.choices:
                         completed |= bool(chunk.choices[0].finish_reason)
                         delta_obj = chunk.choices[0].delta
@@ -1712,13 +1723,11 @@ class OpenAICompatProvider(LLMProvider):
                             if r_text:
                                 await _emit_chat_delta(on_thinking_delta, r_text)
                         if on_tool_call_delta:
-                            for idx, tool_delta in enumerate(
-                                getattr(delta_obj, "tool_calls", None) or []
-                            ):
+                            indexed_calls = accumulator.indexed_calls(_get(delta_obj, "tool_calls") or [])
+                            for tool_index, tool_delta in indexed_calls:
                                 fn = _get(tool_delta, "function")
-                                tool_index = _get(tool_delta, "index")
                                 await _emit_chat_delta(on_tool_call_delta, {
-                                    "index": tool_index if tool_index is not None else idx,
+                                    "index": tool_index,
                                     "call_id": str(_get(tool_delta, "id") or ""),
                                     "name": str(_get(fn, "name") or "") if fn is not None else "",
                                     "arguments_delta": (
@@ -1735,7 +1744,7 @@ class OpenAICompatProvider(LLMProvider):
                                 })
                     if parse_error is None:
                         try:
-                            accumulator.add(chunk)
+                            accumulator.add(chunk, indexed_calls)
                         except Exception as e:
                             # The old parser ran after streaming: keep its first error,
                             # but let later callbacks and stream failures take priority.
@@ -1782,6 +1791,8 @@ class OpenAICompatProvider(LLMProvider):
             self._content_parts: list[str] = []
             self._reasoning_parts: list[str] = []
             self._tool_calls: dict[int, dict[str, Any]] = {}
+            self._ids: dict[int, str] = {}
+            self._last_index = 0
             self._finish_reason = "stop"
             self._usage: LLMUsage | None = None
 
@@ -1791,9 +1802,29 @@ class OpenAICompatProvider(LLMProvider):
                 "extra_content": None, "prov": None, "fn_prov": None,
             })
 
-        def _accum_tc(self, tc: Any, idx_hint: int) -> None:
-            tc_index: int = _get(tc, "index") if _get(tc, "index") is not None else idx_hint
-            buf = self._tool_call(tc_index)
+        def indexed_calls(self, calls: list[object]) -> list[tuple[int, object]]:
+            """Keep wire slots; identify fragments by ID, batch position, or last active call."""
+            taken = {i for tc in calls if isinstance(i := _get(tc, "index"), int)}
+            resolved: list[tuple[int, object]] = []
+            for pos, tc in enumerate(calls):
+                index = _get(tc, "index")
+                call_id = _get(tc, "id")
+                if index is None:
+                    index = pos if len(calls) > 1 else self._last_index
+                    if call_id and self._ids.get(index) != call_id:
+                        index = next((i for i, value in self._ids.items() if value == call_id and i not in taken), index)
+                    if index in taken or (call_id and self._ids.get(index) not in (None, call_id)):
+                        index = max(self._ids.keys() | taken) + 1
+                if isinstance(index, int):
+                    taken.add(index)
+                    self._last_index = index
+                    if call_id:
+                        self._ids[index] = call_id
+                resolved.append((index, tc))
+            return resolved
+
+        def _accum_tc(self, tc: Any, index: int) -> None:
+            buf = self._tool_call(index)
             tc_id = _get(tc, "id")
             if tc_id:
                 buf["id"] = str(tc_id)
@@ -1824,7 +1855,7 @@ class OpenAICompatProvider(LLMProvider):
             if fn_args:
                 buf["arguments"] += str(fn_args)
 
-        def add(self, chunk: Any) -> None:
+        def add(self, chunk: Any, indexed_calls: list[tuple[int, object]] | None = None) -> None:
             if isinstance(chunk, str):
                 self._content_parts.append(chunk)
                 return
@@ -1857,8 +1888,10 @@ class OpenAICompatProvider(LLMProvider):
                 text = cls._extract_thinking_content(raw_delta_content)
             if text:
                 self._reasoning_parts.append(text)
-            for idx, tc in enumerate(cast(Iterable[object], delta.get("tool_calls") or [])):
-                self._accum_tc(tc, idx)
+            if indexed_calls is None:
+                indexed_calls = self.indexed_calls(delta.get("tool_calls") or [])
+            for index, tc in indexed_calls:
+                self._accum_tc(tc, index)
             self._accum_legacy_function_call(delta.get("function_call"))
             self._usage = cls._extract_usage(chunk_map) or self._usage
 

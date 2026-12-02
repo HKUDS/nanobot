@@ -749,6 +749,7 @@ def test_get_history_can_extend_to_user_for_long_recent_turn():
     session.messages.append({"role": "user", "content": "record this"})
     for i in range(4):
         session.messages.extend(_tool_turn("recent", i))
+    session.add_message("user", "/status", _command=True)
     session.messages.append({"role": "assistant", "content": "done"})
 
     hard_capped = session.get_history(max_messages=8)

@@ -376,7 +376,7 @@ class LLMResponse:
         return self.finish_reason in ("tool_calls", "function_call", "stop")
 
 
-_SYNTHETIC_USER_CONTENT = "(conversation continued)"
+SYNTHETIC_USER_CONTENT = "(conversation continued)"
 
 
 class LLMProvider(ABC):
@@ -1010,7 +1010,7 @@ class LLMProvider(ABC):
         for i, msg in enumerate(merged):
             if msg.get("role") != "system":
                 if msg.get("role") == "assistant" and not msg.get("tool_calls"):
-                    merged.insert(i, {"role": "user", "content": _SYNTHETIC_USER_CONTENT})
+                    merged.insert(i, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
                 break
 
         return merged
