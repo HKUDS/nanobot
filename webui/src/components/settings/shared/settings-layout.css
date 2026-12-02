@@ -32,6 +32,8 @@
     min-inline-size: 0;
     gap: var(--settings-module-gap, 20px);
   }
+  .settings-breadcrumb-page .settings-feature-header { margin-block-end: 0; }
+  .settings-breadcrumb-page .settings-feature-header h1 { @apply sr-only; }
   /* Match the main sidebar's lg visibility; its collapsed rail has no labels. */
   @media (min-width: 1024px) {
     .settings-feature-page[data-main-navigation-expanded="true"] .settings-feature-header {
