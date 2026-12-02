@@ -327,7 +327,10 @@ export function WorkspaceTopBar({
       />}
 
       {/* Left: Cat Mark + Interactive Arrow Breadcrumb */}
-      <div className="flex min-w-0 flex-1 items-center gap-0.5">
+      <div
+        className={cn("flex min-w-0 items-center gap-0.5", inChat && activeSession && !mobile && !isSplitChat && !editing ? "session-crumb-region" : "flex-1")}
+        data-menu-open={rootMenuOpen || switcherOpen || undefined}
+      >
         <HoverHint
           side="bottom"
           content={
@@ -487,7 +490,7 @@ export function WorkspaceTopBar({
                     })}
                   </div>
                 ) : (
-                  <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
+                  <div className="session-crumb-detail flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                     <MutedHandleBadge handle={activeSession.session.handle} />
                     {!mobile && editor ? editor : <span className="group/title inline-flex min-w-0 items-center gap-0.5">
                       <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
