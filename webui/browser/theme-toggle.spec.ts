@@ -351,19 +351,40 @@ test("selection highlights keep geometry easing and only fade paint with reduced
   });
   await page.goto("/browser/fixture.html?case=sidebar-activity");
   const highlight = page.getByTestId("chats-selection-highlight");
-  await expect(highlight).toHaveCSS("transition-property", "transform, width, height, background-color");
+  await expect(highlight).toHaveCSS("transition-duration", "0s, 0s, 0s, 0s");
+  // Hold the real selection slide so a slow test runner can resize during it.
+  await highlight.evaluate(node => {
+    node.addEventListener("transitionrun", () => {
+      node.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === "transform")?.pause();
+    }, { once: true });
+  });
+  await page.getByRole("button", { name: "@jaru Locate messages", exact: true }).click();
   await expect(highlight).toHaveCSS("transition-duration", "0.3s, 0.3s, 0.3s, 0s");
   await expect(highlight).toHaveCSS("transition-timing-function", "ease-out, ease-out, ease-out, ease");
+  await page.setViewportSize({ width: 300, height: 844 });
+  const row = page.locator("[data-chat-row]:has([aria-current])");
+  await expect(highlight).toHaveCSS("transition-duration", "0s, 0s, 0s, 0s");
+  expect((await highlight.boundingBox())!.width).toBe((await row.boundingBox())!.width);
+  expect(await highlight.evaluate(node => node.getAnimations().find(a =>
+    a instanceof CSSTransition && a.transitionProperty === "transform")?.playState)).toBe("paused");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(highlight).toHaveCSS("transition-property", "none");
-  const paint = await highlight.evaluate(node => {
+  const paint = await highlight.evaluate(async node => {
     Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Toggle theme")!.click();
+    await new Promise(requestAnimationFrame);
+    const fade = node.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === "background-color");
+    fade?.pause();
+    node.closest("section")!.style.width = "240px";
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const rowAction = getComputedStyle(document.querySelector(".sidebar-action-trigger")!).transitionProperty;
     const style = getComputedStyle(node);
-    return { property: style.transitionProperty, duration: style.transitionDuration, rowAction };
+    const keptFade = fade?.playState === "paused";
+    fade?.play();
+    return { property: style.transitionProperty, duration: style.transitionDuration, rowAction, keptFade };
   });
   expect(paint).toEqual({
+    keptFade: true,
     rowAction: "opacity",
     property: "background-color, border-color, box-shadow",
     duration: "0.28s, 0.28s, 0.28s",

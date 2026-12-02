@@ -7,7 +7,8 @@
 }
 
 .sidebar-selection-highlight {
-  transition: transform 300ms ease-out, width 300ms ease-out, height 300ms ease-out,
+  --selection-slide: var(--selection-slide-duration, 300ms) ease-out;
+  transition: transform var(--selection-slide), width var(--selection-slide), height var(--selection-slide),
     var(--theme-paint-transition, background-color 0s);
 }
 

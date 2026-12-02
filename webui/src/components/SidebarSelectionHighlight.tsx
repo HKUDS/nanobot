@@ -28,7 +28,7 @@ export function SidebarSelectionHighlight({
 }: SidebarSelectionHighlightProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
-  const positionedRef = useRef(false);
+  const measured = useRef<{ id: string; x: number; y: number; width: number; height: number } | null>(null);
 
   useLayoutEffect(() => {
     const highlight = highlightRef.current;
@@ -39,11 +39,10 @@ export function SidebarSelectionHighlight({
     if (!highlight) return;
     if (!activeId || !container || !target) {
       highlight.style.opacity = "0";
-      positionedRef.current = false;
+      measured.current = null;
       return;
     }
 
-    let restoreTransitionFrame: number | null = null;
     let positionFrame: number | null = null;
 
     const position = () => {
@@ -51,31 +50,23 @@ export function SidebarSelectionHighlight({
       const targetRect = target.getBoundingClientRect();
       if (targetRect.width === 0 || targetRect.height === 0) {
         highlight.style.opacity = "0";
-        positionedRef.current = false;
+        measured.current = null;
         return;
       }
 
-      const firstPosition = !positionedRef.current;
-      if (firstPosition) highlight.style.transitionProperty = "none";
+      const x = targetRect.left - containerRect.left;
+      const y = targetRect.top - containerRect.top;
+      const { width, height } = targetRect;
+      const last = measured.current;
+      // ResizeObserver also notifies on attachment, including mid-slide.
+      if (last?.id === activeId && last.x === x && last.y === y && last.width === width && last.height === height) return;
 
-      // Preserve fractional layout coordinates so the highlight shares the
-      // target's edges, including where it meets an adjacent hover background.
-      highlight.style.left = "0px";
-      highlight.style.top = "0px";
-      highlight.style.width = `${targetRect.width}px`;
-      highlight.style.height = `${targetRect.height}px`;
-      highlight.style.transform = `translate3d(${targetRect.left - containerRect.left}px, ${
-        targetRect.top - containerRect.top
-      }px, 0)`;
+      highlight.style.setProperty("--selection-slide-duration", last && last.id !== activeId ? "" : "0s");
+      highlight.style.width = `${width}px`;
+      highlight.style.height = `${height}px`;
+      highlight.style.transform = `translate3d(${x}px, ${y}px, 0)`;
       highlight.style.opacity = "1";
-      positionedRef.current = true;
-
-      if (firstPosition) {
-        restoreTransitionFrame = window.requestAnimationFrame(() => {
-          highlight.style.removeProperty("transition-property");
-          restoreTransitionFrame = null;
-        });
-      }
+      measured.current = { id: activeId, x, y, width, height };
     };
 
     // Measure once per animation frame so React rerenders do not repeatedly
@@ -88,22 +79,18 @@ export function SidebarSelectionHighlight({
       });
     };
 
-    if (!positionedRef.current) position();
+    if (!measured.current) position();
     else schedulePosition();
     const resizeObserver =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedulePosition);
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
     resizeObserver?.observe(container);
     resizeObserver?.observe(target);
     window.addEventListener("resize", schedulePosition);
 
     return () => {
-      if (restoreTransitionFrame !== null) {
-        window.cancelAnimationFrame(restoreTransitionFrame);
-      }
       if (positionFrame !== null) {
         window.cancelAnimationFrame(positionFrame);
       }
-      highlight?.style.removeProperty("transition-property");
       resizeObserver?.disconnect();
       window.removeEventListener("resize", schedulePosition);
     };

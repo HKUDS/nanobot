@@ -21,7 +21,7 @@ function Harness({ activeId, targetByRef }: { activeId: string | null; targetByR
 }
 
 describe("sidebar selection highlight geometry", () => {
-  it.each([true, false])("updates the animated width as its target resizes (target by ref: %s)", (targetByRef) => {
+  it.each([true, false])("snaps to resized targets but animates a changed selection (target by ref: %s)", (targetByRef) => {
     let width = 272.25;
     let frameId = 0;
     const frames = new Map<number, FrameRequestCallback>();
@@ -54,31 +54,22 @@ describe("sidebar selection highlight geometry", () => {
     });
     const { rerender } = render(<Harness activeId="first" targetByRef={targetByRef} />);
     const highlight = screen.getByTestId("test-selection-highlight");
-    expect(highlight).toHaveStyle({ left: "0px", top: "0px", width: "256.25px", height: "32px", transform: "translate3d(8px, 40px, 0)" });
-    paint();
+    const slideDuration = () => highlight.style.getPropertyValue("--selection-slide-duration");
+    expect(highlight).toHaveStyle({ width: "256.25px", height: "32px", transform: "translate3d(8px, 40px, 0)" });
+    expect(slideDuration()).toBe("0s");
 
-    // After initial placement, every observer update changes the animation's
-    // destination rather than waiting for a pointer-up or resize-end event.
-    rerender(<Harness activeId="first" targetByRef={targetByRef} />);
-    width = 300;
-    act(() => resizes.at(-1)?.());
-    width = 420;
-    act(() => resizes.at(-1)?.());
-    expect(frames.size).toBe(1);
-    expect(highlight).toHaveStyle({ width: "256.25px" });
-    paint();
-    expect(highlight).toHaveStyle({ width: "404px" });
-    expect(highlight.style.transitionProperty).not.toBe("none");
-    width = 320;
-    act(() => resizes.at(-1)?.());
-    paint();
-    expect(highlight).toHaveStyle({ width: "304px" });
-    expect(highlight.style.transitionProperty).not.toBe("none");
     rerender(<Harness activeId="second" targetByRef={targetByRef} />);
     paint();
-    expect(highlight).toHaveStyle({ width: "288px", transform: "translate3d(24px, 80px, 0)" });
-    expect(highlight.style.transitionProperty).not.toBe("none");
+    expect(highlight).toHaveStyle({ width: "240.25px", transform: "translate3d(24px, 80px, 0)" });
+    expect(slideDuration()).toBe("");
     act(() => resizes.at(-1)?.());
+    expect(slideDuration()).toBe("");
+
+    width = 420;
+    act(() => resizes.at(-1)?.());
+    expect(highlight).toHaveStyle({ width: "388px" });
+    expect(slideDuration()).toBe("0s");
+    act(() => window.dispatchEvent(new Event("resize")));
     expect(frames.size).toBe(1);
     rerender(<Harness activeId={null} targetByRef={targetByRef} />);
     expect(frames.size).toBe(0);
