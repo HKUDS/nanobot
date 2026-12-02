@@ -1092,6 +1092,15 @@ with installation_access():
     assert requests and all("/0.3.5/" in url or "/packages/" in url for url in requests)
 
 
+def _publish_pid_script(path: Path, indent: str = "") -> str:
+    # The parent treats path existence as readiness and immediately parses the PID.
+    pending = str(path.with_suffix(".tmp"))
+    return (
+        f"{indent}Path({pending!r}).write_text(str(os.getpid()))\n"
+        f"{indent}os.replace({pending!r}, {str(path)!r})\n"
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["site", "atexit"])
 async def test_planning_probe_retains_lease_after_caller_loss(installation, tmp_path, stage):
@@ -1102,7 +1111,7 @@ async def test_planning_probe_retains_lease_after_caller_loss(installation, tmp_
     hook.write_text(
         "import atexit,os,time\nfrom pathlib import Path\n"
         "def hold():\n"
-        f"    Path({str(ready)!r}).write_text(str(os.getpid()))\n"
+        f"{_publish_pid_script(ready, '    ')}"
         "    deadline=time.monotonic()+20\n"
         f"    while not Path({str(release)!r}).exists():\n"
         "        if time.monotonic()>deadline: raise SystemExit(99)\n"
@@ -1907,7 +1916,7 @@ async def test_orphan_preparation_owns_lease_until_real_native_exit(installation
     ready, release = tmp_path / "native-ready", tmp_path / "native-release"
     hold = (
         "import os, time\nfrom pathlib import Path\n"
-        f"Path({str(ready)!r}).write_text(str(os.getpid()))\n"
+        f"{_publish_pid_script(ready)}"
         "deadline=time.monotonic()+15\n"
         f"while not Path({str(release)!r}).exists():\n"
         "    if time.monotonic()>deadline: raise RuntimeError('Native test wait expired')\n"
@@ -2075,7 +2084,7 @@ async def test_admission_probe_keeps_its_leases_after_caller_loss(installation, 
         script = (
             "import atexit, os, sys, time\nfrom pathlib import Path\n"
             "def hold():\n"
-            f"    Path({str(ready)!r}).write_text(str(os.getpid()))\n"
+            f"{_publish_pid_script(ready, '    ')}"
             "    deadline = time.monotonic() + 20\n"
             f"    while not Path({str(release)!r}).exists():\n"
             "        if time.monotonic() > deadline: raise RuntimeError('Inspection wait expired')\n"
@@ -2086,7 +2095,7 @@ async def test_admission_probe_keeps_its_leases_after_caller_loss(installation, 
         caller_pid = tmp_path / "caller-pid"
         caller = (
             "import os\nfrom pathlib import Path\n"
-            f"Path({str(caller_pid)!r}).write_text(str(os.getpid()))\n"
+            f"{_publish_pid_script(caller_pid)}"
             "import asyncio\n"
             "from nanobot.update_jobs import start_job\n"
             "class Feed:\n"
@@ -2149,7 +2158,7 @@ async def test_verification_keeps_its_leases_after_coordinator_loss(installation
     hold = (
         "import os, time\nfrom pathlib import Path\n"
         "def hold():\n"
-        f"    Path({str(ready)!r}).write_text(str(os.getpid()))\n"
+        f"{_publish_pid_script(ready, '    ')}"
         "    deadline = time.monotonic() + 20\n"
         f"    while not Path({str(release)!r}).exists():\n"
         "        if time.monotonic() > deadline: raise RuntimeError('Verification wait expired')\n"
