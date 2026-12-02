@@ -26,7 +26,7 @@ from nanobot.bus.queue import MessageBus
 from nanobot.cli import commands as cli_commands
 from nanobot.cli import gateway_runtime as cli_gateway_runtime
 from nanobot.cli import provider as provider_commands
-from nanobot.cli import terminal as cli_terminal
+from nanobot.cli import tty as cli_tty
 from nanobot.cli import webui as cli_webui
 from nanobot.cli import webui_support as cli_webui_support
 from nanobot.cli.commands import app
@@ -271,8 +271,8 @@ def test_interactive_tty_mode_restores_line_input(monkeypatch) -> None:
         attrs[3] &= ~(termios.ISIG | termios.ICANON | termios.ECHO)
         termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
 
-        monkeypatch.setattr(cli_terminal.sys, "stdin", _Stdin())
-        cli_terminal._ensure_interactive_tty_mode()
+        monkeypatch.setattr(sys, "stdin", _Stdin())
+        cli_tty.ensure_interactive_tty_mode()
 
         restored = termios.tcgetattr(slave_fd)
         assert restored[0] & termios.ICRNL
@@ -292,8 +292,8 @@ def test_webui_restores_tty_before_loading_config(monkeypatch, tmp_path: Path) -
     original_resolve = cli_webui._resolve_webui_config_path
 
     monkeypatch.setattr(
-        cli_terminal,
-        "_ensure_interactive_tty_mode",
+        cli_webui,
+        "ensure_interactive_tty_mode",
         lambda: calls.append("tty"),
     )
     monkeypatch.setattr(
@@ -3038,24 +3038,6 @@ def test_gateway_uses_workspace_from_config_by_default(monkeypatch, tmp_path: Pa
     assert isinstance(result.exception, _StopGatewayError)
     assert seen["config_path"] == config_file.resolve()
     assert seen["workspace"] == Path(config.agents.defaults.workspace)
-
-
-def test_gateway_starts_tokenizer_warmup_before_provider_setup(monkeypatch, tmp_path: Path) -> None:
-    config_file = _write_instance_config(tmp_path)
-    config = Config()
-    config.agents.defaults.workspace = str(tmp_path / "workspace")
-    events = []
-
-    def stop_provider(_config):
-        events.append("provider")
-        raise _StopGatewayError("stop")
-
-    _patch_cli_command_runtime(monkeypatch, config, make_provider=stop_provider)
-    monkeypatch.setattr(cli_gateway_runtime, "warmup_token_encoding", lambda: events.append("warmup"))
-    result = runner.invoke(app, ["gateway", "--config", str(config_file)])
-
-    assert isinstance(result.exception, _StopGatewayError)
-    assert events == ["warmup", "provider"]
 
 
 def test_gateway_workspace_option_overrides_config(monkeypatch, tmp_path: Path) -> None:

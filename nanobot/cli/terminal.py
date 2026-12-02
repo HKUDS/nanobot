@@ -7,7 +7,6 @@ from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from typing import Any, Literal, cast
 
-from loguru import logger
 from prompt_toolkit import PromptSession, print_formatted_text
 from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.formatted_text import ANSI, HTML
@@ -27,6 +26,7 @@ from nanobot.bus.outbound_events import (
     RetryWaitEvent,
 )
 from nanobot.cli.stream import StreamRenderer, ThinkingSpinner
+from nanobot.cli.tty import ensure_interactive_tty_mode as _ensure_interactive_tty_mode
 from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates
 from nanobot.utils.tool_hints import format_tool_event_hints
 
@@ -53,34 +53,6 @@ _REASONING_SENTENCE_ENDINGS = (".", "!", "?", "。", "！", "？")
 _REASONING_FLUSH_CHARS = 60
 _prompt_session: PromptSession[str] | None = None
 _saved_term_attrs: list[Any] | None = None
-
-
-def _ensure_interactive_tty_mode() -> None:
-    """Restore interactive line input after a raw-mode TTY leak."""
-    try:
-        fd = sys.stdin.fileno()
-        if not os.isatty(fd):
-            return
-    except Exception:
-        return
-
-    with suppress(Exception):
-        import termios
-
-        attrs = termios.tcgetattr(fd)
-        required_lflag = termios.ISIG | termios.ICANON | termios.ECHO
-        blocked_input_flags = getattr(termios, "IGNCR", 0) | getattr(termios, "INLCR", 0)
-        if (
-            (attrs[3] & required_lflag) == required_lflag
-            and attrs[0] & termios.ICRNL
-            and not attrs[0] & blocked_input_flags
-        ):
-            return
-        attrs[0] = (attrs[0] | termios.ICRNL) & ~blocked_input_flags
-        attrs[3] |= required_lflag
-        termios.tcsetattr(fd, termios.TCSANOW, attrs)
-        termios.tcflush(fd, termios.TCIFLUSH)
-        logger.debug("Restored foreground gateway TTY mode")
 
 
 class SafeFileHistory(FileHistory):
