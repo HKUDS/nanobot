@@ -4447,7 +4447,8 @@ describe("App layout", () => {
       expect(restoredGrid).toHaveAttribute("data-layout", "rows");
     });
 
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Alpha" }));
+    const breadcrumb = within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" });
+    fireEvent.click(within(breadcrumb).getByRole("button", { name: "Alpha" }));
     const restoredInput = await screen.findByRole("textbox", { name: "Message Alpha" });
     expect(restoredInput).toHaveValue("keep this Alpha draft");
     expect(within(await screen.findByTestId("composer-chip")).getByRole("button", { name: "alpha-notes.txt" })).toBeVisible();
