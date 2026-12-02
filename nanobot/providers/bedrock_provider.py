@@ -26,6 +26,17 @@ _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _TEMPERATURE_UNSUPPORTED_MODEL_TOKENS = ("claude-opus-4-7",)
 _ADAPTIVE_THINKING_ONLY_MODEL_TOKENS = ("claude-opus-4-7",)
 _NOOP_TOOL_NAME = "nanobot_noop"
+# Bedrock models supporting four explicit checkpoints across tools, system and messages.
+# https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+_CACHE_POINT_MODELS = {
+    "claude-opus-4-1-20250805-v1:0", "claude-sonnet-4-5-20250929-v1:0",
+    "claude-haiku-4-5-20251001-v1:0", "claude-opus-4-5-20251101-v1:0",
+    "claude-opus-4-6-v1", "claude-sonnet-4-6", "claude-opus-4-7", "claude-opus-4-8",
+    "claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-mythos-5",
+    "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5-2", "claude-mythos-5-2",
+    "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5",
+}
+_CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -450,7 +461,41 @@ class BedrockProvider(LLMProvider):
         if tool_config:
             kwargs["toolConfig"] = tool_config
 
+        if self._supports_cache_points(model_id):
+            self._apply_cache_points(kwargs)
+
         return kwargs
+
+    @staticmethod
+    def _supports_cache_points(model_id: str) -> bool:
+        # Foundation model and inference profile ARNs end in the same ID as short names.
+        resource = model_id.rsplit("/", 1)[-1]
+        provider, _, model = resource.rpartition(".")
+        return provider.rsplit(".", 1)[-1] == "anthropic" and model in _CACHE_POINT_MODELS
+
+    @classmethod
+    def _apply_cache_points(cls, kwargs: dict[str, Any]) -> None:
+        """Mirror AnthropicProvider._apply_cache_control with Converse cachePoint blocks."""
+        system = cast(list[dict[str, Any]], kwargs.get("system") or [])
+        if system:
+            kwargs["system"] = [*system, dict(_CACHE_POINT)]
+
+        tool_config = cast(dict[str, Any] | None, kwargs.get("toolConfig"))
+        if tool_config:
+            tools = cast(list[dict[str, Any]], tool_config["tools"])
+            specs = [cast(dict[str, Any], tool.get("toolSpec") or {}) for tool in tools]
+            marked_tools = list(tools)
+            for idx in sorted(cls._tool_cache_marker_indices(specs), reverse=True):
+                marked_tools.insert(idx + 1, dict(_CACHE_POINT))
+            kwargs["toolConfig"] = {**tool_config, "tools": marked_tools}
+
+        messages = cast(list[dict[str, Any]], kwargs["messages"])
+        if len(messages) >= 3:
+            prev = messages[-2]
+            content = cast(list[dict[str, Any]], prev["content"])
+            marked_messages = list(messages)
+            marked_messages[-2] = {**prev, "content": [*content, dict(_CACHE_POINT)]}
+            kwargs["messages"] = marked_messages
 
     @staticmethod
     def _finish_reason(stop_reason: str | None) -> str:
