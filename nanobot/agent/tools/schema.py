@@ -17,6 +17,14 @@ from typing import Any
 from nanobot.agent.tools.base import Schema
 
 
+def _scalar_schema(kind: str, nullable: bool, description: str, **constraints: Any) -> dict[str, Any]:
+    schema: dict[str, Any] = {"type": [kind, "null"] if nullable else kind}
+    if description:
+        schema["description"] = description
+    schema.update((key, value) for key, value in constraints.items() if value is not None)
+    return schema
+
+
 class StringSchema(Schema):
     """String parameter: ``description`` documents the field; optional length bounds and enum."""
 
@@ -36,19 +44,11 @@ class StringSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "string"
-        if self._nullable:
-            t = ["string", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._min_length is not None:
-            d["minLength"] = self._min_length
-        if self._max_length is not None:
-            d["maxLength"] = self._max_length
-        if self._enum is not None:
-            d["enum"] = list(self._enum)
-        return d
+        return _scalar_schema(
+            "string", self._nullable, self._description,
+            minLength=self._min_length, maxLength=self._max_length,
+            enum=list(self._enum) if self._enum is not None else None,
+        )
 
 
 class IntegerSchema(Schema):
@@ -70,19 +70,11 @@ class IntegerSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "integer"
-        if self._nullable:
-            t = ["integer", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._minimum is not None:
-            d["minimum"] = self._minimum
-        if self._maximum is not None:
-            d["maximum"] = self._maximum
-        if self._enum is not None:
-            d["enum"] = list(self._enum)
-        return d
+        return _scalar_schema(
+            "integer", self._nullable, self._description,
+            minimum=self._minimum, maximum=self._maximum,
+            enum=list(self._enum) if self._enum is not None else None,
+        )
 
 
 class NumberSchema(Schema):
@@ -104,19 +96,11 @@ class NumberSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "number"
-        if self._nullable:
-            t = ["number", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._minimum is not None:
-            d["minimum"] = self._minimum
-        if self._maximum is not None:
-            d["maximum"] = self._maximum
-        if self._enum is not None:
-            d["enum"] = list(self._enum)
-        return d
+        return _scalar_schema(
+            "number", self._nullable, self._description,
+            minimum=self._minimum, maximum=self._maximum,
+            enum=list(self._enum) if self._enum is not None else None,
+        )
 
 
 class BooleanSchema(Schema):
@@ -134,15 +118,7 @@ class BooleanSchema(Schema):
         self._nullable = nullable
 
     def to_json_schema(self) -> dict[str, Any]:
-        t: Any = "boolean"
-        if self._nullable:
-            t = ["boolean", "null"]
-        d: dict[str, Any] = {"type": t}
-        if self._description:
-            d["description"] = self._description
-        if self._default is not None:
-            d["default"] = self._default
-        return d
+        return _scalar_schema("boolean", self._nullable, self._description, default=self._default)
 
 
 class ArraySchema(Schema):
