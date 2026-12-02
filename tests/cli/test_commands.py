@@ -5,6 +5,7 @@ import signal
 import sys
 import urllib.error
 from contextlib import contextmanager, nullcontext, suppress
+from functools import cached_property
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -29,7 +30,8 @@ from nanobot.cli import terminal as cli_terminal
 from nanobot.cli import webui as cli_webui
 from nanobot.cli import webui_support as cli_webui_support
 from nanobot.cli.commands import app
-from nanobot.config.schema import Config
+from nanobot.config.live_settings import SettingsStore
+from nanobot.config.schema import AgentDefaults, Config
 from nanobot.cron.service import CronJobSkippedError
 from nanobot.cron.session_turns import CRON_DEFER_UNTIL_IDLE_META, CRON_TRIGGER_META
 from nanobot.cron.types import CronJob, CronPayload, CronRunResult
@@ -102,6 +104,10 @@ class _GatewayAgentContractStub:
 
     tools = ToolRegistry()
     subagents = MagicMock(spec=SubagentManager)
+
+    @cached_property
+    def settings_store(self) -> SettingsStore:
+        return SettingsStore.from_defaults(AgentDefaults())
 
     @contextmanager
     def maintenance(self):
