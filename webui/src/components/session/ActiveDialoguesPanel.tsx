@@ -11,13 +11,13 @@ import {
   floatingPanelListClassName,
   floatingPanelRowClassName,
   floatingPanelTitleClassName,
-  floatingSurfaceVisualClassName,
 } from "@/components/ui/floating-surface";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 import { readPanelPreferences, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
 
@@ -120,9 +120,14 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
 }) {
   const { t } = useTranslation();
   const { panel, style, dragHandle, onGripKeyDown } = usePanelPosition(position, onMove);
+  useLiquidGlass(panel, { rim: "diagonal", refract: true });
   return createPortal(
     <section ref={panel} aria-label={t("chat.activePanel.title")} style={style}
-      className={cn(floatingSurfaceVisualClassName, floatingPanelClassName, "group/panel floating-panel-surface host-no-drag fixed z-40 max-h-[calc(100dvh-1rem)]")}>
+      className={cn(
+        "rounded-floating text-popover-foreground liquid-glass-panel",
+        floatingPanelClassName,
+        "group/panel floating-panel-surface host-no-drag fixed z-40 max-h-[calc(100dvh-1rem)]",
+      )}>
       <header
         className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
         {...dragHandle}
@@ -171,6 +176,9 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
     }
   }, [pinned]);
 
+  const triggerVisible = !pinned && (items.length > 0 || open);
+  useLiquidGlass(triggerRef, { rim: "along", refract: true, enabled: triggerVisible });
+
   if (pinned) return <FloatingPanel position={prefs.position} onMove={position => save({ ...prefs, position })}
     onUnpin={togglePin} gripRef={gripRef} items={items} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onOpenOverview={onOpenOverview} />;
   if (!items.length && !open) return null;
@@ -180,7 +188,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
     : reasons.has("updated") && !reasons.has("running") && !reasons.has("queued") ? "bg-[#d97742]/85 dark:bg-[#ea8c55]/85"
     : "bg-foreground/45 dark:bg-foreground/50";
   const trigger = <button type="button" ref={triggerRef} data-testid="live-pulse-trigger" aria-label={count}
-    className="host-no-drag mr-0.5 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-normal leading-none text-muted-foreground/80 transition-colors duration-150 hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground sm:mr-1">
+    className="liquid-glass-capsule host-no-drag inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium leading-none text-foreground/80 transition-colors duration-150 hover:text-foreground data-[state=open]:text-foreground">
     <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
     <span className={cn("tabular-nums", !mobile && "lg:hidden")}>{items.length}</span>
     {!mobile && <span className="hidden max-w-[14rem] truncate tabular-nums lg:inline">{count}</span>}
@@ -223,7 +231,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   return <Popover modal={false} open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>{trigger}</PopoverTrigger>
     <PopoverContent ref={popoverRef} align="end" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
-      className={cn(floatingPanelClassName, "group/panel max-h-[var(--radix-popover-content-available-height)]")}>
+      className={cn(floatingPanelClassName, "liquid-glass-panel group/panel max-h-[var(--radix-popover-content-available-height)]")}>
       <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
         <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
         <HoverHint content={t("chat.activePanel.pin")}>

@@ -89,7 +89,7 @@ describe("SessionSearchDialog", () => {
     }
   });
 
-  it("uses a solid compact command palette surface", () => {
+  it("uses a compact liquid-glass command palette surface", () => {
     render(
       <SessionSearchDialog
         open
@@ -102,9 +102,8 @@ describe("SessionSearchDialog", () => {
     );
 
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveClass("bg-background");
+    expect(dialog).toHaveClass("liquid-glass-modal");
     expect(dialog.className).not.toContain("bg-popover/");
-    expect(dialog.className).not.toContain("backdrop-blur");
     // The body portal must share the app's keyboard-fitted frame. Its list
     // height is bounded by that frame, not by the layout viewport's 100vh.
     expect(dialog.parentElement).toHaveStyle({

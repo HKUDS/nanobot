@@ -41,6 +41,15 @@
   .thread-preview-layout {
     container: thread-preview-layout / inline-size;
   }
+  /* Keep docked sidebars (Context Graph, File Preview) and split-pane grids clear of the floating chat topbar capsules. */
+  :has(> [data-workspace-topbar][data-topbar-overlay]) {
+    --topbar-overlay-inset: 3.125rem;
+    --sidebar-top-inset: 3.125rem;
+  }
+  .workbench-split-clear {
+    padding-top: var(--topbar-overlay-inset, 0px);
+    --sidebar-top-inset: 0.5rem;
+  }
   .context-expanded-overlay[data-state="open"] {
     animation: context-backdrop-in 250ms ease-out;
   }

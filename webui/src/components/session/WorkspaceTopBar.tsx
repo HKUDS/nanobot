@@ -45,6 +45,7 @@ import { sidebarShortcutAria, sidebarShortcutLabel } from "@/lib/sidebar-shortcu
 import type { UpdateMethod } from "@/lib/api";
 import type { ChatSummary } from "@/lib/types";
 import type { ShellView } from "@/shell-route";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
 function isApplePlatform(): boolean {
@@ -129,6 +130,9 @@ export function WorkspaceTopBar({
   const [hostSheetOpen, setHostSheetOpen] = useState(false);
   const [hasPromptNavigator, setHasPromptNavigator] = useState(false);
   const [hasSessionInfo, setHasSessionInfo] = useState(false);
+  const leftCapsuleRef = useRef<HTMLDivElement>(null);
+  const detailCapsuleRef = useRef<HTMLDivElement>(null);
+  const rightCapsuleRef = useRef<HTMLDivElement>(null);
   const threadActionsHostRef = useRef<HTMLDivElement | null>(null);
   const setThreadActionsHost = (element: HTMLDivElement | null) => {
     threadActionsHostRef.current = element;
@@ -314,19 +318,33 @@ export function WorkspaceTopBar({
     </DropdownMenuContent>
   );
 
-  const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground/45 transition-colors duration-150 hover:text-foreground/85 data-[state=open]:text-foreground focus-visible:outline-none";
+  const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
   const breadcrumbArrowWrapClass = "inline-flex h-3.5 w-3.5 origin-center items-center justify-center transition-transform duration-150 ease-out group-data-[state=open]/crumb:rotate-90";
+  const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat && !editing);
+  const hasLeftBreadcrumb = Boolean(
+    (inChat && (activeSession || activeTemporaryTitle))
+    || view === "settings"
+    || view === "apps"
+    || view === "automations",
+  );
+  useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
+  useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showHoverSessionDetail });
+  useLiquidGlass(rightCapsuleRef, { rim: "along", refract: true });
 
   return (
     <header
       data-testid="workspace-top-bar"
       data-workspace-topbar=""
+      data-topbar-overlay={inChat ? "" : undefined}
       data-theme-surface
       className={cn(
-        "group/topbar relative z-30 -mb-3 flex h-12 shrink-0 items-center justify-between gap-2 bg-gradient-to-b to-transparent px-3 pb-2 transition-colors sm:gap-3 sm:px-4",
-        view === "settings"
-          ? "from-settings-canvas from-70% via-settings-canvas/85 via-85%"
-          : "from-background from-70% via-background/85 via-85%",
+        "group/topbar relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 py-1.5 transition-colors sm:gap-3 sm:px-4",
+        inChat
+          ? "-mb-12 pointer-events-none"
+          : "-mb-3 bg-gradient-to-b to-transparent",
+        !inChat && (view === "settings"
+          ? "from-settings-canvas/85 from-15% via-settings-canvas/40 via-55%"
+          : "from-background/80 from-15% via-background/35 via-55%"),
         hostChromeInset && "host-drag-region pl-[4.75rem]",
       )}
     >
@@ -337,11 +355,27 @@ export function WorkspaceTopBar({
         className="host-no-drag thread-header-container pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-10 md:block"
       />}
 
-      {/* Left: Cat Mark + Interactive Arrow Breadcrumb */}
-      <div
-        className={cn("flex min-w-0 items-center gap-0.5", inChat && activeSession && !mobile && !isSplitChat && !editing ? "session-crumb-region" : "flex-1")}
+      {/* Left: Cat Mark + Interactive Arrow Breadcrumb floating glass capsule */}
+      {(() => {
+        const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
+        const LeftRegion = hasChatBreadcrumb ? "nav" : "div";
+        return (
+      <LeftRegion
+        aria-label={hasChatBreadcrumb ? t("workspace.navigation.breadcrumb") : undefined}
+        className={cn(
+          "flex min-w-0 items-center gap-1.5",
+          showHoverSessionDetail ? "session-crumb-region pointer-events-auto" : "flex-1",
+        )}
         data-menu-open={rootMenuOpen || switcherOpen || undefined}
       >
+        <div
+          ref={leftCapsuleRef}
+          data-testid="topbar-left-capsule"
+          className={cn(
+            "liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 max-w-full shrink items-center gap-0.5 rounded-full transition-colors",
+            hasLeftBreadcrumb ? "min-w-0 px-1.5 pr-2.5" : "w-9 shrink-0 justify-center px-0",
+          )}
+        >
         <HoverHint
           side="bottom"
           content={
@@ -360,19 +394,19 @@ export function WorkspaceTopBar({
             aria-keyshortcuts={sidebarShortcutAria("overview")}
             aria-current={view === "overview" ? "page" : undefined}
             onClick={() => onOpenOverview(null)}
-            className="host-no-drag inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-none"
+            className="host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-none"
           >
-            <span className="relative h-[25px] w-[25px] shrink-0">
+            <span className="relative h-[23px] w-[23px] shrink-0">
               <img
                 src="/brand/nanobot_mark.svg"
                 alt=""
-                className="theme-art h-[25px] w-[25px] select-none object-contain dark:opacity-0"
+                className="theme-art h-[23px] w-[23px] select-none object-contain dark:opacity-0"
                 draggable={false}
               />
               <img
                 src="/brand/nanobot_mark_night.svg"
                 alt=""
-                className="theme-art absolute inset-0 h-[25px] w-[25px] select-none object-contain opacity-0 dark:opacity-100"
+                className="theme-art absolute inset-0 h-[23px] w-[23px] select-none object-contain opacity-0 dark:opacity-100"
                 draggable={false}
               />
             </span>
@@ -380,7 +414,7 @@ export function WorkspaceTopBar({
         </HoverHint>
 
         {/* Compact mobile session title when in chat (< md) */}
-        {inChat && (activeSession || activeTemporaryTitle) ? (
+        {mobile && inChat && (activeSession || activeTemporaryTitle) ? (
           <div className="flex min-w-0 flex-1 items-center gap-0.5 text-[13px] md:hidden">
             <BreadcrumbChevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
             {mobile && editor ? editor : <button
@@ -428,8 +462,7 @@ export function WorkspaceTopBar({
 
         {/* Interactive breadcrumb in Chat (desktop) */}
         {inChat && (activeSession || activeTemporaryTitle) ? (
-          <nav
-            aria-label={t("workspace.navigation.breadcrumb")}
+          <div
             className={cn("hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none md:flex", !editing && "overflow-hidden")}
           >
             {activeSession ? (
@@ -500,15 +533,15 @@ export function WorkspaceTopBar({
                       );
                     })}
                   </div>
-                ) : (
-                  <div className="session-crumb-detail flex min-w-0 flex-1 items-center gap-2 pl-0.5">
+                ) : !showHoverSessionDetail ? (
+                  <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                     <MutedHandleBadge handle={activeSession.session.handle} />
                     {!mobile && editor ? editor : <span className="group/title inline-flex min-w-0 items-center gap-0.5">
                       <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
                       {renameAction}
                     </span>}
                   </div>
-                )}
+                ) : null}
               </>
             ) : (
               <>
@@ -532,22 +565,43 @@ export function WorkspaceTopBar({
                 </span>
               </>
             )}
-          </nav>
+          </div>
         ) : null}
-      </div>
+        </div>
 
-      <div className="flex h-7 shrink-0 items-center gap-0.5">
+        {showHoverSessionDetail && activeSession ? (
+          <div
+            ref={detailCapsuleRef}
+            className="session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 max-w-[19rem] items-center gap-2 rounded-full px-3 text-[13px] leading-none md:inline-flex"
+          >
+            <MutedHandleBadge handle={activeSession.session.handle} />
+            <span className="group/title inline-flex min-w-0 items-center gap-0.5">
+              <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
+              {renameAction}
+            </span>
+          </div>
+        ) : null}
+      </LeftRegion>
+        );
+      })()}
+
+      <div className="pointer-events-auto flex h-9 shrink-0 items-center gap-2">
         {view !== "remote" && <ActiveDialoguesPanel items={activeDialogues} mobile={mobile}
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
           onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />}
 
+        <div
+          ref={rightCapsuleRef}
+          data-testid="topbar-right-capsule"
+          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1.5 max-md:min-w-9 max-md:justify-center max-md:px-1"
+        >
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
         <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
           {inChat && <div
             ref={setThreadActionsHost}
             data-testid="topbar-thread-actions"
-            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-transparent [&_button:hover]:text-foreground [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
+            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-full [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-foreground/[0.06] [&_button:hover]:text-foreground dark:[&_button:hover]:bg-white/[0.09] [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
           />}
 
           {archiveActive ? (
@@ -559,7 +613,7 @@ export function WorkspaceTopBar({
                 data-testid="topbar-done-button"
                 aria-label={archiveLabel}
                 onClick={archiveActive}
-                className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground/80 transition-colors hover:text-foreground md:inline-flex"
+                className="host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex"
               >
                 <ArchiveActionIcon className="h-4 w-4" aria-hidden />
               </Button>
@@ -573,7 +627,7 @@ export function WorkspaceTopBar({
         <div
           className={cn(
             "flex h-7 items-center gap-0.5 transition-opacity duration-200",
-            inChat && "media-hover:opacity-60 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
+            inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
           )}
         >
           <HoverHint
@@ -596,7 +650,7 @@ export function WorkspaceTopBar({
               aria-keyshortcuts={sidebarShortcutAria("newChat")}
               onClick={onNewChat}
               className={cn(
-                "host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground",
+                "host-no-drag h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09]",
                 inChat && "hidden md:inline-flex",
               )}
             >
@@ -623,7 +677,7 @@ export function WorkspaceTopBar({
               aria-label={t("sidebar.searchAria")}
               aria-keyshortcuts={sidebarShortcutAria("search")}
               onClick={onOpenSearch}
-              className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground md:inline-flex"
+              className="host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex"
             >
               <SearchIcon className="h-4 w-4" />
             </Button>
@@ -636,7 +690,7 @@ export function WorkspaceTopBar({
           <HostSwitcher
             collapsed
             menuSide="bottom"
-            className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-transparent hover:text-foreground md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
+            className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
           />
 
           {/* Mobile (< md) overflow menu so Chat actions + Search, Host, Apps, Automations, Settings & Theme stay uncluttered */}
@@ -654,7 +708,7 @@ export function WorkspaceTopBar({
                   ref={mobileMenuButton}
                   data-testid="topbar-mobile-menu"
                   aria-label={t("common.more")}
-                  className="icon-action host-no-drag relative inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="icon-action host-no-drag relative inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
                 </button>
@@ -747,7 +801,7 @@ export function WorkspaceTopBar({
                 onPointerEnter={onSettingsIntent}
                 onFocus={onSettingsIntent}
                 className={cn(
-                  "host-no-drag h-7 w-7 rounded-lg p-0",
+                  "host-no-drag h-7 w-7 rounded-full p-0 hover:bg-foreground/[0.06] dark:hover:bg-white/[0.09]",
                   view === "apps"
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -779,7 +833,7 @@ export function WorkspaceTopBar({
                 onPointerEnter={onSettingsIntent}
                 onFocus={onSettingsIntent}
                 className={cn(
-                  "host-no-drag h-7 w-7 rounded-lg p-0",
+                  "host-no-drag h-7 w-7 rounded-full p-0 hover:bg-foreground/[0.06] dark:hover:bg-white/[0.09]",
                   view === "automations"
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -811,7 +865,7 @@ export function WorkspaceTopBar({
                 onPointerEnter={onSettingsIntent}
                 onFocus={onSettingsIntent}
                 className={cn(
-                  "host-no-drag h-7 w-7 rounded-lg p-0",
+                  "host-no-drag h-7 w-7 rounded-full p-0 hover:bg-foreground/[0.06] dark:hover:bg-white/[0.09]",
                   view === "settings"
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -828,12 +882,13 @@ export function WorkspaceTopBar({
                 size="icon"
                 aria-label={themeToggleLabel}
                 onClick={onToggleTheme}
-                className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground"
+                className="host-no-drag h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09]"
               >
                 <ThemeToggleIcon theme={theme} className="h-4 w-4" />
               </Button>
             </HoverHint>
           </div>
+        </div>
         </div>
       </div>
     </header>

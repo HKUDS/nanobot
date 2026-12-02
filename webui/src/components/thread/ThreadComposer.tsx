@@ -43,6 +43,7 @@ import {
   type CapabilityMentionSegment,
 } from "@/lib/composer-mention-text";
 import { INLINE_REFERENCE_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import { SlashCommandText } from "@/components/SlashCommandText";
 import { useTranslation } from "react-i18next";
 import { commandLabel } from "../../../../packages/client-events/command-result";
@@ -500,6 +501,15 @@ export function ThreadComposer({
 }: ThreadComposerProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
+  const composerSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const assignComposerSurfaceRef = useCallback((node: HTMLDivElement | null) => {
+    composerSurfaceRef.current = node;
+    if (typeof surfaceRef === "function") surfaceRef(node);
+    else if (surfaceRef && "current" in surfaceRef) {
+      (surfaceRef as { current: HTMLDivElement | null }).current = node;
+    }
+  }, [surfaceRef]);
+  useLiquidGlass(composerSurfaceRef, { rim: "diagonal", refract: false });
   const [initialDraft] = useState(() => draftKey ? draftStore?.get(draftKey, persistDraft) : undefined);
   const [draft, setDraft] = useState<AnchoredDraft>(() => ({ value: initialDraft?.text ?? "", anchors: initialDraft?.anchors ?? [] }));
   const { value, anchors } = draft;
@@ -2022,11 +2032,11 @@ export function ThreadComposer({
         />
       ) : null}
       <div
-        ref={surfaceRef}
+        ref={assignComposerSurfaceRef}
         data-compact={compactIdle || undefined}
         style={paletteBeside ? { maxHeight: slashPaletteLayout.maxHeight, overflowY: "auto" } : undefined}
         className={cn(
-          "thread-composer-surface group/composer relative mx-auto flex w-full flex-col overflow-visible bg-card",
+          "thread-composer-surface liquid-glass-surface group/composer relative mx-auto flex w-full flex-col overflow-visible",
           paletteBeside && "col-start-1 row-start-1",
           isHero
             ? "max-w-[var(--composer-content-width,58rem)] rounded-prominent"

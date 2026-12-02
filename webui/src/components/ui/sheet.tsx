@@ -31,7 +31,7 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
-  "fixed z-50 flex flex-col gap-4 bg-background outline-none ease-out",
+  "liquid-glass-modal fixed z-50 flex flex-col gap-4 text-foreground outline-none ease-out",
   {
     variants: {
       side: {

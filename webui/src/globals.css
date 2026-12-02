@@ -7,6 +7,7 @@
 /* Compile feature @layers together; unlayered overrides below the Tailwind imports win over utilities. */
 @import "./styles/tokens.css";
 @import "./styles/surfaces.css";
+@import "./styles/liquid-glass.css";
 @import "./styles/scrollbars.css";
 @import "./components/workbench/native-host.css";
 @import "./components/workbench/workbench-layout.css";

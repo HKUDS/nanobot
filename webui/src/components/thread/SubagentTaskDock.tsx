@@ -165,7 +165,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   if (!visible) return null;
   return <div ref={root} data-testid="subagent-task-dock" className="subagent-task-dock relative mx-auto h-6 sm:h-7"
     onPointerDownCapture={event => { ownedPointerDown.current = event.nativeEvent; }}>
-    <div className="absolute inset-x-0 bottom-0 z-30 overflow-hidden rounded-t-2xl border border-b-0 border-border/70 bg-card shadow-[0_-4px_20px_rgba(15,23,42,0.06)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.24)]">
+    <div className="subagent-task-dock-surface absolute inset-x-0 bottom-0 z-30 overflow-hidden rounded-t-2xl border border-b-0">
       <HoverHint enabled={!open && dragHeight === null} content={`${title} · ${summary}`}>
         <button ref={trigger} type="button" data-testid="subagent-task-dock-trigger"
           aria-expanded={open} aria-controls={panelId}
