@@ -23,7 +23,7 @@ from nanobot.session.state import SessionOperationQueueFullError
 from nanobot.webui.metadata import WEBUI_RESTART_CONTROL_METADATA_KEY
 from nanobot.webui.session_list_index import list_webui_sessions
 
-from .test_websocket_channel import _basic_handler, _sent_ws_payloads
+from .test_websocket_channel import _basic_handler, _restart_agent, _sent_ws_payloads
 
 
 def _channel(tmp_path: Path, *, allowed: bool = True, sessions=None):
@@ -43,9 +43,9 @@ def _channel(tmp_path: Path, *, allowed: bool = True, sessions=None):
 
 async def _send_restart_acknowledgement(channel, message, monkeypatch):
     restarted = asyncio.Event()
-    monkeypatch.setattr("nanobot.command.builtin.os.execv", lambda *_: restarted.set())
+    agent = _restart_agent(monkeypatch, restarted)
     reply = await cmd_restart(CommandContext(
-        msg=message, session=None, key=message.session_key, raw=message.content, loop=MagicMock(restart_mode="exec"),
+        msg=message, session=None, key=message.session_key, raw=message.content, loop=agent,
     ))
     await ChannelManager._send_once(channel, reply)
     await asyncio.wait_for(restarted.wait(), 2)
