@@ -2,7 +2,6 @@ import asyncio
 import json
 import sqlite3
 import threading
-from dataclasses import replace
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -166,7 +165,7 @@ async def test_compacted_session_waits_for_new_input_without_continuation(
     session.add_message("user", "Inspect the checkpoint")
     session.add_message("assistant", "Inspection complete.")
     if trigger == "idle":
-        loop.settings_store.update(lambda s: replace(s, session_ttl_minutes=15))
+        loop.settings_store.update(session_ttl_minutes=15)
         session.updated_at = datetime.now() - timedelta(minutes=20)
     loop.sessions.save(session)
     loop.provider.estimate_prompt_tokens.return_value = (100, "test")
@@ -247,7 +246,7 @@ async def test_empty_compact_explains_noop_and_does_not_schedule_idle_archive(
     assert reloaded.last_archived == 2
     assert loop.consolidator.store.read_unprocessed_history(0) == []
 
-    loop.settings_store.update(lambda s: replace(s, session_ttl_minutes=1))
+    loop.settings_store.update(session_ttl_minutes=1)
     assert loop.auto_compact._is_expired(reloaded.updated_at)
     schedule = MagicMock()
     await loop.auto_compact.check_expired(schedule, loop.runtime_for_session)

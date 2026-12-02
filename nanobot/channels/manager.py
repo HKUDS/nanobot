@@ -58,7 +58,6 @@ if TYPE_CHECKING:
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.gateway_services import EnqueueIfIdle
     from nanobot.webui.settings_apply import SettingsApplyState
-    from nanobot.webui.settings_services import ApplyRuntimeFields
 
 
 def _default_webui_dist() -> Path | None:
@@ -115,7 +114,6 @@ class ChannelManager:
         local_trigger_store: LocalTriggerStore | None = None,
         webui_runtime_model_name: Callable[[], str | None] | None = None,
         webui_refresh_runtime_config: Callable[[], None] | None = None,
-        webui_apply_runtime_fields: ApplyRuntimeFields | None = None,
         webui_apply_state: SettingsApplyState | None = None,
         webui_cron_pending_job_ids: Callable[[str], set[str]] | None = None,
         webui_local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
@@ -139,7 +137,6 @@ class ChannelManager:
 
             config_path = get_config_path()
         self.config = config
-        self._shares_agent_settings = settings_store is not None
         self._settings_store = settings_store or SettingsStore.from_defaults(config.agents.defaults)
         self._config_path = config_path.expanduser().resolve(strict=False)
         self.bus = bus
@@ -148,7 +145,6 @@ class ChannelManager:
         self._local_trigger_store = local_trigger_store
         self._webui_runtime_model_name = webui_runtime_model_name
         self._webui_refresh_runtime_config = webui_refresh_runtime_config
-        self._agent_apply_runtime_fields = webui_apply_runtime_fields
         self._webui_apply_state = webui_apply_state
         self._webui_cron_pending_job_ids = webui_cron_pending_job_ids
         self._webui_local_trigger_pending_ids = webui_local_trigger_pending_ids
@@ -189,16 +185,8 @@ class ChannelManager:
             self.bus.admission.register_pending_work(lambda: self.has_pending_delivery)
         )
 
-    def apply_runtime_fields(self, config: Config, paths: frozenset[str]) -> frozenset[str]:
-        scalar_paths = paths if self._shares_agent_settings else paths & {"agents.defaults.tool_hint_max_length"}
-        applied = self._settings_store.apply_config(config, scalar_paths)
-        remaining = paths - applied
-        if remaining and self._agent_apply_runtime_fields:
-            try:
-                applied |= self._agent_apply_runtime_fields(config, remaining)
-            except Exception:
-                logger.exception("Failed to apply runtime resource settings")
-        return applied
+    def _apply_channel_settings(self, config: Config, paths: frozenset[str]) -> frozenset[str]:
+        return self._settings_store.apply_config(config, paths & {"agents.defaults.tool_hint_max_length"})
 
     def _channel_section(
         self,
@@ -231,6 +219,10 @@ class ChannelManager:
         if cls.name == "websocket":
             from nanobot.channels.websocket.runtime import WebSocketConfig
             from nanobot.webui.gateway_services import build_gateway_services
+            from nanobot.webui.settings_apply import SettingsApplyState
+
+            if self._webui_apply_state is None:
+                self._webui_apply_state = SettingsApplyState(None, self._apply_channel_settings)
 
             parsed = WebSocketConfig.model_validate(section)
             static_path = _default_webui_dist() if self._webui_static_dist else None
@@ -246,7 +238,7 @@ class ChannelManager:
                 disabled_skills=set(self.config.agents.defaults.disabled_skills),
                 runtime_model_name=self._webui_runtime_model_name,
                 refresh_runtime_config=self._webui_refresh_runtime_config,
-                apply_runtime_fields=self.apply_runtime_fields, apply_state=self._webui_apply_state,
+                apply_state=self._webui_apply_state,
                 runtime_surface=self._webui_runtime_surface,
                 runtime_capabilities_overrides=self._webui_runtime_capabilities,
                 cron_service=self._cron_service,

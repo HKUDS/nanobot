@@ -3,7 +3,6 @@ import inspect
 import json
 import os
 import sys
-from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -277,7 +276,7 @@ async def test_queued_event_dispatch_cannot_be_overtaken_by_maintenance(agent):
 
 
 async def test_async_idle_scan_keeps_storage_work_owned(agent, monkeypatch):
-    agent.settings_store.update(lambda s: replace(s, session_ttl_minutes=15))
+    agent.settings_store.update(session_ttl_minutes=15)
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def scan(*args, **kwargs):
@@ -301,7 +300,7 @@ async def test_async_idle_scan_keeps_storage_work_owned(agent, monkeypatch):
 
 
 async def test_disabled_idle_scan_does_not_block_maintenance_on_storage(agent, monkeypatch):
-    agent.settings_store.update(lambda s: replace(s, session_ttl_minutes=0))
+    agent.settings_store.update(session_ttl_minutes=0)
     reading, release = asyncio.Event(), asyncio.Event()
 
     async def list_session_activity():
@@ -323,7 +322,7 @@ async def test_disabled_idle_scan_does_not_block_maintenance_on_storage(agent, m
 
 @pytest.mark.parametrize("ttl,next_check", [(0, 0), (15, float("inf"))], ids=["disabled", "not-due"])
 async def test_idle_tick_without_due_work_keeps_maintenance_available(agent, monkeypatch, ttl, next_check):
-    agent.settings_store.update(lambda s: replace(s, session_ttl_minutes=ttl))
+    agent.settings_store.update(session_ttl_minutes=ttl)
     agent._next_idle_compact_check_at = next_check
     inspected, input_ready = asyncio.Event(), asyncio.Event()
     outcomes = []
@@ -360,7 +359,7 @@ async def test_idle_tick_without_due_work_keeps_maintenance_available(agent, mon
 
 
 async def test_idle_storage_scan_does_not_delay_stop(agent, monkeypatch):
-    agent.settings_store.update(lambda s: replace(s, session_ttl_minutes=15))
+    agent.settings_store.update(session_ttl_minutes=15)
     model_started, scan_started, release_scan = (asyncio.Event() for _ in range(3))
     original_list = agent.sessions.state.list_session_activity
 
@@ -399,7 +398,7 @@ async def test_idle_storage_scan_does_not_delay_stop(agent, monkeypatch):
 
 
 async def test_idle_tick_during_maintenance_does_not_start_scan(agent, monkeypatch):
-    agent.settings_store.update(lambda s: replace(s, session_ttl_minutes=15))
+    agent.settings_store.update(session_ttl_minutes=15)
     async def idle_once():
         agent.stop()
         raise asyncio.TimeoutError
@@ -415,7 +414,7 @@ async def test_idle_tick_during_maintenance_does_not_start_scan(agent, monkeypat
 
 @pytest.mark.parametrize("scan_fails", [False, True])
 async def test_idle_scan_is_single_flight_and_drains_spawned_work(agent, monkeypatch, scan_fails):
-    agent.settings_store.update(lambda s: replace(s, session_ttl_minutes=15))
+    agent.settings_store.update(session_ttl_minutes=15)
     entered, release, child_started, release_child = (asyncio.Event() for _ in range(4))
 
     async def child():

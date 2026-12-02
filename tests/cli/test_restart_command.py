@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -110,7 +109,7 @@ class TestRestartCommand:
         from nanobot.command.router import CommandContext
 
         loop, _bus = _make_loop()
-        loop.settings_store.update(lambda s: replace(s, restart_mode="exit"))
+        loop.settings_store.update(restart_mode="exit")
         msg = InboundMessage(channel="cli", sender_id="user", chat_id="direct", content="/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
 
@@ -128,7 +127,7 @@ class TestRestartCommand:
     @pytest.mark.asyncio
     async def test_restart_intercepted_in_run_loop(self):
         loop, bus = _make_loop()
-        loop.settings_store.update(lambda s: replace(s, restart_mode="exec"))
+        loop.settings_store.update(restart_mode="exec")
         msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/restart")
 
         from nanobot.channels.manager import ChannelManager
@@ -164,7 +163,7 @@ class TestRestartCommand:
         from nanobot.command.router import CommandContext
 
         loop, _ = _make_loop()
-        loop.settings_store.update(lambda s: replace(s, restart_mode="exec"))
+        loop.settings_store.update(restart_mode="exec")
         msg = InboundMessage("telegram", "user", "chat", "/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw=msg.content, loop=loop)
         restarted = asyncio.Event()

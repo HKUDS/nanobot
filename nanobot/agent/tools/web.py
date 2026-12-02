@@ -297,12 +297,10 @@ class WebSearchTool(Tool):
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
         config_loader: Callable[[], WebSearchConfig] | None = None
-        if ctx.config_path is not None or ctx.provider_snapshot_loader is not None:
-            config_path = ctx.config_path
-
+        if ctx.provider_snapshot_loader is not None:
             def _load_search_config() -> WebSearchConfig:
                 from nanobot.config.loader import load_config, resolve_config_env_vars
-                return resolve_config_env_vars(load_config(config_path).tools.web.search, config_path=config_path)
+                return resolve_config_env_vars(load_config().tools.web.search)
             config_loader = _load_search_config
         return cls(
             config=ctx.config.web.search,

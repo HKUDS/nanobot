@@ -10,29 +10,17 @@ from nanobot.agent.context import TranscriptInput
 from nanobot.agent.runner import AgentRunResult
 from nanobot.agent.tools.runtime_control import AgentRuntimeControl
 from nanobot.agent.tools.web import WebSearchTool
-from nanobot.channels.manager import ChannelManager
-from nanobot.config.loader import save_config
+from nanobot.agent.web_runtime import apply_web_fields
 from nanobot.config.schema import Config
+from nanobot.webui.settings_apply import SettingsApplyState
 
 
 @pytest.mark.asyncio
-async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_limits(loop_factory, tmp_path):
+async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_limits(loop_factory):
     agent = loop_factory()
-    path = tmp_path / "custom.json"
-    config = Config.model_validate({"channels": {"websocket": {"enabled": True}}})
-    config.agents.defaults.workspace = str(tmp_path)
-    save_config(config, path)
-    manager = ChannelManager(
-        config, agent.bus, config_path=path, session_manager=agent.sessions, settings_store=agent.settings_store,
-        webui_apply_runtime_fields=partial(agent.apply_runtime_fields, config_path=path),
-    )
-    settings = manager.channels["websocket"].gateway.settings
-    saved = settings.config.load()
-    saved.agents.defaults.max_tool_iterations = 3
-    saved.agents.defaults.max_tool_result_chars = 8
-    saved.agents.defaults.provider_retry_mode = "persistent"
-    paths = frozenset({"agents.defaults.max_tool_iterations", "agents.defaults.max_tool_result_chars",
-                       "agents.defaults.provider_retry_mode"})
+    saved = Config()
+    settings = SettingsApplyState(saved, agent.settings_store.apply_config)
+    apply = partial(settings.file_changed, lambda: saved, AsyncMock())
     runtime = agent.llm_runtime()
     result = AgentRunResult(messages=[], final_content="completed work")
     started, release = asyncio.Event(), asyncio.Event()
@@ -50,14 +38,18 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
     original_limit = other.settings_store.current.max_tool_iterations
     AgentRuntimeControl(agent).set_max_iterations(17)
     saved.agents.defaults.tool_hint_max_length = 12
-    hint = frozenset({"agents.defaults.tool_hint_max_length"})
-    assert settings.apply_runtime_fields(saved, hint) == hint
+    await apply()
     agent.subagents.runner.run = AsyncMock(side_effect=child_run)
     agent.runner.run = AsyncMock(return_value=result)
     child = asyncio.create_task(agent.subagents.run_inline("first", runtime=runtime))
     try:
         await asyncio.wait_for(started.wait(), timeout=10)
-        assert settings.apply_runtime_fields(saved, paths | {"gateway.port"}) == paths
+        saved.agents.defaults.max_tool_iterations = 3
+        saved.agents.defaults.max_tool_result_chars = 8
+        saved.agents.defaults.provider_retry_mode = "persistent"
+        saved.gateway.port += 1
+        await apply()
+        assert settings.reasons() == ["gateway.port"]
         release.set()
         await child
         await agent.subagents.run_inline("second", runtime=runtime)
@@ -80,13 +72,14 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
 async def test_web_changes_replace_selected_tools_and_keep_pending_proxy_out_of_children(loop_factory, tmp_path, monkeypatch):
     agent = loop_factory()
     path = tmp_path / "custom.json"
-    apply = partial(agent.apply_runtime_fields, config_path=path)
-    saved = Config()
+    active = Config(tools=agent.tools_config, network=agent.network_config)
+    active.network.proxy = "http://active.invalid:2345"
+    settings = SettingsApplyState(active, partial(apply_web_fields, active=active, registry=agent.tools, config_path=path))
+    saved = active.model_copy(deep=True)
+    apply = partial(settings.file_changed, lambda: saved, AsyncMock())
     saved.tools.web.search.max_results = 2
     saved.network.proxy = "http://pending.invalid:1234"
     saved.tools.web.use_proxy = True
-    save_config(saved, path)
-    agent.network_config.proxy = "http://active.invalid:2345"
     old_search = agent.tools.get("web_search")
     old_fetch = agent.tools.get("web_fetch")
     file_tool = agent.tools.get("read_file")
@@ -97,20 +90,20 @@ async def test_web_changes_replace_selected_tools_and_keep_pending_proxy_out_of_
         return "results"
 
     monkeypatch.setattr(WebSearchTool, "_search_duckduckgo", search)
-    paths = frozenset({"tools.web.search.max_results"})
-    assert apply(saved, paths | {"tools.web.use_proxy", "network.proxy"}) == paths
+    await apply()
+    assert settings.reasons() == ["network.proxy", "tools.web.use_proxy"]
     assert agent.tools.get("web_fetch") is old_fetch
     await old_search.execute(query="old")
     await agent.tools.execute("web_search", {"query": "current"})
-    paths = frozenset({"tools.web.use_proxy"})
-    saved.network.proxy = agent.network_config.proxy
-    assert apply(saved, paths) == paths
+    saved.network.proxy = active.network.proxy
+    await apply()
+    assert settings.reasons() == []
     child_tools = agent.subagents._build_tools()
     await child_tools.execute("web_search", {"query": "child"})
     assert observed == [("old", 5, None), ("current", 2, None), ("child", 2, "http://active.invalid:2345")]
     assert agent.tools.get("web_fetch").proxy == "http://active.invalid:2345"
     saved.tools.web.enable = False
-    apply(saved, frozenset({"tools.web.enable"}))
+    await apply()
     assert not agent.tools.has("web_search") and not agent.subagents._build_tools().has("web_fetch")
     assert agent.tools.get("read_file") is file_tool
     await agent.aclose()

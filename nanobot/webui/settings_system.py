@@ -57,6 +57,7 @@ from nanobot.webui.settings_contracts import (
     SettingsRequest,
     SettingsRouteResult,
     WebUISettingsError,
+    bounded_int,
     query_first,
     query_first_alias,
 )
@@ -197,8 +198,7 @@ def settings_usage_payload(config: Config, *, details: bool = False) -> dict[str
 
 def update_agent_system_settings(config: Config, query: QueryParams) -> tuple[bool, bool]:
     defaults = config.agents.defaults
-    changed = False
-    restart_required = False
+    before = defaults.model_copy()
 
     timezone = query_first(query, "timezone")
     if timezone is not None:
@@ -209,12 +209,8 @@ def update_agent_system_settings(config: Config, query: QueryParams) -> tuple[bo
             ZoneInfo(timezone)
         except Exception:
             raise WebUISettingsError("invalid timezone") from None
-        timezone_changed = defaults.timezone != timezone
-        if timezone_changed or defaults.timezone_mode != "manual":
-            defaults.timezone = timezone
-            defaults.timezone_mode = "manual"
-            changed = True
-            restart_required = timezone_changed
+        defaults.timezone = timezone
+        defaults.timezone_mode = "manual"
 
     tool_hint_max_length = query_first_alias(
         query,
@@ -222,21 +218,9 @@ def update_agent_system_settings(config: Config, query: QueryParams) -> tuple[bo
         "toolHintMaxLength",
     )
     if tool_hint_max_length is not None:
-        try:
-            parsed = int(tool_hint_max_length)
-        except ValueError:
-            raise WebUISettingsError(
-                "tool_hint_max_length must be an integer"
-            ) from None
-        if parsed < 20 or parsed > 500:
-            raise WebUISettingsError(
-                "tool_hint_max_length must be between 20 and 500"
-            )
-        if defaults.tool_hint_max_length != parsed:
-            defaults.tool_hint_max_length = parsed
-            changed = True
-            restart_required = True
-    return changed, restart_required
+        defaults.tool_hint_max_length = bounded_int(tool_hint_max_length, "tool_hint_max_length", 20, 500)
+    restart = defaults.timezone != before.timezone or defaults.tool_hint_max_length != before.tool_hint_max_length
+    return defaults != before, restart
 
 
 def save_channel_config_values(

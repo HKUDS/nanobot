@@ -22,6 +22,7 @@ import httpx
 
 from nanobot.config.loader import resolve_config_env_vars
 from nanobot.config.schema import (
+    AgentDefaults,
     Config,
     FallbackCandidate,
     ModelAPIConfig,
@@ -1209,6 +1210,32 @@ def _preset_with_request_updates(
     return candidate
 
 
+def _update_model_selection(
+    config: Config, target: AgentDefaults | ModelPresetConfig, query: QueryParams, oauth_status: OAuthStatusReader,
+) -> None:
+    previous = (target.model, target.provider)
+    model = query_first(query, "model")
+    if model is not None:
+        if not model.strip():
+            raise WebUISettingsError("model is required")
+        target.model = model.strip()
+    provider = query_first(query, "provider")
+    if provider is not None:
+        if not provider.strip():
+            raise WebUISettingsError("provider is required")
+        _validate_configured_provider(config, provider.strip(), oauth_status)
+        target.provider = provider.strip()
+    window = _parse_positive_int(
+        query_first_alias(query, "context_window_tokens", "contextWindowTokens"), "context_window_tokens",
+    )
+    if window is not None:
+        target.context_window_tokens = window
+    if "api" in query:
+        target.api = _parse_preset_api(config, target.model, target.provider, query)
+    elif previous != (target.model, target.provider):
+        target.api = None
+
+
 def update_agent_model_settings(
     config: Config,
     query: QueryParams,
@@ -1216,57 +1243,16 @@ def update_agent_model_settings(
     oauth_status: OAuthStatusReader,
 ) -> bool:
     defaults = config.agents.defaults
-    changed = False
-    identity_changed = False
+    before = defaults.model_copy()
 
     if "model_preset" in query or "modelPreset" in query:
         preset = (query_first_alias(query, "model_preset", "modelPreset") or "").strip()
         preset_value = None if not preset or preset == "default" else preset
         if preset_value is not None and preset_value not in config.model_presets:
             raise WebUISettingsError("unknown model preset")
-        if defaults.model_preset != preset_value:
-            defaults.model_preset = preset_value
-            changed = True
-
-    model = query_first(query, "model")
-    if model is not None:
-        model = model.strip()
-        if not model:
-            raise WebUISettingsError("model is required")
-        if defaults.model != model:
-            defaults.model = model
-            changed = True
-            identity_changed = True
-
-    provider = query_first(query, "provider")
-    if provider is not None:
-        provider = provider.strip()
-        if not provider:
-            raise WebUISettingsError("provider is required")
-        _validate_configured_provider(config, provider, oauth_status)
-        if defaults.provider != provider:
-            defaults.provider = provider
-            changed = True
-            identity_changed = True
-
-    context_window_tokens = _parse_positive_int(
-        query_first_alias(query, "context_window_tokens", "contextWindowTokens"),
-        "context_window_tokens",
-    )
-    if (
-        context_window_tokens is not None
-        and defaults.context_window_tokens != context_window_tokens
-    ):
-        defaults.context_window_tokens = context_window_tokens
-        changed = True
-    if "api" in query:
-        api = _parse_preset_api(config, defaults.model, defaults.provider, query)
-        if defaults.api != api:
-            defaults.api = api
-            changed = True
-    elif identity_changed:
-        defaults.api = None
-    return changed
+        defaults.model_preset = preset_value
+    _update_model_selection(config, defaults, query, oauth_status)
+    return defaults != before
 
 
 def _parse_preset_api(
@@ -1384,81 +1370,34 @@ def update_model_configuration(
     if has_request_settings:
         resolved_config = resolve_config_env_vars(config)
         previous_provider = resolved_config.get_provider_name(preset=resolved_config.model_presets[name])
-    changed = False
-    identity_changed = False
+    before = preset.model_copy(deep=True)
+    renamed = False
     new_name_value = query_first_alias(query, "new_name", "newName")
     if new_name_value is not None:
         new_name = _model_configuration_name(new_name_value)
-        changed = _rename_model_configuration(config, name, new_name) or changed
+        renamed = _rename_model_configuration(config, name, new_name)
         name = new_name
         preset = config.model_presets[name]
 
-    model = query_first(query, "model")
-    if model is not None:
-        model = model.strip()
-        if not model:
-            raise WebUISettingsError("model is required")
-        if preset.model != model:
-            preset.model = model
-            changed = True
-            identity_changed = True
-
-    provider = query_first(query, "provider")
-    if provider is not None:
-        provider = provider.strip()
-        if not provider:
-            raise WebUISettingsError("provider is required")
-        _validate_configured_provider(config, provider, oauth_status)
-        if preset.provider != provider:
-            preset.provider = provider
-            changed = True
-            identity_changed = True
-
-    context_window_tokens = _parse_positive_int(
-        query_first_alias(query, "context_window_tokens", "contextWindowTokens"),
-        "context_window_tokens",
-    )
-    if (
-        context_window_tokens is not None
-        and preset.context_window_tokens != context_window_tokens
-    ):
-        preset.context_window_tokens = context_window_tokens
-        changed = True
+    _update_model_selection(config, preset, query, oauth_status)
 
     max_tokens = _parse_positive_int(
         query_first_alias(query, "max_tokens", "maxTokens"),
         "max_tokens",
     )
-    if max_tokens is not None and preset.max_tokens != max_tokens:
+    if max_tokens is not None:
         preset.max_tokens = max_tokens
-        changed = True
 
     temperature = _parse_temperature(query_first(query, "temperature"))
-    if temperature is not None and preset.temperature != temperature:
+    if temperature is not None:
         preset.temperature = temperature
-        changed = True
 
     if "reasoning_effort" in query or "reasoningEffort" in query:
-        reasoning_effort = (
-            query_first_alias(query, "reasoning_effort", "reasoningEffort") or ""
-        ).strip() or None
-        if preset.reasoning_effort != reasoning_effort:
-            preset.reasoning_effort = reasoning_effort
-            changed = True
+        preset.reasoning_effort = (query_first_alias(query, "reasoning_effort", "reasoningEffort") or "").strip() or None
     if "supports_images" in query or "supportsImages" in query:
-        supports_images = parse_bool(
+        preset.supports_images = parse_bool(
             query_first_alias(query, "supports_images", "supportsImages") or "", "supports_images",
         )
-        if preset.supports_images != supports_images:
-            preset.supports_images = supports_images
-            changed = True
-    if "api" in query:
-        api = _parse_preset_api(config, preset.model, preset.provider, query)
-        if preset.api != api:
-            preset.api = api
-            changed = True
-    elif identity_changed:
-        preset.api = None
     candidate = preset
     if has_request_settings:
         resolved_config = resolve_config_env_vars(config)
@@ -1467,10 +1406,8 @@ def update_model_configuration(
             provider=resolved_config.get_provider_name(preset=resolved_config.model_presets[name]),
         )
     candidate = _preset_with_request_updates(config, candidate, query)
-    if candidate != preset:
-        config.model_presets[name] = candidate
-        changed = True
-    return changed
+    config.model_presets[name] = candidate
+    return renamed or candidate != before
 
 
 @dataclass(frozen=True)

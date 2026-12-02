@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -18,6 +19,7 @@ from nanobot.channels.plugin import ChannelPlugin
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.loader import save_config
 from nanobot.config.schema import Config
+from nanobot.webui.settings_apply import SettingsApplyState
 
 
 class _HotChannel(BaseChannel):
@@ -172,7 +174,8 @@ async def test_live_hints_on_running_and_replaced_channels(monkeypatch, tmp_path
         save_config(saved, path)
         hint_path = frozenset({"agents.defaults.tool_hint_max_length"})
         paths = hint_path | {"agents.defaults.max_tool_iterations"}
-        assert manager.apply_runtime_fields(saved, paths) == (paths if shared_store else hint_path)
+        apply = store.apply_config if store is not None else manager._apply_channel_settings
+        assert apply(saved, paths) == (paths if shared_store else hint_path)
         expected = 'search "abcdefghijklmnopqrs…"'
         assert channel.prepare_tool_events(hint).content == expected
 
@@ -189,8 +192,8 @@ async def test_live_hints_on_running_and_replaced_channels(monkeypatch, tmp_path
         await serving
 
 
-def test_resource_reload_failure_preserves_published_scalar(monkeypatch, tmp_path):
-    _stub_registry(monkeypatch)
+@pytest.mark.asyncio
+async def test_resource_reload_failure_preserves_published_scalar():
     config = Config()
     store = SettingsStore.from_defaults(config.agents.defaults)
     requests = []
@@ -199,15 +202,13 @@ def test_resource_reload_failure_preserves_published_scalar(monkeypatch, tmp_pat
         requests.append((paths, store.current.tool_hint_max_length))
         raise RuntimeError("could not reload tools")
 
-    manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json",
-                             settings_store=store, webui_apply_runtime_fields=fail_reload)
+    state = SettingsApplyState(config, store.apply_config, fail_reload)
     saved = config.model_copy(deep=True)
     saved.agents.defaults.tool_hint_max_length = 55
     saved.tools.web.search.max_results = 2
-    hint = frozenset({"agents.defaults.tool_hint_max_length"})
-    resources = frozenset({"tools.web.search.max_results"})
-    assert manager.apply_runtime_fields(saved, hint | resources) == hint
-    assert requests == [(resources, 55)]
+    await state.file_changed(lambda: saved, AsyncMock())
+    assert state.reasons() == ["tools.web.search.max_results"]
+    assert requests[0][1] == 55
 
 
 @pytest.mark.asyncio

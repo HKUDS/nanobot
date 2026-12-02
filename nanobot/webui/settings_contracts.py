@@ -108,3 +108,13 @@ def parse_bool(value: str, field: str) -> bool:
     if normalized not in {"1", "0", "true", "false", "yes", "no"}:
         raise WebUISettingsError(f"{field} must be boolean")
     return normalized in {"1", "true", "yes"}
+
+
+def bounded_int(raw: str, field: str, minimum: int, maximum: int) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        raise WebUISettingsError(f"{field} must be an integer") from None
+    if not minimum <= value <= maximum:
+        raise WebUISettingsError(f"{field} must be between {minimum} and {maximum}")
+    return value

@@ -1036,6 +1036,26 @@ async def test_reverting_web_reader_preserves_unrelated_restart_reason(tmp_path)
     assert reverted.result["restart_required_sections"] == []
 
 
+async def test_failed_image_reload_retries_only_on_image_save(tmp_path):
+    reload_image = AsyncMock(side_effect=[{"ok": False}, {"ok": True}])
+    router = _router(config_path=tmp_path / "config.json", image_generation_reload=reload_image)
+    image = _mutation_request("/api/settings/image-generation/update", {"enabled": False, "model": "new-image"})
+    first = await _mutate(router, image)
+    assert first.result["hot_reload"]["ok"] is False
+    assert first.result["restart_required_sections"] == ["image"]
+
+    unrelated = await _mutate(router, _mutation_request("/api/settings/runtime-config/update", {
+        "values": {"gateway.port": 19001},
+    }))
+    assert unrelated.result["restart_required_sections"] == ["image", "runtime"]
+    reload_image.assert_awaited_once()
+    retry = await _mutate(router, image)
+    assert retry.result["hot_reload"]["ok"] is True
+    assert retry.result["restart_required_reasons"] == ["gateway.port"]
+    await _mutate(router, image)
+    assert reload_image.await_count == 2
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_image_switch_round_trip_clears_restart(tmp_path, enabled):
     from nanobot.config.loader import save_config

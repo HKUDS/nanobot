@@ -11,7 +11,9 @@ from loguru import logger
 from nanobot.config.schema import Config, ProviderConfig
 from nanobot.webui.settings_contracts import SettingsRouteResult
 from nanobot.webui.settings_runtime import runtime_config_payload
-from nanobot.webui.settings_services import ApplyRuntimeFields, WebUISettingsServices
+
+ApplyRuntimeFields = Callable[[Config, frozenset[str]], frozenset[str]]
+ReloadImage = Callable[[], Awaitable[dict[str, Any]]]
 
 IMAGE_PREFIX = "tools.image_generation."
 JINA_READER = "tools.web.fetch.use_jina_reader"
@@ -35,72 +37,65 @@ def tracked_values(config: Config) -> dict[str, object]:
     return values
 
 
+def _image_fields(values: dict[str, object]) -> dict[str, object]:
+    return {key: value for key, value in values.items() if key.startswith(IMAGE_PREFIX)}
+
+
 class SettingsApplyState:
     """Coordinate WebUI saves against the running gateway, independently of the form used."""
 
-    def __init__(self, initial: Config | None = None) -> None:
-        self._observed = tracked_values(initial) if initial is not None else None
+    def __init__(self, initial: Config | None = None, *apply_fields: ApplyRuntimeFields) -> None:
+        self._active = tracked_values(initial) if initial is not None else None
+        self._apply_fields = apply_fields
         self._lock = asyncio.Lock()
-        self._baselines: dict[str, object] = {}
+        self._pending: dict[str, object] = {}
         self._components: set[str] = set()
 
     async def save(
-        self, settings: WebUISettingsServices, mutation: Callable[[], Awaitable[SettingsRouteResult]],
-        reload_image: Callable[[], Awaitable[dict[str, Any]]], *, retry_image: bool,
+        self, load: Callable[[], Config], mutation: Callable[[], Awaitable[SettingsRouteResult]],
+        reload_image: ReloadImage, *, retry_image: bool,
     ) -> SettingsRouteResult:
         # Keep the write and consumer acknowledgement ordered across WebUI clients.
         async with self._lock:
-            if self._observed is None:
-                self._observed = tracked_values(await asyncio.to_thread(settings.config.load))
+            if self._active is None:
+                self._active = tracked_values(await asyncio.to_thread(load))
             result = await mutation()
             if result.error is not None:
                 return result
-            ack = await self._refresh(settings.config.load, settings.apply_runtime_fields, reload_image, retry_image=retry_image)
+            ack = await self._refresh(load, reload_image, retry_image=retry_image)
             if ack is not None and result.payload is not None:
                 result.payload["hot_reload"] = {"ok": bool(ack.get("ok")), "message": ack.get("message")}
             return result
 
-    async def file_changed(
-        self, load: Callable[[], Config], apply_fields: ApplyRuntimeFields,
-        reload_image: Callable[[], Awaitable[dict[str, Any]]],
-    ) -> None:
+    async def file_changed(self, load: Callable[[], Config], reload_image: ReloadImage) -> None:
         async with self._lock:
-            await self._refresh(load, apply_fields, reload_image)
+            await self._refresh(load, reload_image)
 
     async def _refresh(
-        self, load: Callable[[], Config], apply_fields: ApplyRuntimeFields | None,
-        reload_image: Callable[[], Awaitable[dict[str, Any]]], *, retry_image: bool = False,
+        self, load: Callable[[], Config], reload_image: ReloadImage, *, retry_image: bool = False,
     ) -> dict[str, Any] | None:
         config = await asyncio.to_thread(load)
-        after = tracked_values(config)
-        before = self._observed
-        assert before is not None
-        changed = frozenset(key for key in after if before[key] != after[key])
+        assert self._active is not None
+        pending = {key: value for key, value in tracked_values(config).items() if self._active[key] != value}
+        image = _image_fields(pending)
+        paths = frozenset(pending).difference(image, READ_THROUGH)
         applied = set(READ_THROUGH)
-        if changed and apply_fields is not None:
-            try:
-                applied.update(apply_fields(config, changed))
-            except Exception:
-                logger.exception("Settings saved but runtime apply failed")
+        if paths:
+            for apply in self._apply_fields:
+                try:
+                    applied.update(apply(config, paths))
+                except Exception:
+                    logger.exception("Settings saved but runtime apply failed")
         ack = None
-        if any(key.startswith(IMAGE_PREFIX) for key in changed) or (
-            retry_image and any(key.startswith(IMAGE_PREFIX) for key in self._baselines)
-        ):
+        # A watcher must not repeat a failed image save; an explicit image save may retry it.
+        if image != _image_fields(self._pending) or (retry_image and image):
             ack = await reload_image()
             if ack.get("ok") and not ack.get("requires_restart"):
-                applied.update(key for key in after if key.startswith(IMAGE_PREFIX))
-        self._reconcile(before, after, applied)
-        self._observed = after
+                applied.update(image)
+        for key in applied.intersection(pending):
+            self._active[key] = pending.pop(key)
+        self._pending = pending
         return ack
-
-    def _reconcile(self, before: dict[str, object], after: dict[str, object], applied: set[str]) -> None:
-        for key, value in after.items():
-            if key in applied:
-                self._baselines.pop(key, None)
-            elif value != before[key]:
-                self._baselines.setdefault(key, before[key])
-                if self._baselines[key] == value:
-                    del self._baselines[key]
 
     def component(self, name: str, *, pending: bool) -> None:
         if pending:
@@ -109,7 +104,7 @@ class SettingsApplyState:
             self._components.discard(name)
 
     def reasons(self) -> list[str]:
-        return sorted(self._components.union(self._baselines))
+        return sorted(self._components.union(self._pending))
 
 
 def restart_section(reason: str) -> str:

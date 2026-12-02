@@ -1,7 +1,6 @@
 import asyncio
 import json
 import threading
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -1327,7 +1326,7 @@ async def test_explicit_recovery_continues_without_fake_user_history(tmp_path: P
 @pytest.mark.asyncio
 async def test_same_run_goal_preserves_streaming_route_metadata(tmp_path: Path) -> None:
     loop = _make_full_loop(tmp_path)
-    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=1))
+    loop.settings_store.update(max_tool_iterations=1)
     session = await loop.sessions.state.get("feishu:c-stream")
     await loop.sessions.state.update_metadata(session.key, {GOAL_STATE_KEY: {
         "status": "active", "objective": "Finish the streamed long goal.",
@@ -1373,7 +1372,7 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
     loop = _make_full_loop(tmp_path)
     loop.provider.aclose = AsyncMock()
     loop.consolidator.compact_idle_session = AsyncMock()
-    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=1))
+    loop.settings_store.update(max_tool_iterations=1)
     gate = asyncio.Semaphore(1)
     loop._concurrency_gate = gate
     session = loop.sessions.get_or_create("websocket:committed-checkpoint")
@@ -1527,7 +1526,7 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
 @pytest.mark.parametrize("operation", ["reset", "delete"])
 async def test_active_goal_checkpoint_cannot_revive_an_old_generation(tmp_path: Path, operation):
     loop = _make_full_loop(tmp_path)
-    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=1))
+    loop.settings_store.update(max_tool_iterations=1)
     session = await loop.sessions.state.get("websocket:old-generation")
     await loop.sessions.state.update_metadata(session.key, {
         GOAL_STATE_KEY: {"status": "active", "objective": "Old goal."},
@@ -2537,7 +2536,7 @@ def test_save_turn_drops_duplicate_tool_result_ids() -> None:
 
 async def test_stop_during_goal_completion_publishes_one_terminal_event(tmp_path):
     loop = _make_full_loop(tmp_path)
-    loop.settings_store.update(lambda s: replace(s, max_tool_iterations=1))
+    loop.settings_store.update(max_tool_iterations=1)
     key = "websocket:goal-completion"
     await loop.sessions.state.get(key)
     await loop.sessions.state.update_metadata(key, {

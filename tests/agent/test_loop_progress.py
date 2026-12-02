@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -522,7 +521,7 @@ class TestToolEventProgress:
         self, tmp_path: Path, max_iterations: int,
     ) -> None:
         loop = _make_loop(tmp_path)
-        loop.settings_store.update(lambda s: replace(s, max_tool_iterations=max_iterations))
+        loop.settings_store.update(max_tool_iterations=max_iterations)
         loop.tools.get_definitions = MagicMock(return_value=[])
         _attach_webui_runtime_events(loop, loop.bus)
         calls = 0
@@ -644,7 +643,7 @@ class TestToolEventProgress:
         provider.chat_stream_with_retry = chat_stream_with_retry
         loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
         _attach_webui_runtime_events(loop, bus)
-        loop.settings_store.update(lambda s: replace(s, max_tool_iterations=1))
+        loop.settings_store.update(max_tool_iterations=1)
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         await run_session(loop, InboundMessage(

@@ -15,7 +15,6 @@ from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import as_text_message
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
-from nanobot.config.schema import AgentDefaults
 from nanobot.pairing import (
     PAIRING_CODE_META_KEY,
     format_pairing_reply,
@@ -155,9 +154,7 @@ class BaseChannel(ABC):
     @property
     def tool_hint_max_length(self) -> int:
         """Read the current hint limit when projecting structured tool activity."""
-        if self._settings_store is None:  # Channel constructed without a manager.
-            self._settings_store = SettingsStore.from_defaults(AgentDefaults())
-        return self._settings_store.current.tool_hint_max_length
+        return self._settings_store.current.tool_hint_max_length if self._settings_store is not None else 40
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         """Project tool activity once before delivery; override for native UI.

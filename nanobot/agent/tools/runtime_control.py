@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeAlias, runtime_checkable
 
@@ -234,16 +234,16 @@ class AgentRuntimeControl:
         return self.__target.set_model_preset(name)
 
     def set_max_iterations(self, value: int) -> None:
-        self.__target.settings_store.update(lambda s: replace(s, max_tool_iterations=value))
+        self.__target.settings_store.update(max_tool_iterations=value)
 
     def set_context_window_tokens(self, value: int) -> LLMRuntime:
         return self.__target.set_runtime_context_window(value)
 
     def set_provider_retry_mode(self, value: str) -> None:
-        self.__target.settings_store.update(lambda s: replace(s, provider_retry_mode=value))
+        self.__target.settings_store.update(provider_retry_mode=value)
 
     def set_max_tool_result_chars(self, value: int) -> None:
-        self.__target.settings_store.update(lambda s: replace(s, max_tool_result_chars=value))
+        self.__target.settings_store.update(max_tool_result_chars=value)
 
     def set_workspace_display(self, value: str) -> None:
         """Preserve MyTool display compatibility without changing path enforcement."""

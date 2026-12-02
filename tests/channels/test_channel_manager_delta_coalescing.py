@@ -426,7 +426,7 @@ class TestToolEventDelivery:
     async def test_prepared_tool_hint_propagates_failure_without_mutating_core_message(self, manager):
         saved = manager.config.model_copy(deep=True)
         saved.agents.defaults.tool_hint_max_length = 20
-        manager.apply_runtime_fields(saved, frozenset({"agents.defaults.tool_hint_max_length"}))
+        manager._apply_channel_settings(saved, frozenset({"agents.defaults.tool_hint_max_length"}))
         channel = manager.channels["mock"]
         msg = outbound_message_for_event(
             channel="mock",

@@ -14,8 +14,6 @@ from nanobot.config.schema import Config
 if TYPE_CHECKING:
     from nanobot.webui.settings_apply import SettingsApplyState
 
-ApplyRuntimeFields = Callable[[Config, frozenset[str]], frozenset[str]]
-
 _T = TypeVar("_T")
 _WEBUI_OAUTH_MAX_FLOWS = 8
 
@@ -203,7 +201,6 @@ class WebUISettingsServices:
     oauth_flows: WebUIOAuthFlowRegistry
     rename_model_preset: Callable[[str, str], int] | None = None
     refresh_runtime_config: Callable[[], None] | None = None
-    apply_runtime_fields: ApplyRuntimeFields | None = None
     apply_state: SettingsApplyState | None = None
 
     @classmethod
@@ -213,7 +210,6 @@ class WebUISettingsServices:
         *,
         rename_model_preset: Callable[[str, str], int] | None = None,
         refresh_runtime_config: Callable[[], None] | None = None,
-        apply_runtime_fields: ApplyRuntimeFields | None = None,
         apply_state: SettingsApplyState | None = None,
     ) -> WebUISettingsServices:
         return cls(
@@ -221,7 +217,7 @@ class WebUISettingsServices:
             oauth_flows=WebUIOAuthFlowRegistry(),
             rename_model_preset=rename_model_preset,
             refresh_runtime_config=refresh_runtime_config,
-            apply_runtime_fields=apply_runtime_fields, apply_state=apply_state,
+            apply_state=apply_state,
         )
 
     def read(

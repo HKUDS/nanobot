@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -562,7 +561,7 @@ def test_subagent_default_max_iterations_matches_agent_defaults(tmp_path):
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     )
 
-    assert mgr.get_settings().max_tool_iterations == AgentDefaults().max_tool_iterations
+    assert mgr.settings_store.current.max_tool_iterations == AgentDefaults().max_tool_iterations
 
 
 @pytest.mark.asyncio
@@ -572,7 +571,7 @@ async def test_main_run_keeps_settings_captured_before_prompt_preparation(loop_f
     prepare = loop.runner.prepare_prompt
 
     async def prepare_with_changed_limit(*args, **kwargs):
-        loop.settings_store.update(lambda s: replace(s, max_tool_iterations=55))
+        loop.settings_store.update(max_tool_iterations=55)
         return await prepare(*args, **kwargs)
 
     loop.runner.prepare_prompt = prepare_with_changed_limit

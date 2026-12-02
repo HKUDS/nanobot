@@ -17,6 +17,7 @@ from nanobot.session.summary import (
 
 if TYPE_CHECKING:
     from nanobot.agent.memory import Consolidator
+    from nanobot.config.live_settings import SettingsStore
     from nanobot.utils.llm_runtime import LLMRuntime
 
 SessionEventFactory = Callable[[str], EventSink]
@@ -27,14 +28,14 @@ class AutoCompact:
         self,
         sessions: SessionManager,
         consolidator: Consolidator,
-        get_session_ttl: Callable[[], int] = lambda: 0,
+        settings_store: SettingsStore,
         bind_events: SessionEventFactory | None = None,
         *,
         session_lock: Callable[[str], asyncio.Lock],
     ):
         self.sessions = sessions
         self.consolidator = consolidator
-        self._get_session_ttl = get_session_ttl
+        self._settings_store = settings_store
         self._archiving: set[str] = set()
         self._summaries: dict[str, SessionSummary] = {}
         self._bind_events = bind_events
@@ -42,11 +43,11 @@ class AutoCompact:
 
     @property
     def enabled(self) -> bool:
-        return self._get_session_ttl() > 0
+        return self._settings_store.current.session_ttl_minutes > 0
 
     def _is_expired(self, ts: datetime | str | None,
                     now: datetime | None = None) -> bool:
-        ttl = self._get_session_ttl()
+        ttl = self._settings_store.current.session_ttl_minutes
         if ttl <= 0 or not ts:
             return False
         try:

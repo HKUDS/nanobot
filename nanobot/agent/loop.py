@@ -343,7 +343,7 @@ class AgentLoop:
             bus=bus,
             tools_config=tools_config,
             network_config=self.network_config,
-            get_settings=lambda: self.settings_store.current,
+            settings_store=self.settings_store,
             restrict_to_workspace=self.restrict_to_workspace,
             disabled_skills=settings.disabled_skills,
             max_concurrent_subagents=settings.max_concurrent_subagents,
@@ -375,7 +375,7 @@ class AgentLoop:
         self.auto_compact = AutoCompact(
             sessions=self.sessions,
             consolidator=self.consolidator,
-            get_session_ttl=lambda: self.settings_store.current.session_ttl_minutes,
+            settings_store=self.settings_store,
             bind_events=self._idle_events,
             session_lock=self._get_session_lock,
         )
@@ -430,15 +430,6 @@ class AgentLoop:
     @property
     def web_config(self) -> WebToolsConfig:
         return self.tools_config.web
-
-    def apply_runtime_fields(self, config: Config, paths: frozenset[str], *, config_path: Path) -> frozenset[str]:
-        """Rebuild the web tools affected by the requested settings."""
-        from nanobot.agent.web_runtime import apply_web_fields
-
-        return apply_web_fields(
-            config.tools.web, paths, active=self.tools_config, registry=self.tools,
-            network=self.network_config, saved_network=config.network, workspace=self.workspace, config_path=config_path,
-        )
 
     def invalidate_runtime_config(self) -> None:
         """Invalidate runtime config for lazy refresh at the next admission."""

@@ -37,7 +37,7 @@ from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventContext, SubagentTaskChanged
-from nanobot.config.live_settings import SettingsSnapshot
+from nanobot.config.live_settings import SettingsSnapshot, SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ToolsConfig
 from nanobot.context_sources import without_source_capture
@@ -229,8 +229,7 @@ class SubagentManager:
         max_concurrent_subagents: int | None = None,
         *,
         consolidator: Consolidator,
-        provider_retry_mode: str = "standard",
-        get_settings: Callable[[], SettingsSnapshot] | None = None,
+        settings_store: SettingsStore | None = None,
         network_config: NetworkConfig | None = None,
         session_manager: SessionManager | None = None,
         exec_session_manager: ExecSessionManager | None = None,
@@ -262,18 +261,17 @@ class SubagentManager:
         self.bus = bus
         self.tools_config = tools_config or ToolsConfig()
         self.network_config = network_config or NetworkConfig()
-        if get_settings is None:
+        if settings_store is None:
+            # Standalone SDK managers take their limits from the public constructor.
             if max_tool_result_chars is None:
-                raise TypeError("SubagentManager.__init__() missing required argument: 'max_tool_result_chars'")
-            snapshot = replace(
-                SettingsSnapshot.from_defaults(defaults, restart_mode="auto"),
-                max_tool_result_chars=max_tool_result_chars,
-                max_tool_iterations=max_iterations if max_iterations is not None else defaults.max_tool_iterations,
-                provider_retry_mode=provider_retry_mode,
-            )
-            self.get_settings: Callable[[], SettingsSnapshot] = lambda: snapshot
-        else:
-            self.get_settings = get_settings
+                raise TypeError("SubagentManager requires max_tool_result_chars or a settings_store")
+            defaults.max_tool_result_chars = max_tool_result_chars
+            if max_iterations is not None:
+                defaults.max_tool_iterations = max_iterations
+            settings_store = SettingsStore.from_defaults(defaults)
+        elif max_tool_result_chars is not None or max_iterations is not None:
+            raise TypeError("pass a settings_store or standalone limits, not both")
+        self.settings_store = settings_store
         self.restrict_to_workspace = restrict_to_workspace
         self.disabled_skills = set(disabled_skills or [])
         self.max_concurrent_subagents = (
@@ -623,7 +621,8 @@ class SubagentManager:
             origin_message_id=origin_message_id,
             origin_turn_id=origin_turn_id,
         )
-        settings = self.get_settings()
+        settings = self.settings_store.current
+        tools_config = self._subagent_tools_config()
         self._admitting += 1
         try:
             if self.sessions is not None:
@@ -651,7 +650,7 @@ class SubagentManager:
             session=child,
             runtime=runtime,
             settings=settings,
-            tools_config=self._subagent_tools_config(),
+            tools_config=tools_config,
             origin={
                 "channel": origin_channel, "chat_id": origin_chat_id,
                 "session_key": owner, "session_generation": session_generation,

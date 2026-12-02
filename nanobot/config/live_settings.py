@@ -1,8 +1,8 @@
 """Live scalar settings for one gateway. Resource lifecycles belong to their owners."""
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
+from operator import attrgetter
 from threading import Lock
 
 from nanobot.config.schema import AgentDefaults, Config
@@ -18,21 +18,17 @@ class SettingsSnapshot:
     dream_model_preset: str | None
     restart_mode: str
 
-    @classmethod
-    def from_defaults(cls, defaults: AgentDefaults, restart_mode: str) -> SettingsSnapshot:
-        return cls(
-            max_tool_iterations=defaults.max_tool_iterations,
-            max_tool_result_chars=defaults.max_tool_result_chars,
-            provider_retry_mode=defaults.provider_retry_mode,
-            session_ttl_minutes=defaults.session_ttl_minutes,
-            tool_hint_max_length=defaults.tool_hint_max_length,
-            dream_model_preset=defaults.dream.model_override,
-            restart_mode=restart_mode,
-        )
 
-
-_PATHS = {field.name: f"agents.defaults.{field.name}" for field in fields(SettingsSnapshot)}
-_PATHS.update(dream_model_preset="agents.defaults.dream.model_override", restart_mode="gateway.restart_mode")
+# These paths are also the acknowledgement keys reported to the settings coordinator.
+_FIELDS = {
+    "agents.defaults.max_tool_iterations": "max_tool_iterations",
+    "agents.defaults.max_tool_result_chars": "max_tool_result_chars",
+    "agents.defaults.provider_retry_mode": "provider_retry_mode",
+    "agents.defaults.session_ttl_minutes": "session_ttl_minutes",
+    "agents.defaults.tool_hint_max_length": "tool_hint_max_length",
+    "agents.defaults.dream.model_override": "dream_model_preset",
+    "gateway.restart_mode": "restart_mode",
+}
 
 
 class SettingsStore:
@@ -44,22 +40,27 @@ class SettingsStore:
 
     @classmethod
     def from_defaults(cls, settings: AgentDefaults, restart_mode: str = "auto") -> SettingsStore:
-        return cls(SettingsSnapshot.from_defaults(settings, restart_mode))
+        return cls(SettingsSnapshot(
+            max_tool_iterations=settings.max_tool_iterations,
+            max_tool_result_chars=settings.max_tool_result_chars,
+            provider_retry_mode=settings.provider_retry_mode,
+            session_ttl_minutes=settings.session_ttl_minutes,
+            tool_hint_max_length=settings.tool_hint_max_length,
+            dream_model_preset=settings.dream.model_override,
+            restart_mode=restart_mode,
+        ))
 
     @property
     def current(self) -> SettingsSnapshot:
         return self._current
 
-    def update(self, transform: Callable[[SettingsSnapshot], SettingsSnapshot]) -> None:
-        """Apply a synchronous, side-effect-free transformation to the latest snapshot."""
+    def update(self, **changes: int | str | None) -> None:
         with self._writer:
-            self._current = transform(self._current)
+            self._current = replace(self._current, **changes)
 
     def apply_config(self, config: Config, paths: frozenset[str]) -> frozenset[str]:
         """Merge just the persisted changes so unrelated runtime overrides survive."""
-        selected = {name: path for name, path in _PATHS.items() if path in paths}
+        selected = paths.intersection(_FIELDS)
         if selected:
-            target = SettingsSnapshot.from_defaults(config.agents.defaults, config.gateway.restart_mode)
-            changes = {name: getattr(target, name) for name in selected}
-            self.update(lambda previous: replace(previous, **changes))
-        return frozenset(selected.values())
+            self.update(**{_FIELDS[path]: attrgetter(path)(config) for path in selected})
+        return selected

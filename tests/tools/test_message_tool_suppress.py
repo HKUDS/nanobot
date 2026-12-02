@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -37,7 +36,7 @@ class TestMessageToolSuppressLogic:
         max_iterations: int,
     ) -> None:
         loop = _make_loop(tmp_path)
-        loop.settings_store.update(lambda s: replace(s, max_tool_iterations=max_iterations))
+        loop.settings_store.update(max_tool_iterations=max_iterations)
         tool_call = ToolCallRequest(
             id="call1", name="message",
             arguments={"content": "Hello", "channel": "feishu", "chat_id": "chat123"},
