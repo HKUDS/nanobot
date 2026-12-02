@@ -84,7 +84,11 @@ test("locates two same-named pasted images before sending and in the sent senten
   await expect(target).toBeFocused();
   await expect(page.getByRole("tooltip")).toContainText("chart.png");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
-  await page.getByRole("button", { name: "[Image #2: chart.png]", exact: true }).click();
+  const sentRef = page.getByRole("button", { name: "[Image #2: chart.png]", exact: true });
+  await sentRef.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("[Image #2: chart.png]");
+  await expect(sentRef).not.toHaveAttribute("title");
+  await sentRef.click();
   await expect(page.locator(":focus img")).toHaveAttribute("src", "/api/media/edit/chart.png");
   await page.getByRole("button", { name: "[Image #1: chart.png]", exact: true }).click();
   await expect(page.locator(":focus img")).toHaveAttribute("src", "/api/media/keep/chart.png");
