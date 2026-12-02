@@ -30,11 +30,14 @@ test("renames from the breadcrumb without shifting the title and reopens from mo
   const rename = breadcrumb.getByRole("button", { name: "Rename" });
   await expect(rename).toHaveCSS("opacity", "0");
   const before = await label.boundingBox();
+  // Enter through an always-interactive part of the breadcrumb to reveal its title.
+  const switcher = breadcrumb.getByRole("button", { name: "Switch session" });
+  await switcher.hover();
   await label.hover();
   await expect(rename).toHaveCSS("opacity", "1");
   expect(await label.boundingBox()).toEqual(before);
   await page.mouse.move(0, 200);
-  await breadcrumb.getByRole("button", { name: "Switch session" }).focus();
+  await switcher.focus();
   await page.keyboard.press("Tab");
   await expect(rename).toBeFocused();
   await expect(rename).toHaveCSS("opacity", "1");

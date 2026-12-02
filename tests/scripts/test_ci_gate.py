@@ -10,8 +10,8 @@ def results(*domains):
             for domain in ("python", "webui", "tui", "docker", "native")
         }},
         **{job: {"result": "skipped"} for job in (
-            "test", "windows_process", "windows_installers", "webui_checks", "webui_build",
-            "webui_unit", "webui_browser", "webui", "tui", "docker", "native",
+            "test", "windows_process", "windows_installers", "webui_checks",
+            "webui_unit", "webui_browser", "tui", "docker", "native",
         )},
     }
 
@@ -21,10 +21,10 @@ def test_documentation_needs_no_product_jobs():
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
-@pytest.mark.parametrize("job", ["webui_checks", "webui_build", "webui_unit", "webui_browser", "webui"])
+@pytest.mark.parametrize("job", ["webui_checks", "webui_unit", "webui_browser"])
 def test_selected_webui_job_must_succeed(job, result):
     needs = results("webui")
-    for name in ("webui_checks", "webui_build", "webui_unit", "webui_browser", "webui"):
+    for name in ("webui_checks", "webui_unit", "webui_browser"):
         needs[name]["result"] = "success"
     assert check_results(needs, "pull_request") == []
     needs[job]["result"] = result
