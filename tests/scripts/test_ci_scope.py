@@ -35,6 +35,8 @@ def selected(result):
         ("tests/fixtures/sigstore/bundle_v3.txt.sigstore", {"python", "native"}),
         ("tests/fixtures/sigstore/README.md", set()),
         ("tests/fixtures/sigstore/LICENSE", set()),
+        ("webui/browser/topbar-session-rename.spec.ts", {"webui"}),
+        ("webui/test-timings.json", {"webui"}),
         ("webui/package.json", {"webui", "docker"}),
         ("nanobot/channels/discord/webui/index.ts", {"webui", "docker"}),
         ("tui/package.json", {"tui", "native"}),

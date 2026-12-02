@@ -114,8 +114,8 @@ def test_windows_gateway_stop_checks_run_serially_without_losing_coverage():
 
 def test_webui_full_suite_lanes_run_in_parallel_and_are_all_required():
     jobs = workflow("ci.yml")["jobs"]
-    lanes = {"webui_checks", "webui_build", "webui_unit", "webui_browser"}
-    assert set(jobs["webui"]["needs"]) == {"changes", *lanes}
+    lanes = {"webui_checks", "webui_unit", "webui_browser"}
+    assert any(step.get("run") == "bun run build" for step in jobs["webui_checks"]["steps"])
     assert lanes <= set(jobs["required"]["needs"])
     for name in lanes:
         assert jobs[name]["needs"] == "changes"

@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import runpy
+import shutil
 import stat
 import struct
 import subprocess
@@ -25,8 +26,7 @@ from scripts.release_candidate import (
 )
 
 
-@pytest.fixture
-def candidate(tmp_path):
+def make_candidate(directory):
     version = tomllib.loads((packager.ROOT / "pyproject.toml").read_text())["project"]["version"]
     info = f"nanobot_ai-{version}.dist-info"
     files = {
@@ -40,11 +40,16 @@ def candidate(tmp_path):
         writer.writerow((name, packager._digest(content), len(content)))
     writer.writerow((f"{info}/RECORD", "", ""))
     files[f"{info}/RECORD"] = record.getvalue().encode()
-    wheel = tmp_path / f"nanobot_ai-{version}-py3-none-any.whl"
+    wheel = directory / f"nanobot_ai-{version}-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
         for name, content in files.items():
             archive.writestr(name, content)
     return wheel, info
+
+
+@pytest.fixture
+def candidate(tmp_path):
+    return make_candidate(tmp_path)
 
 
 def make_bundle(directory, target, *, stale_source=False, wrong_architecture=False, omit=None):
@@ -194,17 +199,22 @@ def test_installed_tui_never_downloads_or_requires_bun(tmp_path, monkeypatch, sy
     assert not cache.exists()
 
 
-@pytest.fixture
-def complete_candidate(tmp_path, candidate):
-    """Actual checkout payload, with synthetic native binaries (not native execution)."""
+def clone_checkout(source, destination):
+    subprocess.run(["git", "clone", "--shared", str(source), str(destination)],
+                   check=True, capture_output=True)
+    return destination
+
+
+@pytest.fixture(scope="module")
+def candidate_template(tmp_path_factory):
+    """Build the real checkout payload once, with synthetic native binaries."""
     from hatch_build import WebUIBuildHook
 
-    root = tmp_path / "checkout"
-    subprocess.run(["git", "clone", "--shared", str(packager.ROOT), str(root)],
-                   check=True, capture_output=True)
+    directory = tmp_path_factory.mktemp("candidate")
+    root = clone_checkout(packager.ROOT, directory / "checkout")
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     metadata = tomllib.loads((root / "pyproject.toml").read_text())["project"]
-    wheel, info = candidate
+    wheel, info = make_candidate(directory)
     with zipfile.ZipFile(wheel) as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "nanobot"], cwd=root).decode().split("\0")
@@ -235,7 +245,7 @@ def complete_candidate(tmp_path, candidate):
     with zipfile.ZipFile(wheel, "w") as archive:
         for name, content in files.items():
             archive.writestr(name, content)
-    artifacts = tmp_path / "artifacts"
+    artifacts = directory / "artifacts"
     artifacts.mkdir()
     for target in packager.PLATFORMS:
         make_bundle(artifacts, target)
@@ -253,6 +263,14 @@ def complete_candidate(tmp_path, candidate):
             member.size = len(data)
             archive.addfile(member, io.BytesIO(data))
     return root, commit, artifacts
+
+
+@pytest.fixture
+def complete_candidate(candidate_template, tmp_path, monkeypatch):
+    root, commit, artifacts = candidate_template
+    # Verification reads the shared checkout; don't let git status refresh its index.
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "0")
+    return root, commit, shutil.copytree(artifacts, tmp_path / "artifacts")
 
 
 def test_complete_manifest_binds_wheels_sdist_and_fallback_archives(tmp_path, complete_candidate):
@@ -297,7 +315,8 @@ def test_complete_manifest_binds_wheels_sdist_and_fallback_archives(tmp_path, co
 
 
 def test_retained_candidate_keeps_checked_bytes_and_independent_source(tmp_path, complete_candidate):
-    root, commit, artifacts = complete_candidate
+    template_root, commit, artifacts = complete_candidate
+    root = clone_checkout(template_root, tmp_path / "checkout")
     manifest = verify_candidate(root, artifacts, source_commit=commit)
     write_manifest(manifest, artifacts / "release-manifest.json")
     (root / "private-untracked.txt").write_text("not release input")

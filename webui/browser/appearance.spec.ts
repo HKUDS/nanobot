@@ -141,6 +141,8 @@ test("appearance explanations open on demand and follow the selected display mod
   await page.reload();
   await expect(expanded).toHaveAttribute("aria-pressed", "true");
   const activity = page.getByRole("button", { name: "Activity details", exact: true });
+  // The reload can reset the scroll position. Radix dismisses an open hint on ancestor scroll.
+  await activity.scrollIntoViewIfNeeded();
   await activity.focus();
   await expect(page.getByRole("tooltip")).toHaveText("Keep activity details expanded by default.");
   await activity.press("Escape");
