@@ -1253,27 +1253,38 @@ def test_channels_login_sets_custom_config_path(monkeypatch, tmp_path):
     assert seen["config_path"] == config_path.resolve()
 
 
-def test_channels_status_sets_custom_config_path(monkeypatch, tmp_path):
+@pytest.mark.parametrize("channels, feishu, websocket", [
+    ({"feishu": {"instances": [{"id": "product", "enabled": True}]}}, "✓", "✓"),
+    ({
+        "feishu": {"enabled": True, "instances": [{"id": "product", "enabled": False}]},
+        "websocket": {"enabled": False},
+    }, "✗", "✗"),
+])
+def test_channels_status_uses_effective_custom_config(monkeypatch, tmp_path, channels, feishu, websocket):
     from typer.testing import CliRunner
 
     from nanobot.cli.commands import app
-    from nanobot.config.schema import Config
 
     runner = CliRunner()
     seen: dict[str, object] = {}
     config_path = tmp_path / "custom-config.json"
+    config_path.write_text(json.dumps({"channels": channels}), encoding="utf-8")
 
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda config_path=None: Config())
     monkeypatch.setattr(
         "nanobot.config.loader.set_config_path",
         lambda path: seen.__setitem__("config_path", path),
     )
-    monkeypatch.setattr("nanobot.channels.registry.discover_all", lambda: {})
+    monkeypatch.setattr("nanobot.channels.registry.discover_all", lambda: {
+        "feishu": SimpleNamespace(display_name="Feishu"),
+        "websocket": SimpleNamespace(display_name="WebSocket"),
+    })
 
     result = runner.invoke(app, ["channels", "status", "--config", str(config_path)])
 
     assert result.exit_code == 0
     assert seen["config_path"] == config_path.resolve()
+    assert feishu in next(line for line in result.output.splitlines() if "Feishu" in line)
+    assert websocket in next(line for line in result.output.splitlines() if "WebSocket" in line)
 
 
 def test_plugins_list_shows_available_features(monkeypatch):
