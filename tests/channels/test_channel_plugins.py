@@ -1811,9 +1811,11 @@ def test_enable_optional_feature_blocks_install_when_disallowed(monkeypatch, tmp
     assert not config_path.exists()
 
 
-def test_enable_optional_feature_skips_install_when_dependency_present(
+@pytest.mark.parametrize("already_installed", [True, False], ids=["already-present", "new-install"])
+def test_bedrock_enable_requires_restart_only_for_a_new_install(
     monkeypatch,
     tmp_path,
+    already_installed,
 ):
     from nanobot.optional_features import InstallResult, enable_optional_feature
 
@@ -1825,7 +1827,9 @@ def test_enable_optional_feature_skips_install_when_dependency_present(
         "nanobot.optional_features.optional_dependency_groups",
         lambda: {"bedrock": ["boto3>=1.43.0"]},
     )
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: True)
+    monkeypatch.setattr(
+        "nanobot.optional_features.extra_installed", lambda _name, _deps: already_installed or bool(install_calls),
+    )
 
     def _install_extra(
         name: str,
@@ -1838,11 +1842,11 @@ def test_enable_optional_feature_skips_install_when_dependency_present(
 
     monkeypatch.setattr("nanobot.optional_features.install_extra", _install_extra)
 
-    payload = enable_optional_feature("bedrock", config_path=config_path, allow_install=False)
+    payload = enable_optional_feature("bedrock", config_path=config_path, allow_install=not already_installed)
 
-    assert install_calls == []
+    assert install_calls == ([] if already_installed else ["bedrock"])
     assert payload["last_action"]["message"] == "Enabled feature 'bedrock'"
-    assert payload["requires_restart"] is True
+    assert payload["requires_restart"] is (not already_installed)
     assert not config_path.exists()
 
 
