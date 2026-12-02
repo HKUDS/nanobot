@@ -22,7 +22,7 @@ const COPY: Record<ConnectionStatus, { color: string }> = {
   },
 };
 
-export function ConnectionBadge({ status }: { status: ConnectionStatus }) {
+export function ConnectionBadge({ status, className }: { status: ConnectionStatus; className?: string }) {
   const { t } = useTranslation();
 
   const meta = COPY[status];
@@ -37,6 +37,7 @@ export function ConnectionBadge({ status }: { status: ConnectionStatus }) {
         "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors",
         "text-muted-foreground/70 hover:bg-sidebar-accent/65",
         meta.color,
+        className,
       )}
       aria-live="polite"
       role="status"

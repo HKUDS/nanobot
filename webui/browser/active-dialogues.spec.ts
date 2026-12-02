@@ -1,7 +1,7 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 
 // Use the application shell, not a panel fixture: a visible running topic must count too.
-test("keeps a movable desktop list while switching conversations; mobile uses the popover", async ({ page }) => {
+test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   const titles = ["Review release notes", "Check browser layout", "Update the guide"];
@@ -61,6 +61,12 @@ test("keeps a movable desktop list while switching conversations; mobile uses th
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(grip).toHaveCount(0);
   await trigger(3).click();
+  const mobileSheet = page.getByRole("dialog", { name: "Active conversations" });
+  await expect(mobileSheet).toBeVisible();
+  await expect.poll(async () => {
+    const bounds = await mobileSheet.boundingBox();
+    return bounds ? bounds.y + bounds.height : 0;
+  }).toBeCloseTo(800, 0);
   await expect(row).toBeVisible();
   await expect(page.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
   await page.keyboard.press("Escape");
