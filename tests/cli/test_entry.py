@@ -63,6 +63,28 @@ def test_root_shell_completion_keeps_root_subcommands() -> None:
     assert "not supported" not in result.stderr
 
 
+def test_foreground_gateway_checks_config_without_loading_interactive_prompt(tmp_path: Path) -> None:
+    config = tmp_path / "config.json"
+    config.write_text("{", encoding="utf-8")
+    script = """\
+import sys
+from typer.testing import CliRunner
+from nanobot.cli.commands import app
+
+result = CliRunner().invoke(app, ['gateway', '--foreground', '--config', sys.argv[1]])
+assert result.exit_code == 1 and 'Check again after editing' in result.stdout, result.output
+assert 'prompt_toolkit' not in sys.modules
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(config)],
+        cwd=Path(__file__).parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_root_alias_dispatches_the_shared_agent_command(monkeypatch) -> None:
     calls: dict[str, object] = {}
     monkeypatch.setattr(entry.sys, "argv", ["nanobot", "-m", "hello"])

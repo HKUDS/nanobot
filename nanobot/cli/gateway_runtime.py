@@ -25,9 +25,9 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.bus.queue import MessageBus
-from nanobot.cli import terminal as cli_terminal
 from nanobot.cli.dock import watch_gateway_icon
 from nanobot.cli.runtime_config import _migrate_cron_store
+from nanobot.cli.tty import ensure_interactive_tty_mode
 from nanobot.cli.webui_support import (
     _gateway_health_bind_note,
     _gateway_health_url,
@@ -50,7 +50,6 @@ from nanobot.session.keys import HEARTBEAT_SESSION_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.utils.evaluator import evaluate_response, resolve_evaluator_prompt
 from nanobot.utils.helpers import sync_workspace_templates
-from nanobot.utils.token_encoding import warmup_token_encoding
 from nanobot.webui.build import BuildMode
 from nanobot.webui.context_source_hook import create_context_source_hook
 from nanobot.webui.dev import WebUIDevError, WebUIDevServer
@@ -458,6 +457,7 @@ def _run_claimed_gateway(
     from nanobot.cron.service import CronJobSkippedError, CronService
     from nanobot.cron.session_turns import is_bound_cron_job
     from nanobot.cron.types import CronJob, CronRunResult
+    from nanobot.gateway.idle_vocabulary import watch_idle_vocabulary
     from nanobot.llm_usage import record_llm_call
     from nanobot.llm_usage.context import llm_usage_source
     from nanobot.prompt_assembly import build_context_builder
@@ -496,7 +496,6 @@ def _run_claimed_gateway(
         raise typer.Exit(1)
 
     console.print(f"{__logo__} Starting nanobot gateway version {__version__} on port {port}...")
-    warmup_token_encoding()
     _prepare_webui_bundle_for_gateway(
         config,
         mode=webui_bundle_mode,
@@ -937,7 +936,7 @@ def _run_claimed_gateway(
         shutdown_task: asyncio.Task[Any] | None = None
         runtime_tasks: asyncio.Future[list[Any]] | None = None
         shutdown_event = asyncio.Event()
-        cli_terminal._ensure_interactive_tty_mode()
+        ensure_interactive_tty_mode()
         restore_shutdown_handlers = _install_gateway_shutdown_handlers(
             asyncio.get_running_loop(),
             shutdown_event,
@@ -986,6 +985,9 @@ def _run_claimed_gateway(
                     name="nanobot-config-watcher",
                 ),
                 asyncio.create_task(_run_agent(), name="nanobot-agent-loop"),
+                asyncio.create_task(watch_idle_vocabulary(
+                    bus, lambda: agent.settings_store.current.session_ttl_minutes, agent.maintenance,
+                ), name="nanobot-idle-vocabulary"),
                 asyncio.create_task(channels.start_all(), name="nanobot-channels"),
                 asyncio.create_task(
                     run_local_trigger_queue(

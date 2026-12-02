@@ -17,7 +17,7 @@ from nanobot.utils import helpers, token_encoding
 def isolate_warmup(monkeypatch, tmp_path, byte_encoding):
     monkeypatch.setattr(token_encoding, "_warmup_thread", None)
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", lambda _name: byte_encoding)
+    monkeypatch.setattr(token_encoding, "_build_encoding", lambda: byte_encoding)
     yield
     worker = token_encoding._warmup_thread
     if worker is not None and worker.ident is not None:
@@ -37,13 +37,13 @@ def test_slow_warmup_does_not_block_concurrent_estimates(monkeypatch, byte_encod
     calls = []
     caller_thread = get_ident()
 
-    def load(name):
-        calls.append((name, get_ident()))
+    def load():
+        calls.append(get_ident())
         entered.set()
         assert release.wait(5)
         return byte_encoding
 
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", load)
+    monkeypatch.setattr(token_encoding, "_build_encoding", load)
     token_encoding.warmup_token_encoding()
     try:
         assert entered.wait(2)
@@ -52,8 +52,7 @@ def test_slow_warmup_does_not_block_concurrent_estimates(monkeypatch, byte_encod
             assert [task.result(timeout=1) for task in pending] == [11] * 37
         assert helpers.estimate_prompt_tokens_chain(object(), "test", [{"content": "hello"}]) == (9, "heuristic")
         assert len(helpers.truncate_text_to_tokens("hello " * 100, 40).encode()) <= 40
-        assert len(calls) == 1 and calls[0][0] == "cl100k_base"
-        assert calls[0][1] != caller_thread
+        assert len(calls) == 1 and calls[0] != caller_thread
     finally:
         release.set()
         finish_warmup()
@@ -64,11 +63,11 @@ def test_slow_warmup_does_not_block_concurrent_estimates(monkeypatch, byte_encod
 def test_direct_consumer_starts_warmup_without_waiting(monkeypatch, byte_encoding):
     release = Event()
 
-    def load(_name):
+    def load():
         assert release.wait(5)
         return byte_encoding
 
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", load)
+    monkeypatch.setattr(token_encoding, "_build_encoding", load)
     try:
         assert token_encoding.get_token_encoding() is None
         assert token_encoding._warmup_thread is not None
@@ -81,11 +80,11 @@ def test_direct_consumer_starts_warmup_without_waiting(monkeypatch, byte_encodin
 def test_failed_warmup_is_not_retried_per_message(monkeypatch):
     calls, warnings = [], []
 
-    def fail(_name):
-        calls.append(_name)
+    def fail():
+        calls.append(get_ident())
         raise OSError("offline")
 
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", fail)
+    monkeypatch.setattr(token_encoding, "_build_encoding", fail)
     sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
     try:
         token_encoding.warmup_token_encoding()
@@ -93,7 +92,7 @@ def test_failed_warmup_is_not_retried_per_message(monkeypatch):
         for _ in range(37):
             token_encoding.warmup_token_encoding()
             assert helpers.estimate_prompt_tokens_chain(object(), "test", [{"content": "hi"}]) == (6, "heuristic")
-        assert calls == ["cl100k_base"]
+        assert len(calls) == 1
         assert len(warnings) == 1 and "until restart" in warnings[0]
     finally:
         logger.remove(sink)
@@ -128,18 +127,17 @@ def test_completed_download_is_reused_after_reinitialization(monkeypatch, byte_e
         downloads.append(url)
         return payload
 
-    def load(_name):
+    def load():
         assert tiktoken.load.read_file_cached("https://example.test/vocabulary", checksum) == payload
         return byte_encoding
 
     monkeypatch.setattr(tiktoken.load, "read_file", download)
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", load)
+    monkeypatch.setattr(token_encoding, "_build_encoding", load)
     for _ in range(2):
-        monkeypatch.setattr(token_encoding, "_warmup_thread", None)
-        monkeypatch.setattr(token_encoding, "_encoding", None)
-        token_encoding.warmup_token_encoding()
+        assert token_encoding.get_token_encoding() is None
         finish_warmup()
         assert token_encoding.get_token_encoding() is byte_encoding
+        token_encoding.release_token_encoding()
     assert downloads == ["https://example.test/vocabulary"]
 
 
@@ -149,10 +147,10 @@ from threading import Event
 from nanobot.utils import token_encoding
 from nanobot.utils.helpers import estimate_message_tokens
 started = Event()
-def blocked(_name):
+def blocked():
     started.set()
     Event().wait()
-token_encoding.tiktoken.get_encoding = blocked
+token_encoding._build_encoding = blocked
 token_encoding.warmup_token_encoding()
 assert started.wait(2)
 assert estimate_message_tokens({"content": "hello"}) == 9

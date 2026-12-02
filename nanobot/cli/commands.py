@@ -5,7 +5,7 @@ import os
 import sys
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 if sys.platform == "win32":
     if sys.stdout.encoding != "utf-8":
@@ -32,7 +32,6 @@ from rich.text import Text  # noqa: E402
 
 from nanobot import __logo__, __version__  # noqa: E402
 from nanobot import optional_features as feature_support  # noqa: E402
-from nanobot.cli import terminal as cli_terminal  # noqa: E402
 from nanobot.cli.agent import agent  # noqa: E402
 from nanobot.cli.gateway import create_gateway_app  # noqa: E402
 from nanobot.cli.gateway_runtime import _run_gateway  # noqa: E402
@@ -60,8 +59,17 @@ from nanobot.utils.helpers import (  # noqa: E402
     sync_workspace_templates,
 )
 
-# Backward-compatible import for callers that used the former module location.
-SafeFileHistory = cli_terminal.SafeFileHistory
+if TYPE_CHECKING:
+    from nanobot.cli.terminal import SafeFileHistory as SafeFileHistory
+
+
+def __getattr__(name: str) -> Any:
+    # Keep the former history import path without loading the interactive CLI at startup.
+    if name == "SafeFileHistory":
+        from nanobot.cli.terminal import SafeFileHistory
+
+        return SafeFileHistory
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _DesktopAwareGroup(TyperGroup):

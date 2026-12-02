@@ -7,7 +7,6 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 
-from nanobot.cli import terminal as cli_terminal
 from nanobot.cli.dock import dock_icon, request_gateway_icon
 from nanobot.cli.runtime_config import (
     _print_config_error,
@@ -15,6 +14,7 @@ from nanobot.cli.runtime_config import (
     _provider_setup_error,
     _validate_session_storage,
 )
+from nanobot.cli.tty import ensure_interactive_tty_mode
 from nanobot.cli.webui_support import (
     _attach_to_background_gateway,
     _confirm_webui_action,
@@ -111,7 +111,7 @@ def webui(
     if detach and dev:
         raise typer.BadParameter("--detach cannot keep a Vite development server alive")
 
-    cli_terminal._ensure_interactive_tty_mode()
+    ensure_interactive_tty_mode()
     config_path = _resolve_webui_config_path(config)
     if background:
         import shlex
