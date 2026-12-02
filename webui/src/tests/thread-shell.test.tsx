@@ -1530,10 +1530,10 @@ describe("ThreadShell", () => {
     expect(screen.getByRole("button", { name: "Play context history" })).toBeEnabled();
     expect(screen.getByText("Waiting for answer")).toBeInTheDocument();
     const sidebar = screen.getByTestId("context-sidebar");
-    // HappyDOM has no CSS timeline; retain a real pending exit for the close assertions.
+    // HappyDOM has no CSS timeline; the inner surface, not the layout slot, owns the exit.
     let finishExit!: () => void;
     const finished = new Promise<void>((resolve) => { finishExit = resolve; });
-    Object.defineProperty(sidebar, "getAnimations", { value: () => [{ finished }] });
+    Object.defineProperty(sidebar.querySelector(".file-preview-content"), "getAnimations", { value: () => [{ finished }] });
     fireEvent.click(trigger);
     expect(screen.getByTestId("context-sidebar")).toBe(sidebar);
     expect(sidebar).toHaveAttribute("data-closing");
