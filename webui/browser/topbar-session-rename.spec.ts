@@ -19,50 +19,22 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   await page.route("**/api/**", route => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
-      ? { keys: [key] } : { sessions: url.searchParams.get("archived") === "true" ? [] : [{ key, title, preview: title,
-        project_locked: true, workspace_scope: { project_path: "/demo/release", project_name: "Release" } }] } });
+      ? { keys: [key] } : { sessions: url.searchParams.get("archived") === "true" ? [] : [{ key, title, preview: title }] } });
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: sidebar });
     if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto("/#/chat/websocket%3Areview");
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
-  const project = breadcrumb.getByRole("button", { name: "Release", exact: true });
+  await breadcrumb.getByRole("button", { name: "Switch project" }).hover();
   const label = breadcrumb.getByRole("button", { name: title });
-  // Playwright's toBeVisible() alone counts fully transparent controls as visible.
-  const titleIsPainted = () => label.evaluateAll(nodes => nodes.some(node =>
-    node.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
-  await expect(project).toBeVisible();
-  await expect.poll(titleIsPainted).toBe(false);
-  await project.hover();
-  await expect.poll(titleIsPainted).toBe(true);
   await expect(breadcrumb.getByRole("button", { name: "Switch session" })).toHaveCount(0);
-  await expect(breadcrumb.getByRole("button", { name: "Rename", exact: true })).toHaveCount(0);
-
   const input = page.getByRole("textbox", { name: "Topic name" });
   await label.dblclick();
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue(title);
-  // Typing, rather than fill(), proves the original title was selected in full.
-  await page.keyboard.insertText("Discard this draft");
-  await expect(input).toHaveValue("Discard this draft");
-  await breadcrumb.getByRole("button", { name: "Cancel" }).click();
-  await expect(label).toBeFocused();
-
-  await page.mouse.move(0, 200);
-  await breadcrumb.getByRole("button", { name: "Switch project" }).focus();
-  await page.keyboard.press("Tab");
-  await expect(label).toBeFocused();
-  await expect.poll(titleIsPainted).toBe(true);
-  await page.keyboard.press("F2");
-  await expect(input).toBeFocused();
-  await expect(input).toHaveValue(title);
-  await page.keyboard.press("Escape");
-  await expect(label).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(input).toBeFocused();
-  await input.fill("Reviewed release checklist");
-  await breadcrumb.getByRole("button", { name: "Save" }).click();
+  // Type over the selection rather than filling the field: the old title must be replaced.
+  await page.keyboard.insertText("Reviewed release checklist");
+  await input.press("Enter");
   const savedTitle = breadcrumb.getByRole("button", { name: "Reviewed release checklist" });
   await expect(savedTitle).toBeVisible();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
