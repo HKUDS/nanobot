@@ -153,20 +153,23 @@ const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
 >(({ className, sideOffset = 8, alignOffset = -6, ...props }, ref) => {
+  const dialogContainer = useFloatingPortal();
   const surfaceRef = useOverlaySurfaceRef("overlay", ref);
   return (
-    <DropdownMenuPrimitive.SubContent
-      ref={surfaceRef}
-      sideOffset={sideOffset}
-      alignOffset={alignOffset}
-      className={cn(
-        floatingSurfaceClassName,
-        floatingSurfaceMotionClassName,
-        "origin-[var(--radix-dropdown-menu-content-transform-origin)] max-h-[min(var(--radix-dropdown-menu-content-available-height),22rem)] min-w-[11.5rem] overflow-y-auto",
-        className,
-      )}
-      {...props}
-    />
+    <DropdownMenuPrimitive.Portal container={dialogContainer ?? undefined}>
+      <DropdownMenuPrimitive.SubContent
+        ref={surfaceRef}
+        sideOffset={sideOffset}
+        alignOffset={alignOffset}
+        className={cn(
+          floatingSurfaceClassName,
+          floatingSurfaceMotionClassName,
+          "origin-[var(--radix-dropdown-menu-content-transform-origin)] max-h-[min(var(--radix-dropdown-menu-content-available-height),22rem)] min-w-[11.5rem] overflow-y-auto",
+          className,
+        )}
+        {...props}
+      />
+    </DropdownMenuPrimitive.Portal>
   );
 });
 DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName;
