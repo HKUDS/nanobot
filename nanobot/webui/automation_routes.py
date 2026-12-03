@@ -231,11 +231,8 @@ class WebUIAutomationRoutes:
         if action in {"enable", "run"} and not is_bound_cron_job(job):
             return MutationResult.failure(409, "automation has no linked chat")
 
-        if action == "enable":
-            if self.cron_service.enable_job(job_id, enabled=True) is None:
-                return MutationResult.failure(404, "automation not found")
-        elif action == "disable":
-            if self.cron_service.enable_job(job_id, enabled=False) is None:
+        if action in {"enable", "disable"}:
+            if self.cron_service.enable_job(job_id, enabled=action == "enable") is None:
                 return MutationResult.failure(404, "automation not found")
         elif action == "delete":
             result = self.cron_service.remove_job(job_id)
@@ -300,11 +297,8 @@ class WebUIAutomationRoutes:
     ) -> MutationResult:
         if self.local_trigger_store is None:
             return MutationResult.failure(503, "trigger service unavailable")
-        if action == "enable":
-            if self.local_trigger_store.enable(trigger.id, enabled=True) is None:
-                return MutationResult.failure(404, "automation not found")
-        elif action == "disable":
-            if self.local_trigger_store.enable(trigger.id, enabled=False) is None:
+        if action in {"enable", "disable"}:
+            if self.local_trigger_store.enable(trigger.id, enabled=action == "enable") is None:
                 return MutationResult.failure(404, "automation not found")
         elif action == "delete":
             if not self.local_trigger_store.delete(trigger.id):
@@ -344,28 +338,29 @@ def _automation_values(payload: dict[str, Any]) -> dict[str, Any] | None:
     return cast(dict[str, Any], values) if isinstance(values, dict) else None
 
 
+def _text_updates(values: dict[str, Any], *fields: str) -> dict[str, Any] | str:
+    update: dict[str, Any] = {}
+    for field in fields:
+        if field not in values:
+            continue
+        raw = values[field]
+        if not isinstance(raw, str):
+            return f"{field} must be a string"
+        text = raw.strip()
+        if not text:
+            return f"{field} cannot be empty"
+        update[field] = text
+    return update
+
+
 def _parse_automation_update(
     values: dict[str, Any],
     *,
     current_job: CronJob | None = None,
 ) -> dict[str, Any] | str:
-    update: dict[str, Any] = {}
-    if "name" in values:
-        raw_name = values.get("name")
-        if not isinstance(raw_name, str):
-            return "name must be a string"
-        name = raw_name.strip()
-        if not name:
-            return "name cannot be empty"
-        update["name"] = name
-    if "message" in values:
-        raw_message = values.get("message")
-        if not isinstance(raw_message, str):
-            return "message must be a string"
-        message = raw_message.strip()
-        if not message:
-            return "message cannot be empty"
-        update["message"] = message
+    update = _text_updates(values, "name", "message")
+    if isinstance(update, str):
+        return update
     if "schedule" in values:
         raw_schedule = values.get("schedule")
         if not isinstance(raw_schedule, dict):
@@ -384,17 +379,10 @@ def _parse_automation_update(
 
 
 def _parse_local_trigger_update(values: dict[str, Any]) -> dict[str, Any] | str:
-    update: dict[str, Any] = {}
-    if "name" in values:
-        raw_name = values.get("name")
-        if not isinstance(raw_name, str):
-            return "name must be a string"
-        name = raw_name.strip()
-        if not name:
-            return "name cannot be empty"
-        update["name"] = name
-    forbidden = [key for key in ("message", "schedule") if key in values]
-    if forbidden:
+    update = _text_updates(values, "name")
+    if isinstance(update, str):
+        return update
+    if "message" in values or "schedule" in values:
         return "local trigger updates only support name"
     return update
 
