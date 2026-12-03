@@ -559,10 +559,7 @@ export function createSystemSettingsActions({
       const payload = await runMcpPresetAction(client, action, name, values);
       setMcpPresets(payload);
       applyMcpActionFeedback(payload, action === "test");
-      if (
-        (action === "proxy" || action === "remove")
-        && payload.last_action?.ok !== false
-      ) {
+      if (action === "remove" && payload.last_action?.ok !== false) {
         retireMcpProxyDrafts([name]);
       }
       if (action === "enable" && payload.last_action?.ok !== false) {
@@ -576,6 +573,7 @@ export function createSystemSettingsActions({
         state.toolsCatalog.invalidateMcpPresets();
       }
     } finally {
+      if (action === "proxy") retireMcpProxyDrafts([name]);
       setMcpPresetAction(null);
     }
   };

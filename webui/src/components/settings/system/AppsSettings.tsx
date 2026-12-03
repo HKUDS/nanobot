@@ -383,7 +383,7 @@ export function AppsCatalogSettings({
         ) : loading ? (
           <CatalogSkeleton label={tx("settings.apps.loading", "Loading apps…")} layout="apps"
             appActionLabel={filter.kind === "cli" ? undefined : tx("settings.mcp.manage", "Manage")} />
-        ) : (
+        ) : mcpPresets && (filter.kind === "mcp" || cliApps) ? (
           <div className="px-3 py-12 text-center text-sm text-muted-foreground">
             <p>{emptyTitle}</p>
             {hiddenByReadyFilter ? null : normalizedQuery ? (
@@ -403,7 +403,7 @@ export function AppsCatalogSettings({
               </p>
             ) : null}
           </div>
-        )}
+        ) : null}
       </section>
 
       {filter.kind === "mcp" ? (

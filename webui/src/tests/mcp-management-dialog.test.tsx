@@ -104,45 +104,42 @@ describe("McpManagementDialog", () => {
     const useProxy = panel.getByRole("switch", { name: "Use proxy" });
     expect(useProxy).toBeChecked();
     fireEvent.click(useProxy);
-    expect(onAction).not.toHaveBeenCalled();
-    fireEvent.click(panel.getByRole("button", { name: "Apply and reconnect" }));
+    expect(onAction).toHaveBeenCalledTimes(1);
     expect(onAction).toHaveBeenCalledWith("proxy", "docs", { use_proxy: "false" });
 
     updateDialog(preset, "proxy:docs");
-    expect(panel.getByRole("status")).toHaveTextContent("Saving proxy setting…");
     expect(useProxy).toBeDisabled();
     expect(useProxy).not.toBeChecked();
     updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applying" });
-    expect(panel.getByRole("status")).toHaveTextContent("Proxy setting saved. Reconnecting…");
+    expect(useProxy).not.toBeChecked();
     expect(useProxy).toBeEnabled();
     updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applied" });
-    expect(panel.getByRole("status")).toHaveTextContent("Shared proxy disabled for this server.");
+    expect(onAction).toHaveBeenCalledTimes(1);
     expect(useProxy).toBeEnabled();
     expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
     expect(onOAuthConnect).not.toHaveBeenCalled();
   });
 
-  it("keeps an unsaved draft actionable and retries a failed reconnect with the saved setting", () => {
+  it("restores the saved switch on rejection and retries a failed connection without reauthorizing", () => {
     const onAction = vi.fn();
     const onOAuthConnect = vi.fn();
     const preset = { ...connectedPreset, auth: "oauth" as const, use_proxy: false, proxy_apply_status: "applied" as const };
     const { updateDialog } = renderDialog({ initialTab: "connection", onAction, onOAuthConnect, preset });
     const panel = within(screen.getByRole("tabpanel", { name: "Connection" }));
-    fireEvent.click(panel.getByRole("switch", { name: "Use proxy" }));
-    const apply = () => fireEvent.click(panel.getByRole("button", { name: "Apply and reconnect" }));
-    apply();
+    const toggle = panel.getByRole("switch", { name: "Use proxy" });
+    fireEvent.click(toggle);
     updateDialog(preset, "proxy:docs");
-    updateDialog(preset); // The save failed; the snapshot still describes the old setting.
-    expect(panel.getByRole("switch", { name: "Use proxy" })).toBeChecked();
-    expect(panel.getByRole("status")).toBeEmptyDOMElement();
-    apply();
+    expect(toggle).toBeChecked();
+    updateDialog(preset);
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
     updateDialog({ ...preset, use_proxy: true, proxy_apply_status: "failed" });
-    expect(panel.getByRole("status")).toHaveTextContent("Proxy setting saved, but reconnection failed.");
+    expect(toggle).toBeChecked();
     fireEvent.click(panel.getByRole("button", { name: "Retry" }));
     expect(onAction).toHaveBeenCalledTimes(3);
     expect(onAction).toHaveBeenLastCalledWith("proxy", "docs", { use_proxy: "true" });
     updateDialog({ ...preset, use_proxy: true, proxy_apply_status: "applied" });
-    expect(panel.getByRole("status")).toHaveTextContent("Shared proxy enabled for this server.");
+    expect(toggle).toBeChecked();
     expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
     expect(onOAuthConnect).not.toHaveBeenCalled();
   });
@@ -155,7 +152,6 @@ describe("McpManagementDialog", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Uses the shared proxy in Advanced.");
     expect(onAction).not.toHaveBeenCalled();
     expect(screen.getByRole("switch", { name: "Use proxy" })).not.toBeChecked();
-    expect(screen.queryByRole("button", { name: "Apply and reconnect" })).not.toBeInTheDocument();
   });
 
   it("preserves the configured proxy flag when reconnecting OAuth", () => {
@@ -501,7 +497,7 @@ describe("MCP connection draft lifecycle", () => {
     });
   });
 
-  it("retains failed proxy drafts, then retires applied or removed flags without discarding other edits", async () => {
+  it("clears an optimistic proxy toggle after rejection without discarding other edits", async () => {
     const { result } = renderMcpActions();
     const drafts = {
       metabase: { use_proxy: "true", mcp_url: "https://analytics.example.com/mcp" }, docs: { use_proxy: "true" },
@@ -510,7 +506,9 @@ describe("MCP connection draft lifecycle", () => {
     const payload: McpPresetsPayload = { presets: [{ ...metabasePreset, use_proxy: true }], installed_count: 1 };
     requestMutationMock.mockRejectedValueOnce(new Error("Proxy could not be saved"));
     await act(async () => result.current.actions.handleMcpPresetAction("proxy", "metabase", { use_proxy: "true" }));
-    expect(result.current.state.mcpFieldValues).toEqual(drafts);
+    expect(result.current.state.mcpFieldValues).toEqual({
+      metabase: { mcp_url: drafts.metabase.mcp_url }, docs: drafts.docs,
+    });
 
     requestMutationMock.mockResolvedValueOnce(payload);
     await act(async () => result.current.actions.handleMcpPresetAction("proxy", "metabase", { use_proxy: "true" }));

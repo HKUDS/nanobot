@@ -13,7 +13,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
-import { McpProxySettings } from "@/components/settings/system/McpProxySettings";
+import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -561,6 +561,13 @@ function ConnectionPanel({
     : hasFields
       ? tx("settings.mcp.credentials", "Credentials")
       : tx("settings.mcp.none", "None");
+  const savedProxy = preset.use_proxy ?? false;
+  const checkedProxy = (!configuredInstalled || proxyBusy) && values.use_proxy !== undefined
+    ? values.use_proxy === "true" : savedProxy;
+  const changeProxy = (checked: boolean) => {
+    onFieldChange(preset.name, "use_proxy", String(checked));
+    if (configuredInstalled) onApplyProxy(checked);
+  };
   const connectionLabel = preset.transport === "stdio"
     ? tx("settings.mcp.command", "Command")
     : tx("settings.mcp.endpointLabel", "Endpoint");
@@ -629,15 +636,15 @@ function ConnectionPanel({
       ) : null}
 
       {preset.transport !== "stdio" ? (
-        <McpProxySettings
-          preset={preset}
-          draft={values.use_proxy}
-          busy={busy}
-          saving={proxyBusy}
-          onChange={(checked) => onFieldChange(preset.name, "use_proxy", String(checked))}
-          onApply={onApplyProxy}
-          onConfigure={onConfigureProxy}
-        />
+        <div className="flex items-center gap-3 rounded-control bg-muted/40 px-4 py-3.5">
+          <ProxySettingsControl className="min-w-0 flex-1" checked={checkedProxy} disabled={busy}
+            onChange={changeProxy} onConfigure={onConfigureProxy} />
+          {configuredInstalled && preset.proxy_apply_status === "failed" && !onConfigureProxy ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => changeProxy(savedProxy)}>
+              {t("common.retry")}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
 
       {hasFields ? (

@@ -430,10 +430,9 @@ describe("SettingsView Apps catalog", () => {
     const dialog = await screen.findByRole("dialog", { name: "Xmind" });
     fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
     fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: i18n.t("settings.mcp.applyProxyChange") }));
     const notice = await within(dialog).findByText(i18n.t("settings.mcp.requestTimeout"));
     expect(notice.closest('[data-toast-tone="error"]')).not.toBeNull();
-    expect(await within(dialog).findByText(i18n.t("settings.mcp.proxyApplying"))).toBeInTheDocument();
+    expect(await within(dialog).findByText(i18n.t("settings.mcp.connectingLabel"), { exact: true })).toBeInTheDocument();
     await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });
     expect(within(dialog).getByRole("switch", { name: "Use proxy" })).toBeChecked();
     expect(requestMutationMock.mock.calls.map(([action]) => action)).toEqual(["settings.mcp.proxy"]);

@@ -829,8 +829,15 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
 
     gateway_loop = asyncio.get_running_loop()
     entered = asyncio.Event()
+    second_queued = asyncio.Event()
     finish = asyncio.Event()
     requests = []
+
+    class ResolverLock(asyncio.Lock):
+        async def acquire(self):
+            if self.locked():
+                second_queued.set()
+            return await super().acquire()
 
     def resolve(url, **_kwargs):
         if url == f"{PYPI_URL}/json":
@@ -857,7 +864,7 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
     def transport():
         return network.PinnedDNSAsyncTransport(inner=httpx.MockTransport(respond))
 
-    monkeypatch.setattr(network.PinnedDNSAsyncTransport, "_resolver_lock", asyncio.Lock())
+    monkeypatch.setattr(network.PinnedDNSAsyncTransport, "_resolver_lock", ResolverLock())
     monkeypatch.setattr(network, "resolve_url_target", resolve)
     monkeypatch.setattr(nanobot, "__version__", "0.3.5")
     monkeypatch.setattr(version_check, "read_update_channel", UpdateChannel)
@@ -871,8 +878,8 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
         first = asyncio.create_task(client.get("https://mcp.example/first"))
         await asyncio.wait_for(entered.wait(), timeout=5)
         second = asyncio.create_task(client.get("https://mcp.example/second"))
-        await asyncio.sleep(0)
         try:
+            await asyncio.wait_for(second_queued.wait(), timeout=5)
             response = await asyncio.wait_for(_router().dispatch(None, request, request.path), timeout=5)
         finally:
             finish.set()
