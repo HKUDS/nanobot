@@ -100,6 +100,15 @@ class LLMUsage:
             request_count=1,
         )
 
+    @staticmethod
+    def combine(left: LLMUsage | None, right: LLMUsage | None) -> LLMUsage | None:
+        """Accumulate available measurements without inventing an empty request."""
+        if left is None:
+            return right
+        if right is None:
+            return left
+        return left + right
+
     @classmethod
     def empty_request(cls) -> LLMUsage:
         """Represent a completed model request with no measurable token usage."""

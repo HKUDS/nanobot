@@ -198,7 +198,7 @@ class XAIGrokProvider(LLMProvider):
                     headers = _build_headers(token.access, wire_model)
                     stage = "xai_request_after_oauth_refresh"
                 except _XAIIncompleteHostedToolError as exc:
-                    retry_usage = _combine_usage(retry_usage, exc.usage)
+                    retry_usage = LLMUsage.combine(retry_usage, exc.usage)
                     cannot_recover_stream = exc.stream_output_emitted and on_stream_recover is None
                     if hosted_tool_retried or cannot_recover_stream:
                         exc.usage = retry_usage
@@ -214,7 +214,7 @@ class XAIGrokProvider(LLMProvider):
                     headers = _build_headers(token.access, wire_model)
 
             content, tool_calls, finish_reason, usage, reasoning_content = result
-            usage = _combine_usage(retry_usage, usage)
+            usage = LLMUsage.combine(retry_usage, usage)
             return LLMResponse(
                 content=content,
                 tool_calls=tool_calls,
@@ -294,14 +294,6 @@ def _build_reasoning_options(reasoning_effort: str | None) -> dict[str, str]:
     if reasoning_effort and reasoning_effort.lower() != "none":
         options["effort"] = reasoning_effort
     return options
-
-
-def _combine_usage(left: LLMUsage | None, right: LLMUsage | None) -> LLMUsage | None:
-    if left is None:
-        return right
-    if right is None:
-        return left
-    return left + right
 
 
 def _build_headers(token: str, model: str) -> dict[str, str]:

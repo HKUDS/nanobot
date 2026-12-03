@@ -541,7 +541,7 @@ class AgentRunner:
             response.content = cleaned_content
             round_usages.append(raw_usage)
             context.usage = raw_usage
-            usage = self._merge_usage(usage, raw_usage)
+            usage = LLMUsage.combine(usage, raw_usage)
             if reasoning_text and not context.streamed_reasoning:
                 await hook.emit_reasoning(reasoning_text)
                 await hook.emit_reasoning_end()
@@ -702,8 +702,8 @@ class AgentRunner:
                 )
                 retry_usage = await self._record_request_usage(spec, request_state, response)
                 round_usages.append(retry_usage)
-                usage = self._merge_usage(usage, retry_usage)
-                raw_usage = self._merge_usage(raw_usage, retry_usage)
+                usage = LLMUsage.combine(usage, retry_usage)
+                raw_usage = LLMUsage.combine(raw_usage, retry_usage)
                 context.response = response
                 context.usage = raw_usage
                 context.tool_calls = list(response.tool_calls)
@@ -1019,8 +1019,8 @@ class AgentRunner:
                 generation_ms=response.generation_ms, ttft_ms=response.ttft_ms,
             )
             request_usage = reported_usage
-            state.request_usage = self._merge_usage(state.request_usage, reported_usage)
-            state.recent_round_usages[-1] = self._merge_usage(
+            state.request_usage = LLMUsage.combine(state.request_usage, reported_usage)
+            state.recent_round_usages[-1] = LLMUsage.combine(
                 state.recent_round_usages[-1], reported_usage,
             )
         del state.recent_round_usages[:-8]
@@ -1369,7 +1369,7 @@ class AgentRunner:
 
         raw_usage = await self._record_request_usage(spec, request_state, response)
         round_usages.append(raw_usage)
-        usage = self._merge_usage(usage, raw_usage)
+        usage = LLMUsage.combine(usage, raw_usage)
         if response.finish_reason == "error" or response.has_tool_calls:
             logger.warning(
                 "Budget-exhausted finalization returned finish_reason='{}' "
@@ -1512,17 +1512,6 @@ class AgentRunner:
             input_tokens=max(0, prompt_tokens),
             output_tokens=max(0, completion_tokens),
         )
-
-    @staticmethod
-    def _merge_usage(
-        left: LLMUsage | None,
-        right: LLMUsage | None,
-    ) -> LLMUsage | None:
-        if left is None:
-            return right
-        if right is None:
-            return left
-        return left + right
 
     async def _emit_checkpoint(
         self,
