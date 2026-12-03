@@ -48,6 +48,7 @@ from nanobot.providers.openai_responses.errors import (
     response_error_details,
 )
 from nanobot.providers.registry import KIMI_K3_MODELS
+from nanobot.providers.request_body import merge_request_body as _deep_merge
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI as AsyncOpenAIType
@@ -353,21 +354,12 @@ def _responses_circuit_key(
     return f"{model_name}:{effort}"
 
 
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in override.items():
-        if (
-            key in merged
-            and isinstance(merged[key], dict)
-            and isinstance(value, dict)
-        ):
-            merged[key] = _deep_merge(
-                cast(dict[str, Any], merged[key]),
-                cast(dict[str, Any], value),
-            )
-        else:
-            merged[key] = value
-    return merged
+def _apply_extra_tools(merged: dict[str, Any], extra_body: dict[str, Any]) -> None:
+    if "tools" not in extra_body:
+        return
+    current = merged.get("tools")
+    configured = extra_body["tools"]
+    merged["tools"] = [*current, *configured] if isinstance(current, list) and isinstance(configured, list) else configured
 
 
 def _merge_unique_list(base: object, override: object) -> object:
@@ -400,13 +392,7 @@ def _merge_chat_extra_body(
         existing = kwargs.get("extra_body", {})
         merged["extra_body"] = _deep_merge(existing, regular_extra)
 
-    if "tools" in extra_body:
-        current_tools = kwargs.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
@@ -422,13 +408,7 @@ def _merge_responses_extra_body(
     if "include" in extra_body:
         merged["include"] = _merge_unique_list(body.get("include"), extra_body["include"])
 
-    if "tools" in extra_body:
-        current_tools = body.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
