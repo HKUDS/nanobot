@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from mcp.types import Prompt, Resource
     from mcp.types import Tool as MCPToolDefinition
 
-    from nanobot.agent.tools.mcp_oauth import MCPOAuthHandlers
+    from nanobot.agent.tools.mcp_oauth_contract import MCPOAuthHandlers
     from nanobot.config.schema import Config, MCPServerConfig
 
 # Transient stream failures. Retrying also requires an operation safe to replay
