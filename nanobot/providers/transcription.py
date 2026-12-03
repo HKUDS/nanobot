@@ -43,41 +43,21 @@ _FORMAT_ALIASES = {
 }
 
 
-def _resolve_transcription_url(api_base: str | None, default_url: str) -> str:
-    """Resolve the full transcription endpoint URL.
-
-    Accepts either a chat-style base (e.g. ``https://api.groq.com/openai/v1``)
-    or a complete URL already ending in ``/audio/transcriptions``. A chat-style
-    base — the form users naturally copy from their LLM provider config — gets
-    the path appended instead of being POSTed verbatim and 404ing (#3637).
-    """
+def _resolve_endpoint(path: str, api_base: str | None, default_url: str) -> str:
+    """Accept either a chat-style base URL or an already complete endpoint (#3637)."""
     if not api_base:
         return default_url
     base = api_base.rstrip("/")
-    if base.endswith(_TRANSCRIPTIONS_PATH):
-        return base
-    return f"{base}/{_TRANSCRIPTIONS_PATH}"
+    return base if base.endswith(path) else f"{base}/{path}"
 
 
-def _resolve_chat_completions_url(api_base: str | None, default_url: str) -> str:
-    if not api_base:
-        return default_url
-    base = api_base.rstrip("/")
-    if base.endswith(_CHAT_COMPLETIONS_PATH):
-        return base
-    return f"{base}/{_CHAT_COMPLETIONS_PATH}"
+_resolve_transcription_url = partial(_resolve_endpoint, _TRANSCRIPTIONS_PATH)
+_resolve_chat_completions_url = partial(_resolve_endpoint, _CHAT_COMPLETIONS_PATH)
 
 
 def _resolve_api_path(api_base: str | None, default_base: str, path: str) -> str:
     base = (api_base or default_base).rstrip("/")
     return f"{base}/{path.lstrip('/')}"
-
-
-def _resolve_stepfun_asr_url(api_base: str | None) -> str:
-    base = (api_base or "https://api.stepfun.com/v1").rstrip("/")
-    if base.endswith(_STEPFUN_ASR_PATH):
-        return base
-    return f"{base}/{_STEPFUN_ASR_PATH}"
 
 
 def _audio_mime_type(path: Path) -> str:
@@ -525,6 +505,9 @@ class _SingleRequestTranscriptionProvider:
 
     _label: str
     _key_env: str
+    _base_env: str | None = None
+    _default_url: str
+    _resolve_url = staticmethod(_resolve_transcription_url)
     _default_model: str
     _post = staticmethod(_post_transcription_with_retry)
 
@@ -541,9 +524,10 @@ class _SingleRequestTranscriptionProvider:
         self.model = model or self._default_model
         logger.debug("{} transcription endpoint: {}", self._label, self.api_url)
 
-    @staticmethod
-    def _endpoint(api_base: str | None) -> str:
-        raise NotImplementedError
+    @classmethod
+    def _endpoint(cls, api_base: str | None) -> str:
+        base = api_base or (os.environ.get(cls._base_env) if cls._base_env else None)
+        return cls._resolve_url(base, cls._default_url)
 
     async def transcribe(self, file_path: str | Path) -> str:
         if not self.api_key:
@@ -576,12 +560,8 @@ class OpenAITranscriptionProvider(_SingleRequestTranscriptionProvider):
     _key_env = "OPENAI_API_KEY"
     _default_model = "whisper-1"
 
-    @staticmethod
-    def _endpoint(api_base: str | None) -> str:
-        return _resolve_transcription_url(
-            api_base or os.environ.get("OPENAI_TRANSCRIPTION_BASE_URL"),
-            "https://api.openai.com/v1/audio/transcriptions",
-        )
+    _base_env = "OPENAI_TRANSCRIPTION_BASE_URL"
+    _default_url = "https://api.openai.com/v1/audio/transcriptions"
 
 
 class GroqTranscriptionProvider(_SingleRequestTranscriptionProvider):
@@ -591,12 +571,8 @@ class GroqTranscriptionProvider(_SingleRequestTranscriptionProvider):
     _key_env = "GROQ_API_KEY"
     _default_model = "whisper-large-v3"
 
-    @staticmethod
-    def _endpoint(api_base: str | None) -> str:
-        return _resolve_transcription_url(
-            api_base or os.environ.get("GROQ_BASE_URL"),
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-        )
+    _base_env = "GROQ_BASE_URL"
+    _default_url = "https://api.groq.com/openai/v1/audio/transcriptions"
 
 
 class OpenRouterTranscriptionProvider(_SingleRequestTranscriptionProvider):
@@ -607,12 +583,8 @@ class OpenRouterTranscriptionProvider(_SingleRequestTranscriptionProvider):
     _default_model = "openai/whisper-1"
     _post = staticmethod(_post_json_transcription_with_retry)
 
-    @staticmethod
-    def _endpoint(api_base: str | None) -> str:
-        return _resolve_transcription_url(
-            api_base or os.environ.get("OPENROUTER_BASE_URL"),
-            "https://openrouter.ai/api/v1/audio/transcriptions",
-        )
+    _base_env = "OPENROUTER_BASE_URL"
+    _default_url = "https://openrouter.ai/api/v1/audio/transcriptions"
 
 
 class XiaomiMiMoTranscriptionProvider(_SingleRequestTranscriptionProvider):
@@ -623,12 +595,9 @@ class XiaomiMiMoTranscriptionProvider(_SingleRequestTranscriptionProvider):
     _default_model = "mimo-v2.5-asr"
     _post = staticmethod(_post_xiaomi_mimo_asr_with_retry)
 
-    @staticmethod
-    def _endpoint(api_base: str | None) -> str:
-        return _resolve_chat_completions_url(
-            api_base or os.environ.get("MIMO_API_BASE"),
-            "https://api.xiaomimimo.com/v1/chat/completions",
-        )
+    _base_env = "MIMO_API_BASE"
+    _default_url = "https://api.xiaomimimo.com/v1/chat/completions"
+    _resolve_url = staticmethod(_resolve_chat_completions_url)
 
 
 class StepFunTranscriptionProvider(_SingleRequestTranscriptionProvider):
@@ -638,4 +607,5 @@ class StepFunTranscriptionProvider(_SingleRequestTranscriptionProvider):
     _key_env = "STEPFUN_API_KEY"
     _default_model = "stepaudio-2.5-asr"
     _post = staticmethod(_post_stepfun_asr_with_retry)
-    _endpoint = staticmethod(_resolve_stepfun_asr_url)
+    _default_url = "https://api.stepfun.com/v1/audio/asr/sse"
+    _resolve_url = staticmethod(partial(_resolve_endpoint, _STEPFUN_ASR_PATH))
