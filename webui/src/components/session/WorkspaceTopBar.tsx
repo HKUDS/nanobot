@@ -337,12 +337,8 @@ export function WorkspaceTopBar({
   const breadcrumbArrowWrapClass = "inline-flex h-3.5 w-3.5 origin-center items-center justify-center transition-transform duration-150 ease-out group-data-[state=open]/crumb:rotate-90";
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
-  const hasLeftBreadcrumb = Boolean(
-    (inChat && (activeSession || activeTemporaryTitle))
-    || view === "settings"
-    || view === "apps"
-    || view === "automations",
-  );
+  const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
+  const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "remote";
   useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
   useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showHoverSessionDetail });
   useLiquidGlass(rightCapsuleRef, { rim: "along", refract: true });
@@ -374,7 +370,6 @@ export function WorkspaceTopBar({
 
       {/* Left: Cat Mark + Interactive Arrow Breadcrumb floating glass capsule */}
       {(() => {
-        const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
         const LeftRegion = hasChatBreadcrumb ? "nav" : "div";
         return (
       <LeftRegion
@@ -391,7 +386,7 @@ export function WorkspaceTopBar({
           data-testid="topbar-left-capsule"
           className={cn(
             "liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 max-w-full shrink items-center gap-0.5 rounded-full transition-colors",
-            hasLeftBreadcrumb ? "min-w-0 px-1.5 pr-2.5" : "w-9 shrink-0 justify-center px-0",
+            hasChatBreadcrumb || hasSurfaceBreadcrumb ? "min-w-0 px-1.5 pr-2.5" : "w-9 shrink-0 justify-center px-0",
           )}
         >
         <HoverHint
@@ -448,7 +443,7 @@ export function WorkspaceTopBar({
           </div>
         ) : null}
 
-        {(view === "settings" || view === "apps" || view === "automations" || view === "remote") ? (
+        {hasSurfaceBreadcrumb ? (
           <nav
             aria-label={t("workspace.navigation.breadcrumb")}
             className="flex min-w-0 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none"
@@ -602,10 +597,10 @@ export function WorkspaceTopBar({
       })()}
 
       <div className="pointer-events-auto flex h-9 shrink-0 items-center gap-2">
-        {view !== "remote" && <ActiveDialoguesPanel items={activeDialogues} mobile={mobile}
+        <ActiveDialoguesPanel items={activeDialogues} mobile={mobile}
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
-          onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />}
+          onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />
 
         <div
           ref={rightCapsuleRef}

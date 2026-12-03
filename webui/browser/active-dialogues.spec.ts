@@ -14,6 +14,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   } }));
   await page.route("**/api/**", route => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/remote-instances") return route.fulfill({ json: { available: true, profiles: [] } });
     if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
       ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
     if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
@@ -55,7 +56,16 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await expect(rows.last()).toContainText(titles[2]);
   await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
   const row = page.getByRole("button", { name: /^Check browser layout @layout Running$/ });
+  const logo = page.getByTestId("topbar-overview-button");
+  const chatLogo = (await logo.boundingBox())!;
+  await page.getByRole("button", { name: "Switch host" }).click();
+  await page.getByRole("menuitem", { name: "Manage connections" }).click();
+  await expect(page.getByRole("region", { name: "Remote connections" })).toBeVisible();
+  expect(await logo.boundingBox()).toEqual(chatLogo);
+  await expect(grip).toBeVisible();
+  expect(await grip.boundingBox()).toEqual(moved);
   await row.click();
+  await expect(page.getByRole("textbox", { name: "Message Check browser layout" })).toBeVisible();
   await expect(page).toHaveURL(/topic-1$/);
   await expect(grip).toBeVisible();
   await page.setViewportSize({ width: 390, height: 800 });
