@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
+import { openOverview } from "./open-overview";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { FilePreviewStore } from "@/hooks/useFilePreviewState";
 import type { InboundEvent, Outbound } from "@/lib/types";
@@ -80,13 +81,6 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function ensureOverviewOpen() {
-  if (!screen.queryByTestId("mission-control-view")) {
-    fireEvent.click(screen.getByTestId("topbar-overview-button"));
-  }
-  return screen.getByTestId("mission-control-view");
-}
-
 function ensureSwitcherOpen() {
   if (!screen.queryByTestId("topbar-session-switcher-popover")) {
     fireEvent.pointerDown(screen.getByTestId("topbar-session-switcher"), { button: 0 });
@@ -138,7 +132,7 @@ async function selectTopic(name: string) {
     fireEvent.click(findTopicButton(popover, name));
     return;
   }
-  const overview = ensureOverviewOpen();
+  const overview = await openOverview();
   const rows = Array.from(overview.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
   const row = rows.find(node => within(node).queryByText(name, { exact: true }));
   fireEvent.click(row ?? findTopicButton(overview, name));
