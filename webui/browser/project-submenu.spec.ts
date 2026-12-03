@@ -1,0 +1,19 @@
+import { expect, test } from "@playwright/test";
+import { installArchiveCatalog } from "./archive-rows-fixture";
+
+test("selects a conversation from a hovered project submenu", async ({ page }) => {
+  await installArchiveCatalog(page);
+  await page.route("**/api/sessions/*/webui-thread*", route => route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } }));
+  await page.goto("/#/chat/websocket%3Asample-0");
+  await page.getByRole("button", { name: "Switch project" }).click();
+  await page.getByRole("menuitem", { name: "Cover design" }).hover();
+  const session = page.getByRole("menuitem", { name: "Choose a cover" });
+  await expect(session).toBeVisible();
+  // Check the unscrolled menu: locator.click() can scroll a clipped item into view.
+  await expect.poll(() => session.evaluate(item => {
+    const { x, y, width, height } = item.getBoundingClientRect();
+    return item.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  await session.click();
+  await expect(page).toHaveURL(/#\/chat\/websocket%3Asample-4$/);
+});
