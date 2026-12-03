@@ -472,7 +472,8 @@ function latestActivityRow(
     if (message.kind !== "trace") continue;
     const edit = fileEditsByMessage.get(message.id)?.at(-1);
     if (edit) return <FileEditGroup key={edit.key} edits={[edit]} displayMode="summary" />;
-    const entry = activityTraceEntries(message).at(-1);
+    const toolIndex = indexToolEvents(message);
+    const entry = activityTraceEntries(message, toolIndex).at(-1);
     const event = entry?.sessionEvent ?? message.toolEvents?.at(-1);
     const line = entry?.line ?? formatToolCallTrace(event);
     if (!line?.trim()) continue;
@@ -492,9 +493,8 @@ function latestActivityRow(
     if (matchingEvent && toolEventName(matchingEvent) === "exec_session") {
       return <ExecSessionRow key={key} event={matchingEvent} turnActive />;
     }
-    const { states, catalogRuns } = indexToolEvents(message);
-    const state = states.get(traceKey);
-    const run = catalogRuns.get(traceKey) ?? parseCatalogTrace(line, state?.status);
+    const state = toolIndex.states.get(traceKey);
+    const run = entry?.catalogRun ?? toolIndex.catalogByLine.get(traceKey) ?? parseCatalogTrace(line, state?.status);
     if (run) return renderCatalogRow(run, key, true, cliAppsByName, mcpPresetsByName);
     const trace = parseGenericToolTrace(line);
     if (trace) return <GenericToolRun key={key} items={[{ trace, status: state?.status ?? "running", error: state?.error }]} />;
@@ -661,6 +661,7 @@ function ActivityTraceList({
 
 interface ActivityTraceEntry {
   line: string;
+  catalogRun?: CatalogRun;
   sessionEvent?: ToolProgressEvent;
   sessionChecks?: ToolProgressEvent[];
 }
@@ -692,11 +693,13 @@ function foldSessionChecks(entries: ActivityTraceEntry[]): ActivityTraceEntry[] 
   return result;
 }
 
-/** Restore exec_session call identities lost by display-text deduplication. */
-function activityTraceEntries(message: UIMessage): ActivityTraceEntry[] {
+/** Restore individual calls when their display text has been folded together. */
+function activityTraceEntries(message: UIMessage, index: ReturnType<typeof indexToolEvents>): ActivityTraceEntry[] {
   const lines = traceLines(message);
   const events = message.toolEvents ?? [];
-  if (!events.some((event) => toolEventName(event) === "exec_session")) return lines.map((line) => ({ line }));
+  if (!index.hasRepeatedCatalogCalls && !events.some((event) => toolEventName(event) === "exec_session")) {
+    return lines.map((line) => ({ line }));
+  }
   const lineKeys = new Set(lines.map(canonicalToolTrace));
   const eventEntries: ActivityTraceEntry[] = [];
   const rendered = new Set<string>();
@@ -717,9 +720,12 @@ function activityTraceEntries(message: UIMessage): ActivityTraceEntry[] {
         sessionIndices.set(callKey, eventEntries.length);
         eventEntries.push({ line, sessionEvent: event });
       }
-    } else if (lineKeys.has(key) && !rendered.has(key)) {
-      rendered.add(key);
-      eventEntries.push({ line });
+    } else if (lineKeys.has(key)) {
+      const run = index.catalogByLine.has(key) ? index.catalogRuns.get(catalogRunKey(event, toolEventName(event))) : undefined;
+      const identity = run?.key ?? key;
+      if (rendered.has(identity)) continue;
+      rendered.add(identity);
+      eventEntries.push({ line, catalogRun: run });
     }
   }
 
@@ -777,9 +783,10 @@ function ActivityTraceTimeline({
   cliAppsByName: Map<string, CliAppInfo>;
   mcpPresetsByName: Map<string, McpServer>;
 }) {
-  const entries = foldSessionChecks(activityTraceEntries(message));
+  const toolIndex = indexToolEvents(message);
+  const entries = foldSessionChecks(activityTraceEntries(message, toolIndex));
   const webSearchRunsByLine = webSearchRunsByTraceLine(message.toolEvents ?? []);
-  const { states, catalogRuns } = indexToolEvents(message);
+  const { states, catalogRuns, catalogByLine } = toolIndex;
   const renderedRunKeys = new Set<string>();
   const items: ReactNode[] = [];
   let normalLines: string[] = [];
@@ -797,7 +804,7 @@ function ActivityTraceTimeline({
     normalLines = [];
   };
 
-  entries.forEach(({ line, sessionEvent, sessionChecks }, index) => {
+  entries.forEach(({ line, sessionEvent, sessionChecks, catalogRun }, index) => {
     if (sessionChecks) {
       flushNormalLines(String(index));
       items.push(<ExecSessionCheckGroup key={`${message.id}:checks:${sessionChecks[0].call_id ?? index}`} events={sessionChecks} turnActive={turnActive} />);
@@ -828,7 +835,7 @@ function ActivityTraceTimeline({
       return;
     }
 
-    const run = catalogRuns.get(traceKey) ?? parseCatalogTrace(line);
+    const run = catalogRun ?? catalogByLine.get(traceKey) ?? parseCatalogTrace(line);
     if (run) {
       flushNormalLines(String(index));
       renderedRunKeys.add(run.key);
@@ -960,6 +967,8 @@ const TOOL_STATUS_RANK: Record<GenericToolStatus, number> = { running: 1, done: 
 function indexToolEvents(message: UIMessage) {
   const states = new Map<string, ToolState>();
   const catalogRuns = new Map<string, CatalogRun>();
+  const catalogByLine = new Map<string, CatalogRun>();
+  let hasRepeatedCatalogCalls = false;
   for (const event of message.toolEvents ?? []) {
     const line = formatToolCallTrace(event);
     if (!line) continue;
@@ -976,12 +985,17 @@ function indexToolEvents(message: UIMessage) {
     const name = toolEventName(event);
     const kind = catalogToolKind(name);
     if (!kind) continue;
-    const previousRun = catalogRuns.get(key);
-    if (previousRun && TOOL_STATUS_RANK[previousRun.status] > TOOL_STATUS_RANK[status]) continue;
     const args = parseToolEventArguments(event);
-    catalogRuns.set(key, catalogRun(catalogRunKey(event, name, args), status, kind, name, args));
+    const runKey = catalogRunKey(event, name, args);
+    const previousRun = catalogRuns.get(runKey);
+    if (previousRun && TOOL_STATUS_RANK[previousRun.status] > TOOL_STATUS_RANK[status]) continue;
+    const run = catalogRun(runKey, status, kind, name, args);
+    const sameLine = catalogByLine.get(key);
+    if (sameLine && sameLine.key !== runKey) hasRepeatedCatalogCalls = true;
+    catalogRuns.set(runKey, run);
+    catalogByLine.set(key, run);
   }
-  return { states, catalogRuns };
+  return { states, catalogRuns, catalogByLine, hasRepeatedCatalogCalls };
 }
 
 function toolProgressError(error: unknown): string | undefined {
