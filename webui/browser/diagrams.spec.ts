@@ -197,7 +197,7 @@ test("an enlarged diagram has a solid reading surface and keeps its camera throu
   await loadedImage(block.locator("img"));
   await block.getByRole("button", { name: "Enlarge diagram" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toHaveCSS("background-color", "rgb(251, 249, 243)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(dialog).toHaveCSS("backdrop-filter", "none");
   await dialog.getByRole("button", { name: "Zoom in" }).click();
   const fit = dialog.getByRole("button", { name: "Fit image" });
@@ -209,7 +209,7 @@ test("an enlarged diagram has a solid reading surface and keeps its camera throu
   await expect(dialog.locator("img")).toHaveAttribute("src", before!);
   await page.evaluate(() => document.documentElement.classList.toggle("dark"));
   await expect(dialog.locator("img")).not.toHaveAttribute("src", before!);
-  await expect(dialog).toHaveCSS("background-color", "rgb(36, 38, 37)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(56, 56, 56)");
   await expect(fit).toHaveText("150%");
   await dialog.press("Escape");
   await expect(dialog).not.toBeVisible();

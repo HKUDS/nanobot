@@ -1,7 +1,6 @@
-/* The drawing surface is paper/charcoal even over wallpaper or translucent chrome.
-   Keep the border strong: Pele uses it for single-pixel sequence lifelines and frames. */
+/* Match the solid dialog surface. Pele uses the border for lifelines and frames. */
 .mermaid-theme {
-  --pele-bg: #fbf9f3;
+  --pele-bg: hsl(var(--background));
   --pele-fg: #242524;
   --pele-muted: #50534d;
   --pele-line: #151916;
@@ -21,7 +20,7 @@
 }
 
 .dark .mermaid-theme {
-  --pele-bg: #242625;
+  --pele-bg: hsl(var(--popover));
   --pele-fg: #f5f4ee;
   --pele-muted: #cbcdc5;
   --pele-line: #eeeee7;
