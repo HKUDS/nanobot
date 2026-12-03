@@ -1,7 +1,10 @@
+import asyncio
 from dataclasses import replace
+from threading import Event
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import tiktoken
 
 from nanobot.agent.memory import (
     _ARCHIVE_TOOL_RESULT,
@@ -373,6 +376,31 @@ class TestConsolidatorArchiveErrorHandling:
             await _archive(consolidator, messages, runtime)
         mock_provider.chat_stream_with_retry.assert_awaited_once()
         assert store.read_unprocessed_history(since_cursor=0) == []
+
+    async def test_cold_tokenizer_admits_archive_that_fits_in_tokens_not_bytes(
+        self, consolidator, mock_provider, runtime, monkeypatch,
+    ):
+        loop = asyncio.get_running_loop()
+        encoding = tiktoken.get_encoding("cl100k_base")
+
+        def load():
+            # A cold archive must wait for the loader without blocking its event loop.
+            release = Event()
+            loop.call_soon_threadsafe(release.set)
+            assert release.wait(5), "archive token counting blocked the event loop"
+            return encoding
+
+        monkeypatch.setattr("nanobot.utils.token_encoding._encoding", None)
+        monkeypatch.setattr("nanobot.utils.token_encoding._build_encoding", load)
+        mock_provider.estimate_prompt_tokens = None
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+        messages = [{"role": "user", "content": " hello" * 2_000}]
+        result = await consolidator.archiver.archive(
+            messages, runtime=runtime, session_key="test:cold-archive", history=messages,
+            request_tools=[], input_token_budget=4_096, persist=False,
+        )
+        assert result == "Checkpoint."
+        assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][0] == messages[0]
 
     async def test_archive_preserves_summary_on_success(
         self, consolidator, mock_provider, store, runtime

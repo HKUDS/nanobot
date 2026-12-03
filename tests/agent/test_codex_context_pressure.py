@@ -58,8 +58,7 @@ def _request_state(provider, *, prior_tokens=180_000, repetitions=12_000, checkp
         ],
         usage=LLMUsage.reported(input_tokens=prior_tokens, output_tokens=10),
     )
-    # The default delta pressures prior state but fits after compaction, even with
-    # UTF-8 byte estimates while the fallback tokenizer is unavailable.
+    # The default delta pressures prior state but fits after compaction.
     delta = {"role": "tool", "name": "read_file", "tool_call_id": "read-1",
              "content": "source_line\n" * repetitions}
     raw = [*deepcopy(accepted), delta]

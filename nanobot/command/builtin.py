@@ -101,7 +101,9 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
         window = runtime.context_window_tokens
         context_tokens = None
         with suppress(Exception):
-            estimate, _ = loop.consolidator.estimate_session_prompt_tokens(session, runtime=runtime)
+            estimate, _ = await asyncio.to_thread(
+                loop.consolidator.estimate_session_prompt_tokens, session, runtime=runtime,
+            )
             if estimate > 0:
                 context_tokens = estimate
 

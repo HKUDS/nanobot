@@ -707,8 +707,8 @@ class MemoryArchiver:
                 prompt_message,
             ]
         if input_token_budget is not None and provider_context is None:
-            estimated, source = estimate_prompt_tokens_chain(
-                runtime.provider,
+            estimated, source = await asyncio.to_thread(
+                estimate_prompt_tokens_chain, runtime.provider,
                 runtime.model,
                 request_messages,
                 call_tools,
@@ -819,7 +819,7 @@ class MemoryArchiver:
             messages=list(session.messages[:archive_end]),
             last_consolidated=session.last_archived,
         )
-        history = prefix.get_text_history(max_tokens=input_token_budget)
+        history = await asyncio.to_thread(prefix.get_text_history, max_tokens=input_token_budget)
         archive_history = Session(
             key=session.key,
             messages=messages,
@@ -913,7 +913,7 @@ class Consolidator:
         )
         if summary is None:
             return None
-        return truncate_text_to_tokens(summary, max(1, max_output_tokens))
+        return await asyncio.to_thread(truncate_text_to_tokens, summary, max(1, max_output_tokens))
 
     async def summarize_provider_compaction(
         self,

@@ -1,29 +1,28 @@
 from __future__ import annotations
 
 import os
+from concurrent.futures import Future
 from threading import Lock, Thread
 from typing import TYPE_CHECKING
-
-from loguru import logger
 
 if TYPE_CHECKING:
     import tiktoken
 
 _encoding: tiktoken.Encoding | None = None
-_warmup_thread: Thread | None = None
-_warmup_lock = Lock()
+_loading: Future[tiktoken.Encoding] | None = None
+_lock = Lock()
+_LOAD_TIMEOUT_SECONDS = 30
 
 
 def _build_encoding() -> tiktoken.Encoding:
-    # get_encoding() pins its result in tiktoken's process-wide registry.
-    # Use the same bundled constructor and disk cache, but own the live vocabulary.
+    # Own the vocabulary instead of pinning it in tiktoken's process-wide registry.
     from tiktoken import Encoding
     from tiktoken_ext.openai_public import cl100k_base  # pyright: ignore[reportMissingTypeStubs]
 
     return Encoding(**cl100k_base())  # pyright: ignore[reportArgumentType]  # Unannotated constructor kwargs.
 
 
-def _load_encoding() -> None:
+def _load_encoding(loading: Future[tiktoken.Encoding]) -> None:
     global _encoding
     try:
         if "TIKTOKEN_CACHE_DIR" not in os.environ and "DATA_GYM_CACHE_DIR" not in os.environ:
@@ -31,36 +30,35 @@ def _load_encoding() -> None:
 
             os.environ.setdefault("TIKTOKEN_CACHE_DIR", str(get_data_dir() / "cache" / "tiktoken"))
         encoding = _build_encoding()
-        with _warmup_lock:
-            _encoding = encoding
     except Exception as exc:
-        logger.warning(
-            "Token encoding unavailable ({}); using UTF-8 byte estimates until restart.", exc,
-        )
+        loading.set_exception(exc)
+    else:
+        with _lock:
+            _encoding = encoding
+            loading.set_result(encoding)
 
 
-def warmup_token_encoding() -> None:
-    """Start at most one background load for this residency period."""
-    global _warmup_thread
-    with _warmup_lock:
-        if _warmup_thread is not None:
-            return
-        # A stalled upstream download must not hold up asyncio's executor shutdown.
-        _warmup_thread = Thread(target=_load_encoding, name="nanobot-tokenizer", daemon=True)
-        try:
-            _warmup_thread.start()
-        except Exception as exc:
-            logger.warning(
-                "Token encoding unavailable ({}); using UTF-8 byte estimates until restart.", exc,
-            )
-
-
-def get_token_encoding() -> tiktoken.Encoding | None:
-    """Return immediately, using byte estimates while loading or after failure."""
+def get_token_encoding() -> tiktoken.Encoding:
+    """Wait for one shared vocabulary load. A stalled download must not delay shutdown."""
+    global _loading
     encoding = _encoding
-    if encoding is None:
-        warmup_token_encoding()
-    return encoding
+    if encoding is not None:
+        return encoding
+    with _lock:
+        if _loading is None:
+            _loading = Future()
+            try:
+                Thread(target=_load_encoding, args=(_loading,), name="nanobot-tokenizer", daemon=True).start()
+            except Exception as exc:
+                _loading.set_exception(exc)
+        loading = _loading
+    try:
+        error = loading.exception(timeout=_LOAD_TIMEOUT_SECONDS)
+    except TimeoutError as exc:
+        raise RuntimeError("Timed out waiting for tiktoken tokenizer") from exc
+    if error is not None:
+        raise RuntimeError(f"Failed to load tiktoken tokenizer: {error}") from error
+    return loading.result()
 
 
 def token_encoding_loaded() -> bool:
@@ -69,8 +67,8 @@ def token_encoding_loaded() -> bool:
 
 def release_token_encoding() -> None:
     """Drop our reference without disturbing in-flight readers or a pending load."""
-    global _encoding, _warmup_thread
-    with _warmup_lock:
+    global _encoding, _loading
+    with _lock:
         if _encoding is not None:
             _encoding = None
-            _warmup_thread = None
+            _loading = None
