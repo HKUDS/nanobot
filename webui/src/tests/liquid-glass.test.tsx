@@ -179,4 +179,28 @@ describe("liquid-glass optical attachment", () => {
     unmount();
     expect(probe.hasAttribute("data-lg-rim")).toBe(false);
   });
+
+  it("assigns monotonic filter ids and removes unreferenced evicted filters past cache capacity", () => {
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 Chrome/139.0.0.0 Safari/537.36",
+    });
+
+    const cleanups: Array<() => void> = [];
+    for (let i = 0; i < 132; i++) {
+      const box = makeSizedBox(60 + i, 36, "18px");
+      const detach = attachLiquidGlass(box, { rim: "along", refract: true });
+      if (i < 4) {
+        detach();
+      } else {
+        cleanups.push(detach);
+      }
+    }
+
+    const filterIds = Array.from(document.querySelectorAll("svg defs filter")).map((f) => f.id);
+    expect(new Set(filterIds).size).toBe(filterIds.length);
+    expect(filterIds.length).toBeLessThanOrEqual(128);
+
+    for (const detach of cleanups) detach();
+  });
 });

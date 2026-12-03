@@ -320,7 +320,7 @@ export function WorkspaceTopBar({
 
   const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
   const breadcrumbArrowWrapClass = "inline-flex h-3.5 w-3.5 origin-center items-center justify-center transition-transform duration-150 ease-out group-data-[state=open]/crumb:rotate-90";
-  const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat && !editing);
+  const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
   const hasLeftBreadcrumb = Boolean(
     (inChat && (activeSession || activeTemporaryTitle))
     || view === "settings"
@@ -363,10 +363,10 @@ export function WorkspaceTopBar({
       <LeftRegion
         aria-label={hasChatBreadcrumb ? t("workspace.navigation.breadcrumb") : undefined}
         className={cn(
-          "flex min-w-0 items-center gap-1.5",
-          showHoverSessionDetail ? "session-crumb-region pointer-events-auto" : "flex-1",
+          "relative z-20 flex min-w-0 items-center gap-1.5",
+          showHoverSessionDetail ? "session-crumb-region" : "flex-1",
         )}
-        data-menu-open={rootMenuOpen || switcherOpen || undefined}
+        data-menu-open={rootMenuOpen || switcherOpen || editing || undefined}
       >
         <div
           ref={leftCapsuleRef}
@@ -572,13 +572,16 @@ export function WorkspaceTopBar({
         {showHoverSessionDetail && activeSession ? (
           <div
             ref={detailCapsuleRef}
-            className="session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 max-w-[19rem] items-center gap-2 rounded-full px-3 text-[13px] leading-none md:inline-flex"
+            className={cn(
+              "session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-none md:inline-flex",
+              editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
+            )}
           >
             <MutedHandleBadge handle={activeSession.session.handle} />
-            <span className="group/title inline-flex min-w-0 items-center gap-0.5">
+            {!mobile && editor ? editor : <span className="group/title inline-flex min-w-0 items-center gap-0.5">
               <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
               {renameAction}
-            </span>
+            </span>}
           </div>
         ) : null}
       </LeftRegion>

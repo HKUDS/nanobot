@@ -12,6 +12,8 @@ export function useOverlaySurfaceRef<T extends HTMLElement>(
 ): RefCallback<T> {
   const current = useRef<T | null>(null);
   const cleanupGlass = useRef<(() => void) | null>(null);
+  const forwardedRefLatest = useRef(forwardedRef);
+  forwardedRefLatest.current = forwardedRef;
 
   useEffect(() => () => {
     cleanupGlass.current?.();
@@ -25,16 +27,20 @@ export function useOverlaySurfaceRef<T extends HTMLElement>(
     current.current = node;
     if (node) {
       surfaces.set(node, kind);
-      if (node.classList.contains("liquid-glass-panel")) {
-        cleanupGlass.current = attachLiquidGlass(node, { rim: "diagonal", refract: true });
-      } else if (node.classList.contains("liquid-glass-capsule")) {
-        cleanupGlass.current = attachLiquidGlass(node, { rim: "along", refract: true });
+      if (!node.classList.contains("bg-transparent")) {
+        const refract = node.dataset.lgRefract !== "off";
+        if (node.classList.contains("liquid-glass-panel")) {
+          cleanupGlass.current = attachLiquidGlass(node, { rim: "diagonal", refract });
+        } else if (node.classList.contains("liquid-glass-capsule")) {
+          cleanupGlass.current = attachLiquidGlass(node, { rim: "along", refract });
+        }
       }
     }
 
-    if (typeof forwardedRef === "function") forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
-  }, [kind, forwardedRef]);
+    const forwarded = forwardedRefLatest.current;
+    if (typeof forwarded === "function") forwarded(node);
+    else if (forwarded) forwarded.current = node;
+  }, [kind]);
 }
 
 function hasDialogSurface(includeClosed: boolean): boolean {

@@ -282,8 +282,7 @@ function ComposerPaletteSurface({
       style={{ maxHeight: layout.maxHeight }}
       className={cn(
         floatingSurfaceElevationClassName,
-        "composer-palette-surface z-30 overflow-hidden rounded-floating ring-1 ring-border/75 dark:ring-white/[0.08]",
-        "shadow-[0_12px_36px_-8px_rgba(15,23,42,0.12),0_2px_10px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.44)]",
+        "composer-palette-surface z-30 overflow-hidden rounded-floating",
         showSplitPreview
           ? "grid grid-cols-1 p-0 sm:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)] md:grid-cols-[minmax(0,18.5rem)_minmax(0,1fr)]"
           : "p-1.5",

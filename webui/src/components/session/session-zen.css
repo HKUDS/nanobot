@@ -164,6 +164,11 @@
     transition: opacity 120ms ease-in 200ms;
   }
 
+  .session-crumb-region:hover,
+  .session-crumb-region:is(:has(:focus-visible), [data-menu-open]) {
+    pointer-events: auto;
+  }
+
   .session-crumb-region:hover .session-crumb-detail {
     opacity: 1;
     pointer-events: auto;

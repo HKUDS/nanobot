@@ -48,10 +48,12 @@ const MAX_CACHE_ENTRIES = 128;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 let svgDefs: SVGDefsElement | undefined;
+let nextFilterId = 0;
 let paletteCtx: CanvasRenderingContext2D | null | undefined;
 
 const rimCache = new Map<string, string>();
 const lensFilterCache = new Map<string, string>();
+const filterRefs = new Map<string, { node: SVGElement; count: number; cached: boolean }>();
 const themeListeners = new Set<() => void>();
 let stopThemeObserver: (() => void) | undefined;
 
@@ -90,6 +92,8 @@ function createSvg(name: string, attrs: Record<string, string | number>): SVGEle
 function ensureDefs(): SVGDefsElement | null {
   if (typeof document === "undefined" || !document.body) return null;
   if (svgDefs?.isConnected) return svgDefs;
+  lensFilterCache.clear();
+  filterRefs.clear();
   const root = createSvg("svg", { width: 0, height: 0, "aria-hidden": "true" });
   root.style.cssText = "position:absolute;width:0;height:0;pointer-events:none;overflow:hidden";
   svgDefs = createSvg("defs", {}) as SVGDefsElement;
@@ -221,10 +225,16 @@ function shapeOf(element: HTMLElement, style: CSSStyleDeclaration): Shape | null
   return { width, height, radius, exponent };
 }
 
-function putCached(map: Map<string, string>, key: string, value: string): void {
-  if (map.size >= MAX_CACHE_ENTRIES) {
+function putCached(map: Map<string, string>, key: string, value: string, onEvict?: (evictedValue: string) => void): void {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= MAX_CACHE_ENTRIES) {
     const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
+    if (oldest !== undefined) {
+      const evicted = map.get(oldest);
+      map.delete(oldest);
+      if (evicted !== undefined) onEvict?.(evicted);
+    }
   }
   map.set(key, value);
 }
@@ -329,7 +339,11 @@ function renderAlongRim(shape: Shape, shine: number, density: number): string | 
 function getRimPicture(shape: Shape, shine: number, edge: Colour | null, density: number): string | undefined {
   const key = [shape.width, shape.height, shape.radius, shape.exponent.toFixed(3), shine.toFixed(3), edge ? edge.join(",") : "along", density].join("|");
   const cached = rimCache.get(key);
-  if (cached) return cached;
+  if (cached) {
+    rimCache.delete(key);
+    rimCache.set(key, cached);
+    return cached;
+  }
   const url = edge ? renderDiagonalRim(shape, shine, edge, density) : renderAlongRim(shape, shine, density);
   if (url) putCached(rimCache, key, url);
   return url;
@@ -388,7 +402,9 @@ function paintRim(element: HTMLElement, mode: "along" | "diagonal", moving: bool
   const shine = Number.isFinite(rawShine) ? clamp(rawShine, 0, 1) : 0.25;
   const edge = mode === "along" ? null : parseColour(palette, style.getPropertyValue("--lg-edge").trim() || "transparent");
   const density = Math.min(window.devicePixelRatio || 1, 2);
-  const url = (moving ? getSlicedRim : getRimPicture)(shape, shine, edge, density);
+  // Use 9-slice SVG for large surfaces even when settled to avoid huge per-size canvas allocations.
+  const useSliced = moving || shape.width * shape.height > VAST_AREA;
+  const url = (useSliced ? getSlicedRim : getRimPicture)(shape, shine, edge, density);
   if (!url) return shape;
 
   element.style.setProperty("--lg-rim", `url("${url}")`);
@@ -410,7 +426,11 @@ function ensureBezelFilter(shape: Shape): string | null {
   const reach = Math.round(depth * 1.85);
   const key = `${width}x${height}r${radius}e${exponent.toFixed(3)}`;
   const cached = lensFilterCache.get(key);
-  if (cached) return cached;
+  if (cached) {
+    lensFilterCache.delete(key);
+    lensFilterCache.set(key, cached);
+    return cached;
+  }
 
   const density = 1;
   const cols = Math.max(1, Math.round(width * density));
@@ -471,7 +491,7 @@ function ensureBezelFilter(shape: Shape): string | null {
   surface.ctx.putImageData(downImg, 0, 0);
   const downUrl = surface.canvas.toDataURL();
 
-  const id = `nb-lg-${lensFilterCache.size}`;
+  const id = `nb-lg-${nextFilterId++}`;
   const filter = createSvg("filter", {
     id,
     x: 0,
@@ -510,7 +530,16 @@ function ensureBezelFilter(shape: Shape): string | null {
     }),
   );
   defs.append(filter);
-  putCached(lensFilterCache, key, id);
+  filterRefs.set(id, { node: filter, count: 0, cached: true });
+  putCached(lensFilterCache, key, id, (evictedId) => {
+    const entry = filterRefs.get(evictedId);
+    if (!entry) return;
+    entry.cached = false;
+    if (entry.count === 0) {
+      entry.node.remove();
+      filterRefs.delete(evictedId);
+    }
+  });
   return id;
 }
 
@@ -526,7 +555,7 @@ function subscribeThemeChanges(listener: () => void): () => void {
       attributeFilter: ["class", "data-custom-background"],
     });
     const media = typeof window.matchMedia === "function"
-      ? window.matchMedia("(prefers-reduced-transparency: reduce)")
+      ? window.matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)")
       : null;
     media?.addEventListener?.("change", notify);
     stopThemeObserver = () => {
@@ -554,17 +583,42 @@ export function attachLiquidGlass(
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let fittedWidth = 0;
   let fittedHeight = 0;
+  let activeFilterId: string | null = null;
+
+  const releaseFilter = () => {
+    if (!activeFilterId) return;
+    const entry = filterRefs.get(activeFilterId);
+    if (entry) {
+      entry.count = Math.max(0, entry.count - 1);
+      if (entry.count === 0 && !entry.cached) {
+        entry.node.remove();
+        filterRefs.delete(activeFilterId);
+      }
+    }
+    activeFilterId = null;
+  };
+
+  const clearRefraction = () => {
+    releaseFilter();
+    element.style.removeProperty("--lg-filter");
+    element.removeAttribute("data-lg-refract");
+    fittedWidth = 0;
+    fittedHeight = 0;
+  };
 
   const applyRefraction = (shape: Shape | null) => {
     if (!refract || !shape || !supportsBackdropRefraction() || prefersReducedTransparency() || shape.width * shape.height > VAST_AREA) {
-      element.style.removeProperty("--lg-filter");
-      element.removeAttribute("data-lg-refract");
-      fittedWidth = 0;
-      fittedHeight = 0;
+      clearRefraction();
       return;
     }
     const filterId = ensureBezelFilter(shape);
     if (filterId) {
+      if (filterId !== activeFilterId) {
+        releaseFilter();
+        const entry = filterRefs.get(filterId);
+        if (entry) entry.count++;
+        activeFilterId = filterId;
+      }
       element.style.setProperty("--lg-filter", `url("#${filterId}") var(--lg-finish)`);
       element.setAttribute("data-lg-refract", "");
       fittedWidth = shape.width;
@@ -575,9 +629,8 @@ export function attachLiquidGlass(
   const fitFull = () => {
     if (prefersReducedTransparency()) {
       element.style.removeProperty("--lg-rim");
-      element.style.removeProperty("--lg-filter");
       element.removeAttribute("data-lg-rim");
-      element.removeAttribute("data-lg-refract");
+      clearRefraction();
       return;
     }
     const shape = paintRim(element, rim, false);
@@ -594,12 +647,9 @@ export function attachLiquidGlass(
     ? new ResizeObserver(() => {
         if (prefersReducedTransparency()) return;
         const shape = paintRim(element, rim, true);
-        // Drop stale displacement filter if element grew past its fitted bounds while resizing.
-        if (fittedWidth && shape && (shape.width > fittedWidth + 1 || shape.height > fittedHeight + 1)) {
-          element.style.removeProperty("--lg-filter");
-          element.removeAttribute("data-lg-refract");
-          fittedWidth = 0;
-          fittedHeight = 0;
+        // Drop stale displacement filter whenever bounds diverge from its fitted filter size.
+        if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
+          clearRefraction();
         }
         clearTimeout(settleTimer);
         settleTimer = setTimeout(fitFull, SETTLE_MS);
@@ -613,10 +663,9 @@ export function attachLiquidGlass(
     clearTimeout(settleTimer);
     observer?.disconnect();
     stopTheme();
+    clearRefraction();
     element.style.removeProperty("--lg-rim");
-    element.style.removeProperty("--lg-filter");
     element.removeAttribute("data-lg-rim");
-    element.removeAttribute("data-lg-refract");
   };
 }
 

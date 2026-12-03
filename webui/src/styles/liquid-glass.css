@@ -86,139 +86,150 @@ html[data-custom-background].dark {
   --liquid-glass-modal-bg: rgb(48 48 48 / 0.74);
 }
 
-/* Floating topbar capsules and circular action pills (macOS toolbar-style along-rim glass). */
-.liquid-glass-capsule {
-  --lg-blur: var(--liquid-glass-blur);
-  --lg-gain: var(--liquid-glass-capsule-gain);
-  --lg-saturate: var(--liquid-glass-capsule-saturate);
-  --lg-rim-shine: var(--liquid-glass-capsule-shine);
-  --lg-rim-lit: along;
-  --lg-edge: var(--liquid-glass-edge);
-  --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
-  background-color: var(--liquid-glass-capsule-bg);
-  background-image: var(--lg-rim, none);
-  background-size: 100% 100%;
-  -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-  backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-  box-shadow:
-    inset 0 1px 0 var(--liquid-glass-specular-top),
-    inset 0 0 0 0.5px var(--liquid-glass-edge),
-    var(--liquid-glass-capsule-drop);
-}
+@layer components {
+  /* Floating topbar capsules and circular action pills (macOS toolbar-style along-rim glass). */
+  .liquid-glass-capsule {
+    --lg-blur: var(--liquid-glass-blur);
+    --lg-gain: var(--liquid-glass-capsule-gain);
+    --lg-saturate: var(--liquid-glass-capsule-saturate);
+    --lg-rim-shine: var(--liquid-glass-capsule-shine);
+    --lg-rim-lit: along;
+    --lg-edge: var(--liquid-glass-edge);
+    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
+    background-color: var(--liquid-glass-capsule-bg);
+    background-image: var(--lg-rim, none);
+    background-size: 100% 100%;
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    box-shadow:
+      inset 0 1px 0 var(--liquid-glass-specular-top),
+      inset 0 0 0 0.5px var(--liquid-glass-edge),
+      var(--liquid-glass-capsule-drop);
+  }
 
-.liquid-glass-capsule[data-lg-refract] {
-  --lg-blur: var(--liquid-glass-refract-blur);
-}
+  .liquid-glass-capsule[data-lg-refract] {
+    --lg-blur: var(--liquid-glass-refract-blur);
+  }
 
-.liquid-glass-capsule[data-lg-rim] {
-  box-shadow:
-    inset 0 4px 10px var(--liquid-glass-capsule-inner),
-    0 0 0 0.5px var(--liquid-glass-capsule-outline),
-    1.5px 0 0 -0.5px var(--liquid-glass-capsule-shade),
-    -1.5px 0 0 -0.5px var(--liquid-glass-capsule-shade),
-    var(--liquid-glass-capsule-drop);
-}
+  .liquid-glass-capsule[data-lg-rim] {
+    box-shadow:
+      inset 0 4px 10px var(--liquid-glass-capsule-inner),
+      0 0 0 0.5px var(--liquid-glass-capsule-outline),
+      1.5px 0 0 -0.5px var(--liquid-glass-capsule-shade),
+      -1.5px 0 0 -0.5px var(--liquid-glass-capsule-shade),
+      var(--liquid-glass-capsule-drop);
+  }
 
-/* Draggable floating panels and popovers (diagonal key+fill rim + Chromium bezel refraction). */
-.liquid-glass-panel {
-  --lg-blur: var(--liquid-glass-panel-blur);
-  --lg-gain: var(--liquid-glass-gain);
-  --lg-saturate: var(--liquid-glass-saturate);
-  --lg-rim-shine: var(--liquid-glass-rim-shine);
-  --lg-rim-lit: diagonal;
-  --lg-edge: var(--liquid-glass-edge);
-  --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
-  background-color: var(--liquid-glass-panel-bg);
-  background-image: var(--lg-rim, none);
-  background-size: 100% 100%;
-  -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-  backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-  --tw-ring-shadow: 0 0 #0000;
-  box-shadow:
-    inset 0 1px 0 var(--liquid-glass-specular-top),
-    inset 0 0 0 0.5px var(--liquid-glass-edge),
-    var(--liquid-glass-panel-shadow);
-}
+  /* Draggable floating panels and popovers (diagonal key+fill rim + Chromium bezel refraction). */
+  .liquid-glass-panel {
+    --lg-blur: var(--liquid-glass-panel-blur);
+    --lg-gain: var(--liquid-glass-gain);
+    --lg-saturate: var(--liquid-glass-saturate);
+    --lg-rim-shine: var(--liquid-glass-rim-shine);
+    --lg-rim-lit: diagonal;
+    --lg-edge: var(--liquid-glass-edge);
+    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
+    background-color: var(--liquid-glass-panel-bg);
+    background-image: var(--lg-rim, none);
+    background-size: 100% 100%;
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    --tw-ring-shadow: 0 0 #0000;
+    box-shadow:
+      inset 0 1px 0 var(--liquid-glass-specular-top),
+      inset 0 0 0 0.5px var(--liquid-glass-edge),
+      var(--liquid-glass-panel-shadow);
+  }
 
-.liquid-glass-panel[data-lg-refract] {
-  --lg-blur: var(--liquid-glass-panel-refract-blur);
-}
+  .liquid-glass-panel[data-lg-refract] {
+    --lg-blur: var(--liquid-glass-panel-refract-blur);
+  }
 
-.liquid-glass-panel[data-lg-rim] {
-  box-shadow: var(--liquid-glass-panel-shadow);
-}
+  .liquid-glass-panel[data-lg-rim] {
+    box-shadow: var(--liquid-glass-panel-shadow);
+  }
 
-/* Composer surface: floating frosted glass letting underlying thread gently glide through. */
-.thread-composer-surface.liquid-glass-surface {
-  --lg-blur: var(--liquid-glass-surface-blur);
-  --lg-gain: var(--liquid-glass-gain);
-  --lg-saturate: var(--liquid-glass-saturate);
-  --lg-rim-shine: var(--liquid-glass-rim-shine);
-  --lg-rim-lit: diagonal;
-  --lg-edge: var(--liquid-glass-edge);
-  --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
-  background-color: var(--liquid-glass-surface-bg);
-  background-image: var(--lg-rim, none);
-  background-size: 100% 100%;
-  -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
-  backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
-  --tw-shadow:
-    inset 0 1px 0 var(--liquid-glass-specular-top),
-    inset 0 0 0 0.5px var(--liquid-glass-edge),
-    var(--liquid-glass-surface-shadow);
-  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-}
+  /* Composer surface: floating frosted glass letting underlying thread gently glide through. */
+  .thread-composer-surface.liquid-glass-surface {
+    --lg-blur: var(--liquid-glass-surface-blur);
+    --lg-gain: var(--liquid-glass-gain);
+    --lg-saturate: var(--liquid-glass-saturate);
+    --lg-rim-shine: var(--liquid-glass-rim-shine);
+    --lg-rim-lit: diagonal;
+    --lg-edge: var(--liquid-glass-edge);
+    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
+    background-color: var(--liquid-glass-surface-bg);
+    background-image: var(--lg-rim, none);
+    background-size: 100% 100%;
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
+    --tw-shadow:
+      inset 0 1px 0 var(--liquid-glass-specular-top),
+      inset 0 0 0 0.5px var(--liquid-glass-edge),
+      var(--liquid-glass-surface-shadow);
+    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  }
 
-.thread-composer-surface.liquid-glass-surface[data-lg-rim] {
-  --tw-shadow: var(--liquid-glass-surface-shadow);
-  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-}
+  .thread-composer-surface.liquid-glass-surface[data-lg-rim] {
+    --tw-shadow: var(--liquid-glass-surface-shadow);
+    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  }
 
-/* Subagent drawer attached seamlessly above the composer (no double bottom seam). */
-.subagent-task-dock-surface {
-  background-color: var(--liquid-glass-dock-bg);
-  -webkit-backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-  backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-  border-color: var(--liquid-glass-edge);
-  box-shadow:
-    inset 0 1px 0 var(--liquid-glass-specular-top),
-    var(--liquid-glass-dock-shadow);
-}
+  /* Subagent drawer attached seamlessly above the composer (no double bottom seam). */
+  .subagent-task-dock-surface {
+    background-color: var(--liquid-glass-dock-bg);
+    -webkit-backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    border-color: var(--liquid-glass-edge);
+    box-shadow:
+      inset 0 1px 0 var(--liquid-glass-specular-top),
+      var(--liquid-glass-dock-shadow);
+  }
 
-/* Soft borderless frosted-glass base behind the bottom meta row (model/usage/access/workspace)
- * so text scrolling behind the dock never collides with meta controls without stacking a second pill. */
-.thread-composer-dock:has(.thread-composer-meta) {
-  isolation: isolate;
-}
+  /* Soft borderless frosted-glass base behind the bottom meta row (model/usage/access/workspace)
+   * so text scrolling behind the dock never collides with meta controls without stacking a second pill. */
+  .thread-composer-dock:has(.thread-composer-meta) {
+    isolation: isolate;
+  }
 
-.thread-composer-dock:has(.thread-composer-meta)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  top: 28%;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    var(--liquid-glass-surface-bg) 42%,
-    var(--liquid-glass-modal-bg) 100%
-  );
-  -webkit-backdrop-filter: blur(14px) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-  backdrop-filter: blur(14px) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 36%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 36%);
-}
+  .thread-composer-dock:has(.thread-composer-meta)::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 4.5rem;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      transparent 0%,
+      var(--liquid-glass-surface-bg) 42%,
+      var(--liquid-glass-modal-bg) 100%
+    );
+    -webkit-backdrop-filter: blur(14px) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    backdrop-filter: blur(14px) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 36%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 36%);
+  }
 
-/* Dialogs, alert dialogs, mobile bottom drawers, and side sheets (Regular high-legibility glass). */
-.liquid-glass-modal {
-  background-color: var(--liquid-glass-modal-bg);
-  -webkit-backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-  backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-  box-shadow:
-    inset 0 1px 0 var(--liquid-glass-specular-top),
-    inset 0 0 0 0.5px var(--liquid-glass-edge),
-    var(--liquid-glass-panel-shadow);
+  /* Dialogs, alert dialogs, mobile bottom drawers, and side sheets (Regular high-legibility glass). */
+  .liquid-glass-modal {
+    background-color: var(--liquid-glass-modal-bg);
+    -webkit-backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    box-shadow:
+      inset 0 1px 0 var(--liquid-glass-specular-top),
+      inset 0 0 0 0.5px var(--liquid-glass-edge),
+      var(--liquid-glass-panel-shadow);
+  }
+
+  /* Transparent wrappers (e.g. GoalIsland morphing panel, expanded ContextGraph) must not gain glass paint. */
+  .liquid-glass-panel.bg-transparent,
+  .liquid-glass-modal.bg-transparent {
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 /* Accessibility: honor reduced-transparency and high-contrast preferences cleanly. */
@@ -227,11 +238,17 @@ html[data-custom-background].dark {
   .liquid-glass-panel,
   .liquid-glass-modal,
   .thread-composer-surface.liquid-glass-surface,
-  .subagent-task-dock-surface {
+  .subagent-task-dock-surface,
+  .toast-card {
     background-color: hsl(var(--popover));
     background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+
+  .liquid-glass-panel.bg-transparent,
+  .liquid-glass-modal.bg-transparent {
+    background-color: transparent;
   }
 
   .thread-composer-dock:has(.thread-composer-meta)::before {
@@ -253,7 +270,8 @@ html[data-custom-background].dark {
   .liquid-glass-panel,
   .liquid-glass-modal,
   .thread-composer-surface.liquid-glass-surface,
-  .subagent-task-dock-surface {
+  .subagent-task-dock-surface,
+  .toast-card {
     outline: 1px solid color-mix(in srgb, currentColor 45%, transparent);
     outline-offset: -1px;
   }
@@ -263,7 +281,8 @@ html[data-custom-background].dark {
   .liquid-glass-capsule,
   .liquid-glass-panel,
   .liquid-glass-modal,
-  .subagent-task-dock-surface {
+  .subagent-task-dock-surface,
+  .toast-card {
     outline: 1px solid CanvasText;
   }
 }

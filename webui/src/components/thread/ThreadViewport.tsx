@@ -1292,6 +1292,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           ref={contentRef}
           data-testid={!hasThreadLayout ? "thread-welcome-layout" : undefined}
           data-layout={hasComposer ? (hasThreadLayout ? "thread" : "hero") : "external"}
+          data-inline-composer={hasComposer && hasThreadLayout ? "true" : undefined}
           className={cn(
             "thread-layout mx-auto grid min-h-full w-full",
             hasThreadLayout
@@ -1303,6 +1304,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
             <div
               ref={setMessageRegion}
               data-testid="thread-message-region"
+              style={hasComposer && hasThreadLayout && composerDockHeight > 0 ? { scrollPaddingBottom: composerDockHeight + 16 } : undefined}
               className={cn(
                 "thread-message-viewport thread-viewport-scrollbar col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col",
                 hasComposer && hasThreadLayout && "row-span-2",
@@ -1351,7 +1353,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                 ref={endGapRef}
                 aria-hidden
                 className="thread-message-end-gap shrink-0"
-                style={hasComposer && composerDockHeight > 0 ? { height: composerDockHeight + 16 } : undefined}
+                style={hasComposer && hasThreadLayout && composerDockHeight > 0 ? { height: composerDockHeight + 16 } : undefined}
               />
               <div ref={bottomRef} aria-hidden className="h-px shrink-0" />
             </div>

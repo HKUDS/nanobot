@@ -61,10 +61,11 @@ for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: 
       const scroller = page.locator(".thread-message-viewport");
       await expect(scroller).toHaveCSS("--thread-top-clearance", "6px");
       await expect(scroller).toHaveCSS("--thread-top-fade-height", "22px");
+      await expect(scroller).toHaveCSS("--thread-composer-fade-height", "0px");
       const mask = await scroller.evaluate(node => getComputedStyle(node).maskImage);
       expect(mask).toContain("6px");
       expect(mask).toContain("22px");
-      expect(mask).toContain("calc(100% - 36px)");
+      expect(mask).toContain("100%");
       await page.evaluate(() => document.fonts.ready);
       await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(100);
       await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
@@ -93,7 +94,8 @@ test.describe("desktop transcript spacing", () => {
     const scroller = page.locator(".thread-message-viewport");
     await expect(scroller).toHaveCSS("--thread-top-clearance", "0px");
     await expect(scroller).toHaveCSS("--thread-top-fade-height", "0px");
-    expect(await scroller.evaluate(node => getComputedStyle(node).maskImage)).toContain("calc(100% - 36px)");
+    await expect(scroller).toHaveCSS("--thread-composer-fade-height", "0px");
+    expect(await scroller.evaluate(node => getComputedStyle(node).maskImage)).toContain("100%");
   });
 });
 
