@@ -47,7 +47,6 @@ from nanobot.providers.openai_responses.errors import (
     is_unsupported_feature_error,
     response_error_details,
 )
-from nanobot.providers.openai_usage import openai_usage
 from nanobot.providers.registry import KIMI_K3_MODELS
 from nanobot.providers.request_body import merge_request_body as _deep_merge
 
@@ -1328,8 +1327,11 @@ class OpenAICompatProvider(LLMProvider):
             usage_obj,
             ("prompt_tokens_details", "cache_write_tokens"),
         )
+        # An inconsistent cache breakdown must not invalidate a completed reply.
+        if (cache_read or 0) + (cache_write or 0) > input_tokens:
+            cache_read = cache_write = None
 
-        return openai_usage(
+        return LLMUsage.reported(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=wire_total,

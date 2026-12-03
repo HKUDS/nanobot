@@ -13,7 +13,6 @@ from nanobot.providers.openai_responses.state import (
     REPLAYABLE_FINISH_REASONS,
     attach_responses_state,
 )
-from nanobot.providers.openai_usage import openai_usage
 
 FINISH_REASON_MAP = {
     "completed": "stop",
@@ -209,12 +208,16 @@ def _usage_from_response_obj(response: object) -> LLMUsage | None:
     input_tokens = _usage_int(usage, "input_tokens") or 0
     output_tokens = _usage_int(usage, "output_tokens") or 0
     input_details = _response_object(usage.get("input_tokens_details"))
-    return openai_usage(
+    cache_read = _usage_int(input_details, "cached_tokens")
+    cache_write = _usage_int(input_details, "cache_write_tokens")
+    if (cache_read or 0) + (cache_write or 0) > input_tokens:
+        cache_read = cache_write = None
+    return LLMUsage.reported(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         total_tokens=_usage_int(usage, "total_tokens"),
-        cache_read_tokens=_usage_int(input_details, "cached_tokens"),
-        cache_write_tokens=_usage_int(input_details, "cache_write_tokens"),
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
     )
 
 

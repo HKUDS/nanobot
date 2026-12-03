@@ -1519,16 +1519,16 @@ class TestConsumeSse:
         )
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("reported_input, expected_input", [(15, 15), (5, 7)])
-    async def test_stream_and_non_stream_share_usage_normalization(self, reported_input, expected_input):
+    @pytest.mark.parametrize("cache_write, expected_cache", [(7, (0, 7)), (16, (None, None))])
+    async def test_stream_and_non_stream_share_usage_normalization(self, cache_write, expected_cache):
         terminal = {
             "status": "completed",
             "output": [],
             "usage": {
-                "input_tokens": reported_input,
+                "input_tokens": 15,
                 "input_tokens_details": {
                     "cached_tokens": 0,
-                    "cache_write_tokens": 7,
+                    "cache_write_tokens": cache_write,
                 },
                 "output_tokens": 18,
                 "total_tokens": 175,
@@ -1542,10 +1542,10 @@ class TestConsumeSse:
 
         sdk_response = SimpleNamespace(**terminal)
         sdk_response.usage = SimpleNamespace(
-            input_tokens=reported_input,
+            input_tokens=15,
             input_tokens_details=SimpleNamespace(
                 cached_tokens=0,
-                cache_write_tokens=7,
+                cache_write_tokens=cache_write,
             ),
             output_tokens=18,
             total_tokens=175,
@@ -1555,14 +1555,14 @@ class TestConsumeSse:
             yield SimpleNamespace(type="response.completed", response=sdk_response)
 
         _, _, _, sdk_streamed, _ = await consume_sdk_stream(sdk_stream())
-        assert non_stream == streamed == sdk_streamed
-        assert non_stream is not None
-        assert non_stream.input_tokens == expected_input
-        assert non_stream.output_tokens == 18
-        assert non_stream.total_tokens == 175
-        assert non_stream.cache_read_tokens == 0
-        assert non_stream.cache_write_tokens == 7
-        assert non_stream.estimated_tokens == (0 if reported_input == expected_input else expected_input)
+        expected = LLMUsage.reported(
+            input_tokens=15,
+            output_tokens=18,
+            total_tokens=175,
+            cache_read_tokens=expected_cache[0],
+            cache_write_tokens=expected_cache[1],
+        )
+        assert non_stream == streamed == sdk_streamed == expected
 
     def test_missing_usage_is_not_explicit_zero_usage(self):
         missing = parse_response_output({"status": "completed", "output": []})

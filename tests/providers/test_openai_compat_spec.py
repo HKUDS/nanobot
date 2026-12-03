@@ -196,43 +196,6 @@ def _fake_chat_stream_legacy_function_call_chunks():
     return _FakeChatStream(_stream())
 
 
-@pytest.mark.parametrize("prompt,cached,estimate,expected", [
-    (0, 34560, 1000, 34560),  # The issue's usage frame: cache is a floor, not an addend.
-    (3076, 14208, 16000, 16000),
-    (0, 0, 150, 150),
-    (0, 34560, RuntimeError("tokenizer unavailable"), 34560),
-])
-async def test_stream_preserves_reply_and_reported_output_on_unreliable_prompt(prompt, cached, estimate, expected):
-    messages = [{"role": "user", "content": "summarize"}]
-    tools = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
-
-    async def chunks():
-        yield _chat_chunk({"content": "summary"}, finish="stop")
-        yield _chat_chunk({}, usage={
-            "prompt_tokens": prompt, "completion_tokens": 233, "total_tokens": prompt + 233,
-            "prompt_tokens_details": {"cached_tokens": cached},
-        }).model_copy(update={"choices": []})
-
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as sdk, patch(
-        "nanobot.utils.helpers.estimate_prompt_tokens_chain",
-    ) as count:
-        sdk.return_value.chat.completions.create = AsyncMock(return_value=_FakeChatStream(chunks()))
-        provider = OpenAICompatProvider(api_key="test", default_model="test-model")
-        if isinstance(estimate, Exception):
-            count.side_effect = estimate
-        else:
-            count.return_value = (estimate, "tiktoken")
-        response = await provider.chat_stream_with_retry(messages, tools=tools)
-
-    assert (response.finish_reason, response.content) == ("stop", "summary")
-    count.assert_called_once_with(provider, "test-model", messages, tools)
-    assert response.usage is not None
-    assert response.usage.input_tokens == expected
-    assert response.usage.cache_read_tokens == cached
-    assert response.usage.output_tokens == response.usage.reported_tokens == 233
-    assert response.usage.estimated_tokens == expected
-
-
 @pytest.mark.parametrize("close_error", [
     httpx.CloseError("connection reset"), TimeoutError("cleanup deadline"),
 ], ids=["close-error", "close-timeout"])

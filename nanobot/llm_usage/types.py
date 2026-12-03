@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 # The constructor validates every numeric field, including data read from disk.
@@ -126,19 +126,6 @@ class LLMUsage:
         if self.reported_tokens == 0:
             return "estimated"
         return "mixed"
-
-    @property
-    def needs_input_estimate(self) -> bool:
-        """A single, partially reported call with no reliable context size."""
-        return self.request_count == 1 and self.total_tokens > 0 and self.context_tokens is None
-
-    def with_estimated_input(self, prompt_tokens: int) -> LLMUsage:
-        prompt = max(self.input_tokens, prompt_tokens)
-        total = max(self.total_tokens, prompt + self.output_tokens)
-        return replace(
-            self, input_tokens=prompt, context_tokens=prompt, total_tokens=total,
-            estimated_tokens=prompt, reported_tokens=total - prompt,
-        )
 
     def with_timing(
         self,
