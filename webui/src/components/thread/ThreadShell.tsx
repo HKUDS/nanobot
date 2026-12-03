@@ -239,6 +239,7 @@ interface ThreadShellProps {
   composerPortalTarget?: HTMLElement | null;
   navigationFrame?: HTMLElement | null;
   composerActive?: boolean;
+  onNavigationFocus?: () => void;
   multiplePanes?: boolean;
   composerInputAriaLabel?: string;
   emptyComposerVariant?: "hero" | "thread";
@@ -387,6 +388,7 @@ function ThreadShellContent({
   composerPortalTarget,
   navigationFrame,
   composerActive = true,
+  onNavigationFocus,
   multiplePanes = false,
   composerInputAriaLabel,
   emptyComposerVariant = "hero",
@@ -1267,7 +1269,8 @@ function ThreadShellContent({
           draftStore={draftStore}
           persistDraft={persistDraft}
           onSend={handleThreadSend}
-          autoFocus={!openingHistoryKey}
+          autoFocus={composerActive && !openingHistoryKey}
+          onNavigationFocus={onNavigationFocus}
           imageInputBlocked={imageInputBlocked}
           onInspectImagePreset={inspectImagePreset}
           disabled={!chatId || !!pendingWorkspaceScope}
@@ -1332,6 +1335,7 @@ function ThreadShellContent({
           draftStore={draftStore}
           persistDraft={persistDraft}
           onSend={handleWelcomeSend}
+          onNavigationFocus={onNavigationFocus}
           imageInputBlocked={imageInputBlocked}
           onInspectImagePreset={inspectImagePreset}
           disabled={booting}

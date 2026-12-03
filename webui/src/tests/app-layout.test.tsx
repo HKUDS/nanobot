@@ -4226,7 +4226,8 @@ describe("App layout", () => {
         fireEvent.click(within(search).getByRole("button", { name: /child topic/ }));
       } else {
         const breadcrumb = within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" });
-        fireEvent.click(within(breadcrumb).getByRole("button", { name: "child topic" }));
+        await userEvent.setup().click(within(breadcrumb).getByRole("button", { name: "child topic" }));
+        await waitFor(() => expect(screen.getByRole("textbox", { name: "Message child topic" })).toHaveFocus());
       }
       await waitFor(() => expect(screen.getByTestId("workbench-pane-websocket:child")).toHaveAttribute("data-active", "true"));
       expect(capture).toHaveBeenCalledTimes(mobile ? 1 : 0);
@@ -4626,6 +4627,16 @@ describe("App layout", () => {
       expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument(),
     );
     expect(window.location.hash).toBe("#/new");
+  });
+
+  it("lets the user type immediately after clicking New topic", async () => {
+    render(<App />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("topbar-new-chat-button"));
+    const composer = await screen.findByRole("textbox", { name: "Message input" });
+    await waitFor(() => expect(composer).toHaveFocus());
+    await user.keyboard("Hello");
+    expect(composer).toHaveValue("Hello");
   });
 
   it("exposes the new chat keyboard shortcut in the top bar tooltip", async () => {
