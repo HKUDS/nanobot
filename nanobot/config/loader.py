@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TypeVar, cast, overload
 
@@ -245,15 +245,11 @@ def _resolve_in_place(obj: Any) -> Any:
             if new is not old:
                 updates[name] = new
         extras = obj.__pydantic_extra__
-        new_extras: dict[str, Any] | None = None
-        if extras:
-            resolved = {k: _resolve_in_place(v) for k, v in extras.items()}
-            if any(resolved[k] is not extras[k] for k in extras):
-                new_extras = resolved
-        if not updates and new_extras is None:
+        new_extras = _resolve_in_place(extras) if extras else extras
+        if not updates and new_extras is extras:
             return obj
-        copy = obj.model_copy(update=updates) if updates else obj.model_copy()
-        if new_extras is not None:
+        copy = obj.model_copy(update=updates)
+        if new_extras is not extras:
             copy.__pydantic_extra__ = new_extras
         return copy
     if isinstance(obj, dict):
@@ -275,41 +271,28 @@ def _resolve_in_place(obj: Any) -> Any:
     return obj
 
 
+def _config_children(obj: Any) -> Iterator[tuple[str | int, Any]]:
+    if isinstance(obj, BaseModel):
+        for name, field in type(obj).model_fields.items():
+            yield field.serialization_alias or field.alias or name, getattr(obj, name)
+        yield from (obj.__pydantic_extra__ or {}).items()
+    elif isinstance(obj, dict):
+        yield from cast(dict[str | int, Any], obj).items()
+    elif isinstance(obj, list):
+        yield from enumerate(cast(list[Any], obj))
+
+
 def _missing_env_issues(
     obj: Any,
     path: tuple[str | int, ...] = (),
-) -> list[ConfigIssue]:
+) -> Iterator[ConfigIssue]:
     if isinstance(obj, str):
-        return [
-            ConfigIssue(
-                path=path,
-                message=f"Environment variable '{name}' is not set.",
-            )
-            for name in dict.fromkeys(_ENV_REF_PATTERN.findall(obj))
-            if name not in os.environ
-        ]
-    if isinstance(obj, BaseModel):
-        issues: list[ConfigIssue] = []
-        for name, field in type(obj).model_fields.items():
-            alias = field.serialization_alias or field.alias or name
-            part = alias
-            issues.extend(_missing_env_issues(getattr(obj, name), (*path, part)))
-        for name, value in (obj.__pydantic_extra__ or {}).items():
-            issues.extend(_missing_env_issues(value, (*path, name)))
-        return issues
-    if isinstance(obj, dict):
-        object_dict = cast(dict[str | int, Any], obj)
-        issues = []
-        for name, value in object_dict.items():
-            part = name
-            issues.extend(_missing_env_issues(value, (*path, part)))
-        return issues
-    if isinstance(obj, list):
-        issues = []
-        for index, value in enumerate(cast(list[Any], obj)):
-            issues.extend(_missing_env_issues(value, (*path, index)))
-        return issues
-    return []
+        for name in dict.fromkeys(_ENV_REF_PATTERN.findall(obj)):
+            if name not in os.environ:
+                yield ConfigIssue(path=path, message=f"Environment variable '{name}' is not set.")
+    else:
+        for key, value in _config_children(obj):
+            yield from _missing_env_issues(value, (*path, key))
 
 
 def _resolve_env_vars(obj: object) -> object:
