@@ -12,7 +12,7 @@ from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
-from nanobot.agent.tools.mcp_oauth import MCP_OAUTH_CALLBACK_PATH
+from nanobot.agent.tools.mcp_oauth_contract import MCP_OAUTH_CALLBACK_PATH
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.registry import load_channel_plugin
 from nanobot.channels.validation import validate_channel_config
