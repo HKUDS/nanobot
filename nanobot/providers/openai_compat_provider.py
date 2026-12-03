@@ -420,6 +420,8 @@ class OpenAICompatProvider(LLMProvider):
     registry lookups needed.
     """
 
+    _chat_accepts_provider_context = True
+
     def __init__(
         self,
         api_key: str | None = None,
@@ -1480,28 +1482,6 @@ class OpenAICompatProvider(LLMProvider):
             e, msg, OpenAICompatProvider._sdk_error_payload(e), header_delay_only=True,
         )
 
-
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
-            provider_context=provider_context,
-        )
 
     async def chat(
         self,

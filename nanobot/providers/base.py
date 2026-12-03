@@ -382,6 +382,7 @@ SYNTHETIC_USER_CONTENT = "(conversation continued)"
 class LLMProvider(ABC):
     """Base class for LLM providers."""
 
+    _chat_accepts_provider_context = False
     _CHAT_RETRY_DELAYS = (1, 2, 4)
     _PERSISTENT_MAX_DELAY = 60
     _PERSISTENT_IDENTICAL_ERROR_LIMIT = 10
@@ -1107,7 +1108,8 @@ class LLMProvider(ABC):
         **kwargs: Any,
     ) -> LLMResponse:
         """Opt-in continuation hook; ordinary providers delegate to ``chat``."""
-        _ = provider_context
+        if self._chat_accepts_provider_context:
+            kwargs["provider_context"] = provider_context
         return await self.chat(**kwargs)
 
     async def chat_stream_with_context(
@@ -1117,7 +1119,8 @@ class LLMProvider(ABC):
         **kwargs: Any,
     ) -> LLMResponse:
         """Streaming continuation hook with a context-free default."""
-        _ = provider_context
+        if self._chat_accepts_provider_context:
+            kwargs["provider_context"] = provider_context
         return await self.chat_stream(**kwargs)
 
     async def _observed_chat_attempt(self, kwargs: dict[str, Any], *, stream: bool) -> LLMResponse:

@@ -87,6 +87,8 @@ class AzureOpenAIProvider(LLMProvider):
       is empty.  See module docstring for details.
     """
 
+    _chat_accepts_provider_context = True
+
     def __init__(
         self,
         api_key: str = "",
@@ -222,28 +224,6 @@ class AzureOpenAIProvider(LLMProvider):
         msg = f"Error: {body_text[:500]}" if body_text else f"Error calling Azure OpenAI: {e}"
         return LLMProvider._sdk_error_response(e, msg, body)
 
-
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
-            provider_context=provider_context,
-        )
 
     async def chat(
         self,

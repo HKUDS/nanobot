@@ -179,6 +179,8 @@ def _start_codex_langfuse_generation(
 class OpenAICodexProvider(LLMProvider):
     """Use Codex OAuth to call the Responses API."""
 
+    _chat_accepts_provider_context = True
+
     def __init__(
         self,
         default_model: str = "openai-codex/gpt-5.6-sol",
@@ -484,17 +486,6 @@ class OpenAICodexProvider(LLMProvider):
             provider_context=provider_context,
         )
 
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
     async def chat_stream(
         self,
         messages: list[dict[str, Any]],
@@ -519,17 +510,6 @@ class OpenAICodexProvider(LLMProvider):
             on_content_delta=on_content_delta,
             on_thinking_delta=on_thinking_delta,
             on_tool_call_delta=on_tool_call_delta,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
             provider_context=provider_context,
         )
 
