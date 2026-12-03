@@ -463,16 +463,18 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(onRequestUpdate).not.toHaveBeenCalled();
   });
 
-  it("switches sessions quickly from the WorkspaceTopBar breadcrumb quick-switcher", () => {
+  it("switches to another session with the same title without offering the current session again", () => {
     const onSelectSession = vi.fn();
-    render(topBar({ onSelectSession }));
+    const intelligence = buildFixture([], { titleOverrides: { "websocket:alpha-run": "Fix arm64 cache" } });
+    render(topBar({ intelligence, onSelectSession }));
 
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(breadcrumb).toHaveTextContent(/@malo\s*Fix arm64 cache/);
     fireEvent.pointerDown(within(breadcrumb).getByRole("button", { name: "Switch session" }), { button: 0 });
     const menu = within(screen.getByTestId("topbar-session-switcher-popover"));
-    expect(menu.getByRole("menuitem", { name: /^@malo Fix arm64 cache/ })).toBeVisible();
-    fireEvent.click(menu.getByRole("menuitem", { name: /^Deploy ingress controller/ }));
+    const matches = menu.getAllByRole("menuitem", { name: /Fix arm64 cache/ });
+    expect(matches).toHaveLength(1);
+    fireEvent.click(matches[0]);
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
   });
 });

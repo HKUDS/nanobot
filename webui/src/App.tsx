@@ -1939,6 +1939,7 @@ function Shell({
           temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
           activeSession={activeEnrichedSession}
           activeTemporaryTitle={temporaryChatActive ? headerTitle : null}
+          activeTemporaryKey={activeTemporarySession?.key}
           visibleSessionKeys={visibleSessionKeys}
           theme={theme}
           hostChromeInset={showHostChrome}

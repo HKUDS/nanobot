@@ -1923,6 +1923,7 @@
     "pin": "Pin",
     "unpin": "Unpin",
     "rename": "Rename",
+    "doubleClickRename": "Double-click to rename",
     "renamePlaceholder": "Topic name",
     "renameProjectTitle": "Rename project",
     "renameProjectDescription": "Change only this project's name in the WebUI sidebar.",

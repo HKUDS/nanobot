@@ -1923,6 +1923,7 @@
     "pin": "Épingler",
     "unpin": "Désépingler",
     "rename": "Renommer",
+    "doubleClickRename": "Double-cliquez pour renommer",
     "renamePlaceholder": "Nom du sujet",
     "renameProjectTitle": "Renommer le projet",
     "renameProjectDescription": "Changez seulement le nom du projet dans la barre latérale WebUI.",

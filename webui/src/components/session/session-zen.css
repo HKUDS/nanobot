@@ -157,6 +157,39 @@
   }
 }
 
+/* Keep the editor on the label's baseline and reserve room for Save and Cancel. */
+.session-crumb-detail[data-edit-title] {
+  display: inline-grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  width: max-content;
+  min-width: min(16rem, 46vw);
+  max-width: min(28rem, 48vw);
+  padding-inline-end: 6px;
+}
+.session-crumb-detail[data-edit-title]::after {
+  content: attr(data-edit-title);
+  visibility: hidden;
+  grid-area: 1 / 2;
+  height: 0;
+  padding-inline-end: 58px;
+  white-space: pre;
+  font-weight: 500;
+}
+.session-crumb-detail[data-edit-title] > div:last-child { grid-area: 1 / 2; }
+.session-crumb-detail[data-edit-title]:has(input:focus-visible) { outline: 1px solid hsl(var(--foreground) / .34); }
+.session-crumb-detail[data-edit-title] input {
+  font: inherit;
+  font-weight: 500;
+  padding: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  .session-crumb-detail[data-edit-title]:focus-within { outline: 2px solid Highlight; }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .session-crumb-region .session-crumb-detail {
     opacity: 0;

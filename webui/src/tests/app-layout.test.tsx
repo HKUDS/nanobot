@@ -1086,9 +1086,9 @@ describe("App layout", () => {
     expect(within(switcher).getByRole("menuitem", {
       name: "first private message",
     })).toBeInTheDocument();
-    expect(within(switcher).getByRole("menuitem", {
+    expect(within(switcher).queryByRole("menuitem", {
       name: "second private message",
-    })).toBeInTheDocument();
+    })).not.toBeInTheDocument();
 
     // Native capture delays the update callback, so React can run the route
     // cleanup effect before it. Do not replace transitionSession with a sync mock.
@@ -1116,25 +1116,19 @@ describe("App layout", () => {
       await waitFor(() => expect(document.title).toBe("first private message"));
       expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
 
-      const reopenSwitcher = openQuickSwitcher();
       if (pendingCapture) {
-        fireEvent.click(within(reopenSwitcher).getByRole("menuitem", { name: "second private message" }));
+        fireEvent.click(within(openQuickSwitcher()).getByRole("menuitem", { name: "second private message" }));
         expect(window.location.hash).toBe(firstHash);
         expect(captures).toHaveLength(1);
       }
-      fireEvent.click(within(openQuickSwitcher()).getByRole("menuitem", {
+      fireEvent.click(within(topBar).getByRole("button", {
         name: "Close temporary chat: first private message",
       }));
       await completeCaptures();
       await waitFor(() => expect(window.location.hash).toBe(secondHash));
       expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
-      const afterCloseSwitcher = openQuickSwitcher();
-      expect(within(afterCloseSwitcher).queryByRole("menuitem", {
-        name: "first private message",
-      })).not.toBeInTheDocument();
-      expect(within(afterCloseSwitcher).getByRole("menuitem", {
-        name: "second private message",
-      })).toBeInTheDocument();
+      expect(within(topBar).queryByRole("button", { name: "Switch session" })).not.toBeInTheDocument();
+      expect(within(topBar).getByRole("button", { name: "Close temporary chat: second private message" })).toBeInTheDocument();
       expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
 
       unmount();

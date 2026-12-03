@@ -127,6 +127,11 @@ async function selectTopic(name: string) {
     fireEvent.click(screen.getByTestId("topbar-new-chat-button"));
     return;
   }
+  const activeClose = within(screen.getByTestId("workspace-top-bar")).queryByRole("button", { name });
+  if (name.startsWith("Close temporary chat:") && activeClose) {
+    fireEvent.click(activeClose);
+    return;
+  }
   if (name.startsWith("Close temporary chat:") && screen.queryByTestId("topbar-session-switcher")) {
     const popover = ensureSwitcherOpen();
     fireEvent.click(findTopicButton(popover, name));

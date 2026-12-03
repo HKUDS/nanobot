@@ -1926,6 +1926,7 @@
     "pin": "נעיצה",
     "unpin": "ביטול נעיצה",
     "rename": "שינוי שם",
+    "doubleClickRename": "לחיצה כפולה לשינוי השם",
     "renamePlaceholder": "שם הנושא",
     "renameProjectTitle": "שינוי שם הפרויקט",
     "renameProjectDescription": "שינוי שם הפרויקט בסרגל הצד בלבד.",

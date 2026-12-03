@@ -58,6 +58,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
     await expect(page.getByText(topic.answer, { exact: true })).toBeVisible();
   };
   const select = async (topic: typeof release) => {
+    await page.getByRole("button", { name: "Switch project" }).hover();
     await page.getByTestId("topbar-session-switcher").click();
     await page.getByRole("menuitem", { name: new RegExp(topic.title) }).click();
     await read(topic);

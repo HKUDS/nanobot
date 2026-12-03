@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("renames from the breadcrumb without shifting the title and reopens from mobile More", async ({ page }) => {
+test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {
   const key = "websocket:review";
   const title = "Review the release checklist";
   let sidebar = {};
@@ -26,37 +26,19 @@ test("renames from the breadcrumb without shifting the title and reopens from mo
   });
   await page.goto("/#/chat/websocket%3Areview");
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
-  const label = breadcrumb.getByText(title, { exact: true });
-  const rename = breadcrumb.getByRole("button", { name: "Rename" });
-  await expect(rename).toHaveCSS("opacity", "0");
-  const before = await label.boundingBox();
-  // Enter through an always-interactive part of the breadcrumb to reveal its title.
-  const switcher = breadcrumb.getByRole("button", { name: "Switch session" });
-  await switcher.hover();
-  const anchor = await switcher.boundingBox();
-  await switcher.click();
-  await expect(page.getByRole("menuitem", { name: title })).toBeVisible();
-  await expect(label).toBeHidden();
-  expect(await switcher.boundingBox()).toEqual(anchor);
-  await page.keyboard.press("Escape");
-  await expect(switcher).toBeFocused();
-  await label.hover();
-  await expect(rename).toHaveCSS("opacity", "1");
-  expect(await label.boundingBox()).toEqual(before);
-  await page.mouse.move(0, 200);
-  await switcher.focus();
-  await page.keyboard.press("Tab");
-  await expect(rename).toBeFocused();
-  await expect(rename).toHaveCSS("opacity", "1");
-  await rename.press("Enter");
+  await breadcrumb.getByRole("button", { name: "Switch project" }).hover();
+  const label = breadcrumb.getByRole("button", { name: title });
+  await expect(breadcrumb.getByRole("button", { name: "Switch session" })).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "Topic name" });
-  await switcher.hover();
-  await input.fill("Reviewed release checklist");
+  await label.dblclick();
+  await expect(input).toBeFocused();
+  // Type over the selection rather than filling the field: the old title must be replaced.
+  await page.keyboard.insertText("Reviewed release checklist");
   await input.press("Enter");
-  await expect(breadcrumb.getByText("Reviewed release checklist")).toBeVisible();
+  const savedTitle = breadcrumb.getByRole("button", { name: "Reviewed release checklist" });
+  await expect(savedTitle).toBeVisible();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-  await expect(rename).not.toBeFocused();
-  await expect(page.getByRole("tooltip", { name: "Rename" })).toBeHidden();
+  await expect(savedTitle).not.toBeFocused();
   // On a cold reload the top bar can be interactive before the chat composer mounts.
   let loadThread!: () => void;
   const threadGate = new Promise<void>(resolve => { loadThread = resolve; });

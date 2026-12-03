@@ -1923,6 +1923,7 @@
     "pin": "Ghim",
     "unpin": "Bỏ ghim",
     "rename": "Đổi tên",
+    "doubleClickRename": "Nhấp đúp để đổi tên",
     "renamePlaceholder": "Tên chủ đề",
     "renameProjectTitle": "Đổi tên dự án",
     "renameProjectDescription": "Chỉ đổi tên dự án trong thanh bên WebUI.",

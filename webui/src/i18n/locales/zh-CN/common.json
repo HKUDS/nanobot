@@ -1923,6 +1923,7 @@
     "pin": "置顶",
     "unpin": "取消置顶",
     "rename": "重命名",
+    "doubleClickRename": "双击标题可改名",
     "renamePlaceholder": "话题名称",
     "renameProjectTitle": "项目改名",
     "renameProjectDescription": "仅修改 WebUI 侧栏中的项目名称",
