@@ -104,3 +104,27 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await expect(overview).toBeVisible();
   expect(await overview.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
 });
+
+test("capability forms share the dialog glass without flattening the settings page", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=skeleton-additions&section=capabilities&lang=en");
+  const feature = page.getByRole("region", { name: "Image generation" });
+  const card = feature.locator(".settings-group");
+  await expect(card).toHaveCSS("background-color", /^rgb\(/);
+  await feature.getByRole("button", { name: "Configure" }).click();
+  const dialog = page.getByRole("dialog", { name: "Image generation" });
+  const form = dialog.locator(".settings-group").first();
+  await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(dialog).toHaveCSS("backdrop-filter", /blur\(/);
+
+  await page.evaluate(() => {
+    document.documentElement.classList.add("dark");
+    document.documentElement.dataset.customBackground = "";
+  });
+  await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(form).toHaveCSS("backdrop-filter", "none");
+  await page.emulateMedia({ contrast: "more" });
+  await expect(dialog).toHaveCSS("background-color", /^rgb\(/);
+  await expect(dialog).toHaveCSS("backdrop-filter", "none");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCSS("background-color", /^rgba\(/);
+});

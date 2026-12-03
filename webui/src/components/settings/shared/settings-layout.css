@@ -43,6 +43,8 @@
       @apply sr-only;
     }
   }
+  /* In a glass dialog the shell already supplies the form's background. */
+  .settings-group:not(:where(.liquid-glass-modal *)) { @apply bg-settings-surface; }
   .settings-stack > :not([hidden]) ~ :not([hidden]) {
     margin-block-start: var(--settings-module-gap, 20px);
   }
