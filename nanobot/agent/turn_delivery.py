@@ -209,9 +209,7 @@ class TurnDelivery:
     _failure: TurnFailureNotice | None = field(init=False, default=None)
     _retry_status: RetryStatusEvent | None = field(init=False, default=None)
     _response_input_ids: tuple[str, ...] | None = field(init=False, default=None)
-    _response_source: ResponseSource | None = field(init=False, default=None)
-    _response_source_seen: bool = field(init=False, default=False)
-    _response_content: str | None = field(init=False, default=None)
+    _attribution: ResponseSourceEvent | None = field(init=False, default=None)
     _stream_sources: list[ResponseSource] = field(init=False, default_factory=list)
     _stream_source_unknown: bool = field(init=False, default=False)
 
@@ -358,28 +356,25 @@ class TurnDelivery:
     ) -> str | None:
         """Deliver the response and return the turn failure independently of delivery success."""
         failure = response.event if response and isinstance(response.event, TurnFailureNotice) else self._failure
-        completed_channel = self.lifecycle_message.channel
-        completed_chat_id = self.lifecycle_message.chat_id
+        destination = response if response is not None else self.lifecycle_message
+        completed_channel, completed_chat_id = destination.channel, destination.chat_id
         if response is not None:
-            completed_channel = response.channel
-            completed_chat_id = response.chat_id
+            same_route = (completed_channel, completed_chat_id) == (self.route.channel, self.route.chat_id)
+            metadata: dict[str, Any] = {}
             generation = self.route.metadata.get(HISTORY_GENERATION_METADATA_KEY)
-            if generation is not None and (response.channel, response.chat_id) == (self.route.channel, self.route.chat_id):
-                response = dataclasses.replace(response, metadata={**response.metadata, HISTORY_GENERATION_METADATA_KEY: generation})
+            if same_route and generation is not None:
+                metadata[HISTORY_GENERATION_METADATA_KEY] = generation
+            attribution = self._attribution
             if (
-                self._response_source is not None
-                and self._response_content is not None
-                and strip_think(self._response_content).strip() == response.content.strip()
+                attribution is not None and attribution.source is not None and attribution.content is not None
+                and strip_think(attribution.content).strip() == response.content.strip()
                 and failure is None
             ):
-                response = dataclasses.replace(response, metadata={
-                    **response.metadata,
-                    "response_sources": [dataclasses.asdict(self._response_source)],
-                })
-            if self._response_input_ids is not None and (response.channel, response.chat_id) == (self.route.channel, self.route.chat_id):
-                response = dataclasses.replace(response, metadata={
-                    **response.metadata, "response_input_ids": list(self._response_input_ids),
-                })
+                metadata["response_sources"] = [dataclasses.asdict(attribution.source)]
+            if same_route and self._response_input_ids is not None:
+                metadata["response_input_ids"] = list(self._response_input_ids)
+            if metadata:
+                response = dataclasses.replace(response, metadata={**response.metadata, **metadata})
             # A websocket turn_end already carries the failure. A standalone
             # notice has no such lifecycle event and must reach the destination.
             if not (failure and response.channel == "websocket" and publish_completion):
@@ -460,9 +455,7 @@ class TurnDelivery:
             self._response_input_ids = event.input_ids
             return
         if isinstance(event, ResponseSourceEvent):
-            self._response_source_seen = True
-            self._response_source = event.source
-            self._response_content = event.content
+            self._attribution = event
             return
         if isinstance(event, RetryStatusEvent):
             self._retry_status = event if event.state == "exhausted" else None
@@ -471,11 +464,10 @@ class TurnDelivery:
                 return
             event = dataclasses.replace(event, stream_id=self._stream_id())
             if isinstance(event, StreamDeltaEvent) and event.content:
-                source = self._response_source
-                if (
-                    self._response_content is not None
-                    and event.content.strip() not in strip_think(self._response_content)
-                ):
+                attribution = self._attribution
+                source = attribution.source if attribution is not None else None
+                if (attribution is not None and attribution.content is not None
+                        and event.content.strip() not in strip_think(attribution.content)):
                     source = None
                 if source is None:
                     self._stream_source_unknown = True
@@ -485,7 +477,7 @@ class TurnDelivery:
                 metadata = deepcopy(self.route.metadata)
                 if self._response_input_ids is not None:
                     metadata["response_input_ids"] = list(self._response_input_ids)
-                if self._response_source_seen and self._routed_events.accepts(ResponseSourceEvent):
+                if self._attribution is not None and self._routed_events.accepts(ResponseSourceEvent):
                     metadata["response_sources"] = (
                         [] if self._stream_source_unknown else
                         [dataclasses.asdict(source) for source in self._stream_sources]
