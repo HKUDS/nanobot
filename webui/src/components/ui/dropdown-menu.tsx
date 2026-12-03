@@ -30,12 +30,14 @@ const DropdownMenuContent = React.forwardRef<
   DropdownMenuContentProps
 >(({ className, sideOffset = 4, portalContainer, ...props }, ref) => {
   const dialogContainer = useFloatingPortal();
+  const container = portalContainer ?? dialogContainer ?? undefined;
   const surfaceRef = useOverlaySurfaceRef("overlay", ref);
   return (
-  <DropdownMenuPrimitive.Portal container={portalContainer ?? dialogContainer ?? undefined}>
+  <DropdownMenuPrimitive.Portal container={container}>
     <DropdownMenuPrimitive.Content
       ref={surfaceRef}
       sideOffset={sideOffset}
+      collisionBoundary={container}
       className={cn(
         floatingSurfaceClassName,
         floatingSurfaceMotionClassName,
