@@ -133,6 +133,7 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   expect(await thread().findByText("Dog topic answer")).toBeInTheDocument();
   await openChannel("@cats Telegram");
   expect(await thread().findByText("Cat topic answer")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Rename: Telegram" })).not.toBeInTheDocument();
   expect(thread().getByText("An old, unlabeled answer")).toBeInTheDocument();
   expect(thread().getAllByText("Telegram")).toHaveLength(2);
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);

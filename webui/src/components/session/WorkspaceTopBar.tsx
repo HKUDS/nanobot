@@ -562,15 +562,15 @@ export function WorkspaceTopBar({
           >
             <MutedHandleBadge handle={activeSession.session.handle} />
             {editor || <span className="inline-flex min-w-0 items-center gap-0.5">
-              <HoverHint content={t("chat.doubleClickRename")} side="bottom">
+              {renameKey ? <HoverHint content={t("chat.doubleClickRename")} side="bottom">
                 <button ref={renameButton} type="button" aria-keyshortcuts="F2"
                   aria-label={`${t("chat.rename")}: ${activeSession.title}`}
                   className="host-no-drag h-7 min-w-0 cursor-text select-none truncate rounded-sm text-start font-medium text-foreground/90"
-                  onDoubleClick={() => setEditingKey(activeKey)}
-                  onClick={event => { if (event.detail === 0) setEditingKey(activeKey); }}
-                  onKeyDown={event => { if (event.key === "F2") { event.preventDefault(); setEditingKey(activeKey); } }}
+                  onDoubleClick={() => setEditingKey(renameKey)}
+                  onClick={event => { if (event.detail === 0) setEditingKey(renameKey); }}
+                  onKeyDown={event => { if (event.key === "F2") { event.preventDefault(); setEditingKey(renameKey); } }}
                 >{activeSession.title}</button>
-              </HoverHint>
+              </HoverHint> : <span className="min-w-0 truncate font-medium text-foreground/90">{activeSession.title}</span>}
               {switcher}
             </span>}
           </div>

@@ -19,7 +19,11 @@ from nanobot.session.webui_turns import latest_live_websocket_turn
 from nanobot.utils.atomic_file import atomic_write_text
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
-from nanobot.webui.session_identity import channel_session_chat_id, is_valid_webui_chat_id, webui_chat_id
+from nanobot.webui.session_identity import (
+    channel_session_chat_id,
+    is_valid_webui_chat_id,
+    webui_chat_id,
+)
 from nanobot.webui.session_list_index import conversation_activity_ms
 from nanobot.webui.sidebar_state import ensure_webui_archives_imported
 
