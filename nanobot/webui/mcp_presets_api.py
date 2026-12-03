@@ -363,7 +363,11 @@ def _status_for(preset: McpPreset, cfg: MCPServerConfig | None) -> str:
         return "not_installed" if preset.install_supported else "coming_soon"
     if any(field.required and not _field_configured(field, cfg) for field in preset.fields):
         return "missing_credentials"
-    if cfg.auth == "oauth" and not mcp_oauth_has_credentials(preset.name, cfg.url):
+    return _configured_server_status(preset.name, cfg)
+
+
+def _configured_server_status(name: str, cfg: MCPServerConfig) -> str:
+    if cfg.auth == "oauth" and not mcp_oauth_has_credentials(name, cfg.url):
         return "authorization_required"
     if cfg.command and not _command_available(cfg.command):
         return "missing_dependency"
@@ -387,15 +391,25 @@ def _tool_allowlist(cfg: MCPServerConfig | None) -> list[str]:
     return list(cfg.enabled_tools)
 
 
-def _managed_mcp_path(name: str, cfg: MCPServerConfig | None) -> list[str]:
-    if cfg is None or not cfg.command:
-        return []
-    return [f"runtime:mcp/{name}"]
+def _config_plans(install_supported: bool, managed_paths: list[str]) -> dict[str, Any]:
+    plan = compact_dict({"strategy": "config", "managed_paths": managed_paths})
+    return {
+        "install": {
+            "supported": install_supported,
+            **plan,
+            "verification": ["config_present", "dependency_available"],
+        },
+        "remove": {
+            "supported": True,
+            **plan,
+            "verification": ["config_absent", "managed_paths_absent"] if managed_paths else ["config_absent"],
+        },
+    }
 
 
 def _preset_manifest(preset: McpPreset, *, logo_url: str) -> dict[str, Any]:
     server = preset.server
-    managed_paths = _managed_mcp_path(preset.name, server)
+    managed_paths = [f"runtime:mcp/{preset.name}"] if server and server.command else []
     field_specs = [
         compact_dict({
             "name": field.name,
@@ -427,18 +441,7 @@ def _preset_manifest(preset: McpPreset, *, logo_url: str) -> dict[str, Any]:
         logo_url=logo_url,
         brand_color=preset.brand_color,
         capabilities=capabilities,
-        install=compact_dict({
-            "supported": preset.install_supported,
-            "strategy": "config",
-            "managed_paths": managed_paths,
-            "verification": ["config_present", "dependency_available"],
-        }),
-        remove=compact_dict({
-            "supported": True,
-            "strategy": "config",
-            "managed_paths": managed_paths,
-            "verification": ["config_absent", "managed_paths_absent"] if managed_paths else ["config_absent"],
-        }),
+        **_config_plans(preset.install_supported, managed_paths),
         trust={
             "registry": "mcp-presets",
             "level": "builtin",
@@ -449,7 +452,6 @@ def _preset_manifest(preset: McpPreset, *, logo_url: str) -> dict[str, Any]:
 
 def _custom_manifest(name: str, cfg: MCPServerConfig) -> dict[str, Any]:
     transport = cfg.type or ("stdio" if cfg.command else "streamableHttp")
-    managed_paths: list[str] = []
     return app_manifest(
         app_id=name,
         display_name=name,
@@ -466,18 +468,7 @@ def _custom_manifest(name: str, cfg: MCPServerConfig) -> dict[str, Any]:
                 "url": _connection_summary(cfg) if cfg.url else None,
             })
         ],
-        install=compact_dict({
-            "supported": True,
-            "strategy": "config",
-            "managed_paths": managed_paths,
-            "verification": ["config_present", "dependency_available"],
-        }),
-        remove=compact_dict({
-            "supported": True,
-            "strategy": "config",
-            "managed_paths": managed_paths,
-            "verification": ["config_absent", "managed_paths_absent"] if managed_paths else ["config_absent"],
-        }),
+        **_config_plans(True, []),
         trust={
             "registry": "user-config",
             "level": "user",
@@ -526,10 +517,7 @@ def _custom_payload(
     transport = cfg.type
     if not transport:
         transport = "stdio" if cfg.command else ("sse" if cfg.url.rstrip("/").endswith("/sse") else "streamableHttp")
-    if cfg.auth == "oauth" and not mcp_oauth_has_credentials(name, cfg.url):
-        status = "authorization_required"
-    else:
-        status = "missing_dependency" if cfg.command and not _command_available(cfg.command) else "configured"
+    status = _configured_server_status(name, cfg)
     configured = status != "authorization_required"
     return {
         "name": name,
@@ -747,6 +735,17 @@ def _checked_at() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _failed_test_action(message: str, error: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "message": message,
+        "error": error,
+        "tool_count": 0,
+        "tool_names": [],
+        "checked_at": _checked_at(),
+    }
+
+
 def _test_timeout(cfg: MCPServerConfig) -> int:
     raw = cfg.tool_timeout or _DEFAULT_TEST_TIMEOUT
     return max(5, min(int(raw), _DEFAULT_TEST_TIMEOUT))
@@ -783,17 +782,9 @@ async def mcp_presets_test_action(
     try:
         config = await asyncio.to_thread(_load_resolved_config)
     except ValueError as exc:
+        error = _scrub_test_error(str(exc))
         return await asyncio.to_thread(
-            mcp_presets_payload,
-            last_action={
-                "ok": False,
-                "message": _scrub_test_error(str(exc)),
-                "error": _scrub_test_error(str(exc)),
-                "tool_count": 0,
-                "tool_names": [],
-                "checked_at": _checked_at(),
-            },
-            config_path=config_path,
+            mcp_presets_payload, last_action=_failed_test_action(error, error), config_path=config_path,
         )
 
     cfg = config.tools.mcp_servers.get(name)
@@ -810,28 +801,15 @@ async def mcp_presets_test_action(
         return resolved, cmd_ok
 
     status, cmd_available = await asyncio.to_thread(_preflight_status)
+    last_action: dict[str, Any]
     if status == "missing_credentials":
-        last_action: dict[str, Any] = {
-            "ok": False,
-            "message": f"{display_name} is missing required credentials.",
-            "error": "missing credentials",
-            "tool_count": 0,
-            "tool_names": [],
-            "checked_at": _checked_at(),
-        }
+        last_action = _failed_test_action(f"{display_name} is missing required credentials.", "missing credentials")
         return await asyncio.to_thread(
             mcp_presets_payload, last_action=last_action, config_path=config_path,
         )
 
     if cfg.command and not cmd_available:
-        last_action = {
-            "ok": False,
-            "message": f"{display_name} requires '{cfg.command}' on PATH.",
-            "error": "missing dependency",
-            "tool_count": 0,
-            "tool_names": [],
-            "checked_at": _checked_at(),
-        }
+        last_action = _failed_test_action(f"{display_name} requires '{cfg.command}' on PATH.", "missing dependency")
         return await asyncio.to_thread(
             mcp_presets_payload, last_action=last_action, config_path=config_path,
         )
@@ -850,8 +828,7 @@ async def mcp_presets_test_action(
             for tool_name in registry.tool_names
             if tool_name.startswith(tool_prefix)
         )
-        ok = name in stacks
-        if ok:
+        if name in stacks:
             last_action = {
                 "ok": True,
                 "message": (
@@ -864,33 +841,11 @@ async def mcp_presets_test_action(
                 "checked_at": _checked_at(),
             }
         else:
-            last_action = {
-                "ok": False,
-                "message": f"{display_name} did not complete an MCP handshake.",
-                "error": "MCP handshake failed",
-                "tool_count": 0,
-                "tool_names": [],
-                "checked_at": _checked_at(),
-            }
+            last_action = _failed_test_action(f"{display_name} did not complete an MCP handshake.", "MCP handshake failed")
     except asyncio.TimeoutError:
-        last_action = {
-            "ok": False,
-            "message": f"{display_name} test timed out.",
-            "error": "timeout",
-            "tool_count": 0,
-            "tool_names": [],
-            "checked_at": _checked_at(),
-        }
+        last_action = _failed_test_action(f"{display_name} test timed out.", "timeout")
     except Exception as exc:
-        error = _scrub_test_error(str(exc))
-        last_action = {
-            "ok": False,
-            "message": f"{display_name} could not connect.",
-            "error": error,
-            "tool_count": 0,
-            "tool_names": [],
-            "checked_at": _checked_at(),
-        }
+        last_action = _failed_test_action(f"{display_name} could not connect.", _scrub_test_error(str(exc)))
     finally:
         await _close_mcp_stacks(stacks)
 
