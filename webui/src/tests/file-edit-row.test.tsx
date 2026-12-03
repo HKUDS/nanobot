@@ -28,7 +28,7 @@ describe("file edit row", () => {
     rerender(show({ ...row, status: "editing", history: [first, pending], diff: { ...first.diff! } }));
     const failed = { ...pending, status: "error" as const, error: "target not found" };
     rerender(show({ ...row, status: "error", history: [first, failed], diff: { ...first.diff! } }));
-    fireEvent.click(screen.getByRole("button", { name: /2 edits/ }));
+    fireEvent.click(screen.getByRole("button", { name: /View details/ }));
     expect(screen.getByText("target not found")).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("file-edit-diff")).toBe(body);
@@ -36,7 +36,7 @@ describe("file edit row", () => {
     const third = { ...first, call_id: "third", diff: patch("one", "three") };
     rerender(show({ ...row, history: [first, failed, third], diff: patch("original", "three") }));
     expect(body).toHaveTextContent("three");
-    expect(screen.getByRole("button", { name: /3 edits/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /View details/ })).toHaveAttribute("aria-expanded", "true");
   });
 
   it("keeps an inline patch open and its line limit intact as the patch grows", () => {
@@ -57,9 +57,10 @@ describe("file edit row", () => {
     const reverted = { ...row, history, added: 0, deleted: 0, diff: undefined };
     const { rerender } = render(show(reverted));
     expect(screen.getByText("No net changes")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /View details|\d+ edits/ })).not.toBeInTheDocument();
     rerender(show({ ...reverted, netUnavailable: true }));
     expect(screen.getByText("Combined diff unavailable")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /2 edits/ }));
+    fireEvent.click(screen.getByRole("button", { name: /View details/ }));
     fireEvent.click(screen.getByRole("button", { name: "View changes 2. Edited" }));
     expect(screen.getByTestId("file-edit-diff")).toHaveTextContent("original");
   });
