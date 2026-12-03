@@ -13,6 +13,7 @@ import {
   floatingPanelTitleClassName,
   floatingSurfaceVisualClassName,
 } from "@/components/ui/floating-surface";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -185,20 +186,52 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
     {!mobile && <span className="hidden max-w-[14rem] truncate tabular-nums lg:inline">{count}</span>}
   </button>;
 
+  if (mobile) {
+    return (
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild>{trigger}</DialogTrigger>
+        <DialogContent
+          placement="bottom"
+          aria-describedby={undefined}
+          overlayClassName="bg-black/25 backdrop-blur-[8px]"
+          className="gap-2 p-4 pt-5 pb-[max(1rem,env(safe-area-inset-bottom))] outline-none"
+        >
+          <DialogTitle className="px-2 pb-1 text-sm font-medium text-muted-foreground">
+            {t("chat.activePanel.title")}
+          </DialogTitle>
+          <PanelList
+            items={items}
+            visibleKeys={visibleKeys}
+            onSelectSession={(key) => {
+              setOpen(false);
+              onSelectSession(key);
+            }}
+            onOpenOverview={
+              onOpenOverview
+                ? () => {
+                    setOpen(false);
+                    onOpenOverview();
+                  }
+                : undefined
+            }
+          />
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return <Popover modal={false} open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>{trigger}</PopoverTrigger>
     <PopoverContent ref={popoverRef} align="end" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
       className={cn(floatingPanelClassName, "group/panel max-h-[var(--radix-popover-content-available-height)]")}>
-      {!mobile && (
-        <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
-          <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
-          <HoverHint content={t("chat.activePanel.pin")}>
-            <button type="button" className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
-              <Pin size={13.5} aria-hidden />
-            </button>
-          </HoverHint>
-        </header>
-      )}
+      <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
+        <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
+        <HoverHint content={t("chat.activePanel.pin")}>
+          <button type="button" className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
+            <Pin size={13.5} aria-hidden />
+          </button>
+        </HoverHint>
+      </header>
       <PanelList items={items} visibleKeys={visibleKeys} onSelectSession={key => { setOpen(false); onSelectSession(key); }}
         onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />
     </PopoverContent>

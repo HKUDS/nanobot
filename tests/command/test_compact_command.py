@@ -149,6 +149,44 @@ async def test_compact_emits_one_lifecycle_and_keeps_the_session(loop, command) 
     loop.provider.chat_stream_with_retry.assert_awaited_once()
 
 
+@pytest.mark.parametrize("over_budget", [False, True], ids=["fits", "needs-compaction"])
+async def test_next_message_after_failed_compact_uses_normal_budget(loop, over_budget) -> None:
+    key = "cli:compact-retry"
+    session = loop.sessions.get_or_create(key)
+    session.add_message("user", "Remember the archive policy.")
+    session.add_message("assistant", "Noted.")
+    loop.sessions.save(session)
+
+    def estimate(messages, _tools, _model):
+        has_history = any(m.get("content") == "Noted." for m in messages)
+        new_question = "My new question" in str(messages[-1].get("content"))
+        return (150_000 if over_budget and has_history and new_question else 100), "test-counter"
+
+    loop.provider.estimate_prompt_tokens.side_effect = estimate
+    loop.provider.chat_stream_with_retry.side_effect = [
+        LLMResponse(content=None, finish_reason="error"),
+        *([LLMResponse(content="The archive policy was discussed.")] if over_budget else []),
+        LLMResponse(content="The answer to the new question."),
+    ]
+    command = InboundMessage(channel="cli", sender_id="user", chat_id="compact-retry", content="/compact")
+    await loop._process_message(command, runtime=loop.llm_runtime())
+    phases = [loop.bus.outbound.get_nowait().event.phase for _ in range(loop.bus.outbound_size)]
+    assert phases == ["started", "failed"]
+    assert loop.consolidator.store.read_unprocessed_history(0) == []
+
+    response = await loop.process_direct("My new question", session_key=key)
+
+    assert message_text(response) == "The answer to the new question."
+    calls = loop.provider.chat_stream_with_retry.await_args_list
+    assert len(calls) == (3 if over_budget else 2)
+    answer_messages = calls[-1].kwargs["messages"]
+    assert "My new question" in answer_messages[-1]["content"]
+    if over_budget:
+        assert "The archive policy was discussed." in answer_messages[0]["content"]
+    else:
+        assert "Remember the archive policy." in str(answer_messages)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("trigger", "summary"),

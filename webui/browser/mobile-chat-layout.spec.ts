@@ -31,14 +31,25 @@ for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: 
       const boxes = await Promise.all([workspace, usage, access].map(control => control.boundingBox()));
       const [directoryBox, usageBox, accessBox] = boxes.map(box => box!);
       for (const box of boxes) {
-        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBe(28);
         expect(box!.width).toBeGreaterThanOrEqual(44);
         expect(box!.y).toBeCloseTo(accessBox.y, 1);
+      }
+      // Keep an extended >=44px vertical touch hit area around the compact 28px meta row.
+      for (const control of [workspace, usage, access]) {
+        const hitRect = await control.evaluate((node) => {
+          const r = node.getBoundingClientRect();
+          const before = getComputedStyle(node, "::before");
+          const topInset = Number.parseFloat(before.top) || 0;
+          const bottomInset = Number.parseFloat(before.bottom) || 0;
+          return { height: r.height - topInset - bottomInset };
+        });
+        expect(hitRect.height).toBeGreaterThanOrEqual(44);
       }
       expect(directoryBox.x + directoryBox.width).toBeLessThanOrEqual(usageBox.x);
       expect(usageBox.x + usageBox.width).toBeLessThanOrEqual(accessBox.x);
       expect(accessBox.x + accessBox.width).toBeLessThanOrEqual(width);
-      expect(740 - accessBox.y - accessBox.height).toBeCloseTo(8, 1);
+      expect(740 - accessBox.y - accessBox.height).toBeCloseTo(4, 1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
       await usage.click();

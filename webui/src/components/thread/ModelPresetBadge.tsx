@@ -102,6 +102,8 @@ interface ModelPresetBadgeProps {
   needsSetup?: boolean;
   setupAttempt?: number;
   isHero: boolean;
+  compactMeta?: boolean;
+  iconOnly?: boolean;
   onClick?: () => void;
 }
 
@@ -121,6 +123,8 @@ export function ModelPresetBadge({
   needsSetup = false,
   setupAttempt = 0,
   isHero,
+  compactMeta = false,
+  iconOnly = false,
   onClick,
 }: ModelPresetBadgeProps) {
   const { t } = useTranslation();
@@ -162,7 +166,7 @@ export function ModelPresetBadge({
   const showsSpeedControl = Boolean(modelOptionsControl?.data?.capability.codex_fast_mode);
   const pickerPresets = activeName && onPresetChange ? presets : [activePreset];
   const currentIndex = Math.max(0, presets.findIndex((preset) => preset.name === activeName));
-  const pillHeight = isHero ? 32 : 36;
+  const pillHeight = compactMeta ? 28 : isHero ? 32 : 36;
   const pillStride = pillHeight + PILL_GAP_PX;
   const switchModelLabel = t("thread.composer.switchModel", {
     defaultValue: "Switch model for this chat",
@@ -297,6 +301,8 @@ export function ModelPresetBadge({
       provider={provider}
       needsSetup={needsSetup}
       isHero={isHero}
+      compactMeta={compactMeta}
+      iconOnly={iconOnly}
     />
   );
 
@@ -313,7 +319,7 @@ export function ModelPresetBadge({
         className={cn(
           "thread-composer-model-badge group inline-flex w-fit min-w-0 max-w-[min(18rem,44vw)] appearance-none border-0 bg-transparent p-0 shadow-none focus-visible:outline-none",
           opensSetup && "cursor-pointer",
-          isHero ? "h-8" : "h-9",
+          compactMeta ? "touch-target h-7 max-w-[9rem]" : isHero ? "h-8" : "h-9",
         )}
       >
         {pill}
@@ -361,7 +367,7 @@ export function ModelPresetBadge({
               "thread-composer-model-badge group relative inline-flex w-fit min-w-0 max-w-[min(18rem,44vw)] cursor-pointer appearance-none border-0 bg-transparent p-0 shadow-none focus-visible:outline-none",
               motion && "z-10 cursor-grabbing",
               canSwitch && !motion && "cursor-grab",
-              isHero ? "h-8" : "h-9",
+              compactMeta ? "touch-target h-7 max-w-[9rem]" : isHero ? "h-8" : "h-9",
             )}
           >
             {motion ? (
@@ -398,6 +404,7 @@ export function ModelPresetBadge({
                           modelDetail={preset.model}
                           provider={preset.provider}
                           isHero={isHero}
+                          compactMeta={compactMeta}
                           offset={offset}
                           scale={motion.settling ? 1 : dockScale(offset - motion.remainder)}
                         />
@@ -555,6 +562,8 @@ function PresetPill({
   provider,
   needsSetup = false,
   isHero,
+  compactMeta = false,
+  iconOnly = false,
   offset,
   scale,
 }: {
@@ -563,6 +572,8 @@ function PresetPill({
   provider?: string | null;
   needsSetup?: boolean;
   isHero: boolean;
+  compactMeta?: boolean;
+  iconOnly?: boolean;
   offset?: number;
   scale?: number;
 }) {
@@ -587,15 +598,23 @@ function PresetPill({
       data-needs-setup={needsSetup ? "true" : undefined}
       data-preset-offset={offset}
       className={cn(
-        "composer-model-badge composer-model-pill inline-flex h-full max-w-full min-w-0 shrink-0 items-center rounded-full border border-border/55 bg-card font-medium text-foreground/70",
+        "composer-model-badge composer-model-pill inline-flex h-full max-w-full min-w-0 shrink-0 items-center rounded-full font-medium text-foreground/70",
         "w-fit",
         "transition-[color,background-color,border-color,transform] duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring/45",
-        isHero ? "gap-1.5 px-2.5 text-[12px]" : "gap-2 px-3 text-[12.5px]",
+        compactMeta
+          ? cn(
+              "border border-transparent bg-transparent text-[12px] hover:bg-foreground/[0.04]",
+              iconOnly && !needsSetup ? "justify-center px-1.5" : "gap-1.5 px-1.5",
+            )
+          : cn(
+              "border border-border/55 bg-card",
+              isHero ? "gap-1.5 px-2.5 text-[12px]" : "gap-2 px-3 text-[12.5px]",
+            ),
         needsSetup && "composer-model-pill-setup",
         offset !== undefined && "composer-model-pill-dock",
       )}
       style={scale === undefined ? undefined : {
-        height: `${isHero ? 32 : 36}px`,
+        height: `${compactMeta ? 28 : isHero ? 32 : 36}px`,
         transform: `scale(${scale.toFixed(4)})`,
         zIndex: Math.round(scale * 100),
       }}
@@ -606,18 +625,20 @@ function PresetPill({
           modelDetail={modelDetail}
           provider={inferredProvider}
           testId={`composer-model-logo${inferredProvider ? `-${inferredProvider}` : ""}`}
-          isHero={isHero}
+          isHero={isHero || compactMeta}
         />
       ) : null}
-      <span
-        ref={labelRef}
-        className={cn(
-          "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center",
-          labelOverflows && "thread-composer-model-label-fade",
-        )}
-      >
-        {needsSetup ? <SetupPromptLabel label={label} /> : label}
-      </span>
+      {!(iconOnly && !needsSetup) ? (
+        <span
+          ref={labelRef}
+          className={cn(
+            "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center",
+            labelOverflows && "thread-composer-model-label-fade",
+          )}
+        >
+          {needsSetup ? <SetupPromptLabel label={label} /> : label}
+        </span>
+      ) : null}
     </span>
   );
 }

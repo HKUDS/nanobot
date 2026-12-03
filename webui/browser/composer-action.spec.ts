@@ -108,8 +108,14 @@ for (const width of [1280, 390]) {
       await expect(action).toHaveAccessibleName("Voice input");
       const bounds = await action.boundingBox();
       const pillBounds = await page.locator(".composer-model-pill").boundingBox();
-      expect(bounds!.height).toBe(pillBounds!.height);
-      expect(bounds!.y + bounds!.height / 2).toBe(pillBounds!.y + pillBounds!.height / 2);
+      if (width < 640 && variant === "thread") {
+        expect(pillBounds!.height).toBe(28);
+        const surface = (await page.locator(".thread-composer-surface").boundingBox())!;
+        expect(pillBounds!.y).toBeGreaterThanOrEqual(surface.y + surface.height);
+      } else {
+        expect(bounds!.height).toBe(pillBounds!.height);
+        expect(bounds!.y + bounds!.height / 2).toBe(pillBounds!.y + pillBounds!.height / 2);
+      }
       const model = page.getByText("Preview", { exact: true });
       const modelBounds = await model.boundingBox();
       const send = action.locator('[data-action-icon="send"]');
@@ -287,6 +293,7 @@ for (const variant of ["hero", "thread"]) {
     const container = page.locator("main");
     const input = page.locator(".thread-composer-input textarea");
     const fullHint = "Type / for commands, @ for chats or apps, $ for skills";
+    await expect(input).toHaveCSS("padding-inline", variant === "hero" ? "20px" : "16px");
     await expect(input).toHaveAttribute("placeholder", fullHint);
 
     await container.evaluate(node => { node.style.maxWidth = "340px"; });

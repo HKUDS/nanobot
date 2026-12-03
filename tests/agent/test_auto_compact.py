@@ -752,8 +752,10 @@ class TestAutoCompactEdgeCases:
         await loop.auto_compact._archive("cli:test", runtime=loop.llm_runtime())
 
         session_after = loop.sessions.get_or_create("cli:test")
-        assert len(session_after.messages) == 13
-        assert session_after.get_history(max_messages=12) == []
+        assert session_after.messages == session.messages
+        assert len(session_after.get_history()) == 12
+        assert session_after.last_archived == 0
+        assert "_last_summary" not in session_after.metadata
 
         await loop.aclose()
 

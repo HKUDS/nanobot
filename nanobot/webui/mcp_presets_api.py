@@ -22,10 +22,6 @@ from nanobot.agent.plugins import (
     set_agent_plugin_enabled,
 )
 from nanobot.agent.tools.mcp_metadata import MCPIcon, MCPRuntimeSnapshot
-from nanobot.agent.tools.mcp_oauth import (
-    delete_mcp_oauth_credentials,
-    mcp_oauth_has_credentials,
-)
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.apps.cli import CliAppManager
 from nanobot.apps.protocol import app_manifest, compact_dict
@@ -325,6 +321,14 @@ def _config_available(cfg: MCPServerConfig | None) -> bool:
     return False
 
 
+def _authorization_pending(name: str, cfg: MCPServerConfig) -> bool:
+    if cfg.auth != "oauth":
+        return False
+    from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
+
+    return not mcp_oauth_has_credentials(name, cfg.url)
+
+
 def _status_for(preset: McpPreset, cfg: MCPServerConfig | None) -> str:
     if cfg is None:
         return "not_installed" if preset.install_supported else "coming_soon"
@@ -334,7 +338,7 @@ def _status_for(preset: McpPreset, cfg: MCPServerConfig | None) -> str:
 
 
 def _configured_server_status(name: str, cfg: MCPServerConfig) -> str:
-    if cfg.auth == "oauth" and not mcp_oauth_has_credentials(name, cfg.url):
+    if _authorization_pending(name, cfg):
         return "authorization_required"
     if cfg.command and not _command_available(cfg.command):
         return "missing_dependency"
@@ -1117,8 +1121,11 @@ def custom_mcp_action(
     ]
     config.tools.mcp_servers.update(servers)
     save_config(config, config_path)
-    for name in delete_credentials:
-        delete_mcp_oauth_credentials(name)
+    if delete_credentials:
+        from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
+
+        for name in delete_credentials:
+            delete_mcp_oauth_credentials(name)
     return _restart_required_payload(config_path, last_action)
 
 
@@ -1198,6 +1205,8 @@ def mcp_presets_action(
                 removed_runtime_files = _remove_managed_stdio_cwd(name, existing_cfg)
             except OSError as exc:
                 cleanup_error = str(exc)
+            from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
+
             del config.tools.mcp_servers[name]
             save_config(config, config_path)
             delete_mcp_oauth_credentials(name)

@@ -6,11 +6,13 @@ import {
   ArchiveIcon,
   ArchiveRestore,
   AutomationsIcon,
+  CalendarClock,
   Check,
   ChevronRight,
   ComposeIcon,
   MoreHorizontal,
   Pencil,
+  PromptNavigationIcon,
   SearchIcon,
   SettingsIcon,
   X,
@@ -18,7 +20,7 @@ import {
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
-import { HostSwitcher } from "@/components/remote/HostSwitcher";
+import { HostSwitcher, HostSwitcherMenuItem, HostSwitcherSheet } from "@/components/remote/HostSwitcher";
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
@@ -123,6 +125,15 @@ export function WorkspaceTopBar({
   const apple = isApplePlatform();
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [hostSheetOpen, setHostSheetOpen] = useState(false);
+  const [hasPromptNavigator, setHasPromptNavigator] = useState(false);
+  const [hasSessionInfo, setHasSessionInfo] = useState(false);
+  const threadActionsHostRef = useRef<HTMLDivElement | null>(null);
+  const setThreadActionsHost = (element: HTMLDivElement | null) => {
+    threadActionsHostRef.current = element;
+    onThreadActionsHostChange?.(element);
+  };
 
   const inChat = view === "chat";
   const visiblePanes = Array.from(visibleSessionKeys).flatMap(key => intelligence.byKey.get(key) ?? []);
@@ -139,9 +150,11 @@ export function WorkspaceTopBar({
     <div className="host-no-drag relative min-w-0 max-w-md flex-1 leading-normal [&_[role=alert]]:absolute [&_[role=alert]]:rounded-md [&_[role=alert]]:bg-background">
       <SidebarTopicRename key={editingKey} title={activeSession.title}
         onSave={title => onRequestRename(editingKey, title)}
-        onClose={() => {
+        onClose={reason => {
           setEditingKey(current => current === editingKey ? null : current);
-          requestAnimationFrame(() => (mobile ? mobileMenuButton : renameButton).current?.focus());
+          if (mobile || reason === "cancel") {
+            requestAnimationFrame(() => (mobile ? mobileMenuButton : renameButton).current?.focus());
+          }
         }} />
     </div>
   );
@@ -534,9 +547,9 @@ export function WorkspaceTopBar({
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
         <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
           {inChat && <div
-            ref={onThreadActionsHostChange}
+            ref={setThreadActionsHost}
             data-testid="topbar-thread-actions"
-            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-transparent [&_button:hover]:text-foreground [&_svg]:h-4 [&_svg]:w-4"
+            className="host-no-drag flex h-7 shrink-0 items-center gap-0.5 empty:hidden [&_button]:inline-flex [&_button]:h-7 [&_button]:w-7 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-lg [&_button]:p-0 [&_button]:text-muted-foreground/80 [&_button:hover]:bg-transparent [&_button:hover]:text-foreground [&_svg]:h-4 [&_svg]:w-4 max-md:[&_[data-prompt-navigator-trigger]]:hidden max-md:[&_[data-session-info-trigger]]:hidden"
           />}
 
           {archiveActive ? (
@@ -612,7 +625,7 @@ export function WorkspaceTopBar({
               aria-label={t("sidebar.searchAria")}
               aria-keyshortcuts={sidebarShortcutAria("search")}
               onClick={onOpenSearch}
-              className="host-no-drag h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground"
+              className="host-no-drag hidden h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-foreground md:inline-flex"
             >
               <SearchIcon className="h-4 w-4" />
             </Button>
@@ -625,12 +638,18 @@ export function WorkspaceTopBar({
           <HostSwitcher
             collapsed
             menuSide="bottom"
-            className="!min-h-0 !min-w-0 h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-transparent hover:text-foreground [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
+            className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-lg p-0 text-muted-foreground hover:bg-transparent hover:text-foreground md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
           />
 
-          {/* Mobile (< md) overflow menu so Chat actions + Apps, Automations, Settings & Theme stay uncluttered */}
+          {/* Mobile (< md) overflow menu so Chat actions + Search, Host, Apps, Automations, Settings & Theme stay uncluttered */}
           <div className="flex items-center md:hidden">
-            <DropdownMenu>
+            <DropdownMenu open={mobileMenuOpen} onOpenChange={(next) => {
+              if (next) {
+                setHasPromptNavigator(Boolean(threadActionsHostRef.current?.querySelector("[data-prompt-navigator-available]")));
+                setHasSessionInfo(Boolean(threadActionsHostRef.current?.querySelector("[data-session-info-trigger]")));
+              }
+              setMobileMenuOpen(next);
+            }}>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
@@ -642,7 +661,7 @@ export function WorkspaceTopBar({
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44" onCloseAutoFocus={event => {
+              <DropdownMenuContent align="end" className="w-48" onCloseAutoFocus={event => {
                 if (pendingMenuRename.current) {
                   event.preventDefault();
                   setEditingKey(pendingMenuRename.current);
@@ -655,6 +674,18 @@ export function WorkspaceTopBar({
                       <ComposeIcon className="h-3.5 w-3.5" />
                       {t("sidebar.newChat")}
                     </DropdownMenuItem>
+                    {hasPromptNavigator ? (
+                      <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-prompt-navigator")))}>
+                        <PromptNavigationIcon className="h-3.5 w-3.5" />
+                        {t("thread.promptNavigator.open")}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {hasSessionInfo ? (
+                      <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-session-info")))}>
+                        <CalendarClock className="h-3.5 w-3.5" />
+                        {t("thread.sessionInfo.automations")}
+                      </DropdownMenuItem>
+                    ) : null}
                     {activeKey && <DropdownMenuItem onSelect={() => { pendingMenuRename.current = activeKey; }}>
                       <Pencil className="h-3.5 w-3.5" />
                       {t("chat.rename")}
@@ -668,6 +699,11 @@ export function WorkspaceTopBar({
                     <DropdownMenuSeparator />
                   </>
                 ) : null}
+                <DropdownMenuItem onSelect={onOpenSearch}>
+                  <SearchIcon className="h-3.5 w-3.5" />
+                  {t("sidebar.searchAria")}
+                </DropdownMenuItem>
+                <HostSwitcherMenuItem onOpenSheet={() => setHostSheetOpen(true)} />
                 <DropdownMenuItem onSelect={onOpenApps}>
                   <AppsIcon className="h-3.5 w-3.5" />
                   {t("sidebar.apps")}
@@ -687,6 +723,7 @@ export function WorkspaceTopBar({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <HostSwitcherSheet open={hostSheetOpen} onOpenChange={setHostSheetOpen} />
           </div>
 
           <div className="hidden h-7 items-center gap-0.5 md:flex">

@@ -144,7 +144,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
               type="button"
               className={
                 isFooter
-                  ? "inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg px-1.5 text-[12px] font-normal leading-none text-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none"
+                  ? "inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg px-1.5 text-[12px] font-normal leading-none text-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none"
                   : "goal-island-trigger"
               }
               aria-label={t("thread.composer.goalStateExpandAria")}

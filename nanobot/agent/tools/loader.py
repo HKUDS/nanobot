@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 _SKIP_MODULES = frozenset({
     "base", "schema", "registry", "context", "loader", "config",
-    "file_state", "sandbox", "mcp", "__init__", "runtime_control",
+    "file_state", "sandbox", "mcp", "mcp_oauth", "mcp_oauth_contract", "__init__", "runtime_control",
 })
 
 
