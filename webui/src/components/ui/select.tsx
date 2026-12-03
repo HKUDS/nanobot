@@ -3,7 +3,6 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "@/icons";
 
 import { floatingSurfaceElevationClassName, floatingItemClassName } from "@/components/ui/floating-surface";
-import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
 import { ControlChevron } from "@/components/ui/control-chevron";
@@ -28,10 +27,10 @@ export function SelectContent({ children, ...props }: Pick<
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>,
   "children" | "onPointerUpCapture" | "onPointerDownOutside" | "onKeyDownCapture" | "onEscapeKeyDown" | "onCloseAutoFocus"
 >) {
-  const container = useFloatingPortal();
   const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("overlay");
+  // Item-aligned selects use viewport coordinates, not the glass dialog's containing block.
   return (
-    <SelectPrimitive.Portal container={container ?? undefined}>
+    <SelectPrimitive.Portal>
       <SelectPrimitive.Content ref={surfaceRef} {...props} position="item-aligned" className={cn("z-50 max-h-[min(24rem,calc(100dvh-2rem))] min-w-[10rem] overflow-hidden rounded-control border border-transparent motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 transition-none", floatingSurfaceElevationClassName)}>
         <SelectPrimitive.ScrollUpButton className="flex h-6 items-center justify-center"><ChevronUp className="h-3.5 w-3.5" /></SelectPrimitive.ScrollUpButton>
         <SelectPrimitive.Viewport className="p-1">
