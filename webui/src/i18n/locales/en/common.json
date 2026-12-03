@@ -2558,7 +2558,6 @@
     "expandUserMessage": "Show more",
     "collapseUserMessage": "Show less",
     "turnLatencyTitle": "Response time (end-to-end)",
-    "fileEditDetails": "View details",
     "fileEditDiffUnavailable": "Combined diff unavailable",
     "fileEditNoNetChanges": "No net changes",
     "fileEditViewDiff": "View changes",

@@ -1358,8 +1358,7 @@ function fileEditCallKey(edit: UIFileEdit): string {
   return `${edit.tool}|${edit.path}`;
 }
 
-/** A lifecycle update replaces an attempt, not a file. Anchor the aggregate at
- * the first attempt and keep per-call patches for the independent history view. */
+/** A lifecycle update replaces an attempt, not a file. Anchor each row at its first attempt. */
 function summarizeFileEditsByMessage(
   messages: UIMessage[],
   active: boolean,
