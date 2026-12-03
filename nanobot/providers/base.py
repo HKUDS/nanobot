@@ -54,6 +54,19 @@ ProviderCompactionScope = Literal["prior_context", "current_request"]
 RetryStatusCallback = Callable[[RetryStatusEvent], Awaitable[None]]
 
 
+@dataclass
+class RetryBudget:
+    """Additional requests available across retries, failover and follow-ups."""
+
+    remaining: int
+
+    def take(self) -> bool:
+        if self.remaining <= 0:
+            return False
+        self.remaining -= 1
+        return True
+
+
 def resolve_stream_idle_timeout_s(
     *,
     env_value: str | None = None,
@@ -1244,7 +1257,7 @@ class LLMProvider(ABC):
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
-        retry_mode: str = "standard",
+        retry_mode: str | RetryBudget = "standard",
         on_retry_wait: RetryEventCallback | None = None,
         provider_context: ProviderCallContext | None = None,
         on_retry_exhausted: RetryEventCallback | None = None,
@@ -1378,7 +1391,7 @@ class LLMProvider(ABC):
         kw: dict[str, Any],
         *,
         stream: bool,
-        retry_mode: str,
+        retry_mode: str | RetryBudget,
         on_retry_wait: RetryEventCallback | None,
         on_retry_exhausted: RetryEventCallback | None,
         on_retry_status: RetryStatusCallback | None,
@@ -1604,7 +1617,7 @@ class LLMProvider(ABC):
         call: Callable[..., Awaitable[LLMResponse]],
         kw: dict[str, Any],
         *,
-        retry_mode: str,
+        retry_mode: str | RetryBudget,
         on_retry_wait: RetryEventCallback | None,
         on_retry_exhausted: RetryEventCallback | None,
         on_retry_status: RetryStatusCallback | None,
@@ -1617,6 +1630,8 @@ class LLMProvider(ABC):
 
         attempt = 1
         delays = self._CHAT_RETRY_DELAYS
+        if isinstance(retry_mode, RetryBudget):
+            delays = delays[:retry_mode.remaining]
         persistent = retry_mode == "persistent"
         max_attempts = None if persistent else len(delays) + 1
         last_error_key: str | None = None
@@ -1672,6 +1687,7 @@ class LLMProvider(ABC):
             if (
                 persistent and identical_error_count >= self._PERSISTENT_IDENTICAL_ERROR_LIMIT
                 or not persistent and attempt > len(delays)
+                or isinstance(retry_mode, RetryBudget) and not retry_mode.take()
             ):
                 break
 

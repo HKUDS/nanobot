@@ -18,6 +18,7 @@ from nanobot.providers.base import (
     LLMResponse,
     ProviderCallContext,
     ProviderConversationState,
+    RetryBudget,
     RetryEventCallback,
     RetryStatusCallback,
 )
@@ -227,7 +228,7 @@ class FallbackProvider(LLMProvider):
         kw: dict[str, Any],
         *,
         stream: bool,
-        retry_mode: str,
+        retry_mode: str | RetryBudget,
         on_retry_wait: RetryEventCallback | None,
         on_retry_exhausted: RetryEventCallback | None,
         on_retry_status: RetryStatusCallback | None,
@@ -349,7 +350,7 @@ class FallbackProvider(LLMProvider):
         call: Callable[[LLMProvider, dict[str, Any]], Awaitable[LLMResponse]],
         kwargs: dict[str, Any],
         *,
-        retry_mode: str,
+        retry_mode: str | RetryBudget,
         on_retry_wait: RetryEventCallback | None,
         on_retry_exhausted: RetryEventCallback | None,
         on_retry_status: RetryStatusCallback | None,
@@ -376,7 +377,11 @@ class FallbackProvider(LLMProvider):
                 elif on_retry_status:
                     await on_retry_status(status)
 
-            async def _clear_status_for_fallback() -> None:
+            candidate_attempted = False
+
+            async def _allow_fallback() -> bool:
+                if candidate_attempted and isinstance(retry_mode, RetryBudget) and not retry_mode.take():
+                    return False
                 if last_exhausted_status is not None and on_retry_status is not None:
                     await on_retry_status(
                         replace(
@@ -385,20 +390,22 @@ class FallbackProvider(LLMProvider):
                             next_retry_at=None,
                         )
                     )
+                return True
 
             async def _call_candidate(
                 provider: LLMProvider,
                 candidate_kwargs: dict[str, Any],
             ) -> LLMResponse:
                 nonlocal last_exhausted_message, last_exhausted_status
-                nonlocal primary_attempted, primary_exhausted_message, primary_exhausted_status
+                nonlocal candidate_attempted, primary_attempted, primary_exhausted_message, primary_exhausted_status
+                candidate_attempted = True
                 last_exhausted_message = None
                 last_exhausted_status = None
                 if provider is self._primary:
                     primary_attempted = True
                 response = await call(provider, {
                     **candidate_kwargs,
-                    "retry_mode": "standard",
+                    "retry_mode": retry_mode if isinstance(retry_mode, RetryBudget) else "standard",
                     "on_retry_wait": on_retry_wait,
                     "on_retry_exhausted": _capture_exhaustion,
                     "on_retry_status": _capture_status,
@@ -413,7 +420,7 @@ class FallbackProvider(LLMProvider):
                 chain_kwargs,
                 has_streamed=has_streamed,
                 on_stream_recover=on_stream_recover,
-                on_fallback_attempt=_clear_status_for_fallback,
+                on_fallback_attempt=_allow_fallback,
             )
             if retry_mode != "persistent" and response.finish_reason == "error":
                 terminal_message = primary_exhausted_message if primary_attempted else last_exhausted_message
@@ -475,7 +482,7 @@ class FallbackProvider(LLMProvider):
         kwargs: dict[str, Any],
         has_streamed: list[bool] | None,
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
-        on_fallback_attempt: Callable[[], Awaitable[None]] | None = None,
+        on_fallback_attempt: Callable[[], Awaitable[bool]] | None = None,
     ) -> LLMResponse:
         context = kwargs.get("provider_context")
         events = context.events if isinstance(context, ProviderCallContext) else NO_EVENTS
@@ -494,7 +501,7 @@ class FallbackProvider(LLMProvider):
         kwargs: dict[str, Any],
         has_streamed: list[bool] | None,
         on_stream_recover: Callable[[], Awaitable[None]] | None,
-        on_fallback_attempt: Callable[[], Awaitable[None]] | None,
+        on_fallback_attempt: Callable[[], Awaitable[bool]] | None,
     ) -> LLMResponse:
         primary_model = kwargs.get("model") or self._primary.get_default_model()
         primary_was_attempted = False
@@ -605,8 +612,8 @@ class FallbackProvider(LLMProvider):
                     "Fallback '{}' also failed, trying next fallback '{}'",
                     self._fallback_presets[idx - 1].model, fallback_model,
                 )
-            if on_fallback_attempt is not None:
-                await on_fallback_attempt()
+            if on_fallback_attempt is not None and not await on_fallback_attempt():
+                break
             try:
                 fallback_provider = self._provider_factory(fallback)
                 fallback_provider.set_llm_call_observer(self._llm_call_observer)

@@ -5,6 +5,7 @@ import pytest
 
 from agent.session_helpers import make_agent_loop, run_session
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.tools.filesystem import ListDirTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import (
@@ -191,15 +192,16 @@ async def test_ephemeral_runner_pressure_summarizes_without_persisting(tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_ephemeral_tool_loop_pressure_summarizes_before_next_model_call(
-    tmp_path,
+async def test_ephemeral_tool_loop_retries_empty_summary_before_next_model_call(
+    tmp_path, monkeypatch,
 ) -> None:
     loop = _make_loop(
         tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100,
     )
     loop.provider.can_resume_conversation_state.return_value = False
     loop.schedule_background = lambda coro: coro.close()  # type: ignore[method-assign]
-    loop.tools.execute = AsyncMock(return_value="large-result")
+    execute = AsyncMock(return_value="large-result")
+    monkeypatch.setattr(ListDirTool, "execute", execute)
 
     def estimate(messages, _tools, _model):
         contents = [str(message.get("content")) for message in messages]
@@ -210,12 +212,14 @@ async def test_ephemeral_tool_loop_pressure_summarizes_before_next_model_call(
         return 100, "test-counter"
 
     normal_calls = 0
+    summary_attempts = 0
 
     async def respond(*, messages, **_kwargs):
-        nonlocal normal_calls
+        nonlocal normal_calls, summary_attempts
         contents = [str(message.get("content")) for message in messages]
         if contents and "SNIP" in contents[-1]:
-            return LLMResponse(content="Tool-loop checkpoint.", tool_calls=[])
+            summary_attempts += 1
+            return LLMResponse(content="" if summary_attempts < 3 else "Tool-loop checkpoint.")
         normal_calls += 1
         if normal_calls <= 2:
             return LLMResponse(
@@ -238,8 +242,9 @@ async def test_ephemeral_tool_loop_pressure_summarizes_before_next_model_call(
     )
 
     assert result.content == "done"
-    assert loop.provider.chat_stream_with_retry.await_count == 4
-    model_request = loop.provider.chat_stream_with_retry.await_args_list[3].kwargs["messages"]
+    assert summary_attempts == 3
+    assert execute.await_count == 2
+    model_request = loop.provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"]
     assert "Tool-loop checkpoint." in model_request[0]["content"]
     assert sum(message.get("role") == "tool" for message in model_request) == 1
     assert loop.context.memory.read_unprocessed_history(since_cursor=0) == []
