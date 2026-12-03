@@ -7,7 +7,7 @@ import sys
 import textwrap
 import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import httpx
 import openai
@@ -205,11 +205,13 @@ async def test_truncated_archive_stream_reports_failure_without_journaling(
     assert stream.closed
 
 
-async def test_active_archive_shares_retries_with_transport_and_failover(make_provider, tmp_path):
-    primary, _ = await make_provider("chat", "content")
+async def test_active_archive_shares_retries_with_transport_and_failover(chat_sdk, tmp_path):
+    primary, requests = chat_sdk([
+        _ControlledChatStream([_chat_event({"content": " "}, finish="stop")]),
+        _ControlledChatStream([], disconnect=True),
+        _ControlledChatStream([], disconnect=True),
+    ])
     primary._CHAT_RETRY_DELAYS = (0, 0, 0)
-    disconnected = LLMResponse("stream ended", finish_reason="error", error_kind="connection")
-    primary._safe_chat_stream = AsyncMock(side_effect=[LLMResponse(" "), disconnected, disconnected])
     fallback = Mock()
     chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], fallback)
     store = MemoryStore(tmp_path)
@@ -223,7 +225,7 @@ async def test_active_archive_shares_retries_with_transport_and_failover(make_pr
             retry_budget=RetryBudget(2),
         )
 
-    assert primary._safe_chat_stream.await_count == 3
+    assert len(requests) == 3
     fallback.assert_not_called()
     assert store.read_unprocessed_history(0) == []
 
