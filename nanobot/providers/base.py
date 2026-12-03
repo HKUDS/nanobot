@@ -1087,43 +1087,6 @@ class LLMProvider(ABC):
             error_should_retry=False,
         )
 
-    async def _safe_chat(self, **kwargs: Any) -> LLMResponse:
-        started_at_ms = time.time_ns() // 1_000_000
-        started_at_ns = time.monotonic_ns()
-        try:
-            provider_context = kwargs.pop("provider_context", None)
-            if isinstance(provider_context, ProviderCallContext):
-                response = await self.chat_with_context(
-                    provider_context=provider_context,
-                    **kwargs,
-                )
-            else:
-                response = await self.chat(**kwargs)
-        except asyncio.CancelledError:
-            self._observe_llm_call(
-                LLMResponse(
-                    content=None,
-                    finish_reason="cancelled",
-                    error_kind="cancelled",
-                ),
-                kwargs,
-                started_at_ms=started_at_ms,
-                started_at_ns=started_at_ns,
-                stream=False,
-            )
-            raise
-        except ProviderStateCommitError:
-            raise
-        except Exception as exc:
-            response = self._error_response_from_exception(exc)
-        return await self._observe_llm_call_async(
-            response,
-            kwargs,
-            started_at_ms=started_at_ms,
-            started_at_ns=started_at_ns,
-            stream=False,
-        )
-
     async def chat_stream(
         self,
         messages: list[dict[str, Any]],
@@ -1186,42 +1149,25 @@ class LLMProvider(ABC):
         _ = provider_context
         return await self.chat_stream(**kwargs)
 
-    async def _safe_chat_stream(self, **kwargs: Any) -> LLMResponse:
+    async def _observed_chat_attempt(self, kwargs: dict[str, Any], *, stream: bool) -> LLMResponse:
         started_at_ms = time.time_ns() // 1_000_000
         started_at_ns = time.monotonic_ns()
         first_output_at_ns: int | None = None
 
-        def _mark_output(delta: str) -> None:
-            nonlocal first_output_at_ns
-            if delta and first_output_at_ns is None:
-                first_output_at_ns = time.monotonic_ns()
+        def timed(callback: Callable[[str], Awaitable[None]]) -> Callable[[str], Awaitable[None]]:
+            async def record(delta: str) -> None:
+                nonlocal first_output_at_ns
+                if delta and first_output_at_ns is None:
+                    first_output_at_ns = time.monotonic_ns()
+                await callback(delta)
 
-        if self._llm_call_observer is not None:
-            content_callback = kwargs.get("on_content_delta")
-            if callable(content_callback):
-                typed_content_callback = cast(
-                    Callable[[str], Awaitable[None]],
-                    content_callback,
-                )
+            return record
 
-                async def _timed_content_delta(delta: str) -> None:
-                    _mark_output(delta)
-                    await typed_content_callback(delta)
-
-                kwargs["on_content_delta"] = _timed_content_delta
-
-            thinking_callback = kwargs.get("on_thinking_delta")
-            if callable(thinking_callback):
-                typed_thinking_callback = cast(
-                    Callable[[str], Awaitable[None]],
-                    thinking_callback,
-                )
-
-                async def _timed_thinking_delta(delta: str) -> None:
-                    _mark_output(delta)
-                    await typed_thinking_callback(delta)
-
-                kwargs["on_thinking_delta"] = _timed_thinking_delta
+        if stream and self._llm_call_observer is not None:
+            for key in ("on_content_delta", "on_thinking_delta"):
+                callback = kwargs.get(key)
+                if callable(callback):
+                    kwargs[key] = timed(cast(Callable[[str], Awaitable[None]], callback))
 
         def _attach_stream_timing(response: LLMResponse) -> LLMResponse:
             if first_output_at_ns is None:
@@ -1239,12 +1185,11 @@ class LLMProvider(ABC):
         try:
             provider_context = kwargs.pop("provider_context", None)
             if isinstance(provider_context, ProviderCallContext):
-                response = await self.chat_stream_with_context(
-                    provider_context=provider_context,
-                    **kwargs,
-                )
+                call_with_context = self.chat_stream_with_context if stream else self.chat_with_context
+                response = await call_with_context(provider_context=provider_context, **kwargs)
             else:
-                response = await self.chat_stream(**kwargs)
+                call = self.chat_stream if stream else self.chat
+                response = await call(**kwargs)
         except asyncio.CancelledError:
             self._observe_llm_call(
                 LLMResponse(
@@ -1255,7 +1200,7 @@ class LLMProvider(ABC):
                 kwargs,
                 started_at_ms=started_at_ms,
                 started_at_ns=started_at_ns,
-                stream=True,
+                stream=stream,
             )
             raise
         except ProviderStateCommitError:
@@ -1267,7 +1212,7 @@ class LLMProvider(ABC):
             kwargs,
             started_at_ms=started_at_ms,
             started_at_ns=started_at_ns,
-            stream=True,
+            stream=stream,
         )
 
     async def chat_stream_with_retry(
@@ -1428,7 +1373,6 @@ class LLMProvider(ABC):
             kw = {**kw, "messages": replace_replayed_images(kw["messages"])}
         if error := self._image_input_error(kw["messages"], kw.get("provider_context")):
             return error
-        call = self._safe_chat_stream if stream else self._safe_chat
 
         async def attributed_call(**kwargs: Any) -> LLMResponse:
             context = kwargs.get("provider_context")
@@ -1437,7 +1381,7 @@ class LLMProvider(ABC):
                 or context.response_preset is None
                 or not context.events.accepts(ResponseSourceEvent)
             ):
-                return await call(**kwargs)
+                return await self._observed_chat_attempt(kwargs, stream=stream)
             source = (
                 ResponseSource(
                     provider=self.provider_name,
@@ -1461,7 +1405,7 @@ class LLMProvider(ABC):
 
             if delta_callback is not None:
                 kwargs["on_content_delta"] = attributed_delta
-            response = await call(**kwargs)
+            response = await self._observed_chat_attempt(kwargs, stream=stream)
             await context.events.emit(ResponseSourceEvent(
                 source if response.finish_reason != "error" and response.content else None,
                 content=response.content if response.finish_reason != "error" else None,
