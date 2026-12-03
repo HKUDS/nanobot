@@ -378,7 +378,7 @@ export function WorkspaceTopBar({
           "relative z-20 flex min-w-0 items-center gap-1.5",
           showHoverSessionDetail ? "session-crumb-region" : "flex-1",
         )}
-        data-menu-open={rootMenuOpen || switcherOpen || editing || undefined}
+        data-menu-open={rootMenuOpen || editing || undefined}
         onMouseDown={dragWindowFromBackground}
       >
         <div
@@ -573,7 +573,8 @@ export function WorkspaceTopBar({
           <div
             ref={detailCapsuleRef}
             className={cn(
-              "session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-none md:inline-flex",
+              "session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-none",
+              !switcherOpen && "md:inline-flex",
               editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
             )}
           >
