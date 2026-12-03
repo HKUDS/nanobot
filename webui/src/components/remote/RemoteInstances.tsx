@@ -36,7 +36,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     if (lastLocalFocus.current?.isConnected) lastLocalFocus.current.focus({ preventScroll: true });
   };
   const message = error ? t(`remote.errors.${error}`, { defaultValue: t("remote.errors.unknown") }) : "";
-  const bridge = useSidebarHostBridge(frames, selected?.id, frameNodes, restoreLocalFocus, { pendingName: pending?.name, error: message }, managing, () => changeManagement(false), (id) => {
+  const bridge = useSidebarHostBridge(frames, selected?.id, frameNodes, restoreLocalFocus, { pendingName: pending?.name, error: message }, managing, (open) => changeManagement(open), (id) => {
     if (hosts.reveal(id)) changeManagement(false);
   });
   useEffect(() => {
@@ -120,7 +120,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
       else switchHost(id);
     },
     manage, watchDirectory: hosts.watchDirectory,
-    cancel: hosts.cancel, clearError: hosts.clearError, restoreFocus: () => { if (!managing) restoreFocus(); },
+    cancel: hosts.cancel, clearError: hosts.clearError, restoreFocus: () => { if (!managementOpen.current) restoreFocus(); },
   };
   useEffect(() => { if (selected) document.title = selected.name; }, [selected]);
   useEffect(() => {
@@ -175,7 +175,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             className="absolute bottom-0 right-0 flex min-h-0 flex-col bg-background"
             style={{ left: offline ? 0 : Math.min(bridge.surface?.left || 0, Math.max(0, window.innerWidth - 280)), top: offline ? 0 : Math.min(bridge.surface?.top || 0, Math.max(0, window.innerHeight - 280)) }}>
             <ThemeProvider theme={bridge.surface?.theme || "light"}>
-              <LazyRemoteConnectionsPage onBackToChat={() => changeManagement(false)} mainNavigationExpanded={!!bridge.surface?.left} />
+              <LazyRemoteConnectionsPage onBackToChat={() => changeManagement(false)} />
             </ThemeProvider>
           </main>}
           {!managing && selected && (offline || !activeFrame?.loaded) && <div role="region" aria-label={t(offline ? recoveryTitle : "remote.opening")} className="absolute inset-0 overflow-y-auto bg-background p-6 text-center"><div className="flex min-h-full flex-col items-center justify-center gap-3">

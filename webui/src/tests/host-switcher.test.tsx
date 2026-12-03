@@ -88,7 +88,7 @@ describe("host switcher", () => {
   });
 
   it("keeps remote sidebar identity and connection status separate from pending or failed switches", async () => {
-    const value = { kind: "embedded" as const, name: "Team server", hostname: "team-host", pendingName: "Another server", open: vi.fn() };
+    const value = { kind: "embedded" as const, name: "Team server", hostname: "team-host", pendingName: "Another server", open: vi.fn(), manage: vi.fn() };
     const view = render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
     const trigger = screen.getByRole("button", { name: "Switch host" });
     expect(within(trigger).getByText("Team server", { exact: true })).toBeVisible();

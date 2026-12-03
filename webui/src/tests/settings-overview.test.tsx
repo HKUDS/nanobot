@@ -152,7 +152,7 @@ describe("Settings overview and appearance", () => {
     };
     render(
       <ClientProvider client={new NanobotClient({ url: "ws://localhost:8765" })} token="tok">
-        <HostNavigationContext.Provider value={{ kind: "embedded", name: "Remote", hostname: "private-host", open: vi.fn() }}>
+        <HostNavigationContext.Provider value={{ kind: "embedded", name: "Remote", hostname: "private-host", open: vi.fn(), manage: vi.fn() }}>
           <AboutSettings settings={payload} />
         </HostNavigationContext.Provider>
       </ClientProvider>,

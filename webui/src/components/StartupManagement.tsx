@@ -81,10 +81,7 @@ export function StartupManagement() {
     <div className="startup-page">
       <div className="startup-back"><Block /></div>
       <Catalog /><AutomationCalendar /><Settings />
-      <div className="startup-remote">
-        <div className="startup-title"><Block /></div>
-        <div className="startup-remote-description"><Block /><Block /></div><RemoteDirectoryPlaceholder />
-      </div>
+      <div className="startup-remote"><RemoteDirectoryPlaceholder /></div>
     </div>
   </div></div>;
 }
