@@ -1,37 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from functools import cache
-from typing import Any, Literal, cast, overload
+from typing import Any, Literal, cast
 
-from pydantic.alias_generators import to_camel
-
-from nanobot.utils.dict_keys import get_camel_snake
-
-# Only model field names pass through this cache, never arbitrary metadata keys.
-_store_key = cache(to_camel)
-
-
-def _store_value(data: dict[str, Any], name: str, default: Any = None) -> Any:
-    return get_camel_snake(data, _store_key(name), name, default)
-
-
-def _store_fields(record: object, *names: str) -> dict[str, Any]:
-    return {_store_key(name): getattr(record, name) for name in names}
-
-
-@overload
-def _store_int(value: Any, default: Literal[None]) -> int | None: ...
-
-
-@overload
-def _store_int(value: Any, default: int = 0) -> int: ...
-
-
-def _store_int(value: Any, default: int | None = 0) -> int | None:
-    if value is None or value == "":
-        return default
-    return int(value)
+from nanobot.utils.dict_keys import store_fields as _store_fields
+from nanobot.utils.dict_keys import store_int
+from nanobot.utils.dict_keys import store_value as _store_value
 
 
 @dataclass
@@ -51,8 +25,8 @@ class CronSchedule:
     def from_store_dict(cls, data: dict[str, Any]) -> CronSchedule:
         return cls(
             kind=data["kind"],
-            at_ms=_store_int(_store_value(data, "at_ms"), None),
-            every_ms=_store_int(_store_value(data, "every_ms"), None),
+            at_ms=store_int(data, "at_ms", None),
+            every_ms=store_int(data, "every_ms", None),
             expr=data.get("expr"),
             tz=data.get("tz"),
         )
@@ -87,7 +61,7 @@ class CronPayload:
             origin_channel=_store_value(data, "origin_channel"),
             origin_chat_id=_store_value(data, "origin_chat_id"),
             origin_metadata=dict(_store_value(data, "origin_metadata") or {}),
-            binding_version=_store_int(_store_value(data, "binding_version", 0)),
+            binding_version=store_int(data, "binding_version"),
         )
 
 
@@ -114,9 +88,9 @@ class CronRunRecord:
     def from_store_dict(cls, data: dict[str, Any]) -> CronRunRecord:
         run_id = _store_value(data, "run_id")
         return cls(
-            run_at_ms=_store_int(_store_value(data, "run_at_ms", 0)),
+            run_at_ms=store_int(data, "run_at_ms"),
             status=data["status"],
-            duration_ms=_store_int(_store_value(data, "duration_ms", 0)),
+            duration_ms=store_int(data, "duration_ms"),
             error=data.get("error"),
             run_id=run_id if isinstance(run_id, str) else None,
             session_key=_store_value(data, "session_key"),
@@ -136,8 +110,8 @@ class CronJobState:
     def from_store_dict(cls, data: dict[str, Any]) -> CronJobState:
         history = cast(list[object], _store_value(data, "run_history") or [])
         return cls(
-            next_run_at_ms=_store_int(_store_value(data, "next_run_at_ms"), None),
-            last_run_at_ms=_store_int(_store_value(data, "last_run_at_ms"), None),
+            next_run_at_ms=store_int(data, "next_run_at_ms", None),
+            last_run_at_ms=store_int(data, "last_run_at_ms", None),
             last_status=_store_value(data, "last_status"),
             last_error=_store_value(data, "last_error"),
             run_history=[
@@ -189,8 +163,8 @@ class CronJob:
             schedule=CronSchedule.from_store_dict(data["schedule"]),
             payload=CronPayload.from_store_dict(data.get("payload") or {}),
             state=CronJobState.from_store_dict(data.get("state") or {}),
-            created_at_ms=_store_int(_store_value(data, "created_at_ms", 0)),
-            updated_at_ms=_store_int(_store_value(data, "updated_at_ms", 0)),
+            created_at_ms=store_int(data, "created_at_ms"),
+            updated_at_ms=store_int(data, "updated_at_ms"),
             delete_after_run=bool(_store_value(data, "delete_after_run", False)),
         )
 
