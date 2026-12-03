@@ -47,73 +47,37 @@ _FINISH_REASONS = frozenset({
     "tool_calls",
 })
 
-_USAGE_COLUMNS = (
-    "input_tokens",
-    "output_tokens",
-    "cache_read_tokens",
-    "cache_write_tokens",
-    "cache_read_observed_input_tokens",
-    "cache_write_observed_input_tokens",
-    "cache_miss_tokens",
-    "cache_unknown_tokens",
-    "total_tokens",
-    "reported_tokens",
-    "estimated_tokens",
-    "generation_ms",
-    "measured_output_tokens",
-    "ttft_ms",
-    "timed_requests",
-)
-_REQUEST_COLUMNS = (
-    "requests",
-    "successful_requests",
-    "failed_requests",
-    "reported_requests",
-    "estimated_requests",
-)
-_AGGREGATE_SQL = """
-    COALESCE(SUM(input_tokens), 0) AS input_tokens,
-    COALESCE(SUM(output_tokens), 0) AS output_tokens,
-    COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
-    COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
-    COALESCE(SUM(
-        CASE WHEN cache_read_tokens IS NOT NULL THEN input_tokens ELSE 0 END
-    ), 0) AS cache_read_observed_input_tokens,
-    COALESCE(SUM(
-        CASE WHEN cache_write_tokens IS NOT NULL THEN input_tokens ELSE 0 END
-    ), 0) AS cache_write_observed_input_tokens,
-    COALESCE(SUM(
-        CASE WHEN cache_read_tokens IS NOT NULL
-            THEN input_tokens - cache_read_tokens - COALESCE(cache_write_tokens, 0)
-            ELSE 0 END
-    ), 0) AS cache_miss_tokens,
-    COALESCE(SUM(
-        CASE WHEN cache_read_tokens IS NULL
-            THEN input_tokens - COALESCE(cache_write_tokens, 0)
-            ELSE 0 END
-    ), 0) AS cache_unknown_tokens,
-    COALESCE(SUM(total_tokens), 0) AS total_tokens,
-    COALESCE(SUM(reported_tokens), 0) AS reported_tokens,
-    COALESCE(SUM(estimated_tokens), 0) AS estimated_tokens,
-    COALESCE(SUM(generation_ms), 0) AS generation_ms,
-    COALESCE(SUM(measured_output_tokens), 0) AS measured_output_tokens,
-    COALESCE(SUM(ttft_ms), 0) AS ttft_ms,
-    COALESCE(SUM(timed_requests), 0) AS timed_requests,
-    COUNT(*) AS requests,
-    COALESCE(SUM(CASE WHEN finish_reason IN ('error', 'cancelled') THEN 0 ELSE 1 END), 0)
-        AS successful_requests,
-    COALESCE(SUM(CASE WHEN finish_reason IN ('error', 'cancelled') THEN 1 ELSE 0 END), 0)
-        AS failed_requests,
-    COALESCE(SUM(
-        CASE WHEN total_tokens IS NOT NULL AND NOT (
-            estimated_tokens > 0 AND reported_tokens = 0
-        ) THEN 1 ELSE 0 END
-    ), 0) AS reported_requests,
-    COALESCE(SUM(
-        CASE WHEN estimated_tokens > 0 AND reported_tokens = 0 THEN 1 ELSE 0 END
-    ), 0) AS estimated_requests,
-    COALESCE(SUM(duration_ms), 0) AS duration_ms
-"""
+
+def _sum_sql(expression: str) -> str:
+    return f"COALESCE(SUM({expression}), 0)"
+
+
+# The projection and the zero-filled totals share one ordered set of metrics.
+_AGGREGATES = {
+    **{name: _sum_sql(name) for name in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")},
+    "cache_read_observed_input_tokens": _sum_sql("CASE WHEN cache_read_tokens IS NOT NULL THEN input_tokens ELSE 0 END"),
+    "cache_write_observed_input_tokens": _sum_sql("CASE WHEN cache_write_tokens IS NOT NULL THEN input_tokens ELSE 0 END"),
+    "cache_miss_tokens": _sum_sql(
+        "CASE WHEN cache_read_tokens IS NOT NULL "
+        "THEN input_tokens - cache_read_tokens - COALESCE(cache_write_tokens, 0) ELSE 0 END"
+    ),
+    "cache_unknown_tokens": _sum_sql(
+        "CASE WHEN cache_read_tokens IS NULL THEN input_tokens - COALESCE(cache_write_tokens, 0) ELSE 0 END"
+    ),
+    **{name: _sum_sql(name) for name in (
+        "total_tokens", "reported_tokens", "estimated_tokens", "generation_ms",
+        "measured_output_tokens", "ttft_ms", "timed_requests",
+    )},
+    "requests": "COUNT(*)",
+    "successful_requests": _sum_sql("CASE WHEN finish_reason IN ('error', 'cancelled') THEN 0 ELSE 1 END"),
+    "failed_requests": _sum_sql("CASE WHEN finish_reason IN ('error', 'cancelled') THEN 1 ELSE 0 END"),
+    "reported_requests": _sum_sql(
+        "CASE WHEN total_tokens IS NOT NULL AND NOT (estimated_tokens > 0 AND reported_tokens = 0) THEN 1 ELSE 0 END"
+    ),
+    "estimated_requests": _sum_sql("CASE WHEN estimated_tokens > 0 AND reported_tokens = 0 THEN 1 ELSE 0 END"),
+    "duration_ms": _sum_sql("duration_ms"),
+}
+_AGGREGATE_SQL = ", ".join(f"{expr} AS {name}" for name, expr in _AGGREGATES.items())
 
 
 def _zone(timezone_name: str | None) -> timezone | ZoneInfo:
@@ -150,14 +114,11 @@ def _clean_status_code(value: int | None) -> int | None:
 
 
 def _as_int_row(row: sqlite3.Row) -> dict[str, int]:
-    return {
-        key: max(0, int(row[key] or 0))
-        for key in (*_USAGE_COLUMNS, *_REQUEST_COLUMNS, "duration_ms")
-    }
+    return {key: max(0, int(row[key] or 0)) for key in _AGGREGATES}
 
 
 def _empty_totals() -> dict[str, int]:
-    return {key: 0 for key in (*_USAGE_COLUMNS, *_REQUEST_COLUMNS, "duration_ms")}
+    return dict.fromkeys(_AGGREGATES, 0)
 
 
 def _sum_rows(rows: Iterable[dict[str, Any]]) -> dict[str, int]:

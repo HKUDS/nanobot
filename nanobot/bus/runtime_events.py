@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -105,6 +106,14 @@ class RuntimeModelChanged(AgentEvent):
     model_preset: str | None
 
 
+@dataclass(slots=True)
+class _TurnFacts:
+    runtime: LLMRuntime | None = None
+    latency_ms: int | None = None
+    usage: LLMUsage | None = None
+    round_usages: tuple[LLMUsage, ...] = ()
+
+
 class RuntimeEventPublisher:
     """Convenience publisher for turn-scoped runtime events.
 
@@ -114,10 +123,7 @@ class RuntimeEventPublisher:
 
     def __init__(self, bus: MessageBus) -> None:
         self.bus = bus
-        self._turn_latency_ms: dict[tuple[str, str | None], int] = {}
-        self._turn_runtime: dict[tuple[str, str | None], LLMRuntime] = {}
-        self._turn_usage: dict[tuple[str, str | None], LLMUsage] = {}
-        self._turn_round_usages: dict[tuple[str, str | None], tuple[LLMUsage, ...]] = {}
+        self._turns: defaultdict[tuple[str, str | None], _TurnFacts] = defaultdict(_TurnFacts)
 
     @staticmethod
     def _context(
@@ -138,16 +144,24 @@ class RuntimeEventPublisher:
             attributes=dict(attributes or {}),
         )
 
+    def _inbound_context(
+        self, msg: InboundMessage, session_key: str, attributes: dict[str, Any] | None = None,
+    ) -> RuntimeEventContext:
+        return self._context(
+            channel=msg.channel, chat_id=msg.chat_id, session_key=session_key, metadata=msg.metadata,
+            session_generation=msg.session_generation, attributes=attributes,
+        )
+
     def record_turn_runtime(
         self, session_key: str, runtime: LLMRuntime, *, run_id: str | None = None,
     ) -> None:
-        self._turn_runtime[(session_key, run_id)] = runtime
+        self._turns[session_key, run_id].runtime = runtime
 
     def record_turn_latency(
         self, session_key: str, latency_ms: int | None, *, run_id: str | None = None,
     ) -> None:
         if latency_ms is not None:
-            self._turn_latency_ms[(session_key, run_id)] = int(latency_ms)
+            self._turns[session_key, run_id].latency_ms = int(latency_ms)
 
     def record_turn_usage(
         self,
@@ -161,51 +175,26 @@ class RuntimeEventPublisher:
         usage = round_usages[0]
         for round_usage in round_usages[1:]:
             usage += round_usage
-        key = (session_key, run_id)
-        self._turn_usage[key] = usage
-        self._turn_round_usages[key] = tuple(round_usages)
+        facts = self._turns[session_key, run_id]
+        facts.usage = usage
+        facts.round_usages = tuple(round_usages)
 
     def clear_turn(self, session_key: str, *, run_id: str | None = None) -> None:
-        key = (session_key, run_id)
-        self._turn_latency_ms.pop(key, None)
-        self._turn_runtime.pop(key, None)
-        self._turn_usage.pop(key, None)
-        self._turn_round_usages.pop(key, None)
+        self._turns.pop((session_key, run_id), None)
 
     async def user_input_accepted(
         self,
         msg: InboundMessage,
         session_key: str,
     ) -> None:
-        await self.bus.publish(
-            UserInputAccepted(
-                context=self._context(
-                    channel=msg.channel,
-                    chat_id=msg.chat_id,
-                    session_key=session_key,
-                    metadata=msg.metadata,
-                    session_generation=msg.session_generation,
-                ),
-                content=msg.content,
-            )
-        )
+        await self.bus.publish(UserInputAccepted(context=self._inbound_context(msg, session_key), content=msg.content))
 
     async def session_turn_started(
         self,
         msg: InboundMessage,
         session_key: str,
     ) -> None:
-        await self.bus.publish(
-            SessionTurnStarted(
-                context=self._context(
-                    channel=msg.channel,
-                    chat_id=msg.chat_id,
-                    session_key=session_key,
-                    metadata=msg.metadata,
-                    session_generation=msg.session_generation,
-                ),
-            )
-        )
+        await self.bus.publish(SessionTurnStarted(context=self._inbound_context(msg, session_key)))
 
     async def turn_runtime_admitted(
         self,
@@ -216,18 +205,7 @@ class RuntimeEventPublisher:
     ) -> None:
         """Record and publish the runtime selected for one turn."""
         self.record_turn_runtime(session_key, runtime, run_id=run_id)
-        await self.bus.publish(
-            TurnRuntimeAdmitted(
-                context=self._context(
-                    channel=msg.channel,
-                    chat_id=msg.chat_id,
-                    session_key=session_key,
-                    metadata=msg.metadata,
-                    session_generation=msg.session_generation,
-                ),
-                runtime=runtime,
-            )
-        )
+        await self.bus.publish(TurnRuntimeAdmitted(context=self._inbound_context(msg, session_key), runtime=runtime))
 
     async def run_status_changed(
         self,
@@ -239,13 +217,7 @@ class RuntimeEventPublisher:
     ) -> None:
         await self.bus.publish(
             TurnRunStatusChanged(
-                context=self._context(
-                    channel=msg.channel,
-                    chat_id=msg.chat_id,
-                    session_key=session_key,
-                    metadata=msg.metadata,
-                    session_generation=msg.session_generation,
-                ),
+                context=self._inbound_context(msg, session_key),
                 status=status,
                 started_at=started_at,
             )
@@ -261,14 +233,7 @@ class RuntimeEventPublisher:
     ) -> None:
         await self.bus.publish(
             SessionTurnPersisted(
-                context=self._context(
-                    channel=msg.channel,
-                    chat_id=msg.chat_id,
-                    session_key=session_key,
-                    metadata=msg.metadata,
-                    session_generation=msg.session_generation,
-                    attributes=attributes,
-                ),
+                context=self._inbound_context(msg, session_key, attributes),
                 turn_id=turn_id,
                 sender_id=msg.sender_id,
             )
@@ -287,19 +252,15 @@ class RuntimeEventPublisher:
         failure_attempts: int | None = None,
         run_id: str | None = None,
     ) -> None:
-        key = (session_key, run_id)
+        context = self._context(channel=channel, chat_id=chat_id, session_key=session_key, metadata=metadata)
+        facts = self._turns.pop((session_key, run_id), None) or _TurnFacts()
         await self.bus.publish(
             TurnCompleted(
-                context=self._context(
-                    channel=channel,
-                    chat_id=chat_id,
-                    session_key=session_key,
-                    metadata=metadata,
-                ),
-                latency_ms=self._turn_latency_ms.pop(key, None),
-                runtime=self._turn_runtime.pop(key, None),
-                usage=self._turn_usage.pop(key, None),
-                round_usages=self._turn_round_usages.pop(key, ()),
+                context=context,
+                latency_ms=facts.latency_ms,
+                runtime=facts.runtime,
+                usage=facts.usage,
+                round_usages=facts.round_usages,
                 outcome=outcome,
                 failure_kind=failure_kind,
                 failure_error_kind=failure_error_kind,

@@ -20,6 +20,7 @@ from oauth_cli_kit.storage import FileTokenStorage
 from nanobot import __version__
 from nanobot.events import NO_EVENTS
 from nanobot.providers import langfuse as tracing
+from nanobot.providers import oauth_catalog_parsing as catalog
 from nanobot.providers.base import (
     CONTEXT_SAFETY_BUFFER,
     LLMProvider,
@@ -39,6 +40,7 @@ from nanobot.providers.oauth_catalog_cache import (
     OAuthCatalogAuthRequiredError,
     OAuthModelCatalog,
     OAuthModelCatalogSnapshot,
+    catalog_account_key,
     oauth_catalog_auth_rejected,
 )
 from nanobot.providers.openai_responses import (
@@ -55,7 +57,7 @@ from nanobot.providers.openai_responses.state import (
     without_response_item_ids,
 )
 from nanobot.providers.openai_responses.websocket import ResponsesWebSocketError
-from nanobot.providers.registry import ProviderModelSpec, find_by_name
+from nanobot.providers.registry import ProviderModelSpec
 from nanobot.utils.helpers import estimate_prompt_tokens
 
 DEFAULT_CODEX_URL = "https://chatgpt.com/backend-api/codex/responses"
@@ -176,6 +178,8 @@ def _start_codex_langfuse_generation(
 
 class OpenAICodexProvider(LLMProvider):
     """Use Codex OAuth to call the Responses API."""
+
+    _chat_accepts_provider_context = True
 
     def __init__(
         self,
@@ -482,17 +486,6 @@ class OpenAICodexProvider(LLMProvider):
             provider_context=provider_context,
         )
 
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
     async def chat_stream(
         self,
         messages: list[dict[str, Any]],
@@ -517,17 +510,6 @@ class OpenAICodexProvider(LLMProvider):
             on_content_delta=on_content_delta,
             on_thinking_delta=on_thinking_delta,
             on_tool_call_delta=on_tool_call_delta,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
             provider_context=provider_context,
         )
 
@@ -646,7 +628,7 @@ def _build_codex_http_error(status_code: int, headers: httpx.Headers, raw: str) 
     return _CodexHTTPError(
         _friendly_error(status_code), status_code=status_code,
         retry_after=retry_after, error_type=error_type, error_code=error_code,
-        should_retry=_should_retry_status(status_code, error_type, error_code, raw),
+        should_retry=LLMProvider.retryable_http_status(status_code, error_type, error_code, raw),
         compaction_unsupported=compaction_unsupported,
         error_param=error_param, error_message=error_message,
         request_id=_diagnostic_token(headers.get("x-request-id")),
@@ -733,7 +715,7 @@ def _codex_error_response(exc: Exception) -> LLMResponse:
         retry_content = (
             None if int(status_code) == 429 and isinstance(exc, _CodexHTTPError) else detail
         )
-        should_retry = _should_retry_status(
+        should_retry = LLMProvider.retryable_http_status(
             int(status_code),
             getattr(exc, "error_type", None),
             getattr(exc, "error_code", None),
@@ -772,25 +754,6 @@ def _codex_log_summary(exc_type: str, response: LLMResponse) -> str:
     return exc_type
 
 
-def _should_retry_status(
-    status_code: int,
-    error_type: str | None,
-    error_code: str | None,
-    content: str | None,
-) -> bool:
-    if status_code == 429:
-        return LLMProvider._is_retryable_429_response(
-            LLMResponse(
-                content=content or "",
-                finish_reason="error",
-                error_status_code=status_code,
-                error_type=error_type,
-                error_code=error_code,
-            )
-        )
-    return status_code in LLMProvider._RETRYABLE_STATUS_CODES or status_code >= 500
-
-
 def get_openai_codex_model_catalog(
     proxy: str | None = None,
     *,
@@ -799,7 +762,7 @@ def get_openai_codex_model_catalog(
     storage = FileTokenStorage(token_filename=OPENAI_CODEX_PROVIDER.token_filename)
     token = storage.load()
     account_id = getattr(token, "account_id", None)
-    account_key = _catalog_account_key(account_id)
+    account_key = catalog_account_key(account_id)
     cache_key = f"{storage.get_token_path()}\0{account_key}\0{proxy or ''}"
     return _OPENAI_CODEX_MODEL_CATALOG.get(cache_key=cache_key, proxy=proxy, refresh=refresh)
 
@@ -857,19 +820,12 @@ def _fetch_openai_codex_models(proxy: str | None) -> tuple[ProviderModelSpec, ..
 
 
 def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
-    rows = cast(dict[str, Any], payload).get("models") if isinstance(payload, dict) else None
-    if not isinstance(rows, list):
-        return ()
-
-    fallback_models = _oauth_fallback_models("openai_codex")
-    fallback_by_id = {model.id.split("/", 1)[-1]: model for model in fallback_models}
+    rows = catalog.mapping(payload).get("models")
+    fallback_by_id = catalog.fallback_by_wire_id("openai_codex")
     parsed: list[tuple[int, ProviderModelSpec]] = []
     seen: set[str] = set()
-    for value in cast(list[object], rows):
-        if not isinstance(value, dict):
-            continue
-        row = cast(dict[str, Any], value)
-        wire_id = _catalog_first_text(row, "slug", "id")
+    for row in catalog.model_rows(rows):
+        wire_id = catalog.first_text(row, "slug", "id")
         if not wire_id or wire_id in seen or row.get("visibility") in {"hide", "none"}:
             continue
         seen.add(wire_id)
@@ -881,20 +837,20 @@ def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                 ProviderModelSpec(
                     id=f"openai-codex/{wire_id}",
                     label=(
-                        _catalog_first_text(row, "display_name", "name")
+                        catalog.first_text(row, "display_name", "name")
                         or (fallback.label if fallback is not None else wire_id)
                     ),
                     description=(
-                        _catalog_first_text(row, "description")
+                        catalog.first_text(row, "description")
                         or (fallback.description if fallback is not None else "")
                     ),
                     owned_by="OpenAI Codex",
                     context_window=(
-                        _catalog_positive_int(row, "context_window")
+                        catalog.positive_int(row, "context_window")
                         or (fallback.context_window if fallback is not None else None)
                     ),
                     reasoning_efforts=(
-                        _catalog_reasoning_efforts(row.get("supported_reasoning_levels"))
+                        catalog.reasoning_efforts(row.get("supported_reasoning_levels"), "effort", "value", "id")
                         or (fallback.reasoning_efforts if fallback is not None else ())
                     ),
                 ),
@@ -904,50 +860,7 @@ def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
     return tuple(model for _, model in parsed)
 
 
-def _oauth_fallback_models(provider_name: str) -> tuple[ProviderModelSpec, ...]:
-    spec = find_by_name(provider_name)
-    assert spec is not None
-    return spec.builtin_models
-
-
-def _catalog_account_key(account_id: object) -> str:
-    value = account_id if isinstance(account_id, str) else ""
-    return hashlib.sha256(value.encode()).hexdigest()[:16] if value else "anonymous"
-
-
-def _catalog_first_text(row: dict[str, Any], *keys: str) -> str:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def _catalog_positive_int(row: dict[str, Any], *keys: str) -> int | None:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return int(value)
-    return None
-
-
-def _catalog_reasoning_efforts(value: Any) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        return ()
-    efforts: list[str] = []
-    for item in cast(list[object], value):
-        if isinstance(item, str):
-            effort = item.strip()
-        elif isinstance(item, dict):
-            effort = _catalog_first_text(cast(dict[str, Any], item), "effort", "value", "id")
-        else:
-            effort = ""
-        if effort and effort not in efforts:
-            efforts.append(effort)
-    return tuple(efforts)
-
-
 _OPENAI_CODEX_MODEL_CATALOG = OAuthModelCatalog(
-    fallback_models=_oauth_fallback_models("openai_codex"),
+    fallback_models=catalog.fallback_models("openai_codex"),
     fetch=_fetch_openai_codex_models,
 )

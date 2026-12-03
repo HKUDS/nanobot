@@ -25,6 +25,15 @@ from nanobot.utils.helpers import detect_image_mime, load_bundled_template
 from nanobot.utils.prompt_templates import render_template
 
 
+def message_content_blocks(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return [] if value is None else [{"type": "text", "text": str(value)}]
+    return [
+        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
+        for item in cast(list[Any], value)
+    ]
+
+
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
     """Return persisted kwargs for turn-attached capabilities."""
     return (
@@ -175,19 +184,7 @@ class ContextBuilder:
                 return left
             return f"{left}\n\n{right}"
 
-        def _to_blocks(value: Any) -> list[dict[str, Any]]:
-            if isinstance(value, list):
-                return [
-                    cast(dict[str, Any], item)
-                    if isinstance(item, dict)
-                    else {"type": "text", "text": str(item)}
-                    for item in cast(list[Any], value)
-                ]
-            if value is None:
-                return []
-            return [{"type": "text", "text": str(value)}]
-
-        return _to_blocks(left) + _to_blocks(right)
+        return message_content_blocks(left) + message_content_blocks(right)
 
     def _load_bootstrap_files(self, workspace: Path | None = None, *, include_memory: bool = True) -> str:
         parts: list[str] = []

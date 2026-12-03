@@ -149,6 +149,24 @@ class InlineFallbackConfig(RequestOverrides):
     reasoning_effort: str | None = None
     api: ModelAPIConfig | None = None
 
+    def to_preset(self, primary: ModelPresetConfig) -> ModelPresetConfig:
+        """Inherit only the omitted generation limits and temperature from the primary."""
+        return ModelPresetConfig(
+            model=self.model,
+            provider=self.provider,
+            supports_images=self.supports_images,
+            max_tokens=self.max_tokens if self.max_tokens is not None else primary.max_tokens,
+            context_window_tokens=(
+                self.context_window_tokens if self.context_window_tokens is not None else primary.context_window_tokens
+            ),
+            temperature=self.temperature if self.temperature is not None else primary.temperature,
+            reasoning_effort=self.reasoning_effort,
+            api=self.api,
+            extra_headers=self.extra_headers,
+            extra_query=self.extra_query,
+            extra_body=self.extra_body,
+        )
+
 
 FallbackCandidate = str | InlineFallbackConfig
 
@@ -645,13 +663,11 @@ class Config(BaseSettings):
             return kw in model_lower or kw.replace("-", "_") in model_normalized
 
         # Explicit provider prefix wins — prevents `github-copilot/...codex` matching openai_codex.
-        for spec in PROVIDERS:
-            if spec.is_transcription_only:
-                continue
+        if prefixed_provider and prefixed_provider.name == normalized_prefix and not prefixed_provider.is_transcription_only:
+            spec = prefixed_provider
             p = getattr(self.providers, spec.name, None)
-            if p and model_prefix and normalized_prefix == spec.name:
-                if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key or spec.name in legacy_connections:
-                    return p, spec.name
+            if p and (spec.is_oauth or spec.is_local or spec.is_direct or p.api_key or spec.name in legacy_connections):
+                return p, spec.name
 
         # Return the matching provider even when apiBase is missing, so a
         # malformed explicit prefix fails instead of falling through to a
@@ -661,56 +677,32 @@ class Config(BaseSettings):
             if custom is not None:
                 return custom
 
+        # A keyword match always beats a fallback, even one found earlier in registry order.
+        # For an unqualified model, prefer a local endpoint with its expected base over
+        # another configured local endpoint, then a keyed non-OAuth connection.
+        detected_local = first_local = first_keyed = None
         for spec in PROVIDERS:
+            p = getattr(self.providers, spec.name, None)
+            if not p:
+                continue
+            if spec.is_local and p.api_base and prefixed_provider is None:
+                if first_local is None:
+                    first_local = (p, spec.name)
+                if detected_local is None and spec.detect_by_base_keyword and spec.detect_by_base_keyword in p.api_base:
+                    detected_local = (p, spec.name)
             if spec.is_transcription_only or spec.name in legacy_connections:
                 continue
-            p = getattr(self.providers, spec.name, None)
-            if p and any(_kw_matches(kw) for kw in spec.keywords):
-                # Local providers (Ollama, vLLM, …) keep model-family keywords
-                # like "nemotron" or "llama" to enable bare-model auto-routing,
-                # but those keywords collide with cloud-hosted variants of the
-                # same family (e.g. `nvidia/nemotron-...` via OpenRouter). Only
-                # honor a local keyword match when the user has actually
-                # configured that local endpoint via `api_base` — mirrors the
-                # gate already used by the local-fallback loop below.
-                if spec.is_local:
-                    # A qualified model belongs to its explicit provider or a
-                    # gateway fallback, never to a different local provider
-                    # whose model-family keyword happens to match.
-                    foreign_prefix = bool(
-                        prefixed_provider is not None and prefixed_provider.name != spec.name
-                    )
-                    if not p.api_base or foreign_prefix:
-                        continue
-                if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key:
-                    return p, spec.name
-
-        # Fallback: configured local providers can route models without
-        # provider-specific keywords (for example plain "llama3.2" on Ollama).
-        # Prefer providers whose detect_by_base_keyword matches the configured api_base
-        # (e.g. Ollama's "11434" in "http://localhost:11434") over plain registry order.
-        local_fallback: tuple[ProviderConfig, str] | None = None
-        if prefixed_provider is None:
-            for spec in PROVIDERS:
-                if not spec.is_local:
-                    continue
-                p = getattr(self.providers, spec.name, None)
-                if not (p and p.api_base):
-                    continue
-                if spec.detect_by_base_keyword and spec.detect_by_base_keyword in p.api_base:
-                    return p, spec.name
-                if local_fallback is None:
-                    local_fallback = (p, spec.name)
-        if local_fallback:
-            return local_fallback
-
-        # OAuth providers are NOT valid fallbacks — they require explicit model selection
-        for spec in PROVIDERS:
-            if spec.is_oauth or spec.is_transcription_only or spec.name in legacy_connections:
+            if first_keyed is None and not spec.is_oauth and p.api_key:
+                first_keyed = (p, spec.name)
+            # Local model-family keywords must not capture another provider's qualified model.
+            if spec.is_local and (not p.api_base or (prefixed_provider and prefixed_provider.name != spec.name)):
                 continue
-            p = getattr(self.providers, spec.name, None)
-            if p and p.api_key:
-                return p, spec.name
+            if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key:
+                if any(_kw_matches(kw) for kw in spec.keywords):
+                    return p, spec.name
+
+        if fallback := detected_local or first_local or first_keyed:
+            return fallback
 
         for attr_name, p in (self.providers.model_extra or {}).items():
             if isinstance(p, ProviderConfig) and p.api_base:

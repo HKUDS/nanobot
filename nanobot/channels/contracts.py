@@ -43,6 +43,8 @@ __all__ = [
     "ChannelSetupSpec",
     "ChannelValidationContext",
     "SetupRequirement",
+    "assign_channel_field",
+    "channel_config_snapshot",
     "channel_feature_instances",
     "channel_default_config",
     "channel_field_value",
@@ -301,7 +303,7 @@ def channel_default_config(plugin: ChannelPlugin) -> dict[str, Any]:
                 }
                 value = fallback_defaults.get(field.kind, _MISSING)
             if value is not _MISSING:
-                _assign_channel_field(defaults, name, deepcopy(value))
+                assign_channel_field(defaults, name, deepcopy(value))
 
     factory = plugin.management.default_config
     if factory is None:
@@ -313,7 +315,8 @@ def channel_default_config(plugin: ChannelPlugin) -> dict[str, Any]:
     return cast(dict[str, Any], merge_missing_defaults(values, defaults))
 
 
-def _assign_channel_field(values: dict[str, Any], field: str, value: Any) -> None:
+def assign_channel_field(values: dict[str, Any], field: str, value: Any) -> None:
+    """Write a dotted setup field into its nested config mapping."""
     target = values
     parts = field.split(".")
     for part in parts[:-1]:
@@ -598,6 +601,36 @@ def stringify_channel_value(value: Any) -> str:
     return str(value)
 
 
+def channel_config_snapshot(
+    config: Any,
+    channel_name: str,
+    setup_spec: ChannelSetupSpec | None,
+    *,
+    for_instance: bool = False,
+) -> tuple[dict[str, str], list[str]]:
+    """Project saved setup values, reporting presence but never values for secrets."""
+    if not for_instance:
+        config = _config_mapping(config)
+    if config is None or setup_spec is None:
+        return {}, []
+    config_values: dict[str, str] = {}
+    configured_fields: list[str] = []
+    fields = (
+        (name for name, field in setup_spec.fields.items() if field.writable)
+        if for_instance else setup_spec.snapshot_fields
+    )
+    for field_name in fields:
+        value = channel_field_value(config, field_name)
+        if not channel_value_present(value):
+            continue
+        key = f"channels.{channel_name}.{field_name}"
+        configured_fields.append(key)
+        secret = setup_spec.fields[field_name].kind == "secret" if for_instance else field_name in setup_spec.secrets
+        if not secret:
+            config_values[key] = stringify_channel_value(value)
+    return config_values, configured_fields
+
+
 def _channel_feature_instance(
     channel_name: str,
     instance: ChannelInstanceSpec,
@@ -609,20 +642,7 @@ def _channel_feature_instance(
     name = str(channel_field_value(config, "name") or instance.instance_id).strip()
     display_name = str(channel_field_value(config, "displayName") or name).strip()
     avatar_url = str(channel_field_value(config, "avatarUrl") or "").strip()
-    config_values: dict[str, str] = {}
-    configured_fields: list[str] = []
-    setup_fields = setup_spec.fields.items() if setup_spec else ()
-    for field_name, field_spec in setup_fields:
-        if not field_spec.writable:
-            continue
-        value = channel_field_value(config, field_name)
-        if not channel_value_present(value):
-            continue
-        key = f"channels.{channel_name}.{field_name}"
-        configured_fields.append(key)
-        if field_spec.kind != "secret":
-            config_values[key] = stringify_channel_value(value)
-
+    config_values, configured_fields = channel_config_snapshot(config, channel_name, setup_spec, for_instance=True)
     return {
         "id": instance.instance_id,
         "name": name,

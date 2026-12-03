@@ -48,6 +48,7 @@ from nanobot.providers.openai_responses.errors import (
     response_error_details,
 )
 from nanobot.providers.registry import KIMI_K3_MODELS
+from nanobot.providers.request_body import merge_request_body as _deep_merge
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI as AsyncOpenAIType
@@ -353,21 +354,12 @@ def _responses_circuit_key(
     return f"{model_name}:{effort}"
 
 
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in override.items():
-        if (
-            key in merged
-            and isinstance(merged[key], dict)
-            and isinstance(value, dict)
-        ):
-            merged[key] = _deep_merge(
-                cast(dict[str, Any], merged[key]),
-                cast(dict[str, Any], value),
-            )
-        else:
-            merged[key] = value
-    return merged
+def _apply_extra_tools(merged: dict[str, Any], extra_body: dict[str, Any]) -> None:
+    if "tools" not in extra_body:
+        return
+    current = merged.get("tools")
+    configured = extra_body["tools"]
+    merged["tools"] = [*current, *configured] if isinstance(current, list) and isinstance(configured, list) else configured
 
 
 def _merge_unique_list(base: object, override: object) -> object:
@@ -400,13 +392,7 @@ def _merge_chat_extra_body(
         existing = kwargs.get("extra_body", {})
         merged["extra_body"] = _deep_merge(existing, regular_extra)
 
-    if "tools" in extra_body:
-        current_tools = kwargs.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
@@ -422,13 +408,7 @@ def _merge_responses_extra_body(
     if "include" in extra_body:
         merged["include"] = _merge_unique_list(body.get("include"), extra_body["include"])
 
-    if "tools" in extra_body:
-        current_tools = body.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
@@ -439,6 +419,8 @@ class OpenAICompatProvider(LLMProvider):
     Receives a resolved ``ProviderSpec`` from the caller — no internal
     registry lookups needed.
     """
+
+    _chat_accepts_provider_context = True
 
     def __init__(
         self,
@@ -1473,54 +1455,6 @@ class OpenAICompatProvider(LLMProvider):
             accumulator.add(chunk)
         return accumulator.finish()
 
-    @classmethod
-    def _extract_error_metadata(cls, e: Exception) -> dict[str, Any]:
-        response = getattr(e, "response", None)
-        headers = getattr(response, "headers", None)
-        payload = (
-            getattr(e, "body", None)
-            or getattr(e, "doc", None)
-            or getattr(response, "text", None)
-        )
-        if payload is None and response is not None:
-            response_json = getattr(response, "json", None)
-            if callable(response_json):
-                try:
-                    payload = response_json()
-                except Exception:
-                    payload = None
-        error_type, error_code = LLMProvider._extract_error_type_code(payload)
-
-        status_code = getattr(e, "status_code", None)
-        if status_code is None and response is not None:
-            status_code = getattr(response, "status_code", None)
-
-        should_retry: bool | None = None
-        if headers is not None:
-            raw = headers.get("x-should-retry")
-            if isinstance(raw, str):
-                lowered = raw.strip().lower()
-                if lowered == "true":
-                    should_retry = True
-                elif lowered == "false":
-                    should_retry = False
-
-        error_kind: str | None = None
-        error_name = e.__class__.__name__.lower()
-        if "timeout" in error_name:
-            error_kind = "timeout"
-        elif "connection" in error_name:
-            error_kind = "connection"
-
-        return {
-            "error_status_code": int(status_code) if status_code is not None else None,
-            "error_kind": error_kind,
-            "error_type": error_type,
-            "error_code": error_code,
-            "error_retry_after_s": cls._extract_retry_after_from_headers(headers),
-            "error_should_retry": should_retry,
-        }
-
     @staticmethod
     def _handle_error(
         e: Exception,
@@ -1544,39 +1478,10 @@ class OpenAICompatProvider(LLMProvider):
                 "can reach your local Ollama/vLLM service instead of routing localhost through the remote host."
             )
 
-        response = getattr(e, "response", None)
-        retry_after = LLMProvider._extract_retry_after_from_headers(getattr(response, "headers", None))
-        if retry_after is None:
-            retry_after = LLMProvider._extract_retry_after(msg)
-        return LLMResponse(
-            content=msg,
-            finish_reason="error",
-            retry_after=retry_after,
-            **OpenAICompatProvider._extract_error_metadata(e),
+        return OpenAICompatProvider._sdk_error_response(
+            e, msg, OpenAICompatProvider._sdk_error_payload(e), header_delay_only=True,
         )
 
-
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
-            provider_context=provider_context,
-        )
 
     async def chat(
         self,

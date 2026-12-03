@@ -27,6 +27,7 @@ from nanobot.providers.claude_models import (
     model_version_at_least,
 )
 from nanobot.providers.images import prepare_message_images
+from nanobot.providers.request_body import merge_request_body
 
 _IMAGE_DATA_URL = re.compile(r"^data:image/([a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
@@ -42,19 +43,6 @@ _CACHE_POINT_MODELS = {
     "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5",
 }
 _CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
-
-
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in override.items():
-        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
-            merged[key] = _deep_merge(
-                cast(dict[str, Any], merged[key]),
-                cast(dict[str, Any], value),
-            )
-        else:
-            merged[key] = value
-    return merged
 
 
 def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
@@ -449,7 +437,7 @@ class BedrockProvider(LLMProvider):
         if adaptive_only:
             additional = self._adaptive_thinking(model_id, reasoning_effort)
         if self._extra_body:
-            additional = _deep_merge(additional, self._extra_body)
+            additional = merge_request_body(additional, self._extra_body)
         if additional:
             kwargs["additionalModelRequestFields"] = additional
 

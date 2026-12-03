@@ -210,7 +210,7 @@ def _serialize_job(
             "run_history": run_history,
         }
     )
-    payload["origin"] = _origin_payload(job, session_manager)
+    payload["origin"] = _origin_payload(job.payload.origin_channel, job.payload.origin_chat_id, session_manager)
     if is_bound_cron_job(job):
         payload["chat_binding_revision"] = binding_revision(job)
     return payload
@@ -269,7 +269,7 @@ def _serialize_trigger(
             ],
         }
     )
-    payload["origin"] = _trigger_origin_payload(trigger, session_manager)
+    payload["origin"] = _origin_payload(trigger.channel, trigger.chat_id, session_manager, session_key=trigger.session_key)
     payload["trigger"] = {
         "id": trigger.id,
         "command": command,
@@ -278,61 +278,18 @@ def _serialize_trigger(
 
 
 def _origin_payload(
-    job: CronJob,
+    channel: str | None,
+    chat_id: str | None,
     session_manager: _SessionManagerLike | None,
-) -> dict[str, Any] | None:
-    channel = job.payload.origin_channel
-    chat_id = job.payload.origin_chat_id
-    if not channel or not chat_id:
-        return None
-    title = ""
-    preview = ""
-    if channel != "websocket":
-        return {
-            "channel": channel,
-            "title": title,
-            "preview": preview,
-        }
-
-    session_key = f"{channel}:{chat_id}"
-    return _websocket_origin_payload(
-        session_key=session_key,
-        channel=channel,
-        chat_id=chat_id,
-        session_manager=session_manager,
-    )
-
-
-def _trigger_origin_payload(
-    trigger: LocalTrigger,
-    session_manager: _SessionManagerLike | None,
-) -> dict[str, Any] | None:
-    channel = trigger.channel
-    chat_id = trigger.chat_id
-    if not channel or not chat_id:
-        return None
-    if channel != "websocket":
-        return {
-            "channel": channel,
-            "title": "",
-            "preview": "",
-        }
-
-    return _websocket_origin_payload(
-        session_key=trigger.session_key or f"{channel}:{chat_id}",
-        channel=channel,
-        chat_id=chat_id,
-        session_manager=session_manager,
-    )
-
-
-def _websocket_origin_payload(
     *,
-    session_key: str,
-    channel: str,
-    chat_id: str,
-    session_manager: _SessionManagerLike | None,
-) -> dict[str, Any]:
+    session_key: str | None = None,
+) -> dict[str, Any] | None:
+    if not channel or not chat_id:
+        return None
+    if channel != "websocket":
+        return {"channel": channel, "title": "", "preview": ""}
+
+    session_key = session_key or f"{channel}:{chat_id}"
     title = ""
     preview = ""
     if session_manager is not None:

@@ -5,7 +5,7 @@ import base64
 import binascii
 import re
 from abc import ABC, abstractmethod
-from contextlib import suppress
+from contextlib import AbstractAsyncContextManager, aclosing, nullcontext, suppress
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -121,19 +121,13 @@ def _b64_image_data_url(value: str) -> str:
     return f"data:{mime};base64,{encoded}"
 
 
-def _aihubmix_size(aspect_ratio: str | None, image_size: str | None) -> str:
-    """Return an OpenAI Images API size string for AIHubMix.
-
-    The WebUI emits compact size hints like ``1K`` for OpenRouter. AIHubMix's
-    Images API expects OpenAI-style dimensions or ``auto``, so only pass
-    through explicit dimension strings and otherwise derive the closest
-    supported orientation from aspect ratio.
-    """
+def _mapped_image_size(
+    aspect_ratio: str | None, image_size: str | None, sizes: dict[str, str], default: str,
+) -> str:
+    """Pass explicit dimensions through; for hints such as ``1K`` use the provider's aspect table."""
     if image_size and "x" in image_size.lower():
         return image_size
-    if aspect_ratio in _AIHUBMIX_ASPECT_RATIO_SIZES:
-        return _AIHUBMIX_ASPECT_RATIO_SIZES[aspect_ratio]
-    return "auto"
+    return sizes.get(aspect_ratio or "", default)
 
 
 def _aihubmix_model_path(model: str) -> str:
@@ -312,6 +306,32 @@ class ImageGenerationProvider(ABC):
             kwargs["trust_env"] = False
         return kwargs
 
+    def _generation_client(self) -> AbstractAsyncContextManager[httpx.AsyncClient]:
+        """Keep a client through result processing; never close a borrowed client."""
+        if self._client is not None:
+            return nullcontext(self._client)
+        return aclosing(httpx.AsyncClient(**self._http_client_kwargs()))
+
+    def _image_result(self, images: list[str], payload: dict[str, Any]) -> GeneratedImageResponse:
+        self._require_images(images, payload)
+        return GeneratedImageResponse(images=images, content="", raw=payload)
+
+    async def _post_generation(
+        self, label: str, url: str, *, headers: dict[str, str], body: dict[str, Any],
+        client: httpx.AsyncClient | None = None,
+    ) -> httpx.Response:
+        try:
+            response = await self._http_post(url, headers=headers, body=body, client=client)
+        except httpx.TimeoutException as exc:
+            raise ImageGenerationError(f"{label} image generation timed out") from exc
+        except httpx.RequestError as exc:
+            raise ImageGenerationError(f"{label} image generation request failed: {exc}") from exc
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise ImageGenerationError(f"{label} image generation failed: {response.text[:500]}") from exc
+        return response
+
     async def _http_post(
         self,
         url: str,
@@ -443,77 +463,20 @@ class AIHubMixImageGenerationClient(ImageGenerationProvider):
             raise ImageGenerationError(self.missing_key_message)
 
         refs = list(reference_images or [])
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            **self.extra_headers,
-        }
-        size = _aihubmix_size(aspect_ratio, image_size)
-
-        client = self._client or httpx.AsyncClient(**self._http_client_kwargs())
-        try:
-            return await self._generate_with_client(
-                client,
-                prompt=prompt,
-                model=model,
-                reference_images=refs,
-                size=size,
-                headers=headers,
+        headers = {"Authorization": f"Bearer {self.api_key}", **self.extra_headers, "Content-Type": "application/json"}
+        size = _mapped_image_size(aspect_ratio, image_size, _AIHUBMIX_ASPECT_RATIO_SIZES, "auto")
+        async with self._generation_client() as client:
+            input_body: dict[str, Any] = {"prompt": prompt, "n": 1, "size": size}
+            if refs:
+                images = [image_path_to_data_url(path) for path in refs]
+                input_body["image"] = images[0] if len(images) == 1 else images
+            input_body.update(self.extra_body)
+            response = await self._post_generation(
+                "AIHubMix", f"{self.api_base}/models/{_aihubmix_model_path(model)}/predictions",
+                headers=headers, body={"input": input_body}, client=client,
             )
-        finally:
-            if self._client is None:
-                await client.aclose()
-
-    async def _generate_with_client(
-        self,
-        client: httpx.AsyncClient,
-        *,
-        prompt: str,
-        model: str,
-        reference_images: list[str],
-        size: str,
-        headers: dict[str, str],
-    ) -> GeneratedImageResponse:
-        image_input: str | list[str] | None = None
-        if reference_images:
-            image_refs = [image_path_to_data_url(path) for path in reference_images]
-            image_input = image_refs[0] if len(image_refs) == 1 else image_refs
-
-        input_body: dict[str, Any] = {
-            "prompt": prompt,
-            "n": 1,
-            "size": size,
-        }
-        if image_input is not None:
-            input_body["image"] = image_input
-        input_body.update(self.extra_body)
-
-        body = {"input": input_body}
-        model_path = _aihubmix_model_path(model)
-        url = f"{self.api_base}/models/{model_path}/predictions"
-        try:
-            response = await self._http_post(
-                url,
-                headers={**headers, "Content-Type": "application/json"},
-                body=body,
-                client=client,
-            )
-        except httpx.TimeoutException as exc:
-            raise ImageGenerationError("AIHubMix image generation timed out") from exc
-        except httpx.RequestError as exc:
-            raise ImageGenerationError(f"AIHubMix image generation request failed: {exc}") from exc
-
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            detail = response.text[:500]
-            raise ImageGenerationError(f"AIHubMix image generation failed: {detail}") from exc
-
-        payload = _as_json_object(response.json()) or {}
-        images = await _aihubmix_images_from_payload(payload, proxy=self.proxy)
-
-        self._require_images(images, payload)
-
-        return GeneratedImageResponse(images=images, content="", raw=payload)
+            payload = _as_json_object(response.json()) or {}
+            return self._image_result(await _aihubmix_images_from_payload(payload, proxy=self.proxy), payload)
 
 
 def _http_error_detail(response: httpx.Response) -> str:
@@ -716,6 +679,24 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
             image_size=image_size,
         )
 
+    async def _request_model(
+        self, model: str, operation: str, body: dict[str, Any], error_label: str,
+    ) -> dict[str, Any]:
+        body.update(self.extra_body)
+        headers = {
+            "x-goog-api-key": self.api_key or "",
+            "Content-Type": "application/json",
+            **self.extra_headers,
+        }
+        response = await self._http_post(f"{self.api_base}/models/{model}:{operation}", headers=headers, body=body)
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            detail = _http_error_detail(response)
+            logger.error("{} failed (HTTP {}): {}", error_label, response.status_code, detail)
+            raise ImageGenerationError(f"{error_label} failed (HTTP {response.status_code}): {detail}") from exc
+        return _as_json_object(response.json()) or {}
+
     async def _generate_imagen(
         self,
         *,
@@ -730,26 +711,7 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
             "instances": [{"prompt": prompt}],
             "parameters": parameters,
         }
-        body.update(self.extra_body)
-
-        url = f"{self.api_base}/models/{model}:predict"
-        headers = {
-            "x-goog-api-key": self.api_key or "",
-            "Content-Type": "application/json",
-            **self.extra_headers,
-        }
-        response = await self._http_post(url, headers=headers, body=body)
-
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            detail = _http_error_detail(response)
-            logger.error("Gemini Imagen generation failed (HTTP {}): {}", response.status_code, detail)
-            raise ImageGenerationError(
-                f"Gemini Imagen generation failed (HTTP {response.status_code}): {detail}"
-            ) from exc
-
-        data = _as_json_object(response.json()) or {}
+        data = await self._request_model(model, "predict", body, "Gemini Imagen generation")
         images: list[str] = []
         for prediction in _as_json_objects(data.get("predictions")):
             b64 = prediction.get("bytesBase64Encoded")
@@ -757,9 +719,7 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
             if isinstance(b64, str) and b64 and isinstance(mime, str):
                 images.append(f"data:{mime};base64,{b64}")
 
-        self._require_images(images, data)
-
-        return GeneratedImageResponse(images=images, content="", raw=data)
+        return self._image_result(images, data)
 
     async def _generate_gemini_flash(
         self,
@@ -789,26 +749,7 @@ class GeminiImageGenerationClient(ImageGenerationProvider):
             "contents": [{"role": "user", "parts": parts}],
             "generationConfig": generation_config,
         }
-        body.update(self.extra_body)
-
-        url = f"{self.api_base}/models/{model}:generateContent"
-        headers = {
-            "x-goog-api-key": self.api_key or "",
-            "Content-Type": "application/json",
-            **self.extra_headers,
-        }
-        response = await self._http_post(url, headers=headers, body=body)
-
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            detail = _http_error_detail(response)
-            logger.error("Gemini image generation failed (HTTP {}): {}", response.status_code, detail)
-            raise ImageGenerationError(
-                f"Gemini image generation failed (HTTP {response.status_code}): {detail}"
-            ) from exc
-
-        data = _as_json_object(response.json()) or {}
+        data = await self._request_model(model, "generateContent", body, "Gemini image generation")
         images: list[str] = []
         text_parts: list[str] = []
         for candidate in _as_json_objects(data.get("candidates")):
@@ -1017,7 +958,11 @@ class MiniMaxImageGenerationClient(ImageGenerationProvider):
 
         body.update(self.extra_body)
 
-        return await self._generate_with_client(body, headers)
+        response = await self._post_generation(
+            "MiniMax", f"{self.api_base}/image_generation", headers=headers, body=body,
+        )
+        payload = response.json()
+        return self._image_result(_minimax_images_from_payload(payload), payload)
 
     async def _generate_h3(
         self, prompt: str, model: str, reference_images: list[str] | None,
@@ -1062,34 +1007,7 @@ class MiniMaxImageGenerationClient(ImageGenerationProvider):
             errors = [item["error"] for item in _as_json_objects(payload.get("data")) if item.get("error")]
             if errors:
                 raise ImageGenerationError(f"MiniMax H3 returned no images: {errors}")
-        self._require_images(images, payload)
-        return GeneratedImageResponse(images=images, content="", raw=payload)
-
-    async def _generate_with_client(
-        self,
-        body: dict[str, Any],
-        headers: dict[str, str],
-    ) -> GeneratedImageResponse:
-        url = f"{self.api_base}/image_generation"
-        try:
-            response = await self._http_post(url, headers=headers, body=body)
-        except httpx.TimeoutException as exc:
-            raise ImageGenerationError("MiniMax image generation timed out") from exc
-        except httpx.RequestError as exc:
-            raise ImageGenerationError(f"MiniMax image generation request failed: {exc}") from exc
-
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            detail = response.text[:500]
-            raise ImageGenerationError(f"MiniMax image generation failed: {detail}") from exc
-
-        payload = response.json()
-        images = _minimax_images_from_payload(payload)
-
-        self._require_images(images, payload)
-
-        return GeneratedImageResponse(images=images, content="", raw=payload)
+        return self._image_result(images, payload)
 
 
 def _validate_minimax_h3_body(body: dict[str, Any]) -> None:
@@ -1498,8 +1416,7 @@ class CodexImageGenerationClient(ImageGenerationProvider):
         if payload is None:
             raise ImageGenerationError("Codex image generation returned an invalid JSON response")
         images = await _openai_images_from_payload(payload, proxy=self.proxy)
-        self._require_images(images, payload)
-        return GeneratedImageResponse(images=images, content="", raw=payload)
+        return self._image_result(images, payload)
 
 
 def _openai_size(
@@ -1643,11 +1560,8 @@ class StepFunImageGenerationClient(ImageGenerationProvider):
             "prompt": prompt,
             "response_format": "b64_json",
             "n": 1,
+            "size": _mapped_image_size(aspect_ratio, image_size, _STEPFUN_ASPECT_RATIO_SIZES, "1024x1024"),
         }
-
-        size = _stepfun_size(aspect_ratio, image_size)
-        if size:
-            body["size"] = size
 
         refs = list(reference_images or [])
         if refs and "1x" in model:
@@ -1672,28 +1586,7 @@ class StepFunImageGenerationClient(ImageGenerationProvider):
             ) from exc
 
         payload = response.json()
-        images = _stepfun_images_from_payload(payload)
-
-        self._require_images(images, payload)
-
-        return GeneratedImageResponse(images=images, content="", raw=payload)
-
-
-def _stepfun_size(
-    aspect_ratio: str | None,
-    image_size: str | None,
-) -> str:
-    """Resolve aspect ratio / image_size to StepFun size string.
-
-    StepFun expects ``WIDTHxHEIGHT`` (note: width x height, not the more
-    common ``HxW`` order used by other providers).  The accepted sizes are
-    ``1024x1024``, ``768x1360``, ``896x1184``, ``1360x768``, ``1184x896``.
-    """
-    if image_size and "x" in image_size.lower():
-        return image_size
-    if aspect_ratio and aspect_ratio in _STEPFUN_ASPECT_RATIO_SIZES:
-        return _STEPFUN_ASPECT_RATIO_SIZES[aspect_ratio]
-    return "1024x1024"
+        return self._image_result(_stepfun_images_from_payload(payload), payload)
 
 
 def _stepfun_images_from_payload(payload: dict[str, Any]) -> list[str]:
@@ -1759,71 +1652,17 @@ class ZhipuImageGenerationClient(ImageGenerationProvider):
         body: dict[str, Any] = {
             "model": model,
             "prompt": prompt,
+            "size": _mapped_image_size(aspect_ratio, image_size, _ZHIPU_ASPECT_RATIO_SIZES, "1280x1280"),
         }
-
-        size = _zhipu_size(aspect_ratio, image_size)
-        if size:
-            body["size"] = size
 
         body.update(self.extra_body)
 
         url = f"{self.api_base}/images/generations"
 
-        client = self._client or httpx.AsyncClient(**self._http_client_kwargs())
-        try:
-            return await self._generate_with_client(
-                client,
-                headers=headers,
-                body=body,
-                url=url,
-            )
-        finally:
-            if self._client is None:
-                await client.aclose()
-
-    async def _generate_with_client(
-        self,
-        client: httpx.AsyncClient,
-        *,
-        headers: dict[str, str],
-        body: dict[str, Any],
-        url: str,
-    ) -> GeneratedImageResponse:
-        try:
-            response = await self._http_post(url, headers=headers, body=body, client=client)
-        except httpx.TimeoutException as exc:
-            raise ImageGenerationError("Zhipu image generation timed out") from exc
-        except httpx.RequestError as exc:
-            raise ImageGenerationError(f"Zhipu image generation request failed: {exc}") from exc
-
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            detail = response.text[:500]
-            raise ImageGenerationError(f"Zhipu image generation failed: {detail}") from exc
-
-        payload = response.json()
-        images = await _zhipu_images_from_payload(payload, proxy=self.proxy)
-
-        self._require_images(images, payload)
-
-        return GeneratedImageResponse(images=images, content="", raw=payload)
-
-
-def _zhipu_size(
-    aspect_ratio: str | None,
-    image_size: str | None,
-) -> str:
-    """Resolve aspect ratio / image_size to Zhipu size string.
-
-    Zhipu glm-image model supports: 1280x1280 (default), 1568x1056,
-    1056x1568, 1472x1088, 1088x1472, 1728x960, 960x1728.
-    """
-    if image_size and "x" in image_size.lower():
-        return image_size
-    if aspect_ratio and aspect_ratio in _ZHIPU_ASPECT_RATIO_SIZES:
-        return _ZHIPU_ASPECT_RATIO_SIZES[aspect_ratio]
-    return "1280x1280"
+        async with self._generation_client() as client:
+            response = await self._post_generation("Zhipu", url, headers=headers, body=body, client=client)
+            payload = response.json()
+            return self._image_result(await _zhipu_images_from_payload(payload, proxy=self.proxy), payload)
 
 
 async def _zhipu_images_from_payload(
@@ -1854,17 +1693,6 @@ _MODELSCOPE_ASPECT_RATIOS = {
     "3:4": "1140x1472",
     "4:3": "1472x1140",
 }
-
-
-def _modelscope_size(
-    aspect_ratio: str | None,
-    image_size: str | None,
-) -> str:
-    if image_size and "x" in image_size.lower():
-        return image_size
-    if aspect_ratio and aspect_ratio in _MODELSCOPE_ASPECT_RATIOS:
-        return _MODELSCOPE_ASPECT_RATIOS[aspect_ratio]
-    return "1024x1024"
 
 
 class ModelScopeImageGenerationClient(ImageGenerationProvider):
@@ -1907,11 +1735,8 @@ class ModelScopeImageGenerationClient(ImageGenerationProvider):
         body: dict[str, Any] = {
             "model": model,
             "prompt": prompt,
+            "size": _mapped_image_size(aspect_ratio, image_size, _MODELSCOPE_ASPECT_RATIOS, "1024x1024"),
         }
-
-        size = _modelscope_size(aspect_ratio, image_size)
-        if size:
-            body["size"] = size
 
         refs = list(reference_images or [])
         if refs:
@@ -1921,17 +1746,8 @@ class ModelScopeImageGenerationClient(ImageGenerationProvider):
         body.update(self.extra_body)
 
         url = f"{self.api_base}/images/generations"
-        client = self._client or httpx.AsyncClient(**self._http_client_kwargs())
-        try:
-            return await self._generate_with_client(
-                client,
-                url=url,
-                headers=headers,
-                body=body,
-            )
-        finally:
-            if self._client is None:
-                await client.aclose()
+        async with self._generation_client() as client:
+            return await self._generate_with_client(client, url=url, headers=headers, body=body)
 
     async def _generate_with_client(
         self,
@@ -1963,8 +1779,7 @@ class ModelScopeImageGenerationClient(ImageGenerationProvider):
 
         images = await self._poll_task(client, task_id, headers)
 
-        self._require_images(images, task_data)
-        return GeneratedImageResponse(images=images, content="", raw=task_data)
+        return self._image_result(images, task_data)
 
     async def _poll_task(
         self,

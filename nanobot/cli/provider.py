@@ -13,6 +13,7 @@ from nanobot import __logo__
 from nanobot.providers.oauth_guidance import OAUTH_CLI_KIT_MISSING_MESSAGE
 
 if TYPE_CHECKING:
+    from nanobot.config.schema import ProvidersConfig
     from nanobot.providers.registry import ProviderSpec
 
 
@@ -142,6 +143,25 @@ def _set_oauth_provider_as_main(
     console.print(f"[dim]Saved: {saved_path}[/dim]")
 
 
+def _run_oauth_command(
+    action: str, handlers: dict[str, Callable[[], None]], provider: str, config: str | None,
+) -> ProviderSpec:
+    spec = _resolve_oauth_provider(provider)
+    handler = handlers.get(spec.name)
+    if not handler:
+        console.print(f"[red]{action} not implemented for {spec.label}[/red]")
+        raise typer.Exit(1)
+    if config:
+        from nanobot.config.loader import set_config_path
+
+        path = Path(config).expanduser().resolve()
+        set_config_path(path)
+        console.print(f"[dim]Using config: {path}[/dim]")
+    console.print(f"{__logo__} OAuth {action} - {spec.label}\n")
+    handler()
+    return spec
+
+
 @provider_app.command("login")
 def provider_login(
     provider: str = typer.Argument(
@@ -163,22 +183,7 @@ def provider_login(
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Authenticate with an OAuth provider."""
-    spec = _resolve_oauth_provider(provider)
-
-    handler = _LOGIN_HANDLERS.get(spec.name)
-    if not handler:
-        console.print(f"[red]Login not implemented for {spec.label}[/red]")
-        raise typer.Exit(1)
-
-    if config:
-        from nanobot.config.loader import set_config_path
-
-        resolved_config_path = Path(config).expanduser().resolve()
-        set_config_path(resolved_config_path)
-        console.print(f"[dim]Using config: {resolved_config_path}[/dim]")
-
-    console.print(f"{__logo__} OAuth Login - {spec.label}\n")
-    handler()
+    spec = _run_oauth_command("Login", _LOGIN_HANDLERS, provider, config)
     if set_main or model:
         _set_oauth_provider_as_main(spec.name, model=model, config_path=config)
 
@@ -192,36 +197,24 @@ def provider_logout(
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Log out from an OAuth provider."""
-    spec = _resolve_oauth_provider(provider)
+    _run_oauth_command("Logout", _LOGOUT_HANDLERS, provider, config)
 
-    handler = _LOGOUT_HANDLERS.get(spec.name)
-    if not handler:
-        console.print(f"[red]Logout not implemented for {spec.label}[/red]")
-        raise typer.Exit(1)
 
-    if config:
-        from nanobot.config.loader import set_config_path
+def _login_proxy(use_proxy: Callable[[ProvidersConfig], bool]) -> str | None:
+    from nanobot.config.loader import load_config, resolve_config_env_vars
 
-        resolved_config_path = Path(config).expanduser().resolve()
-        set_config_path(resolved_config_path)
-        console.print(f"[dim]Using config: {resolved_config_path}[/dim]")
-
-    console.print(f"{__logo__} OAuth Logout - {spec.label}\n")
-    handler()
+    try:
+        config = resolve_config_env_vars(load_config())
+        return config.network.resolve_proxy(use_proxy(config.providers))
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
 
 
 def _login_openai_codex() -> None:
     try:
-        from nanobot.config.loader import load_config, resolve_config_env_vars
-
         get_token, login_oauth_interactive = _load_openai_oauth_client()
-        proxy = None
-        try:
-            config = resolve_config_env_vars(load_config())
-            proxy = config.network.resolve_proxy(config.providers.openai_codex.use_proxy)
-        except ValueError as e:
-            console.print(f"[red]{e}[/red]")
-            raise typer.Exit(1) from e
+        proxy = _login_proxy(lambda providers: providers.openai_codex.use_proxy)
         token = None
         with suppress(Exception):
             token = get_token(proxy=proxy)
@@ -255,15 +248,9 @@ def _logout_openai_codex() -> None:
 
 
 def _login_xai_grok() -> None:
-    from nanobot.config.loader import load_config, resolve_config_env_vars
     from nanobot.providers.xai_oauth import get_xai_oauth_token, login_xai_oauth
 
-    try:
-        config = resolve_config_env_vars(load_config())
-        proxy = config.network.resolve_proxy(config.providers.xai_grok.use_proxy)
-    except ValueError as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1) from exc
+    proxy = _login_proxy(lambda providers: providers.xai_grok.use_proxy)
 
     token = None
     with suppress(Exception):

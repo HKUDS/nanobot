@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import os
 import threading
 import time
@@ -16,12 +15,14 @@ import httpx
 from oauth_cli_kit.models import OAuthToken
 from oauth_cli_kit.storage import FileTokenStorage
 
+from nanobot.providers import oauth_catalog_parsing as catalog
 from nanobot.providers.base import LLMResponse, ProviderCallContext
 from nanobot.providers.model_api import ModelAPICapabilities, RequestAPI
 from nanobot.providers.oauth_catalog_cache import (
     OAuthCatalogAuthRequiredError,
     OAuthModelCatalog,
     OAuthModelCatalogSnapshot,
+    catalog_account_key,
 )
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ProviderModelSpec, find_by_name
@@ -363,7 +364,7 @@ def get_github_copilot_model_catalog(
 def _copilot_catalog_cache_key(proxy: str | None = None) -> str:
     storage = get_storage()
     token = storage.load()
-    account_key = _catalog_account_key(getattr(token, "account_id", None))
+    account_key = catalog_account_key(getattr(token, "account_id", None))
     return (
         f"{storage.get_token_path()}\0{account_key}\0"
         f"{_resolve('NANOBOT_COPILOT_BASE_URL', DEFAULT_COPILOT_BASE_URL)}\0{proxy or ''}"
@@ -394,12 +395,12 @@ def _fetch_github_copilot_models(proxy: str | None) -> tuple[ProviderModelSpec, 
             headers={**common_headers, "Authorization": f"token {github_token.access}"},
         )
         exchange.raise_for_status()
-        exchange_mapping = _catalog_mapping(exchange.json())
+        exchange_mapping = catalog.mapping(exchange.json())
         copilot_token = exchange_mapping.get("token")
         if not isinstance(copilot_token, str) or not copilot_token:
             raise RuntimeError("GitHub Copilot token exchange returned no token")
-        endpoint_base = _catalog_first_text(
-            _catalog_mapping(exchange_mapping.get("endpoints")),
+        endpoint_base = catalog.first_text(
+            catalog.mapping(exchange_mapping.get("endpoints")),
             "api",
         )
         base_url = endpoint_base or _resolve(
@@ -420,20 +421,13 @@ def _fetch_github_copilot_models(proxy: str | None) -> tuple[ProviderModelSpec, 
 
 
 def _parse_github_copilot_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
-    rows = cast(dict[str, Any], payload).get("data") if isinstance(payload, dict) else None
-    if not isinstance(rows, list):
-        return ()
-
-    fallback_models = _oauth_fallback_models("github_copilot")
-    fallback_by_id = {model.id.split("/", 1)[-1]: model for model in fallback_models}
+    rows = catalog.mapping(payload).get("data")
+    fallback_by_id = catalog.fallback_by_wire_id("github_copilot")
     models: list[ProviderModelSpec] = []
     seen: set[str] = set()
-    for value in cast(list[object], rows):
-        if not isinstance(value, dict):
-            continue
-        row = cast(dict[str, Any], value)
-        wire_id = _catalog_first_text(row, "id")
-        policy = _catalog_mapping(row.get("policy"))
+    for row in catalog.model_rows(rows):
+        wire_id = catalog.first_text(row, "id")
+        policy = catalog.mapping(row.get("policy"))
         endpoints = row.get("supported_endpoints")
         api = _copilot_model_api(wire_id, endpoints)
         if (
@@ -445,24 +439,24 @@ def _parse_github_copilot_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
         ):
             continue
         seen.add(wire_id)
-        capabilities = _catalog_mapping(row.get("capabilities"))
-        supports = _catalog_mapping(capabilities.get("supports"))
-        limits = _catalog_mapping(capabilities.get("limits"))
+        capabilities = catalog.mapping(row.get("capabilities"))
+        supports = catalog.mapping(capabilities.get("supports"))
+        limits = catalog.mapping(capabilities.get("limits"))
         fallback = fallback_by_id.get(wire_id)
         models.append(
             ProviderModelSpec(
                 id=f"github-copilot/{wire_id}",
                 label=(
-                    _catalog_first_text(row, "name")
+                    catalog.first_text(row, "name")
                     or (fallback.label if fallback is not None else wire_id)
                 ),
                 description=(fallback.description if fallback is not None else ""),
                 owned_by="GitHub Copilot",
                 context_window=(
-                    _catalog_positive_int(limits, "max_context_window_tokens")
+                    catalog.positive_int(limits, "max_context_window_tokens")
                     or (fallback.context_window if fallback is not None else None)
                 ),
-                reasoning_efforts=_catalog_reasoning_efforts(supports.get("reasoning_effort")),
+                reasoning_efforts=catalog.reasoning_efforts(supports.get("reasoning_effort")),
                 api=api,
             )
         )
@@ -487,50 +481,7 @@ def _copilot_model_api(wire_id: str, endpoints: object) -> ModelAPICapabilities 
     )
 
 
-def _oauth_fallback_models(provider_name: str) -> tuple[ProviderModelSpec, ...]:
-    spec = find_by_name(provider_name)
-    assert spec is not None
-    return spec.builtin_models
-
-
-def _catalog_account_key(account_id: object) -> str:
-    value = account_id if isinstance(account_id, str) else ""
-    return hashlib.sha256(value.encode()).hexdigest()[:16] if value else "anonymous"
-
-
-def _catalog_mapping(value: Any) -> dict[str, Any]:
-    return cast(dict[str, Any], value) if isinstance(value, dict) else {}
-
-
-def _catalog_first_text(row: dict[str, Any], *keys: str) -> str:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def _catalog_positive_int(row: dict[str, Any], *keys: str) -> int | None:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return int(value)
-    return None
-
-
-def _catalog_reasoning_efforts(value: Any) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        return ()
-    return tuple(
-        dict.fromkeys(
-            item.strip()
-            for item in cast(list[object], value)
-            if isinstance(item, str) and item.strip()
-        )
-    )
-
-
 _GITHUB_COPILOT_MODEL_CATALOG = OAuthModelCatalog(
-    fallback_models=_oauth_fallback_models("github_copilot"),
+    fallback_models=catalog.fallback_models("github_copilot"),
     fetch=_fetch_github_copilot_models,
 )

@@ -499,9 +499,17 @@ def normalize_session_message_ui_metadata(raw: object) -> dict[str, Any] | None:
     }
 
 
+def _record_list(record: Mapping[str, Any], key: str) -> list[object]:
+    value = record.get(key)
+    return cast(list[object], value) if isinstance(value, list) else []
+
+
+def _record_objects(record: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    return [dict(cast(dict[str, Any], row)) for row in _record_list(record, key) if isinstance(row, dict)]
+
+
 def _local_media_paths(record: Mapping[str, Any]) -> list[str]:
-    raw = record.get(INBOUND_META_LOCAL_MEDIA)
-    return [path for path in cast(list[object], raw) if isinstance(path, str)] if isinstance(raw, list) else []
+    return [path for path in _record_list(record, INBOUND_META_LOCAL_MEDIA) if isinstance(path, str)]
 
 
 def build_user_transcript_event(
@@ -527,20 +535,10 @@ def build_user_transcript_event(
         local = [path for path in (local_media_paths or []) if path in paths]
         if local:
             event[INBOUND_META_LOCAL_MEDIA] = local
-    apps = [
-        dict(cast(Mapping[str, Any], app))
-        for app in (cli_apps or [])
-        if isinstance(app, Mapping)
-    ]
-    if apps:
-        event["cli_apps"] = apps
-    presets = [
-        dict(cast(Mapping[str, Any], preset))
-        for preset in (mcp_presets or [])
-        if isinstance(preset, Mapping)
-    ]
-    if presets:
-        event["mcp_presets"] = presets
+    for key, values in (("cli_apps", cli_apps), ("mcp_presets", mcp_presets)):
+        rows = [dict(cast(Mapping[str, Any], item)) for item in values or [] if isinstance(item, Mapping)]
+        if rows:
+            event[key] = rows
     mentions = normalize_session_mentions_metadata(session_mentions)
     if mentions:
         event["session_mentions"] = mentions
@@ -583,21 +581,13 @@ def _session_user_event(
     if _is_legacy_raw_subagent_result(message):
         return None
     text = message_text(message.get("content"))
-    media = message.get("media")
-    cli_apps = message.get("cli_apps")
-    mcp_presets = message.get("mcp_presets")
-    session_mentions = message.get("session_mentions")
-    chat_id = session_key.split(":", 1)[1] if ":" in session_key else session_key
     event = build_user_transcript_event(
-        chat_id,
-        text,
-        media_paths=cast(list[Any], media) if isinstance(media, list) else None,
+        session_key.split(":", 1)[-1], text,
+        media_paths=_record_list(message, "media"),
         local_media_paths=_local_media_paths(message),
-        cli_apps=cast(list[Any], cli_apps) if isinstance(cli_apps, list) else None,
-        mcp_presets=cast(list[Any], mcp_presets) if isinstance(mcp_presets, list) else None,
-        session_mentions=(
-            cast(list[Any], session_mentions) if isinstance(session_mentions, list) else None
-        ),
+        cli_apps=_record_list(message, "cli_apps"),
+        mcp_presets=_record_list(message, "mcp_presets"),
+        session_mentions=_record_list(message, "session_mentions"),
     )
     if event is None:
         return None
@@ -1093,29 +1083,14 @@ def _client_projection_event(
             "text": record.get("text") if isinstance(record.get("text"), str) else "",
             "starts_turn": True,
         }
-        raw_paths = record.get("media_paths")
-        paths = [
-            str(path)
-            for path in cast(list[Any], raw_paths)
-            if path
-        ] if isinstance(raw_paths, list) else []
+        paths = [str(path) for path in _record_list(record, "media_paths") if path]
         if paths and augment_user_media is not None:
             media = augment_user_media(paths, _local_media_paths(record))
             if media:
                 projected["media_urls"] = media
-        for source_key, target_key in (
-            ("cli_apps", "cli_apps"),
-            ("mcp_presets", "mcp_presets"),
-        ):
-            value = record.get(source_key)
-            if isinstance(value, list):
-                rows = [
-                    dict(cast(dict[str, Any], row))
-                    for row in cast(list[Any], value)
-                    if isinstance(row, dict)
-                ]
-                if rows:
-                    projected[target_key] = rows
+        for key in ("cli_apps", "mcp_presets"):
+            if rows := _record_objects(record, key):
+                projected[key] = rows
         mentions = normalize_session_mentions_metadata(record.get("session_mentions"))
         if mentions:
             projected["session_mentions"] = mentions
@@ -1173,13 +1148,7 @@ def _client_projection_event(
         return projected
 
     if event == "file_edit":
-        raw_edits = record.get("edits")
-        edits = [
-            dict(cast(dict[str, Any], edit))
-            for edit in cast(list[Any], raw_edits)
-            if isinstance(edit, dict)
-        ] if isinstance(raw_edits, list) else []
-        return {"event": "file_edit", **common, "edits": edits}
+        return {"event": "file_edit", **common, "edits": _record_objects(record, "edits")}
 
     if event == "context_compaction":
         compaction_id = record.get("compaction_id")
