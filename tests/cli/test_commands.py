@@ -4003,6 +4003,9 @@ def test_gateway_failure_exits_nonzero_after_cleanup(
         def runtime_snapshot(self):
             return MCPRuntimeSnapshot({})
 
+        def apply_proxy(self, name: str, target: str) -> None:
+            pass
+
         async def reload(self) -> dict[str, object]:
             return {"ok": True}
 

@@ -4,6 +4,7 @@ import asyncio
 import json
 import socket
 import sys
+import threading
 from contextlib import asynccontextmanager
 from importlib import import_module
 from pathlib import Path
@@ -2488,7 +2489,11 @@ async def test_mcp_http_requests_use_selected_transport_without_route_fallback(
         constructed_proxies.append(proxy)
         return recording_transport("shared")
 
+    event_loop_thread = threading.get_ident()
+
     def resolve(host, *args):
+        # DNS (including the local miss before proxy delegation) can take seconds.
+        assert threading.get_ident() != event_loop_thread
         if use_proxy:
             raise socket.gaierror
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]

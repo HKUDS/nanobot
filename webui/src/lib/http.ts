@@ -1,5 +1,9 @@
 const DEFAULT_HTTP_TIMEOUT_MS = 20_000;
 
+export function isRequestTimeoutMessage(message: string): boolean {
+  return /^(?:WebUI )?request timed out after \d+ms$/i.test(message) || message === "HTTP 504";
+}
+
 export async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit = {},

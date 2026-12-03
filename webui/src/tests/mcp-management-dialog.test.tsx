@@ -90,26 +90,61 @@ describe("McpManagementDialog", () => {
     expect(within(dialog).getByText("Streamable HTTP")).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Open docs" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Remove connection" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Reconnect" }));
     expect(onAction).toHaveBeenCalledWith("reconnect", "docs", {});
   });
 
-  it.each(["streamableHttp", "sse"])("edits an existing %s proxy flag without restarting OAuth", (transport) => {
+  it.each(["streamableHttp", "sse"])("applies a %s proxy edit inline and waits for the reported result", (transport) => {
     const onAction = vi.fn();
-    const { updateDialog } = renderDialog({
-      initialTab: "connection", onAction,
-      preset: { ...connectedPreset, transport, use_proxy: true },
-    });
-    const useProxy = screen.getByRole("switch", { name: "Use proxy" });
+    const onOAuthConnect = vi.fn();
+    const preset = { ...connectedPreset, transport, auth: "oauth" as const, use_proxy: true };
+    const { updateDialog } = renderDialog({ initialTab: "connection", onAction, onOAuthConnect, preset });
+    const panel = within(screen.getByRole("tabpanel", { name: "Connection" }));
+    const useProxy = panel.getByRole("switch", { name: "Use proxy" });
     expect(useProxy).toBeChecked();
-    expect(screen.queryByRole("textbox", { name: /proxy/i })).not.toBeInTheDocument();
     fireEvent.click(useProxy);
     expect(onAction).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(panel.getByRole("button", { name: "Apply and reconnect" }));
     expect(onAction).toHaveBeenCalledWith("proxy", "docs", { use_proxy: "false" });
-    updateDialog({ ...connectedPreset, transport, use_proxy: false });
+
+    updateDialog(preset, "proxy:docs");
+    expect(panel.getByRole("status")).toHaveTextContent("Saving proxy setting…");
+    expect(useProxy).toBeDisabled();
     expect(useProxy).not.toBeChecked();
-    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applying" });
+    expect(panel.getByRole("status")).toHaveTextContent("Proxy setting saved. Reconnecting…");
+    expect(useProxy).toBeEnabled();
+    updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applied" });
+    expect(panel.getByRole("status")).toHaveTextContent("Shared proxy disabled for this server.");
+    expect(useProxy).toBeEnabled();
+    expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
+    expect(onOAuthConnect).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unsaved draft actionable and retries a failed reconnect with the saved setting", () => {
+    const onAction = vi.fn();
+    const onOAuthConnect = vi.fn();
+    const preset = { ...connectedPreset, auth: "oauth" as const, use_proxy: false, proxy_apply_status: "applied" as const };
+    const { updateDialog } = renderDialog({ initialTab: "connection", onAction, onOAuthConnect, preset });
+    const panel = within(screen.getByRole("tabpanel", { name: "Connection" }));
+    fireEvent.click(panel.getByRole("switch", { name: "Use proxy" }));
+    const apply = () => fireEvent.click(panel.getByRole("button", { name: "Apply and reconnect" }));
+    apply();
+    updateDialog(preset, "proxy:docs");
+    updateDialog(preset); // The save failed; the snapshot still describes the old setting.
+    expect(panel.getByRole("switch", { name: "Use proxy" })).toBeChecked();
+    expect(panel.getByRole("status")).toBeEmptyDOMElement();
+    apply();
+    updateDialog({ ...preset, use_proxy: true, proxy_apply_status: "failed" });
+    expect(panel.getByRole("status")).toHaveTextContent("Proxy setting saved, but reconnection failed.");
+    fireEvent.click(panel.getByRole("button", { name: "Retry" }));
+    expect(onAction).toHaveBeenCalledTimes(3);
+    expect(onAction).toHaveBeenLastCalledWith("proxy", "docs", { use_proxy: "true" });
+    updateDialog({ ...preset, use_proxy: true, proxy_apply_status: "applied" });
+    expect(panel.getByRole("status")).toHaveTextContent("Shared proxy enabled for this server.");
+    expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
+    expect(onOAuthConnect).not.toHaveBeenCalled();
   });
 
   it("shows proxy guidance on demand without changing the connection draft", async () => {
@@ -120,7 +155,7 @@ describe("McpManagementDialog", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Uses the shared proxy in Advanced.");
     expect(onAction).not.toHaveBeenCalled();
     expect(screen.getByRole("switch", { name: "Use proxy" })).not.toBeChecked();
-    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply and reconnect" })).not.toBeInTheDocument();
   });
 
   it("preserves the configured proxy flag when reconnecting OAuth", () => {
@@ -130,6 +165,7 @@ describe("McpManagementDialog", () => {
       preset: { ...connectedPreset, auth: "oauth", use_proxy: true },
     });
     expect(screen.getByRole("switch", { name: "Use proxy" })).toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Use proxy" }));
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
     expect(onOAuthConnect).toHaveBeenCalledWith("docs", true, { use_proxy: "true" });
   });
@@ -222,7 +258,9 @@ function renderDialog({
 }) {
   function Harness({ preset, actionKey }: { preset: McpPresetInfo; actionKey: string | null }) {
     const [tab, setTab] = useState(initialTab);
+    const [open, setOpen] = useState(true);
     const [values, setValues] = useState<Record<string, string>>({});
+    if (!open) return null;
     return (
       <McpManagementDialog
         preset={preset}
@@ -233,7 +271,7 @@ function renderDialog({
         tab={tab}
         icon={<span aria-hidden>DM</span>}
         onTabChange={setTab}
-        onOpenChange={vi.fn()}
+        onOpenChange={setOpen}
         onFieldChange={(_name, field, value) => setValues((prev) => ({ ...prev, [field]: value }))}
         onAction={onAction}
         onOAuthConnect={onOAuthConnect}

@@ -759,6 +759,7 @@ def _run_claimed_gateway(
         webui_runtime_capabilities=webui_runtime_capabilities,
         webui_mcp_runtime_snapshot=mcp_provider.runtime_snapshot,
         webui_mcp_reload=mcp_provider.reload,
+        webui_mcp_apply_proxy=mcp_provider.apply_proxy,
         webui_image_generation_reload=_webui_image_generation_reload,
         webui_skill_state_action=_webui_skill_state_action,
         webui_recovery_action=recovery.handle_action,

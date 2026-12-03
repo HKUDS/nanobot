@@ -10,7 +10,7 @@ import {
   fetchAutomations,
   fetchNanobotFeatures,
 } from "@/lib/api";
-import type { RestartState, SettingsPayload } from "@/lib/types";
+import type { McpPresetInfo, RestartState, SettingsPayload } from "@/lib/types";
 
 interface SystemSettingsEffectsOptions {
   latestSettings: RefObject<SettingsPayload>;
@@ -22,6 +22,7 @@ interface SystemSettingsEffectsOptions {
 }
 
 const MCP_RUNTIME_STATUS_REFRESH_MS = 1_000;
+const mcpNeedsRefresh = (preset: McpPresetInfo) => preset.proxy_apply_status === "applying" || preset.runtime_status === "connecting";
 
 export function useSystemSettingsEffects({
   state,
@@ -53,7 +54,7 @@ export function useSystemSettingsEffects({
   }, [toolsCatalog]);
 
   const cliPending = Boolean(state.cliApps?.catalog_refresh_pending);
-  const mcpConnecting = Boolean(state.mcpPresets?.presets.some(preset => preset.runtime_status === "connecting"));
+  const mcpConnecting = Boolean(state.mcpPresets?.presets.some(mcpNeedsRefresh));
 
   useEffect(() => {
     if (activeSection !== "apps") return;
@@ -152,13 +153,14 @@ export function useSystemSettingsEffects({
     if (activeSection !== "apps" || !pageVisible) return;
     let cancelled = false;
     let retry: number | null = null;
+    let readFailed = false;
     const loadMcpPresets = (showLoading: boolean) => {
       if (showLoading) setMcpPresetsLoading(true);
       toolsCatalog.loadMcpPresets()
         .then(() => {
           if (cancelled) return;
-          setMcpError(null);
-          if (toolsCatalog.getSnapshot().mcpPresets?.presets.some((preset) => preset.runtime_status === "connecting")) {
+          readFailed = false;
+          if (toolsCatalog.getSnapshot().mcpPresets?.presets.some(mcpNeedsRefresh)) {
             retry = window.setTimeout(() => {
               retry = null;
               loadMcpPresets(false);
@@ -166,7 +168,10 @@ export function useSystemSettingsEffects({
           }
         })
         .catch((err) => {
-          if (!cancelled) setMcpError((err as Error).message);
+          if (cancelled) return;
+          if (!readFailed) setMcpError((err as Error).message);
+          readFailed = true;
+          if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), 5_000);
         })
         .finally(() => {
           if (!cancelled && showLoading) setMcpPresetsLoading(false);

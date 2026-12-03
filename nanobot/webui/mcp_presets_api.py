@@ -21,7 +21,7 @@ from nanobot.agent.plugins import (
     plugin_mcp_server_name,
     set_agent_plugin_enabled,
 )
-from nanobot.agent.tools.mcp_metadata import MCPIcon, MCPRuntimeSnapshot
+from nanobot.agent.tools.mcp_metadata import MCPIcon, MCPRuntimeSnapshot, mcp_connection_target
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.apps.cli import CliAppManager
 from nanobot.apps.protocol import app_manifest, compact_dict
@@ -29,7 +29,7 @@ from nanobot.config.errors import ConfigLoadError
 from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_runtime_subdir
-from nanobot.config.schema import MCPServerConfig
+from nanobot.config.schema import Config, MCPServerConfig
 from nanobot.utils.helpers import ensure_dir
 from nanobot.webui.mcp_presets import MCP_PRESETS, McpPreset, McpPresetField
 from nanobot.webui.mentions import MENTION_NAME, mention_rows
@@ -585,15 +585,20 @@ def mcp_presets_payload(
     }
     if last_action is not None:
         payload["last_action"] = last_action
-    return attach_mcp_runtime_snapshot(payload, runtime_snapshot)
+    return attach_mcp_runtime_snapshot(payload, runtime_snapshot, config=config)
 
 
 def attach_mcp_runtime_snapshot(
     payload: dict[str, Any],
     runtime_snapshot: MCPRuntimeSnapshot | None,
+    *,
+    config: Config | None = None,
+    config_path: Path | None = None,
 ) -> dict[str, Any]:
     """Project safe, connection-attempt state onto eligible installed MCP rows."""
     snapshot = runtime_snapshot or MCPRuntimeSnapshot({})
+    if snapshot.proxy and config is None:
+        config = load_config(config_path)
     icons = snapshot.icons
     projected = dict(payload)
     projected["plugin_server_icons"] = {name: icons.get(name, []) for name in payload["plugin_server_icons"]}
@@ -607,6 +612,12 @@ def attach_mcp_runtime_snapshot(
         row = dict(cast(dict[str, Any], raw_row))
         name = row["name"]
         status = snapshot.statuses.get(name)
+        evidence = snapshot.proxy.get(name)
+        cfg = config.tools.mcp_servers.get(name) if config else None
+        if evidence and config and cfg and cfg.url and row.get("use_proxy") == cfg.use_proxy:
+            proxy_status = evidence.for_target(_desired_target(cfg, config.network))
+            if proxy_status is not None:
+                row["proxy_apply_status"] = proxy_status
         if row.get("source") == "agent-plugin":
             row["icons"] = [
                 icon for server in row["mcp_server_names"] for icon in icons.get(server, [])
@@ -1158,6 +1169,31 @@ def ensure_mcp_oauth_server(
     return name, cfg, config.network
 
 
+def _desired_target(cfg: MCPServerConfig, network: NetworkConfig) -> str | None:
+    try:
+        return mcp_connection_target(resolve_config_env_vars(cfg), network.resolve_proxy(cfg.use_proxy))
+    except ValueError:
+        return None
+
+
+def _save_mcp_proxy(name: str, query: QueryParams, config_path: Path | None) -> str:
+    config = load_config(config_path)
+    existing = config.tools.mcp_servers.get(name)
+    if existing is None:
+        preset = _preset_by_name(name)
+        cfg = _materialize_server(preset, query, None)
+    else:
+        cfg = _clone_server(existing)
+        cfg.use_proxy = _proxy_enabled(query, cfg.use_proxy)
+    _validate_proxy(cfg, config.network)
+    target = _desired_target(cfg, config.network)
+    if target is None:
+        raise McpPresetError("Could not resolve this MCP connection's settings.")
+    config.tools.mcp_servers[name] = cfg
+    save_config(config, config_path)
+    return target
+
+
 def mcp_presets_action(
     action: str,
     query: QueryParams,
@@ -1167,23 +1203,13 @@ def mcp_presets_action(
     name = (_query_first(query, "name") or "").strip()
     if not name:
         raise McpPresetError("missing MCP preset name")
-    preset = _preset_by_name_optional(name)
+    if action == "proxy":
+        _save_mcp_proxy(name, query, config_path)
+        return mcp_presets_payload(config_path=config_path)
 
+    preset = _preset_by_name_optional(name)
     config = load_config(config_path) if config_path is not None else load_config()
     existing = config.tools.mcp_servers.get(name)
-
-    if action == "proxy":
-        if existing is None:
-            if preset is None:
-                raise McpPresetError("unknown MCP server", status=404)
-            cfg = _materialize_server(preset, query, None)
-        else:
-            cfg = _clone_server(existing)
-            cfg.use_proxy = _proxy_enabled(query, cfg.use_proxy)
-        _validate_proxy(cfg, config.network)
-        config.tools.mcp_servers[name] = cfg
-        save_config(config, config_path)
-        return _restart_required_payload(config_path)
 
     if action == "enable":
         if preset is None:
@@ -1259,6 +1285,7 @@ async def mcp_presets_settings_action(
     query: QueryParams,
     *,
     reload_mcp: McpReload | None = None,
+    apply_mcp_proxy: Callable[[str, str], None] | None = None,
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     config: WebUISettingsConfig | None = None,
 ) -> dict[str, Any]:
@@ -1295,15 +1322,35 @@ async def mcp_presets_settings_action(
             )
             if reload_mcp is not None:
                 payload = attach_mcp_hot_reload_result(payload, await reload_mcp())
-            return attach_mcp_runtime_snapshot(
-                payload,
+            return await asyncio.to_thread(
+                attach_mcp_runtime_snapshot, payload,
                 mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
+                config_path=config_path,
             )
+    if action == "proxy":
+        if not name:
+            raise McpPresetError("missing MCP preset name")
+        if apply_mcp_proxy is None:
+            raise McpPresetError("This gateway cannot apply MCP proxy changes.", status=503)
+        if config is not None:
+            target = await asyncio.to_thread(config.run_serialized, lambda path: _save_mcp_proxy(name, query, path))
+        else:
+            target = await asyncio.to_thread(_save_mcp_proxy, name, query, config_path)
+        try:
+            apply_mcp_proxy(name, target)
+        except Exception:
+            raise McpPresetError("Proxy setting saved, but the MCP connection is unavailable.", status=503) from None
+        return await asyncio.to_thread(
+            mcp_presets_payload,
+            config_path=config_path,
+            runtime_snapshot=mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
+        )
     if action == "test":
         payload = await mcp_presets_test_action(query, config_path=config_path)
-        return attach_mcp_runtime_snapshot(
-            payload,
+        return await asyncio.to_thread(
+            attach_mcp_runtime_snapshot, payload,
             mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
+            config_path=config_path,
         )
     if action == "reconnect":
         payload = await asyncio.to_thread(
@@ -1323,7 +1370,8 @@ async def mcp_presets_settings_action(
         payload = await asyncio.to_thread(mcp_presets_action, action, query)
     if reload_mcp is not None:
         payload = attach_mcp_hot_reload_result(payload, await reload_mcp())
-    return attach_mcp_runtime_snapshot(
-        payload,
+    return await asyncio.to_thread(
+        attach_mcp_runtime_snapshot, payload,
         mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
+        config_path=config_path,
     )

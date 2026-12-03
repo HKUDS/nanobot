@@ -403,6 +403,42 @@ describe("SettingsView Apps catalog", () => {
       .toHaveTextContent("Fix connection");
   });
 
+  it("shows a timeout toast in the open dialog and reads back a proxy change without replaying it", async () => {
+    let submitted = false;
+    let readsAfterSubmit = 0;
+    const settings = { ...settingsPayload(), runtime_config: { "network.proxy": "http://proxy.test:8080" } };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settings);
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (url === "/api/settings/mcp-presets") {
+        const applying = submitted && ++readsAfterSubmit === 1;
+        return jsonResponse({ presets: [{
+          ...xmindMcpPreset, installed: true, configured: true, status: "configured", use_proxy: submitted,
+          runtime_status: applying ? "connecting" : "connected", proxy_apply_status: applying ? "applying" : "applied",
+        }], installed_count: 1 });
+      }
+      return jsonResponse({});
+    }));
+    requestMutationMock.mockImplementation(async () => {
+      submitted = true;
+      throw new Error("WebUI request timed out after 20000ms");
+    });
+    renderSettingsView({ initialSection: "apps" });
+    await showOnlyReadyTools(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage Xmind" }));
+    const dialog = await screen.findByRole("dialog", { name: "Xmind" });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: i18n.t("settings.mcp.applyProxyChange") }));
+    const notice = await within(dialog).findByText(i18n.t("settings.mcp.requestTimeout"));
+    expect(notice.closest('[data-toast-tone="error"]')).not.toBeNull();
+    expect(await within(dialog).findByText(i18n.t("settings.mcp.proxyApplying"))).toBeInTheDocument();
+    await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });
+    expect(within(dialog).getByRole("switch", { name: "Use proxy" })).toBeChecked();
+    expect(requestMutationMock.mock.calls.map(([action]) => action)).toEqual(["settings.mcp.proxy"]);
+  });
+
   it("refreshes a connecting MCP snapshot until the runtime attempt settles", async () => {
     const connectingPreset = {
       ...xmindMcpPreset,

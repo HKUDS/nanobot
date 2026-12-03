@@ -189,6 +189,7 @@ class WebUISettingsRouter:
         channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
         mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
         mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        mcp_apply_proxy: Callable[[str, str], None] | None = None,
         image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         mcp_oauth_redirect_uri: Callable[[Any], str] | None = None,
     ) -> None:
@@ -205,6 +206,7 @@ class WebUISettingsRouter:
         self._channel_runtime_status = channel_runtime_status
         self._mcp_runtime_snapshot = mcp_runtime_snapshot
         self._mcp_reload = mcp_reload
+        self._mcp_apply_proxy = mcp_apply_proxy
         self._image_generation_reload = image_generation_reload
         self._mcp_oauth_redirect_uri = mcp_oauth_redirect_uri
         self._mcp_oauth = McpOAuthManager(bus.admission)
@@ -451,6 +453,7 @@ class WebUISettingsRouter:
             deny_code=partial(deny_code, on_change=self._pairing_changed),
             mcp_presets_action=mcp_presets_settings_action,
             reload_mcp=self._reload_mcp_runtime,
+            apply_mcp_proxy=self._mcp_apply_proxy,
             mcp_runtime_snapshot=self._mcp_runtime_snapshot,
             check_for_update=check_for_update,
             channel_feature_action=self._channel_feature_action,

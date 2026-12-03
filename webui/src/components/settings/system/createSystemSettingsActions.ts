@@ -21,6 +21,7 @@ import {
   updateAutomation,
   updateMcpServerTools,
 } from "@/lib/api";
+import { isRequestTimeoutMessage } from "@/lib/http";
 import { notifyCliAppsChanged } from "@/lib/cli-app-events";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
@@ -568,7 +569,12 @@ export function createSystemSettingsActions({
         setMcpFieldValues((prev) => ({ ...prev, [name]: {} }));
       }
     } catch (err) {
-      setMcpError((err as Error).message);
+      const message = (err as Error).message;
+      setMcpError(message);
+      if (action === "proxy" && isRequestTimeoutMessage(message)) {
+        // Losing the reply does not mean the save failed. Read back; never replay it.
+        state.toolsCatalog.invalidateMcpPresets();
+      }
     } finally {
       setMcpPresetAction(null);
     }
