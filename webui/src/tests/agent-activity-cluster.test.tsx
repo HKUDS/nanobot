@@ -1279,6 +1279,28 @@ describe("AgentActivityCluster", () => {
     expect(screen.queryByText(/run_cli_app/)).not.toBeInTheDocument();
   });
 
+  it("shows a successful CLI retry without hiding the failed attempt", () => {
+    const call = { name: "run_cli_app", arguments: { name: "github", args: ["status"] } };
+    const read = { name: "read_file", arguments: { path: "README.md" } };
+    const message: UIMessage = {
+      id: "retry", role: "tool", kind: "trace", createdAt: 1, content: "",
+      traces: ['run_cli_app({"name":"github","args":["status"]})', 'read_file({"path":"README.md"})'],
+      toolEvents: [
+        { ...call, call_id: "first", phase: "error" },
+        { ...read, call_id: "read", phase: "end" },
+        { ...call, call_id: "retry", phase: "start" },
+        { ...call, call_id: "retry", phase: "end" },
+      ],
+    };
+    render(<AgentActivityCluster messages={[message]} isTurnStreaming hasBodyBelow={false} />);
+
+    expect(screen.getByTestId("activity-line")).toHaveAttribute("aria-label", "Used GitHub, status");
+    openLiveActivity();
+    expect(screen.getAllByTestId("activity-line").map((row) => row.getAttribute("aria-label") ?? row.textContent)).toEqual([
+      "Could not use GitHub, status", "Read file README.md", "Used GitHub, status",
+    ]);
+  });
+
   it("keeps CLI rows in chronological trace order", () => {
     const cliArgs = { name: "blender", args: ["project", "new"], json: true };
     const cliLine = `run_cli_app(${JSON.stringify(cliArgs)})`;
