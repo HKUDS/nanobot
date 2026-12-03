@@ -47,6 +47,9 @@ for (const { code } of supportedLocales) {
       });
     });
     await page.goto("/browser/fixture.html?case=answer-order");
+    // The fixture is lazy-loaded; check the socket after the chat has mounted.
+    const chat = page.getByRole("main");
+    await chat.waitFor();
     await expect.poll(() => attached.has("answer-order")).toBe(true);
     const notices = page.locator("[data-context-compaction]");
     await expect(notices).toHaveText([copy.succeeded]);
@@ -69,6 +72,7 @@ for (const { code } of supportedLocales) {
     await page.getByRole("button", { name: "Switch topic" }).click();
     await expect(notices).toHaveText([latestText]);
     await page.reload();
+    await chat.waitFor();
     await expect(notices).toHaveText([latestText]);
     await expect(page.locator('[data-context-compaction][role="status"]')).toHaveCount(0);
     for (const theme of ["light", "dark"]) {

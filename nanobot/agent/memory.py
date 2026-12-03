@@ -23,9 +23,7 @@ from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, 
 from nanobot.llm_usage.context import llm_usage_source
 from nanobot.providers.base import LLMResponse, ProviderConversationState
 from nanobot.providers.conversation_state import ProviderConversationStateController
-from nanobot.runtime_context import public_history_messages
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.message_content import history_message_text
 from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
 from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS, MEMORY_WIKI_PATH, GitStore
 from nanobot.utils.helpers import (
@@ -290,10 +288,6 @@ class MemoryStore:
                 "history entry stripped to empty (likely template leak); "
                 "persisting empty content to avoid re-polluting Dream input",
             )
-        return self._append_history_record(content, session_key=session_key)
-
-    def _append_history_record(self, content: str, *, session_key: str | None = None) -> int:
-        """Persist already sanitized, bounded content without rewriting chunk edges."""
         ts = datetime.now().strftime("%Y-%m-%d %H:%M")
         # Cursor allocation and the append must be atomic: concurrent writers
         # could otherwise read the same current cursor and emit duplicates.
@@ -605,74 +599,6 @@ class MemoryStore:
 
 
     @staticmethod
-    def _format_messages(messages: list[dict[str, Any]]) -> str:
-        lines: list[str] = []
-        for message in messages:
-            content = history_message_text(message)
-            if not content:
-                continue
-            tools_used = message.get("tools_used")
-            tools = (
-                f" [tools: {', '.join(cast(list[str], tools_used))}]"
-                if tools_used
-                else ""
-            )
-            raw_timestamp = message.get("timestamp")
-            timestamp = str(raw_timestamp) if raw_timestamp is not None else "?"
-            role = str(message.get("role") or "unknown")
-            lines.append(f"[{timestamp[:16]}] {role.upper()}{tools}: {content}")
-        return "\n".join(lines)
-
-    def raw_archive(
-        self,
-        messages: list[dict[str, Any]],
-        *,
-        max_chars: int | None = None,
-        session_key: str | None = None,
-    ) -> str:
-        """Persist raw messages in bounded chunks and return a checkpoint."""
-        limit = max_chars if max_chars is not None else _RAW_ARCHIVE_MAX_CHARS
-        chunk_size = min(max(1, limit), _HISTORY_ENTRY_HARD_CAP - 1_000)
-        # Clean the complete text first: a thinking block may span chunk boundaries.
-        formatted = strip_think(self._format_messages(public_history_messages(messages)))
-        chunks = [
-            formatted[start:start + chunk_size]
-            for start in range(0, len(formatted), chunk_size)
-        ] or [""]
-        for part, chunk in enumerate(chunks, start=1):
-            suffix = f" (part {part}/{len(chunks)})" if len(chunks) > 1 else ""
-            # The whole text is sanitized and each record fits the hard cap.
-            # Normalizing again would trim meaningful whitespace at chunk edges.
-            self._append_history_record(
-                f"[RAW] {len(messages)} messages{suffix}\n{chunk}",
-                session_key=session_key,
-            )
-        logger.warning(
-            "Memory consolidation degraded: raw-archived {} messages in {} entries",
-            len(messages),
-            len(chunks),
-        )
-        checkpoint = self._normalize_history_entry(
-            f"[RAW] {len(messages)} messages\n{formatted}",
-            max_chars=limit,
-        )
-        return checkpoint
-
-    def _build_raw_checkpoint(
-        self,
-        messages: list[dict[str, Any]],
-        *,
-        max_chars: int | None = None,
-    ) -> str:
-        limit = max_chars if max_chars is not None else _RAW_ARCHIVE_MAX_CHARS
-        checkpoint = (
-            f"[RAW] {len(messages)} messages\n"
-            f"{self._format_messages(public_history_messages(messages))}"
-        )
-        return self._normalize_history_entry(checkpoint, max_chars=limit)
-
-
-    @staticmethod
     def dream_session_key() -> str:
         """Give every batch its own session, including batches in the same second."""
         return f"dream:{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:8]}"
@@ -696,10 +622,6 @@ class MemoryStore:
         return f"{prefix}\n\n{diff_body}"
 
 
-# Raw fallbacks use a tighter cap. Completed model summaries may scale with the
-# configured generation budget, while append_history() still enforces the
-# emergency hard cap against pathological provider output.
-_RAW_ARCHIVE_MAX_CHARS = 16_000
 _HISTORY_ENTRY_HARD_CAP = 64_000
 _ARCHIVE_TOOL_RESULT = (
     "Session archival does not execute tools. Use only the supplied conversation and "
@@ -707,8 +629,12 @@ _ARCHIVE_TOOL_RESULT = (
 )
 
 
+class ArchiveError(RuntimeError):
+    """The captured transcript could not be replaced by a complete checkpoint."""
+
+
 class MemoryArchiver:
-    """Generate transcript checkpoints and optionally journal their source.
+    """Generate transcript checkpoints and optionally journal the final summary.
 
     The archiver deliberately has no SessionManager dependency: it may read a
     captured transcript batch and, for durable sessions, append to history.jsonl,
@@ -727,58 +653,6 @@ class MemoryArchiver:
         self._get_tool_definitions = get_tool_definitions
         self._resolve_prompt_context = resolve_prompt_context
 
-    def _raw_checkpoint(
-        self,
-        messages: list[dict[str, Any]],
-        *,
-        session_key: str,
-        previous_summary: str | None,
-        max_tokens: int,
-        persist: bool = True,
-    ) -> str:
-        raw = (
-            self.store.raw_archive(messages, session_key=session_key)
-            if persist
-            else self.store._build_raw_checkpoint(messages)
-        )
-        return self._combine_raw_checkpoint(
-            raw,
-            previous_summary=previous_summary,
-            max_tokens=max_tokens,
-        )
-
-    @staticmethod
-    def _combine_raw_checkpoint(
-        raw: str,
-        *,
-        previous_summary: str | None,
-        max_tokens: int,
-    ) -> str:
-        """Return a bounded checkpoint that preserves prior and newly archived context."""
-        token_limit = max(1, max_tokens)
-        if not previous_summary:
-            return truncate_text_to_tokens(raw, token_limit)
-
-        combined = (
-            "[Previous archived context]\n"
-            f"{previous_summary}\n\n"
-            "[Newly archived raw context]\n"
-            f"{raw}"
-        )
-        bounded = truncate_text_to_tokens(combined, token_limit)
-        if bounded == combined:
-            return combined
-
-        # Keep evidence from both sides when their full concatenation cannot fit.
-        section_limit = max(1, (token_limit - 32) // 2)
-        return truncate_text_to_tokens(
-            "[Previous archived context]\n"
-            f"{truncate_text_to_tokens(previous_summary, section_limit)}\n\n"
-            "[Newly archived raw context]\n"
-            f"{truncate_text_to_tokens(raw, section_limit)}",
-            token_limit,
-        )
-
     async def archive(
         self,
         source_messages: list[dict[str, Any]],
@@ -787,28 +661,13 @@ class MemoryArchiver:
         session_key: str,
         history: list[dict[str, Any]],
         request_tools: list[dict[str, Any]],
-        previous_summary: str | None = None,
         input_token_budget: int | None = None,
-        fallback_max_tokens: int | None = None,
         provider_state: ProviderConversationState | None = None,
         persist: bool = True,
     ) -> str | None:
         """Generate a replacement checkpoint and optionally persist it."""
         if not source_messages:
             return None
-
-        def raw_fallback() -> str:
-            return self._raw_checkpoint(
-                source_messages,
-                session_key=session_key,
-                previous_summary=previous_summary,
-                max_tokens=(
-                    fallback_max_tokens
-                    if fallback_max_tokens is not None
-                    else runtime.generation.max_tokens
-                ),
-                persist=persist,
-            )
 
         prompt = render_template(
             "agent/consolidator_archive.md",
@@ -840,7 +699,7 @@ class MemoryArchiver:
                 context_window_tokens=runtime.context_window_tokens,
             )
             if provider_context is None or provider_context.conversation_state is None:
-                return raw_fallback()
+                raise ArchiveError("Cannot resume provider state for the archive request")
             call_tools = []
         else:
             request_messages = [
@@ -855,15 +714,9 @@ class MemoryArchiver:
                 call_tools,
             )
             if input_token_budget <= 0 or estimated > input_token_budget:
-                logger.debug(
-                    "Memory archive input does not fit for {}: {}/{} via {}; "
-                    "using raw checkpoint",
-                    session_key,
-                    estimated,
-                    input_token_budget,
-                    source,
+                raise ArchiveError(
+                    f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
                 )
-                return raw_fallback()
 
         response: LLMResponse | None = None
         for attempt in range(2):
@@ -878,13 +731,8 @@ class MemoryArchiver:
                         reasoning_effort=runtime.generation.reasoning_effort,
                         provider_context=provider_context,
                     )
-            except Exception:
-                phase = "provider call" if attempt == 0 else "tool-call recovery"
-                logger.warning(
-                    "Memory archive {} failed; using raw checkpoint",
-                    phase,
-                )
-                return raw_fallback()
+            except Exception as exc:
+                raise ArchiveError("Archive provider request failed") from exc
             if response.should_execute_tools is not True or attempt == 1:
                 break
 
@@ -929,27 +777,18 @@ class MemoryArchiver:
                     context_window_tokens=runtime.context_window_tokens,
                 )
                 if provider_context is None or provider_context.conversation_state is None:
-                    return raw_fallback()
+                    raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
         assert response is not None
         if response.finish_reason in {"error", "length"}:
-            logger.warning(
-                "Memory archive provider did not complete ({}); using raw checkpoint",
-                response.finish_reason,
-            )
-            return raw_fallback()
+            raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
         if response.has_tool_calls is True:
-            logger.warning("Memory archive provider returned tool calls; using raw checkpoint")
-            return raw_fallback()
+            raise ArchiveError("Archive provider returned tool calls instead of a checkpoint")
         summary = response.content
         if not summary or not summary.strip():
-            logger.warning("Memory archive provider returned no summary; using raw checkpoint")
-            return raw_fallback()
+            raise ArchiveError("Archive provider returned no checkpoint text")
         summary = self.store._normalize_history_entry(summary)
         if not summary:
-            logger.warning(
-                "Memory archive provider summary was not safe to replay; using raw checkpoint"
-            )
-            return raw_fallback()
+            raise ArchiveError("Archive provider returned no usable checkpoint")
         if persist and summary != "(nothing)":
             self.store.append_history(summary, session_key=session_key)
         return summary
@@ -973,19 +812,8 @@ class MemoryArchiver:
             session.metadata,
             fallback_last_active=session.updated_at,
         )
-        previous_summary = session_summary["text"] if session_summary else None
-
         if input_token_budget <= 0:
-            logger.debug(
-                "Memory archive has no safe input budget for {}; raw-dumping",
-                session.key,
-            )
-            return self._raw_checkpoint(
-                messages,
-                session_key=session.key,
-                previous_summary=previous_summary,
-                max_tokens=runtime.generation.max_tokens,
-            )
+            raise ArchiveError("No input budget for the archive request")
         prefix = Session(
             key=session.key,
             messages=list(session.messages[:archive_end]),
@@ -997,16 +825,7 @@ class MemoryArchiver:
             messages=messages,
         ).get_text_history()
         if not archive_history or history[-len(archive_history):] != archive_history:
-            logger.debug(
-                "Memory archive cannot replay the full chunk for {}; raw-dumping",
-                session.key,
-            )
-            return self._raw_checkpoint(
-                messages,
-                session_key=session.key,
-                previous_summary=previous_summary,
-                max_tokens=runtime.generation.max_tokens,
-            )
+            raise ArchiveError("Cannot replay the full session prefix within the archive input budget")
         channel = session.key.split(":", 1)[0] if ":" in session.key else None
         workspace: Path | None = None
         if self._resolve_prompt_context is not None:
@@ -1025,7 +844,6 @@ class MemoryArchiver:
             session_key=session.key,
             history=history_messages,
             request_tools=tools,
-            previous_summary=previous_summary,
             input_token_budget=input_token_budget,
         )
 
@@ -1083,20 +901,13 @@ class Consolidator:
 
         max_output_tokens = max(0, runtime.generation.max_tokens)
         input_token_budget = runtime.context_window_tokens - max_output_tokens
-        checkpoint_tokens = min(
-            max_output_tokens,
-            max(1, (input_token_budget - self._SAFETY_BUFFER) // 2),
-        )
-
         summary = await self.archiver.archive(
             source_messages,
             runtime=runtime,
             session_key=session_key,
             history=accepted_messages,
             request_tools=tools,
-            previous_summary=previous_summary,
             input_token_budget=input_token_budget,
-            fallback_max_tokens=max(1, checkpoint_tokens),
             provider_state=provider_state,
             persist=persist,
         )

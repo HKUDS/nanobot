@@ -57,6 +57,7 @@ const HOST_WS_CLOSED = 3;
 declare global {
   interface Window {
     nanobotHost?: NanobotHostApi;
+    webkit?: { messageHandlers?: { nanobotTitlebarDrag?: { postMessage(value: null): void } } };
   }
 }
 

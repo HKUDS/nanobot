@@ -140,7 +140,12 @@ for (const width of [390, 1440]) for (const withHistory of [false, true]) {
     }
     if (width === 1440 && withHistory) {
       const beforeResize = await viewport.evaluate((node) => node.scrollTop);
+      // A taller window must not move the prompt before the transcript rewraps.
+      await page.setViewportSize({ width, height: 1000 });
+      await expect.poll(promptOffset).toBeLessThanOrEqual(48);
+      expect(await viewport.evaluate((node) => node.scrollTop)).toBe(beforeResize);
       await page.setViewportSize({ width: 390, height: 800 });
+      await expect(prompt.getByRole("button", { name: "Message actions" })).toBeVisible();
       await expect.poll(promptOffset).toBeLessThanOrEqual(48);
       expect(await promptOffset()).toBeGreaterThanOrEqual(0);
       expect(await viewport.evaluate((node) => node.scrollTop)).toBeGreaterThan(beforeResize);
@@ -229,8 +234,9 @@ test("does not apply a previous conversation's anchor after switching away and b
   await expect(page.getByText("My anchored question", { exact: true })).toHaveCount(1);
   await expect(viewport).toContainText("Output while away.");
   await expect.poll(() => viewport.evaluate((node) => node.clientHeight)).toBeLessThan(800);
+  // The composer footer also transitions on return and changes the scrollport's height.
   await expect.poll(() => page.locator(".thread-layout").evaluate((node) =>
-    node.getAnimations().some((animation) => animation.playState === "running"),
+    node.getAnimations({ subtree: true }).some((animation) => animation instanceof CSSTransition && animation.playState === "running"),
   )).toBe(false);
   await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
     .toBeLessThanOrEqual(1);

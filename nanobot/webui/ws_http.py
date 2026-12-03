@@ -769,7 +769,7 @@ class GatewayHTTPHandler:
         return f"{scheme}://{host}{expected_path}"
 
     def _mcp_oauth_redirect_uri(self, headers: Any) -> str:
-        from nanobot.agent.tools.mcp_oauth import MCP_OAUTH_CALLBACK_PATH
+        from nanobot.agent.tools.mcp_oauth_contract import MCP_OAUTH_CALLBACK_PATH
 
         public_ws_url = urlsplit(self._bootstrap_ws_url(headers))
         scheme = "https" if public_ws_url.scheme == "wss" else "http"

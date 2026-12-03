@@ -409,16 +409,12 @@ class TestEphemeralDirect:
         assert any("Read lines 1-1" in str(message.get("content")) for message in measured)
         loop.provider.chat_stream_with_retry.assert_not_awaited()
 
-    async def test_ephemeral_skips_raw_archive(self, tmp_path, _make_loop):
-        from unittest.mock import patch
-
-        loop, store = _make_loop
-
-        with patch.object(loop.context.memory, "raw_archive") as mock_archive:
-            await loop.process_direct(
-                "test", session_key="dream:test", ephemeral=True,
-            )
-            mock_archive.assert_not_called()
+    async def test_ephemeral_turn_leaves_dream_journal_unchanged(self, _make_loop):
+        loop, _ = _make_loop
+        store = loop.context.memory
+        before = store.read_unprocessed_history(0)
+        await loop.process_direct("test", session_key="dream:test", ephemeral=True)
+        assert store.read_unprocessed_history(0) == before
 
     async def test_non_ephemeral_runs_normally(self, tmp_path, _make_loop):
         loop, store = _make_loop

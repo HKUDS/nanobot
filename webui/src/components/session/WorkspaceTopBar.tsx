@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { type MouseEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -56,6 +56,16 @@ function isApplePlatform(): boolean {
 
 function BreadcrumbChevron({ className }: { className?: string }) {
   return <ChevronRight className={className} />;
+}
+
+// Only the bare layout surface can move the Mac window. Children (including
+// controls added later or rendered through a portal) keep ordinary web input.
+function dragWindowFromBackground(event: MouseEvent<HTMLElement>) {
+  if (event.button !== 0 || !event.nativeEvent.isTrusted || event.target !== event.currentTarget) return;
+  const drag = window.webkit?.messageHandlers?.nanobotTitlebarDrag;
+  if (!drag) return;
+  event.preventDefault();
+  drag.postMessage(null);
 }
 
 export interface WorkspaceTopBarProps {
@@ -154,9 +164,11 @@ export function WorkspaceTopBar({
     <div className="host-no-drag relative min-w-0 max-w-md flex-1 leading-normal [&_[role=alert]]:absolute [&_[role=alert]]:rounded-md [&_[role=alert]]:bg-background">
       <SidebarTopicRename key={editingKey} title={activeSession.title}
         onSave={title => onRequestRename(editingKey, title)}
-        onClose={() => {
+        onClose={reason => {
           setEditingKey(current => current === editingKey ? null : current);
-          requestAnimationFrame(() => (mobile ? mobileMenuButton : renameButton).current?.focus());
+          if (mobile || reason === "cancel") {
+            requestAnimationFrame(() => (mobile ? mobileMenuButton : renameButton).current?.focus());
+          }
         }} />
     </div>
   );
@@ -321,6 +333,7 @@ export function WorkspaceTopBar({
   const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
   const breadcrumbArrowWrapClass = "inline-flex h-3.5 w-3.5 origin-center items-center justify-center transition-transform duration-150 ease-out group-data-[state=open]/crumb:rotate-90";
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
+  const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
   const hasLeftBreadcrumb = Boolean(
     (inChat && (activeSession || activeTemporaryTitle))
     || view === "settings"
@@ -337,10 +350,11 @@ export function WorkspaceTopBar({
       data-workspace-topbar=""
       data-topbar-overlay={inChat ? "" : undefined}
       data-theme-surface
+      onMouseDown={dragWindowFromBackground}
       className={cn(
         "group/topbar relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 py-1.5 transition-colors sm:gap-3 sm:px-4",
         inChat
-          ? "-mb-12 pointer-events-none"
+          ? cn("-mb-12", !canDragTitlebar && "pointer-events-none")
           : "-mb-3 bg-gradient-to-b to-transparent",
         !inChat && (view === "settings"
           ? "from-settings-canvas/85 from-15% via-settings-canvas/40 via-55%"
@@ -367,6 +381,7 @@ export function WorkspaceTopBar({
           showHoverSessionDetail ? "session-crumb-region" : "flex-1",
         )}
         data-menu-open={rootMenuOpen || switcherOpen || editing || undefined}
+        onMouseDown={dragWindowFromBackground}
       >
         <div
           ref={leftCapsuleRef}

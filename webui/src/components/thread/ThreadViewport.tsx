@@ -333,6 +333,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const composerLayoutChangeRef = useRef(onComposerLayoutChange);
   composerLayoutChangeRef.current = onComposerLayoutChange;
   const bottomRef = useRef<HTMLDivElement>(null);
+  const promptSpaceRef = useRef<HTMLDivElement>(null);
   const endGapRef = useRef<HTMLDivElement>(null);
   const anchoredTurnIdRef = useRef<string | null>(null);
   const anchoredPromptIdRef = useRef<string | null>(null);
@@ -440,23 +441,15 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           : 0;
         const anchor = anchoredPromptIdRef.current
           ? findPromptElement(scrollEl, anchoredPromptIdRef.current) : null;
-        const content = messageContentRef.current;
-        if (content) {
-          // Reserve space in the content itself so layout maintains the minimum
-          // height even when a waiting indicator is replaced by a shorter reply.
-          if (anchor) {
-            const anchorOffset = anchor.getBoundingClientRect().top - content.getBoundingClientRect().top;
-            const fadeGap = endGapRef.current?.getBoundingClientRect().height ?? 0;
-            const height = Math.ceil(Math.max(0, anchorOffset + scrollEl.clientHeight - submittedPromptInset(scrollEl, anchor) - fadeGap - 1));
-            content.style.minHeight = `${height}px`;
-          } else {
-            content.style.removeProperty("min-height");
-          }
+        const submittedTop = anchor
+          ? Math.ceil(promptTop(scrollEl, anchor) - submittedPromptInset(scrollEl, anchor)) : null;
+        // Reserve a live scrollport below the prompt, outside the observed transcript.
+        // This keeps resize from clamping scrollTop or feeding back into ResizeObserver.
+        if (promptSpaceRef.current) {
+          promptSpaceRef.current.style.height = submittedTop === null ? "" : `calc(100% + ${submittedTop}px)`;
         }
-        const prompt = promptId ? findPromptElement(scrollEl, promptId) : null;
-        const targetTop = prompt
-          ? promptTop(scrollEl, prompt) - (submitted ? submittedPromptInset(scrollEl, prompt) : promptTopInset(scrollEl))
-          : null;
+        const prompt = !submitted && promptId ? findPromptElement(scrollEl, promptId) : null;
+        const targetTop = submitted ? submittedTop : prompt && promptTop(scrollEl, prompt) - promptTopInset(scrollEl);
         const scrollHeight = scrollEl.scrollHeight;
         const clientHeight = scrollEl.clientHeight;
         const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
@@ -467,7 +460,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           maxScrollTop,
           composerHeight,
           promptTop: targetTop !== null
-            ? Math.min(maxScrollTop, Math.max(0, submitted ? Math.ceil(targetTop) : targetTop))
+            ? Math.min(maxScrollTop, Math.max(0, targetTop))
             : null,
         };
       },
@@ -808,7 +801,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     anchoredPromptIdRef.current = null;
     openingMessagesRef.current = null;
     finishOpeningAfterLayoutRef.current = false;
-    messageContentRef.current?.style.removeProperty("min-height");
+    promptSpaceRef.current?.style.removeProperty("height");
     threadMotionRef.current?.reset();
     setNavigatingToBottom(false);
     setShowHistoryExhausted(false);
@@ -1003,8 +996,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     if (content) observer?.observe(content);
     if (contentRegion) observer?.observe(contentRegion);
     if (messageContent) observer?.observe(messageContent);
-    // The reserved min-height can hide reflow inside a short transcript.
-    if (messageContent?.firstElementChild) observer?.observe(messageContent.firstElementChild);
     if (endGapRef.current) observer?.observe(endGapRef.current);
     if (composerDock) observer?.observe(composerDock);
     window.addEventListener("resize", invalidateGeometry);
@@ -1306,7 +1297,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
               data-testid="thread-message-region"
               style={hasComposer && hasThreadLayout && composerDockHeight > 0 ? { scrollPaddingBottom: composerDockHeight + 16 } : undefined}
               className={cn(
-                "thread-message-viewport thread-viewport-scrollbar col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col",
+                "thread-message-viewport thread-viewport-scrollbar relative col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col",
                 hasComposer && hasThreadLayout && "row-span-2",
                 "scroll-auto justify-start overflow-x-hidden overscroll-y-none pb-0 scroll-pt-12",
                 "[overflow-anchor:none] [scrollbar-width:none]",
@@ -1349,6 +1340,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                 </DiagramScope>
                 </DiffViewportContext.Provider>
               </div>
+              <div ref={promptSpaceRef} aria-hidden className="pointer-events-none absolute start-0 top-0 w-px" />
               <div
                 ref={endGapRef}
                 aria-hidden
