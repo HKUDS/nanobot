@@ -904,6 +904,45 @@ class LLMProvider(ABC):
 
         return cls._normalize_error_token(type_value), cls._normalize_error_token(code_value)
 
+    @staticmethod
+    def _sdk_error_payload(error: Exception) -> Any:
+        response = getattr(error, "response", None)
+        payload = getattr(error, "body", None) or getattr(error, "doc", None) or getattr(response, "text", None)
+        if payload is None and callable(read_json := getattr(response, "json", None)):
+            try:
+                return read_json()
+            except Exception:
+                return None
+        return payload
+
+    @classmethod
+    def _sdk_error_response(
+        cls, error: Exception, message: str, payload: Any, *, header_delay_only: bool = False,
+    ) -> LLMResponse:
+        """Translate HTTP SDK error metadata without changing the adapter's user-facing message."""
+        response = getattr(error, "response", None)
+        headers = getattr(response, "headers", None)
+        status = getattr(error, "status_code", None)
+        if status is None:
+            status = getattr(response, "status_code", None)
+        raw_retry = headers.get("x-should-retry") if headers is not None else None
+        should_retry = {"true": True, "false": False}.get(raw_retry.strip().lower()) if isinstance(raw_retry, str) else None
+        kind = type(error).__name__.lower()
+        error_type, error_code = cls._extract_error_type_code(payload)
+        header_delay = cls._extract_retry_after_from_headers(headers)
+        delay = header_delay if header_delay is not None else cls._extract_retry_after(message)
+        return LLMResponse(
+            content=message,
+            finish_reason="error",
+            retry_after=delay,
+            error_status_code=int(status) if status is not None else None,
+            error_kind=next((token for token in ("timeout", "connection") if token in kind), None),
+            error_type=error_type,
+            error_code=error_code,
+            error_retry_after_s=header_delay if header_delay_only else delay,
+            error_should_retry=should_retry,
+        )
+
     @classmethod
     def _is_retryable_429_response(cls, response: LLMResponse) -> bool:
         type_token = cls._normalize_error_token(response.error_type)
