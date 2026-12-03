@@ -494,6 +494,8 @@ export interface UIFileEdit {
   error?: string;
   pending?: boolean;
   diff?: UIFileDiff;
+  /** On completion: omitted for an exact first edit; null when the turn delta is unavailable. */
+  turn_diff?: { added: number; deleted: number; diff?: UIFileDiff } | null;
 }
 
 export type CodexFastMode = boolean | "ultrafast";

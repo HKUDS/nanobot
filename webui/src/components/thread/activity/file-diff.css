@@ -33,3 +33,25 @@ html[data-custom-background] .file-edit-diff-surface {
 html[data-custom-background] .nanobot-file-diff {
   --code-background: transparent;
 }
+
+.file-edit-counter {
+  display: inline-flex;
+  align-items: baseline;
+  line-height: 1;
+}
+.file-edit-counter::before { content: attr(data-sign); }
+.file-edit-counter-window { overflow: clip; }
+.file-edit-counter-track { display: grid; }
+.file-edit-counter-track::after,
+.file-edit-counter-track[data-roll]::before {
+  grid-area: 1 / 1;
+  text-align: end;
+}
+.file-edit-counter-track::after { content: attr(data-current); }
+.file-edit-counter-track[data-roll]::before { content: attr(data-previous); }
+.file-edit-counter-track[data-roll="up"]::before { transform: translateY(-100%); }
+.file-edit-counter-track[data-roll="down"]::before { transform: translateY(100%); }
+@media (prefers-reduced-motion: reduce) {
+  .file-edit-counter-track { transform: none !important; }
+  .file-edit-counter-track[data-roll]::before { content: none; }
+}

@@ -1358,72 +1358,53 @@ function fileEditCallKey(edit: UIFileEdit): string {
   return `${edit.tool}|${edit.path}`;
 }
 
-function latestFileEditEvents(edits: UIFileEdit[]): UIFileEdit[] {
-  const order: string[] = [];
-  const byKey = new Map<string, UIFileEdit>();
-  for (const edit of edits) {
-    const key = fileEditCallKey(edit);
-    if (!byKey.has(key)) order.push(key);
-    byKey.set(key, edit);
-  }
-  return order.map((key) => byKey.get(key)).filter(Boolean) as UIFileEdit[];
-}
-
-/** Keep each edit at the point where its call first appeared. Later lifecycle
- * events update that row in place instead of moving completed edits to the end. */
+/** A lifecycle update replaces an attempt, not a file. Anchor the aggregate at
+ * the first attempt and keep per-call patches for the independent history view. */
 function summarizeFileEditsByMessage(
   messages: UIMessage[],
   active: boolean,
 ): Map<string, FileEditSummary[]> {
-  const messageByEdit = new Map<string, string>();
-  const edits: UIFileEdit[] = [];
+  const files = new Map<string, { messageId: string; calls: Map<string, UIFileEdit> }>();
   for (const message of messages) {
     for (const edit of message.fileEdits ?? []) {
-      const key = fileEditCallKey(edit);
-      if (!messageByEdit.has(key)) messageByEdit.set(key, message.id);
-      edits.push(edit);
+      const editing = active && edit.status === "editing";
+      if (!edit.path && !editing && (edit.pending || edit.status !== "error")) continue;
+      const call = fileEditCallKey(edit);
+      const key = edit.absolute_path || edit.path || call;
+      let file = files.get(key);
+      if (!file) {
+        file = { messageId: message.id, calls: new Map() };
+        files.set(key, file);
+      }
+      file.calls.set(call, edit);
     }
   }
 
   const grouped = new Map<string, FileEditSummary[]>();
-  for (const edit of summarizeFileEdits(edits, active)) {
-    const messageId = messageByEdit.get(edit.key);
-    if (!messageId) continue;
+  for (const [key, { messageId, calls }] of files) {
+    const history = [...calls.values()];
+    const last = history[history.length - 1];
+    const successes = history.filter((edit) => edit.status === "done");
+    const success = successes.at(-1);
+    // Older saved turns only have per-call patches. Never add them up or show
+    // the last patch as if it described the entire turn.
+    const net = success?.turn_diff !== undefined ? success.turn_diff
+      : successes.length > 1 ? null : success;
+    const result = net ?? (success ? undefined : last);
     const group = grouped.get(messageId) ?? [];
-    group.push(edit);
+    group.push({
+      key, history, live: active,
+      path: last.path, absolute_path: last.absolute_path,
+      added: result?.added ?? 0, deleted: result?.deleted ?? 0, diff: result?.diff,
+      binary: !success?.turn_diff && !!(success ?? last).binary,
+      approximate: active && !success && !!last.approximate,
+      status: !active && last.status === "editing" ? "done" : last.status,
+      operation: last.operation, error: last.error, pending: !!last.pending && !last.path,
+      netUnavailable: net === null,
+    });
     grouped.set(messageId, group);
   }
   return grouped;
-}
-
-function summarizeFileEdits(edits: UIFileEdit[], active: boolean): FileEditSummary[] {
-  return latestFileEditEvents(edits).flatMap((edit) => {
-    const editing = active && edit.status === "editing";
-    const failed = edit.status === "error";
-    if (!edit.path && edit.pending && !editing) return [];
-    if (!edit.path && !editing && !failed) return [];
-
-    const status: UIFileEdit["status"] = editing
-      ? "editing"
-      : failed
-        ? "error"
-        : "done";
-    const binary = !!edit.binary;
-    return [{
-      key: fileEditCallKey(edit),
-      path: edit.path || "",
-      absolute_path: edit.absolute_path,
-      added: binary ? 0 : edit.added,
-      deleted: binary ? 0 : edit.deleted,
-      approximate: active && !!edit.approximate,
-      binary,
-      status,
-      operation: edit.operation,
-      pending: !!edit.pending && !edit.path,
-      error: edit.error,
-      diff: edit.diff,
-    }];
-  });
 }
 
 function CliRunGroup({

@@ -2121,7 +2121,7 @@ describe("AgentActivityCluster", () => {
     expect(screen.queryByText(/\[Errno 13\]/)).not.toBeInTheDocument();
   });
 
-  it("keeps repeated edits for the same path as separate actions", () => {
+  it("shows the net patch for repeated edits, including a failed attempt", () => {
     localStorage.setItem(
       "nanobot-webui.settings-preferences",
       JSON.stringify({ fileEditDisplayMode: "diff" }),
@@ -2173,6 +2173,10 @@ describe("AgentActivityCluster", () => {
                 deleted: 6,
                 approximate: false,
                 status: "done",
+                turn_diff: { added: 2, deleted: 1, diff: unifiedFileDiff([
+                  "--- minecraft-fps/index.html", "+++ minecraft-fps/index.html",
+                  "@@ -1,1 +1,2 @@", "-const fps = 30;", "+const fps = 60;", "+start();",
+                ]) },
                 diff: unifiedFileDiff([
                   "--- minecraft-fps/index.html",
                   "+++ minecraft-fps/index.html",
@@ -2192,22 +2196,10 @@ describe("AgentActivityCluster", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
 
-      const fileRefs = screen.getAllByTestId("activity-file-reference");
-      expect(fileRefs).toHaveLength(3);
-      expect(fileRefs.every((ref) => ref.textContent?.includes("minecraft-fps/index.html"))).toBe(true);
-      const failedRow = screen.getByRole("img", { name: "Could not edit" }).closest(
-        '[data-testid="activity-step"]',
-      );
-      expect(failedRow).toBeInTheDocument();
-      expect(failedRow).not.toHaveAttribute("title");
-      expect(screen.queryByText("patch failed")).not.toBeInTheDocument();
-      expect(screen.getAllByTestId("file-edit-diff")).toHaveLength(2);
-      expect(screen.getByText("<canvas />")).toBeInTheDocument();
-      expect(screen.getByText("const fps = 60;")).toBeInTheDocument();
-      expect(screen.getAllByText("+2").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("-1").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("+6").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("-6").length).toBeGreaterThan(0);
+      expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("minecraft-fps/index.html");
+      expect(screen.getByTestId("file-edit-diff")).toHaveTextContent("const fps = 60;");
+      expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent("+2-1");
+      expect(screen.getByRole("button", { name: /View details/i })).toBeInTheDocument();
     } finally {
       localStorage.removeItem("nanobot-webui.settings-preferences");
     }
@@ -2253,9 +2245,9 @@ describe("AgentActivityCluster", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
 
-    expect(screen.getByRole("img", { name: "Edited" })).toBeInTheDocument();
+    expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("src/app.tsx");
     expect(screen.getByRole("img", { name: "Could not edit" })).toBeInTheDocument();
-    expect(screen.getAllByTestId("activity-file-reference")).toHaveLength(2);
+    expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent("+1-0");
   });
 
   it("keeps tool event embeds out of the flat activity list", () => {
