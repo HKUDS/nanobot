@@ -6,13 +6,14 @@ import sqlite3
 import threading
 from collections.abc import Callable, Generator, Iterator, Sequence
 from concurrent.futures import CancelledError
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from nanobot.providers.base import ProviderConversationState
+from nanobot.session import sqlite_archive
 from nanobot.session.display_history import HistoryFact, HistoryImport, HistoryKind, HistoryReader
 from nanobot.session.history_graph import history_record_size
 from nanobot.session.history_visibility import is_hidden_history_message
@@ -54,8 +55,8 @@ def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
-def _object(value: str) -> dict[str, Any]:
-    parsed: object = json.loads(value)
+def _object(value: str | bytes) -> dict[str, Any]:
+    parsed: object = json.loads(sqlite_archive.inflate(value) if isinstance(value, bytes) else value)
     if not isinstance(parsed, dict):
         raise ValueError("stored session record must be an object")
     return cast(dict[str, Any], parsed)
@@ -150,7 +151,7 @@ def _create_schema_v6(db: sqlite3.Connection) -> None:
 # Entries upgrade version N to N+1. Preserve released entries and append upgrades.
 _SCHEMA_MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _create_schema_v1, _create_schema_v2, _create_schema_v3, _create_schema_v4, _create_schema_v5,
-    _create_schema_v6,
+    _create_schema_v6, sqlite_archive.migrate_v7,
 )
 
 
@@ -218,14 +219,15 @@ class SqliteSessionStore:
             if owned:
                 connection.close()
 
-    def _open_connection(self, *, worker: bool = False) -> sqlite3.Connection:
+    def _open_connection(self, *, worker: bool = False, timeout: float = 5) -> sqlite3.Connection:
         if self.path.is_symlink():
             raise RuntimeError("session database must not be a symlink")
         connection = sqlite3.connect(
-            self.path, timeout=5, isolation_level=None, check_same_thread=not worker,
+            self.path, timeout=timeout, isolation_level=None, check_same_thread=not worker,
         )
         connection.row_factory = sqlite3.Row
         try:
+            connection.create_function("archive_decode", 1, sqlite_archive.inflate, deterministic=True)
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA synchronous = FULL")
         except BaseException:
@@ -445,7 +447,8 @@ class SqliteSessionStore:
             # Unchanged message rows do not generate writes. Appends only write the suffix.
             db.executemany("""INSERT INTO messages (session_key, position, record) VALUES (?, ?, ?)
                 ON CONFLICT(session_key, position) DO UPDATE SET record=excluded.record
-                WHERE messages.record != excluded.record""", [
+                WHERE CASE WHEN typeof(messages.record)='blob' THEN archive_decode(messages.record)
+                           ELSE messages.record END != excluded.record""", [
                     (session.key, position, record)
                     for position, record in enumerate(records, message_start)
                 ])
@@ -531,7 +534,7 @@ class SqliteSessionStore:
         `completed` flag alone cannot answer either question.
         """
         with self.transaction(write=False) as db:
-            rows = db.execute("""
+            rows = db.execute(f"""
                 WITH scan AS (
                     SELECT s.key, s.updated_at, s.rowid AS tie,
                            json_type(s.metadata, '$.pending_user_turn')='true'
@@ -541,19 +544,7 @@ class SqliteSessionStore:
                            OR EXISTS (SELECT 1 FROM checkpoints WHERE session_key=s.key)
                            OR EXISTS (SELECT 1 FROM pending_inputs WHERE session_key=s.key
                                       AND kind='pending_user_followups') AS journaled,
-                           (SELECT CASE WHEN
-                                (SELECT e.kind NOT IN ('input', 'answer', 'completion')
-                                 FROM history_entries e WHERE e.session_key=t.session_key
-                                 AND e.turn_ordinal=t.ordinal
-                                 AND e.kind NOT IN ('fork_boundary', 'compaction', 'model_request')
-                                 ORDER BY e.position DESC LIMIT 1)
-                                THEN 1 ELSE EXISTS (
-                                    SELECT 1 FROM history_entries e WHERE e.session_key=t.session_key
-                                    AND e.turn_ordinal=t.ordinal
-                                    AND json_type(e.record, '$.content.transcript_incomplete')='true'
-                                ) END
-                            FROM history_turns t WHERE t.session_key=s.key
-                            ORDER BY t.ordinal DESC LIMIT 1) AS unfinished
+                           ({sqlite_archive.UNFINISHED_TAIL}) AS unfinished
                     FROM sessions s WHERE s.key GLOB ?
                 )
                 SELECT key, unfinished FROM scan WHERE journaled OR unfinished ORDER BY updated_at DESC, tie
@@ -710,7 +701,7 @@ class SqliteSessionStore:
                     db.execute(
                         "INSERT INTO history_turns VALUES (?, ?, 0, 0, 0, 0)", (key, ordinal),
                     )
-                db.execute("INSERT INTO history_entries VALUES (?, ?, ?, ?, ?)", (
+                db.execute("INSERT INTO history_entries (session_key, turn_ordinal, position, kind, record) VALUES (?, ?, ?, ?, ?)", (
                     key, ordinal, position, kind.value, record,
                 ))
                 completed = kind is HistoryKind.COMPLETION
@@ -743,7 +734,7 @@ class SqliteSessionStore:
                 """SELECT count(*), coalesce(sum(coalesce(json_extract(record, '$.uncompressed_bytes'),
                                                         length(CAST(record AS BLOB)))), 0),
                           coalesce(sum(kind=?), 0)
-                   FROM history_entries WHERE session_key=? AND turn_ordinal=?""",
+                   FROM decoded_history_entries WHERE session_key=? AND turn_ordinal=?""",
                 (HistoryKind.INPUT, key, ordinal),
             ).fetchone()
             if counts[0]:
@@ -755,7 +746,7 @@ class SqliteSessionStore:
                 db.execute("DELETE FROM history_turns WHERE session_key=? AND ordinal=?", (key, ordinal))
             preview = user_preview = ""
             for row in db.execute(
-                """SELECT kind, json_extract(record, '$.content.text') FROM history_entries
+                """SELECT kind, json_extract(record, '$.content.text') FROM decoded_history_entries
                    WHERE session_key=? AND kind IN (?, ?, ?) ORDER BY turn_ordinal, position""",
                 (key, HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT),
             ):
@@ -767,7 +758,7 @@ class SqliteSessionStore:
                 if preview and user_preview:
                     break
             updated_at_ms = db.execute(
-                "SELECT coalesce(max(json_extract(record, '$.created_at_ms')), 0) FROM history_entries WHERE session_key=?",
+                "SELECT coalesce(max(json_extract(record, '$.created_at_ms')), 0) FROM decoded_history_entries WHERE session_key=?",
                 (key,),
             ).fetchone()[0]
             db.execute(
@@ -822,6 +813,22 @@ class SqliteSessionStore:
         self.append_history(target.key, facts, expected_generation=target.generation)
         return True
 
+    def archive_candidates(self, cutoff: str) -> list[str]:
+        """Enumerate unfinished maintenance after the local ISO archive cutoff."""
+        with self.transaction(write=False) as db:
+            return sqlite_archive.candidates(db, cutoff)
+
+    def compress_archived(self, key: str, cutoff: str) -> bool:
+        """Advance one cold-storage unit; skip locks, undone archives and changed snapshots."""
+        if getattr(self._local, "connection", None) is not None:
+            raise RuntimeError("archive maintenance requires an independent transaction")
+        try:
+            with closing(self._open_connection(timeout=0)) as db:
+                return sqlite_archive.compress(db, key, cutoff)
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                return False
+            raise
 
     def archives_imported(self) -> bool:
         with self.transaction(write=False) as db:
@@ -931,7 +938,8 @@ class SqliteSessionStore:
                     'metadata', metadata, 'history_updated_at_ms', history_updated_at_ms,
                     'history_preview', history_preview
                 )) FROM (
-                    SELECT sessions.*, session_archives.key IS NOT NULL AS archived,
+                    SELECT sessions.key, created_at, updated_at, metadata, generation, title,
+                           sessions.preview, visible_updated_at, session_archives.key IS NOT NULL AS archived,
                            coalesce(history_heads.updated_at_ms, 0) AS history_updated_at_ms,
                            coalesce(nullif(history_heads.user_preview, ''), history_heads.preview, '') AS history_preview
                     FROM sessions {archive_join} session_archives ON session_archives.key=sessions.key

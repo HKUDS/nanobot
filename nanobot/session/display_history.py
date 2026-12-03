@@ -141,7 +141,7 @@ class HistoryReader:
 
     def read_entries(self, ordinal: int) -> list[tuple[int, HistoryFact]]:
         return [(row[0], HistoryFact.decode(row[1])) for row in self._db.execute(
-            """SELECT position, record FROM history_entries
+            """SELECT position, record FROM decoded_history_entries
                WHERE session_key=? AND turn_ordinal=? ORDER BY position""",
             (self.key, ordinal),
         )]
@@ -158,7 +158,7 @@ class HistoryReader:
                       json_extract(record, '$.content.context_window_tokens'),
                       json_extract(record, '$.content.context_snapshot.estimated_tokens'),
                       json_extract(record, '$.content.context_snapshot.context_window_tokens')
-               FROM history_entries WHERE session_key=? AND kind IN (?, ?)
+               FROM decoded_history_entries WHERE session_key=? AND kind IN (?, ?)
                ORDER BY turn_ordinal DESC, position DESC""",
             (self.key, HistoryKind.MODEL_REQUEST, HistoryKind.COMPACTION),
         )
@@ -184,7 +184,7 @@ class HistoryReader:
         return {turn_id: sequence for turn_id, sequence in self._db.execute(
             """SELECT json_extract(record, '$.turn_id') AS turn_id,
                       max(coalesce(json_extract(record, '$.sequence'), 0))
-               FROM history_entries WHERE session_key=? AND turn_ordinal=?
+               FROM decoded_history_entries WHERE session_key=? AND turn_ordinal=?
                GROUP BY turn_id ORDER BY min(position)""", (self.key, ordinal),
         ) if turn_id}
 
@@ -216,7 +216,7 @@ class HistoryReader:
             return HistoryEntryPage([], 0)
         first, last = min(positions), max(positions) + 1
         entries = [(row[0], HistoryFact.decode(row[1])) for row in self._db.execute(
-            """SELECT position, record FROM history_entries WHERE session_key=? AND turn_ordinal=?
+            """SELECT position, record FROM decoded_history_entries WHERE session_key=? AND turn_ordinal=?
                AND position>=? AND position<? ORDER BY position""",
             (self.key, ordinal, first, last),
         )]
@@ -246,7 +246,7 @@ class HistoryReader:
     def has_missing_input_references(self, ordinal: int) -> bool:
         """Detect backfill across page boundaries without loading answer bodies."""
         return self._db.execute(
-            """SELECT 1 FROM history_entries AS answer,
+            """SELECT 1 FROM decoded_history_entries AS answer,
                           json_each(answer.record, '$.content.response_input_ids') AS reference
                WHERE answer.session_key=? AND answer.turn_ordinal=? AND answer.kind IN (?, ?, ?)
                AND reference.type='text' AND reference.value!=''
@@ -288,7 +288,7 @@ class HistoryReader:
         # which must not scan past the latest checkpoint to find an older match.
         for row in self._db.execute(
             """SELECT CASE WHEN kind IN (?, ?) OR json_type(record, '$.content.tool_events')='array'
-                           THEN record END FROM history_entries WHERE session_key=?
+                           THEN record END FROM decoded_history_entries WHERE session_key=?
                ORDER BY turn_ordinal DESC, position DESC""",
             (HistoryKind.MODEL_REQUEST, HistoryKind.COMPACTION, self.key),
         ):
@@ -298,8 +298,8 @@ class HistoryReader:
     def inputs_by_id(self, input_id: str | None) -> Iterator[tuple[int, int, HistoryFact]]:
         """Use history_input_identity; NULL selects only legacy inputs with no stored ID."""
         for ordinal, position, record in self._db.execute(
-            """SELECT turn_ordinal, position, record FROM history_entries WHERE session_key=?
-               AND kind='input' AND json_extract(record, '$.content.input_id') IS ?""", (self.key, input_id),
+            """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
+               AND kind='input' AND json_extract(header, '$.content.input_id') IS ?""", (self.key, input_id),
         ):
             yield ordinal, position, HistoryFact.decode(record)
 
@@ -308,7 +308,7 @@ class HistoryReader:
         kinds = (HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT,
                  HistoryKind.ANSWER_FRAGMENT, HistoryKind.COMPLETION)
         for row in self._db.execute(
-            """SELECT turn_ordinal, position, record FROM history_entries
+            """SELECT turn_ordinal, position, record FROM decoded_history_entries
                WHERE session_key=? AND kind IN (?, ?, ?, ?, ?) ORDER BY turn_ordinal, position""",
             (self.key, *kinds),
         ):
@@ -316,6 +316,6 @@ class HistoryReader:
 
     def all_facts(self) -> list[HistoryFact]:
         return [HistoryFact.decode(row[0]) for row in self._db.execute(
-            "SELECT record FROM history_entries WHERE session_key=? ORDER BY turn_ordinal, position",
+            "SELECT record FROM decoded_history_entries WHERE session_key=? ORDER BY turn_ordinal, position",
             (self.key,),
         )]

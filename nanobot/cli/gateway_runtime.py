@@ -457,6 +457,7 @@ def _run_claimed_gateway(
     from nanobot.cron.service import CronJobSkippedError, CronService
     from nanobot.cron.session_turns import is_bound_cron_job
     from nanobot.cron.types import CronJob, CronRunResult
+    from nanobot.gateway.archive_maintenance import maintain_archives
     from nanobot.gateway.idle_vocabulary import watch_idle_vocabulary
     from nanobot.llm_usage import record_llm_call
     from nanobot.llm_usage.context import llm_usage_source
@@ -989,6 +990,9 @@ def _run_claimed_gateway(
                 asyncio.create_task(watch_idle_vocabulary(
                     bus, lambda: agent.settings_store.current.session_ttl_minutes, agent.maintenance,
                 ), name="nanobot-idle-vocabulary"),
+                asyncio.create_task(maintain_archives(
+                    session_manager.state, bus.admission, agent.maintenance,
+                ), name="nanobot-archive-maintenance"),
                 asyncio.create_task(channels.start_all(), name="nanobot-channels"),
                 asyncio.create_task(
                     run_local_trigger_queue(
