@@ -232,7 +232,8 @@ class Task implements DiagramRequest {
       const palette = paletteStyle(this.palette);
       paletteBytes = new Blob([palette]).size;
       if (paletteBytes > PALETTE_LIMIT) { this.fail("limit"); return; }
-      const style = escapeAttribute(`${template.style};${palette}`);
+      // The previous image stays readable on its own paper while a new theme decodes.
+      const style = escapeAttribute(`${template.style};${palette};background-color:var(--_bg)`);
       blob = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="${template.width}" height="${template.height}" viewBox="0 0 ${template.width} ${template.height}" fill="var(--_fg)" style="${style}">${template.content}</svg>`], { type: "image/svg+xml" });
     } catch { this.fail("image"); return; }
     const pixels = template.width * template.height;

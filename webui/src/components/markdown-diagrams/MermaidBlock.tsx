@@ -14,16 +14,14 @@ import { useDiagramScope } from "./context";
 import { requestDiagram, type DiagramPalette, type DiagramRequest, type DiagramState } from "./runtime";
 import type { DiagramInput } from "./types";
 
-function readPalette(element: HTMLElement): DiagramPalette {
-  const style = getComputedStyle(element);
-  const color = (token: string) => `hsl(${style.getPropertyValue(token).trim()})`;
-  return {
-    "--pele-bg": color("--background"), "--pele-fg": color("--foreground"),
-    "--pele-muted": color("--muted-foreground"), "--pele-line": color("--foreground"),
-    "--pele-surface": color("--muted"), "--pele-surface-alt": color("--secondary"),
-    "--pele-border": color("--border"), "--pele-accent": color("--primary"),
-    "--pele-critical": color("--destructive"),
-  };
+import "./mermaid-theme.css";
+
+// Image documents cannot inherit the palette from their surrounding canvas.
+const paletteKeys = ["bg", "fg", "muted", "line", "surface", "surface-alt", "border", "accent", "critical",
+  ...Array.from({ length: 8 }, (_, i) => `series-${i + 1}`)].map((role) => `--pele-${role}`);
+
+function readPalette(style: CSSStyleDeclaration): DiagramPalette {
+  return Object.fromEntries(paletteKeys.map((key) => [key, style.getPropertyValue(key).trim()]));
 }
 
 export default function MermaidBlock({ source }: { source: string }) {
@@ -63,7 +61,7 @@ export default function MermaidBlock({ source }: { source: string }) {
         const next = { width, fonts: { sans: style.fontFamily, mono: getComputedStyle(mono.current!).fontFamily, size: 16 } };
         // The open viewer fits its existing image; defer layout changes until it closes.
         if (!demand.current.open) setInput((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-        palette.current = readPalette(element);
+        palette.current = readPalette(style);
         request.current?.setPalette(palette.current);
       });
     };
@@ -119,7 +117,7 @@ export default function MermaidBlock({ source }: { source: string }) {
   const showSource = view === "source" || state.kind === "failed";
   const image = state.kind === "ready" ? state.image : null;
 
-  return <div ref={container} className="not-prose my-3 min-w-0 overflow-hidden rounded-lg border border-border/60" data-testid="mermaid-block">
+  return <div ref={container} className="mermaid-theme not-prose my-3 min-w-0 overflow-hidden rounded-lg border border-border/60" data-testid="mermaid-block">
     <span ref={mono} className="hidden font-mono" aria-hidden />
     <div className="flex flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1">
       <span className="mr-auto px-1 text-xs text-muted-foreground">Mermaid</span>
@@ -135,7 +133,7 @@ export default function MermaidBlock({ source }: { source: string }) {
         <HoverHint content={t("diagram.enlarge")}>
           <DialogTrigger asChild><button type="button" className={buttonClass} aria-label={t("diagram.enlarge")} disabled={!image}><Maximize2 className="h-3.5 w-3.5" /></button></DialogTrigger>
         </HoverHint>
-        <DialogContent className="h-[85dvh] max-w-[min(96vw,90rem)] gap-0 overflow-hidden p-3 sm:p-4" aria-describedby={undefined}>
+        <DialogContent className="mermaid-theme mermaid-viewer h-[85dvh] max-w-[min(96vw,90rem)] gap-0 overflow-hidden p-3 sm:p-4" aria-describedby={undefined}>
           <DialogTitle className="sr-only">{t("diagram.title")}</DialogTitle>
           {image && <div className="flex h-full min-h-0 flex-col gap-2 pt-6"><ImageViewport src={image.url} alt={image.label || t("diagram.title")} className="flex-1" /></div>}
         </DialogContent>
@@ -146,7 +144,7 @@ export default function MermaidBlock({ source }: { source: string }) {
       {["worker", "deadline", "image"].includes(state.reason) && <button type="button" className={buttonClass} onClick={() => request.current?.retry()}>{t("common.retry")}</button>}
     </div>}
     {showSource ? <CodeBlock language="mermaid" code={source} chrome="none" highlight={false} showLineNumbers={source.includes("\n")} />
-      : image ? <div className="flex justify-center p-3"><img src={image.url} alt={image.label || t("diagram.title")} width={image.width} height={image.height} className="max-h-[28rem] max-w-full object-contain" /></div>
+      : image ? <div className="mermaid-canvas flex justify-center p-3"><img src={image.url} alt={image.label || t("diagram.title")} width={image.width} height={image.height} className="max-h-[28rem] max-w-full object-contain" /></div>
       : <div className="px-3 py-2" style={{ minHeight: height.current || undefined }}>
         {!height.current && <CodeBlock language="mermaid" code={source} chrome="none" highlight={false} />}
       </div>}
