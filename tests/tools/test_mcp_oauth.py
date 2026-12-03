@@ -11,13 +11,13 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthMetadata, OAuthToke
 
 from nanobot.agent.tools.mcp_oauth import (
     MCPAuthorizationRequiredError,
-    MCPOAuthHandlers,
     MCPOAuthStorage,
     MCPTokenRefreshError,
     create_mcp_oauth_auth,
     delete_mcp_oauth_credentials,
     mcp_oauth_has_credentials,
 )
+from nanobot.agent.tools.mcp_oauth_contract import MCPOAuthHandlers
 from nanobot.config.schema import MCPServerConfig
 
 
