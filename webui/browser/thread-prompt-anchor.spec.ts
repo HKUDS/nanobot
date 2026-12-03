@@ -234,8 +234,9 @@ test("does not apply a previous conversation's anchor after switching away and b
   await expect(page.getByText("My anchored question", { exact: true })).toHaveCount(1);
   await expect(viewport).toContainText("Output while away.");
   await expect.poll(() => viewport.evaluate((node) => node.clientHeight)).toBeLessThan(800);
+  // The composer footer also transitions on return and changes the scrollport's height.
   await expect.poll(() => page.locator(".thread-layout").evaluate((node) =>
-    node.getAnimations().some((animation) => animation.playState === "running"),
+    node.getAnimations({ subtree: true }).some((animation) => animation instanceof CSSTransition && animation.playState === "running"),
   )).toBe(false);
   await expect.poll(() => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
     .toBeLessThanOrEqual(1);
