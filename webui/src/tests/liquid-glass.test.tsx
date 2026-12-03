@@ -122,6 +122,11 @@ describe("liquid-glass optical attachment", () => {
     const detachSafari = attachLiquidGlass(safariBox, { rim: "along", refract: true });
     expect(safariBox.hasAttribute("data-lg-rim")).toBe(true);
     expect(safariBox.hasAttribute("data-lg-refract")).toBe(false);
+    expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
+
+    // An initial ResizeObserver callback with unchanged bounds must not churn --lg-rim to 9-slice SVG.
+    resizeCallback?.([], {} as ResizeObserver);
+    expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
 
     Object.defineProperty(safariBox, "offsetWidth", { configurable: true, value: 320 });
     resizeCallback?.([], {} as ResizeObserver);

@@ -626,27 +626,48 @@ export function attachLiquidGlass(
     }
   };
 
+  let lastWidth = 0;
+  let lastHeight = 0;
+
   const fitFull = () => {
     if (prefersReducedTransparency()) {
       element.style.removeProperty("--lg-rim");
       element.removeAttribute("data-lg-rim");
       clearRefraction();
+      lastWidth = 0;
+      lastHeight = 0;
       return;
     }
     const shape = paintRim(element, rim, false);
+    if (shape) {
+      lastWidth = shape.width;
+      lastHeight = shape.height;
+    }
     applyRefraction(shape);
   };
 
   // Paint the specular rim synchronously before first paint so there is no unlit flash.
   const initialShape = prefersReducedTransparency() ? null : paintRim(element, rim, false);
-  if (initialShape && refract) {
-    applyRefraction(initialShape);
+  if (initialShape) {
+    lastWidth = initialShape.width;
+    lastHeight = initialShape.height;
+    if (refract) {
+      applyRefraction(initialShape);
+    }
   }
 
   const observer = typeof ResizeObserver !== "undefined"
     ? new ResizeObserver(() => {
         if (prefersReducedTransparency()) return;
+        const width = Math.round(element.offsetWidth);
+        const height = Math.round(element.offsetHeight);
+        // ResizeObserver fires immediately on observe(); skip painting 9-slice SVG when bounds are unchanged.
+        if (lastWidth > 0 && lastHeight > 0 && width === lastWidth && height === lastHeight) return;
         const shape = paintRim(element, rim, true);
+        if (shape) {
+          lastWidth = shape.width;
+          lastHeight = shape.height;
+        }
         // Drop stale displacement filter whenever bounds diverge from its fitted filter size.
         if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
           clearRefraction();
