@@ -11,6 +11,9 @@
     grid-template-rows: minmax(min-content, 1fr) auto 0fr;
     transition: grid-template-rows 220ms ease-out;
   }
+  .thread-layout[data-inline-composer="true"] {
+    --thread-composer-fade-height: 0px;
+  }
   .thread-layout[data-layout="thread"] {
     grid-template-rows: minmax(0, 1fr) auto 0fr;
   }
@@ -50,14 +53,25 @@
       transparent 100%
     );
   }
+  :where(:has(> [data-workspace-topbar][data-topbar-overlay])) .thread-message-viewport {
+    --thread-top-clearance: 2px;
+    --thread-top-fade-height: 12px;
+  }
   @media (max-width: 639px) {
     .thread-message-viewport {
       --thread-top-clearance: 6px;
       --thread-top-fade-height: 22px;
     }
+    :where(:has(> [data-workspace-topbar][data-topbar-overlay])) .thread-message-viewport {
+      --thread-top-clearance: 3px;
+      --thread-top-fade-height: 14px;
+    }
   }
   .thread-message-end-gap {
     height: var(--thread-composer-fade-height);
+  }
+  .thread-layout[data-inline-composer="true"] .thread-message-end-gap {
+    height: var(--thread-end-gap-height, 6.5rem);
   }
   @media (prefers-reduced-motion: reduce) {
     .thread-layout {

@@ -31,6 +31,7 @@ import {
   findPromptElement,
   promptTop,
 } from "@/components/thread/promptNavigation";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
@@ -1282,6 +1283,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           ref={contentRef}
           data-testid={!hasThreadLayout ? "thread-welcome-layout" : undefined}
           data-layout={hasComposer ? (hasThreadLayout ? "thread" : "hero") : "external"}
+          data-inline-composer={hasComposer && hasThreadLayout ? "true" : undefined}
           className={cn(
             "thread-layout mx-auto grid min-h-full w-full",
             hasThreadLayout
@@ -1293,8 +1295,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
             <div
               ref={setMessageRegion}
               data-testid="thread-message-region"
+              style={hasComposer && hasThreadLayout && composerDockHeight > 0 ? { scrollPaddingBottom: composerDockHeight + 16 } : undefined}
               className={cn(
-                "thread-message-viewport thread-viewport-scrollbar relative row-start-1 flex min-h-0 min-w-0 flex-col",
+                "thread-message-viewport thread-viewport-scrollbar relative col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col",
+                hasComposer && hasThreadLayout && "row-span-2",
                 "scroll-auto justify-start overflow-x-hidden overscroll-y-none pb-0 scroll-pt-12",
                 "[overflow-anchor:none] [scrollbar-width:none]",
                 "[&::-webkit-scrollbar]:hidden",
@@ -1337,7 +1341,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                 </DiffViewportContext.Provider>
               </div>
               <div ref={promptSpaceRef} aria-hidden className="pointer-events-none absolute start-0 top-0 w-px" />
-              <div ref={endGapRef} aria-hidden className="thread-message-end-gap shrink-0" />
+              <div
+                ref={endGapRef}
+                aria-hidden
+                className="thread-message-end-gap shrink-0"
+                style={hasComposer && hasThreadLayout && composerDockHeight > 0 ? { height: composerDockHeight + 16 } : undefined}
+              />
               <div ref={bottomRef} aria-hidden className="h-px shrink-0" />
             </div>
           ) : (
@@ -1367,8 +1376,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                 }
               }}
               className={cn(
-                "row-start-2 z-10 w-full",
-                hasThreadLayout ? "thread-composer-dock relative" : "relative self-center",
+                "col-start-1 row-start-2 z-10 w-full",
+                hasThreadLayout ? "thread-composer-dock pointer-events-none relative" : "relative self-center",
               )}
             >
               <div
@@ -1380,7 +1389,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
               >
                 <div
                   data-testid="thread-composer-motion"
-                  className="mx-auto w-full max-w-[58rem]"
+                  className="pointer-events-auto mx-auto w-full max-w-[58rem]"
                 >
                   {composer}
                 </div>
@@ -1414,31 +1423,52 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       ) : null}
 
       {showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom)) && (
-        <div
-          className="absolute left-1/2 z-20 -translate-x-1/2"
-          style={{ bottom: scrollButtonBottom }}
-        >
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => {
-              navigation?.latest();
-              if (historyWindow) {
-                pendingConversationScrollRef.current = true;
-                setVisibleMessageCount(INITIAL_HISTORY_WINDOW);
-              } else scrollToBottom(true, { force: true });
-            }}
-            className={cn(
-              "h-8 w-8 rounded-full",
-              "bg-background/90 backdrop-blur",
-              "animate-in fade-in-0 zoom-in-95",
-            )}
-            aria-label={t("thread.scrollToBottom")}
-          >
-            <ArrowDown className="h-4 w-4" />
-          </Button>
-        </div>
+        <ScrollToBottomGlassButton
+          bottom={scrollButtonBottom}
+          label={t("thread.scrollToBottom")}
+          onClick={() => {
+            navigation?.latest();
+            if (historyWindow) {
+              pendingConversationScrollRef.current = true;
+              setVisibleMessageCount(INITIAL_HISTORY_WINDOW);
+            } else scrollToBottom(true, { force: true });
+          }}
+        />
       )}
     </div>
   );
 });
+
+function ScrollToBottomGlassButton({
+  bottom,
+  label,
+  onClick,
+}: {
+  bottom: number;
+  label: string;
+  onClick: () => void;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useLiquidGlass(buttonRef, { rim: "along", refract: true });
+  return (
+    <div
+      className="absolute left-1/2 z-20 -translate-x-1/2"
+      style={{ bottom }}
+    >
+      <Button
+        ref={buttonRef}
+        variant="ghost"
+        size="icon"
+        onClick={onClick}
+        className={cn(
+          "liquid-glass-capsule h-9 w-9 rounded-full text-foreground/80",
+          "transition-transform duration-150 hover:scale-[1.04] hover:text-foreground active:scale-[0.96]",
+          "animate-in fade-in-0 zoom-in-95 motion-reduce:transition-none",
+        )}
+        aria-label={label}
+      >
+        <ArrowDown className="h-4 w-4" />
+      </Button>
+    </div>
+  );
+}

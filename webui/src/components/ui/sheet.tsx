@@ -31,16 +31,16 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
-  "fixed z-50 flex flex-col gap-4 bg-background outline-none ease-out",
+  "fixed z-50 flex flex-col gap-4 text-foreground outline-none ease-out",
   {
     variants: {
       side: {
         top: cn(
-          "inset-x-0 top-0",
+          "liquid-glass-modal inset-x-0 top-0",
           "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
         ),
         bottom: cn(
-          "inset-x-0 bottom-0",
+          "liquid-glass-modal inset-x-0 bottom-0",
           "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         ),
         left: cn(

@@ -24,6 +24,7 @@ const TooltipContent = React.forwardRef<
       <TooltipPrimitive.Content
         ref={surfaceRef}
         sideOffset={sideOffset}
+        data-lg-refract="off"
         className={cn(
           floatingSurfaceElevationClassName,
           "z-50 origin-[var(--radix-tooltip-content-transform-origin)] overflow-hidden rounded-control px-3 py-1.5 text-caption animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none",

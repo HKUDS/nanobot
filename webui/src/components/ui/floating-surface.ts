@@ -1,5 +1,5 @@
 export const floatingSurfaceElevationClassName =
-  "bg-popover text-popover-foreground ring-1 ring-inset ring-border/70 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.11),0_2px_6px_-1px_rgba(15,23,42,0.05)] dark:ring-white/[0.1] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.45)]";
+  "liquid-glass-panel text-popover-foreground";
 
 export const floatingSurfaceVisualClassName =
   `rounded-floating p-1.5 ${floatingSurfaceElevationClassName}`;
@@ -10,10 +10,10 @@ export const modalOverlayClassName =
   "fixed inset-0 z-50 bg-black/25 backdrop-blur-[8px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:fill-mode-forwards data-[state=open]:fade-in-0";
 
 export const modalSurfaceClassName =
-  "outline-none bg-background text-foreground shadow-[0_12px_36px_rgba(15,23,42,0.12)] dark:bg-popover dark:shadow-[0_18px_44px_rgba(0,0,0,0.32)]";
+  "liquid-glass-modal outline-none text-foreground";
 
 export const sidePanelSurfaceClassName =
-  "side-panel-surface outline-none bg-background text-foreground dark:bg-popover overflow-hidden rounded-[24px]";
+  "side-panel-surface liquid-glass-modal outline-none text-foreground overflow-hidden rounded-[24px]";
 
 export const floatingSurfaceClassName =
   `${floatingSurfaceVisualClassName} z-50 overflow-x-hidden overflow-y-auto overscroll-contain zen-no-scrollbar`;
@@ -38,7 +38,7 @@ export const floatingPanelClassName =
   "flex w-[17.5rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden p-1.5";
 
 export const floatingPanelHeaderClassName =
-  "mb-1 flex min-h-7 shrink-0 items-center justify-between gap-1 border-b border-border/60 pb-1";
+  "mb-1 flex min-h-7 shrink-0 items-center justify-between gap-1 border-b border-foreground/[0.08] pb-1";
 
 export const floatingPanelTitleClassName =
   "min-w-0 flex-1 truncate text-[11.5px] font-medium text-muted-foreground";
@@ -53,4 +53,4 @@ export const floatingPanelEmptyClassName =
   "px-2.5 py-3 text-[13px] text-muted-foreground";
 
 export const floatingPanelFooterClassName =
-  "mt-1 shrink-0 border-t border-border/60 pt-1";
+  "mt-1 shrink-0 border-t border-foreground/[0.08] pt-1";

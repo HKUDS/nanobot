@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { MessageCircleMore } from "@/icons";
 import { useTranslation } from "react-i18next";
 
-import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
 const MAX_QUOTED_CONTEXT_CHARS = 4_000;
@@ -49,6 +49,7 @@ export function AssistantSelectionAction({
   const [action, setAction] = useState<SelectionActionState | null>(null);
   const frameRef = useRef<number | null>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
+  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: action !== null });
 
   useLayoutEffect(() => {
     const element = actionRef.current;
@@ -146,8 +147,8 @@ export function AssistantSelectionAction({
       type="button"
       data-selection-follow-up="true"
       className={cn(
-        floatingSurfaceElevationClassName,
-        "fixed z-[80] inline-flex h-9 max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "liquid-glass-capsule text-popover-foreground",
+        "fixed z-[80] inline-flex h-9 max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       )}
       style={{
         left: action.left,

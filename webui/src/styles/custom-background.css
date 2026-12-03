@@ -56,15 +56,15 @@ html[data-custom-background] [data-mission-header][data-scrolled="true"] {
 }
 
 html[data-custom-background] .bg-settings-surface,
-html[data-custom-background] .thread-composer-surface,
+html[data-custom-background] .thread-composer-surface:not(.liquid-glass-surface),
 html[data-custom-background] .user-message-surface,
 html[data-custom-background] .context-inspector-surface,
-html[data-custom-background] .side-panel-surface {
+html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
   background-color: hsl(var(--settings-surface) / 0.78);
   backdrop-filter: blur(12px);
 }
 
-html[data-custom-background] .floating-panel-surface {
+html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
   background-color: hsl(var(--popover) / 0.78);
   backdrop-filter: blur(12px);
 }

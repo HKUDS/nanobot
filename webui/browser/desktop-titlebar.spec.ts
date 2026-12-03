@@ -39,11 +39,12 @@ for (const overlay of [false, true]) {
       } finally {
         resume();
       }
+      const leftCapsule = page.getByTestId("topbar-left-capsule");
       const cat = page.getByTestId("topbar-overview-button");
       await expect(cat).toBeVisible();
       for (const width of [800, 1280, 800]) {
         await page.setViewportSize({ width, height: 600 });
-        await expect.poll(async () => (await cat.boundingBox())?.x).toBe(left);
+        await expect.poll(async () => (await leftCapsule.boundingBox())?.x).toBe(left);
       }
       if (overlay) {
         const topbar = page.getByTestId("workspace-top-bar");

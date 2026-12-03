@@ -42,7 +42,7 @@
 
 @layer utilities {
   .thread-composer-dock {
-    background: hsl(var(--background));
+    background: transparent;
   }
 
   @keyframes composer-status-strip-enter {
