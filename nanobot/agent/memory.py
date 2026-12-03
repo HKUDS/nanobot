@@ -21,7 +21,7 @@ from loguru import logger
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
-from nanobot.providers.base import LLMResponse, ProviderConversationState
+from nanobot.providers.base import ProviderConversationState, RetryBudget
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
@@ -662,6 +662,7 @@ class MemoryArchiver:
         session_key: str,
         history: list[dict[str, Any]],
         request_tools: list[dict[str, Any]],
+        retry_budget: RetryBudget | None = None,
         input_token_budget: int | None = None,
         measured_prefix: MeasuredArchivePrefix | None = None,
         provider_state: ProviderConversationState | None = None,
@@ -726,8 +727,8 @@ class MemoryArchiver:
                     f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
                 )
 
-        response: LLMResponse | None = None
-        for attempt in range(2):
+        tool_recovery = False
+        while True:
             try:
                 with llm_usage_source("dream"):
                     response = await runtime.provider.chat_stream_with_retry(
@@ -738,12 +739,22 @@ class MemoryArchiver:
                         max_tokens=runtime.generation.max_tokens,
                         reasoning_effort=runtime.generation.reasoning_effort,
                         provider_context=provider_context,
+                        retry_mode=retry_budget or "standard",
                     )
             except Exception as exc:
                 raise ArchiveError("Archive provider request failed") from exc
-            if response.should_execute_tools is not True or attempt == 1:
-                break
-
+            if response.finish_reason in {"error", "length"}:
+                raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
+            if response.has_tool_calls is not True:
+                summary = self.store._normalize_history_entry(response.content or "")
+                if summary:
+                    break
+                if retry_budget and retry_budget.take():
+                    continue
+                raise ArchiveError("Archive provider returned no usable checkpoint")
+            if response.should_execute_tools is not True or tool_recovery or (retry_budget and not retry_budget.take()):
+                raise ArchiveError("Archive provider returned tool calls instead of a checkpoint")
+            tool_recovery = True
             logger.info(
                 "Memory archive provider returned {} tool call(s); requesting checkpoint",
                 len(response.tool_calls),
@@ -786,17 +797,6 @@ class MemoryArchiver:
                 )
                 if provider_context is None or provider_context.conversation_state is None:
                     raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
-        assert response is not None
-        if response.finish_reason in {"error", "length"}:
-            raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
-        if response.has_tool_calls is True:
-            raise ArchiveError("Archive provider returned tool calls instead of a checkpoint")
-        summary = response.content
-        if not summary or not summary.strip():
-            raise ArchiveError("Archive provider returned no checkpoint text")
-        summary = self.store._normalize_history_entry(summary)
-        if not summary:
-            raise ArchiveError("Archive provider returned no usable checkpoint")
         if persist and summary != "(nothing)":
             self.store.append_history(summary, session_key=session_key)
         return summary
@@ -916,6 +916,7 @@ class Consolidator:
             session_key=session_key,
             history=accepted_messages,
             request_tools=tools,
+            retry_budget=RetryBudget(remaining=2),
             input_token_budget=input_token_budget,
             measured_prefix=measured_prefix,
             provider_state=provider_state,

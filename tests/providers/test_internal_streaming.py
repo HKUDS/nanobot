@@ -7,6 +7,7 @@ import sys
 import textwrap
 import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import openai
@@ -16,11 +17,13 @@ from loguru import logger
 from openai import AsyncOpenAI
 
 from nanobot.agent.hook import AgentHook
-from nanobot.agent.memory import MemoryArchiver, MemoryStore
+from nanobot.agent.memory import ArchiveError, MemoryArchiver, MemoryStore
 from nanobot.agent.runner import AgentRunner, AgentRunSpec
 from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.config.schema import ModelPresetConfig
 from nanobot.providers.azure_openai_provider import AzureOpenAIProvider
-from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
+from nanobot.providers.base import LLMProvider, LLMResponse, RetryBudget, ToolCallRequest
+from nanobot.providers.fallback_provider import FallbackProvider
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ModelAPICapabilities, find_by_name
 from nanobot.utils.llm_runtime import LLMRuntime
@@ -200,6 +203,29 @@ async def test_truncated_archive_stream_reports_failure_without_journaling(
     assert all(call.finish_reason == "error" and call.error_kind == "connection" for call in calls)
     assert store.read_unprocessed_history(since_cursor=0) == []
     assert stream.closed
+
+
+async def test_active_archive_shares_retries_with_transport_and_failover(make_provider, tmp_path):
+    primary, _ = await make_provider("chat", "content")
+    primary._CHAT_RETRY_DELAYS = (0, 0, 0)
+    disconnected = LLMResponse("stream ended", finish_reason="error", error_kind="connection")
+    primary._safe_chat_stream = AsyncMock(side_effect=[LLMResponse(" "), disconnected, disconnected])
+    fallback = Mock()
+    chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], fallback)
+    store = MemoryStore(tmp_path)
+    archiver = MemoryArchiver(store, lambda **_: [], lambda: [])
+    messages = [{"role": "user", "content": "Keep the receipts."}]
+
+    with pytest.raises(ArchiveError, match="did not complete"):
+        await archiver.archive(
+            messages, history=messages, session_key="cli:active", request_tools=[],
+            runtime=LLMRuntime.capture(chain, "gpt-5.2", context_window_tokens=128_000),
+            retry_budget=RetryBudget(2),
+        )
+
+    assert primary._safe_chat_stream.await_count == 3
+    fallback.assert_not_called()
+    assert store.read_unprocessed_history(0) == []
 
 
 @pytest.mark.parametrize("show_deltas", [False, True])
