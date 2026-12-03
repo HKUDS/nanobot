@@ -43,8 +43,9 @@ _SUBAGENT_ORIGIN_FILTER = (
 )
 
 # Field names above are fixed by the schema; all caller-supplied values are bound.
-_SUBAGENT_METADATA_QUERY = f"""SELECT key, created_at, updated_at, metadata FROM sessions
-    WHERE {_SUBAGENT_ORIGIN_FILTER}
+_METADATA_SELECT = "SELECT key, created_at, updated_at, metadata FROM sessions"
+_CHILD_OF = f"{_SUBAGENT_PARENT}=? AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
+_SUBAGENT_METADATA_QUERY = f"""{_METADATA_SELECT} WHERE {_SUBAGENT_ORIGIN_FILTER}
     AND {_SUBAGENT_PARENT}=?
     AND json_extract(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}') IN (SELECT value FROM json_each(?))"""
 
@@ -872,10 +873,7 @@ class SqliteSessionStore:
         """Find all persisted child kinds without decoding unrelated metadata."""
         with self.transaction(write=False) as db:
             return [row[0] for row in db.execute(
-                f"""SELECT key FROM sessions
-                    WHERE json_extract(metadata, '$.{PARENT_SESSION_KEY}')=?
-                    AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'
-                    ORDER BY updated_at DESC""",
+                f"SELECT key FROM sessions WHERE {_CHILD_OF} ORDER BY updated_at DESC",
                 (parent_key,),
             )]
 
@@ -887,18 +885,14 @@ class SqliteSessionStore:
                     ORDER BY updated_at DESC, rowid""", (session_type,),
             )]
 
+    def _read_headers(self, query: str, params: tuple[str, ...]) -> list[SessionMetadataPayload]:
+        with self.transaction(write=False) as db:
+            return [{"key": key, "created_at": created, "updated_at": updated, "metadata": _object(metadata)}
+                    for key, created, updated, metadata in db.execute(query, params)]
+
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
         """Read child headers from one snapshot, excluding checkpoints and pending inputs."""
-        with self.transaction(write=False) as db:
-            return [{"key": row[0], "created_at": row[1], "updated_at": row[2],
-                     "metadata": _object(row[3])}
-                    for row in db.execute(
-                        f"""SELECT key, created_at, updated_at, metadata FROM sessions
-                            WHERE json_extract(metadata, '$.{PARENT_SESSION_KEY}')=?
-                            AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'
-                            ORDER BY updated_at DESC""",
-                        (parent_key,),
-                    )]
+        return self._read_headers(f"{_METADATA_SELECT} WHERE {_CHILD_OF} ORDER BY updated_at DESC", (parent_key,))
 
     def list_subagent_session_metadata(
         self, parent_key: str, *, turn_ids: Sequence[str],
@@ -907,10 +901,7 @@ class SqliteSessionStore:
         turns = [value for value in turn_ids if value]
         if not turns:
             return []
-        with self.transaction(write=False) as db:
-            return [{"key": row[0], "created_at": row[1], "updated_at": row[2],
-                     "metadata": _object(row[3])}
-                    for row in db.execute(_SUBAGENT_METADATA_QUERY, (parent_key, _encode(turns)))]
+        return self._read_headers(_SUBAGENT_METADATA_QUERY, (parent_key, _encode(turns)))
 
     def read_child_session_metadata(
         self, parent_key: str, child_keys: Sequence[str],
@@ -919,16 +910,10 @@ class SqliteSessionStore:
         keys = [key for key in child_keys if key]
         if not keys:
             return []
-        with self.transaction(write=False) as db:
-            return [{"key": row[0], "created_at": row[1], "updated_at": row[2],
-                     "metadata": _object(row[3])}
-                    for row in db.execute(
-                        f"""SELECT key, created_at, updated_at, metadata FROM sessions
-                            WHERE key IN (SELECT value FROM json_each(?))
-                            AND json_extract(metadata, '$.{PARENT_SESSION_KEY}')=?
-                            AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'""",
-                        (_encode(keys), parent_key),
-                    )]
+        return self._read_headers(
+            f"{_METADATA_SELECT} WHERE key IN (SELECT value FROM json_each(?)) AND {_CHILD_OF}",
+            (_encode(keys), parent_key),
+        )
 
     def list_metadata(self, *, archived: bool | None = None) -> list[dict[str, Any]]:
         archive_join = "JOIN" if archived is True else "LEFT JOIN"
