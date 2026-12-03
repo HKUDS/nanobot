@@ -32,6 +32,10 @@ RUN set -- && \
     done && \
     uv pip install --python "$VIRTUAL_ENV/bin/python" --no-cache -r pyproject.toml "$@"
 
+# Keep local token counts available on first boot without network or a populated user volume.
+ENV TIKTOKEN_CACHE_DIR=/usr/local/share/tiktoken
+RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+
 COPY README.md LICENSE THIRD_PARTY_NOTICES.md hatch_build.py ./
 COPY docs/ docs/
 COPY nanobot/ nanobot/
