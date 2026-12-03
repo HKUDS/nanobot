@@ -140,7 +140,12 @@ for (const width of [390, 1440]) for (const withHistory of [false, true]) {
     }
     if (width === 1440 && withHistory) {
       const beforeResize = await viewport.evaluate((node) => node.scrollTop);
+      // A taller window must not move the prompt before the transcript rewraps.
+      await page.setViewportSize({ width, height: 1000 });
+      await expect.poll(promptOffset).toBeLessThanOrEqual(48);
+      expect(await viewport.evaluate((node) => node.scrollTop)).toBe(beforeResize);
       await page.setViewportSize({ width: 390, height: 800 });
+      await expect(prompt.getByRole("button", { name: "Message actions" })).toBeVisible();
       await expect.poll(promptOffset).toBeLessThanOrEqual(48);
       expect(await promptOffset()).toBeGreaterThanOrEqual(0);
       expect(await viewport.evaluate((node) => node.scrollTop)).toBeGreaterThan(beforeResize);

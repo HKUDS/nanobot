@@ -441,13 +441,13 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           ? findPromptElement(scrollEl, anchoredPromptIdRef.current) : null;
         const content = messageContentRef.current;
         if (content) {
-          // Reserve space in the content itself so layout maintains the minimum
-          // height even when a waiting indicator is replaced by a shorter reply.
+          // Reserve one live scrollport below the prompt. A sampled pixel height
+          // can clamp scrollTop between layout and ResizeObserver during resize.
           if (anchor) {
             const anchorOffset = anchor.getBoundingClientRect().top - content.getBoundingClientRect().top;
             const fadeGap = endGapRef.current?.getBoundingClientRect().height ?? 0;
-            const height = Math.ceil(Math.max(0, anchorOffset + scrollEl.clientHeight - submittedPromptInset(scrollEl, anchor) - fadeGap - 1));
-            content.style.minHeight = `${height}px`;
+            const offset = Math.ceil(anchorOffset - submittedPromptInset(scrollEl, anchor) - fadeGap - 1);
+            content.style.minHeight = `calc(100% + ${offset}px)`;
           } else {
             content.style.removeProperty("min-height");
           }
