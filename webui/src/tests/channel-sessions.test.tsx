@@ -138,6 +138,7 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   await waitFor(() => expect(results.getAllByRole("button")).toHaveLength(1));
   await userEvent.keyboard("{Enter}");
   expect(await thread().findByText("Cat topic answer")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Rename: Telegram" })).not.toBeInTheDocument();
   expect(thread().getByText("An old, unlabeled answer")).toBeInTheDocument();
   expect(thread().getAllByText("Telegram")).toHaveLength(2);
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);
