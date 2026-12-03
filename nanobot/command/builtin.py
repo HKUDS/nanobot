@@ -4,8 +4,10 @@ import asyncio
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -264,25 +266,27 @@ async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
     return command_reply(msg, "/dream", line("dream.started"))
 
 
+def _workspace_prompt_reply(
+    ctx: CommandContext, name: str, path: Path, default_prompt: Callable[[], str], has_override: Callable[[], bool],
+) -> OutboundMessage:
+    command = f"/{name}-prompt"
+    display_path = path.relative_to(ctx.loop.context.memory.workspace).as_posix()
+    args = ctx.args.strip().lower()
+    if args == "init":
+        status = "created" if initialize_workspace_prompt(path, default_prompt()) else "exists"
+    elif args:
+        return command_reply(ctx.msg, command, line("dream.prompt.usage", command=command))
+    else:
+        status = "custom" if has_override() else "default"
+    return command_reply(ctx.msg, command, line(f"{name}.prompt.{status}", path=display_path))
+
+
 async def cmd_dream_prompt(ctx: CommandContext) -> OutboundMessage:
     """Show or set up the workspace Dream memory instructions."""
     store = ctx.loop.context.memory
-    path = store.dream_prompt_file
-    display_path = path.relative_to(store.workspace).as_posix()
-    args = ctx.args.strip().lower()
-
-    if args == "init":
-        if initialize_workspace_prompt(path, store.default_dream_prompt()):
-            result = line("dream.prompt.created", path=display_path)
-        else:
-            result = line("dream.prompt.exists", path=display_path)
-    elif args:
-        result = line("dream.prompt.usage", command="/dream-prompt")
-    elif store.has_dream_prompt_override():
-        result = line("dream.prompt.custom", path=display_path)
-    else:
-        result = line("dream.prompt.default", path=display_path)
-    return command_reply(ctx.msg, "/dream-prompt", result)
+    return _workspace_prompt_reply(
+        ctx, "dream", store.dream_prompt_file, store.default_dream_prompt, store.has_dream_prompt_override,
+    )
 
 
 async def cmd_evaluator_prompt(ctx: CommandContext) -> OutboundMessage:
@@ -294,22 +298,10 @@ async def cmd_evaluator_prompt(ctx: CommandContext) -> OutboundMessage:
     )
 
     workspace = ctx.loop.context.memory.workspace
-    path = evaluator_prompt_file(workspace)
-    display_path = path.relative_to(workspace).as_posix()
-    args = ctx.args.strip().lower()
-
-    if args == "init":
-        if initialize_workspace_prompt(path, default_evaluator_prompt()):
-            result = line("evaluator.prompt.created", path=display_path)
-        else:
-            result = line("evaluator.prompt.exists", path=display_path)
-    elif args:
-        result = line("dream.prompt.usage", command="/evaluator-prompt")
-    elif has_evaluator_prompt_override(workspace):
-        result = line("evaluator.prompt.custom", path=display_path)
-    else:
-        result = line("evaluator.prompt.default", path=display_path)
-    return command_reply(ctx.msg, "/evaluator-prompt", result)
+    return _workspace_prompt_reply(
+        ctx, "evaluator", evaluator_prompt_file(workspace), default_evaluator_prompt,
+        lambda: has_evaluator_prompt_override(workspace),
+    )
 
 
 def _extract_changed_files(diff: str) -> list[str]:
