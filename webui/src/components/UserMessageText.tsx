@@ -25,7 +25,7 @@ export function UserMessageText({ text, attachments = [], ...mentions }: Props &
   return splitRanges(text, attachments).map(({ text: part, ref }, i) => ref
     ? <HoverHint key={i} content={ref.label}>
         <button type="button" aria-label={ref.label} aria-controls={ref.target}
-          className="rounded-sm bg-muted/70 px-0.5 underline decoration-dotted underline-offset-2 focus-visible:outline"
+          className="select-text rounded-sm bg-muted/70 px-0.5 underline decoration-dotted underline-offset-2 focus-visible:outline"
           onClick={() => document.getElementById(ref.target)?.focus()}>{ref.name}</button>
       </HoverHint>
     : <MentionedText key={i} text={part} {...mentions} />);

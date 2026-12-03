@@ -114,7 +114,7 @@ export function FileReferenceChip({
               <Text
                 data-sheen-text={active ? displayText : undefined}
                 className={cn(
-                  "min-w-0 max-w-full",
+                  "min-w-0 max-w-full select-text",
                   !inlineCode && !truncateFromStart && "[overflow-wrap:anywhere] sm:truncate",
                   inlineCode && "markdown-inline-code whitespace-break-spaces font-mono text-inherit [overflow-wrap:anywhere]",
                   active && !truncateFromStart && "streaming-text-sheen file-reference-sheen",

@@ -121,6 +121,27 @@ for (const narrow of [false, true]) {
   });
 }
 
+test("control labels do not select like message text or editable values", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+  await page.goto("/browser/fixture.html?case=typography");
+  const selection = () => page.evaluate(() => window.getSelection()?.toString());
+
+  await expect(page.locator("label").filter({ hasText: "Custom" })).toHaveCSS("user-select", "none");
+  const expanded = page.getByRole("button", { name: "Expanded", exact: true });
+  await expanded.dblclick();
+  await expect(expanded).toHaveAttribute("aria-pressed", "true");
+  expect(await selection()).toBe("");
+
+  await page.locator("code.markdown-inline-code").filter({ hasText: /^readingTextSize$/ }).dblclick();
+  expect(await selection()).toBe("readingTextSize");
+
+  const composer = page.getByRole("textbox", { name: "Message input" });
+  await composer.fill("editable draft");
+  await composer.press("Shift+Home");
+  await composer.press("Backspace");
+  await expect(composer).toHaveValue("");
+});
+
 test("keyboard, tooltip, persistence and unchanged preferences", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("nanobot.locale", "en");
