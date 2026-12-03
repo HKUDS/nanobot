@@ -2192,7 +2192,6 @@ function Shell({
               {view !== "chat" && view !== "overview" && (
                 <div className="absolute inset-0 flex flex-col">
                   {view === "remote" ? <LazyRemoteConnectionsPage
-                    mainNavigationExpanded={false}
                     hostChromeInset={showHostChrome}
                     onBackToChat={onBackToChat}
                   /> : <Suspense fallback={<StartupShell embedded />}>
@@ -2229,7 +2228,6 @@ function Shell({
             </div>
             {managingConnections && !remoteConnections?.embeddedManagement && <div className="absolute inset-0 flex flex-col">
               <LazyRemoteConnectionsPage
-                mainNavigationExpanded={false}
                 hostChromeInset={showHostChrome}
                 onBackToChat={() => remoteConnections?.closeManagement()}
               />

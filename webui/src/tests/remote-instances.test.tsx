@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
 import { useRemoteConnections } from "@/components/remote/remote-context";
-import { RemoteConnectionsPage } from "@/components/remote/RemoteConnectionsPage";
+import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
 import { PairingCodePopup } from "@/components/pairing/PairingCodePopup";
 import { ToastProvider } from "@/components/ui/toast";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
@@ -50,8 +50,8 @@ function LocalShell({ initialRemote = false }) {
   return <>
   <WorkspaceTopBar {...topBar} view={connections?.managing || remotePage ? "remote" : "chat"} />
   <main><div hidden={connections?.managing} aria-hidden={connections?.managing || undefined}>
-    {remotePage ? <RemoteConnectionsPage onBackToChat={() => setRemotePage(false)} /> : <><p>Local conversations</p><textarea aria-label="Local draft" /></>}
-  </div>{connections?.managing && <RemoteConnectionsPage onBackToChat={connections.closeManagement} />}</main>
+    {remotePage ? <LazyRemoteConnectionsPage onBackToChat={() => setRemotePage(false)} /> : <><p>Local conversations</p><textarea aria-label="Local draft" /></>}
+  </div>{connections?.managing && <LazyRemoteConnectionsPage onBackToChat={connections.closeManagement} />}</main>
   </>;
 }
 const view = (initialRemote = false) => render(<RemoteInstances><LocalShell initialRemote={initialRemote} /></RemoteInstances>);
@@ -325,7 +325,7 @@ describe("remote instance UX", () => {
     expect(screen.queryByRole("button", { name: "Remove connection" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(mocks.request).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
     expect(await screen.findAllByRole("menuitem", { name: "Team server ubuntu@example.test" })).toHaveLength(1);
   });
@@ -371,7 +371,7 @@ describe("remote instance UX", () => {
     expect(readSelectedRemote()?.id).toBe(profile.id);
     expect(window.location.hash).toBe(originalHash);
     expect(document.title).toBe(originalTitle);
-    fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(panel).not.toBeInTheDocument());
     expect(screen.getByTitle("nanobot on Team server")).toBe(frame);
     expect(frame).toBeVisible();
@@ -387,7 +387,7 @@ describe("remote instance UX", () => {
     fireEvent.change(draft, { target: { value: "Keep this unsent draft" } });
     await openDirectory();
     expect(screen.queryByRole("textbox", { name: "Local draft" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument());
     expect(screen.getByRole("textbox", { name: "Local draft" })).toBe(draft);
     expect(draft).toHaveValue("Keep this unsent draft");
@@ -401,7 +401,7 @@ describe("remote instance UX", () => {
     view();
     await chooseHost("Team server ubuntu@example.test");
     await openDirectory();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await act(async () => finish(connection));
     const frame = await readyRemote();
     expect(frame).toBeVisible();
@@ -431,7 +431,7 @@ describe("remote instance UX", () => {
     const frame = await readyRemote();
     expect(frame).not.toBeVisible();
     expect(screen.getByRole("region", { name: "Remote connections" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(frame).toBeVisible();
     expect(readSelectedRemote()?.id).toBe(profile.id);
   });
@@ -460,7 +460,7 @@ describe("remote instance UX", () => {
     const row = screen.getByRole("button", { name: "Team server ubuntu@example.test" });
     expect(row).not.toHaveAttribute("aria-current");
     expect(within(row).getByRole("status")).toHaveTextContent(label);
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
     const item = await screen.findByRole("menuitem", { name: "Team server ubuntu@example.test" });
     expect(within(item).getByRole("status")).toHaveTextContent(label);
@@ -1194,7 +1194,7 @@ describe("remote instance UX", () => {
     mocks.request.mockImplementation(() => new Promise<RemoteConnection>((resolve) => { finish = resolve; }));
     view(); await openDirectory();
     fireEvent.click(screen.getByRole("button", { name: "Team server ubuntu@example.test" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await act(async () => { finish?.(connection); });
     expect(screen.getByText("Local conversations")).toBeVisible();
     expect(screen.queryByTitle("nanobot on Team server")).not.toBeInTheDocument();
@@ -1211,7 +1211,7 @@ describe("remote instance UX", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "SSH address" }), { target: { value: "ubuntu@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await act(async () => { finish?.({ id: profile.id }); });
     expect(mocks.request).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Local conversations")).toBeVisible();

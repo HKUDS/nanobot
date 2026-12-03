@@ -42,11 +42,7 @@ const emptyProfile = (): Omit<RemoteProfile, "id" | "connected"> => ({
   config_path: "~/.nanobot/config.json", runtime_user: "",
 });
 
-export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChromeInset = false, onBackToChat }: {
-  mainNavigationExpanded?: boolean;
-  hostChromeInset?: boolean;
-  onBackToChat: () => void;
-}) {
+export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeInset?: boolean }) {
   const { t } = useTranslation();
   const { client } = useClient();
   const connections = useRemoteConnections();
@@ -319,17 +315,11 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
 
   return <div ref={page} tabIndex={-1} role="region" aria-label={t("remote.title")} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas outline-none">
     <div className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-      <div data-settings-section="remote" data-main-navigation-expanded={mainNavigationExpanded}
+      <div data-settings-section="remote"
         className={cn("settings-grid settings-feature-page mx-auto w-full animate-in fade-in-0 slide-in-from-bottom-1 py-6 duration-200 ease-out motion-reduce:animate-none sm:py-8 lg:py-12",
           hostChromeInset && "pt-[4.25rem] sm:pt-[4.25rem] lg:pt-[4.75rem]")}>
-        <div className="settings-feature-header mb-7">
-          <Button variant="ghost" size="sm" className={cn("touch-target mb-4 gap-1", !connections.managing && "lg:hidden")} onClick={onBackToChat}>
-            <ChevronLeft className="h-4 w-4" />{t(connections.managing ? "remote.back" : "settings.backToChat")}
-          </Button>
-          <h1 className="text-[24px] font-normal leading-tight tracking-normal text-foreground sm:text-[28px]">{t("remote.title")}</h1>
-        </div>
+        <h1 className="sr-only">{t("remote.title")}</h1>
         <div className="settings-stack">
-          <p className="settings-list-inset text-[13px] leading-6 text-muted-foreground">{t("remote.description")}</p>
           {directory?.available && <>
             <SettingsGroup>
               <button type="button" className="settings-list-row settings-hover flex w-full items-center gap-3 py-3 text-left"

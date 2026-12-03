@@ -183,12 +183,7 @@
   .startup-settings-nav > div > :first-child { display: block; width: 16px; height: 16px; }
 }
 [data-startup-surface="remote"] .startup-remote { display: block; }
-[data-startup-surface="remote"] .startup-back { min-height: 36px; }
-.startup-remote-description { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding-inline: var(--settings-inset); margin-bottom: 20px; }
-.startup-remote-description .startup-block { width: min(240px, 100%); height: 12px; margin-block: 6px; }
-.startup-remote-description .startup-block + .startup-block { width: 140px; }
-:lang(zh) .startup-remote-description .startup-block { width: min(170px, 100%); }
-:lang(zh) .startup-remote-description .startup-block + .startup-block { width: 112px; }
+[data-startup-surface="remote"] .startup-back { display: none; }
 .startup-directory i { display: block; height: 12px; border-radius: 4px; background: var(--startup-fill, hsl(var(--muted-foreground) / .2)); }
 .startup-directory-local { display: flex; align-items: center; gap: 12px; min-height: 63px; padding: 12px var(--settings-inset, 16px); border-radius: 22px; background: var(--startup-surface, hsl(var(--settings-surface))); }
 .startup-directory-local > i { width: 18px; height: 18px; }

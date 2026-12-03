@@ -6,7 +6,7 @@ import { NOTIFICATION_OPEN_EVENT } from "@/lib/browser-notifications";
 interface Peer { source: Window; origin: string; nonce: string }
 export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | undefined,
   nodes: RefObject<Map<string, HTMLIFrameElement>>, restoreLocalFocus: () => void,
-  activity: { pendingName?: string; error?: string }, managing = false, onLeaveManagement?: () => void, onReveal?: (id: string) => void) {
+  activity: { pendingName?: string; error?: string }, managing = false, onManagementChange?: (open: boolean) => void, onReveal?: (id: string) => void) {
   const [embedded, setEmbedded] = useState<EmbeddedHost | null>(null);
   const [readyIds, setReadyIds] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<HostAnchor | null>(null);
@@ -14,8 +14,8 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
   const [hostedManagement, setHostedManagement] = useState(false);
   const parent = useRef<Peer | null>(null);
   const peers = useRef(new Map<string, Peer>());
-  const latest = useRef({ frames, selectedId, restoreLocalFocus, activity, managing, onLeaveManagement, onReveal });
-  latest.current = { frames, selectedId, restoreLocalFocus, activity, managing, onLeaveManagement, onReveal };
+  const latest = useRef({ frames, selectedId, restoreLocalFocus, activity, managing, onManagementChange, onReveal });
+  latest.current = { frames, selectedId, restoreLocalFocus, activity, managing, onManagementChange, onReveal };
   const initialize = useCallback((id: string) => {
     const frame = latest.current.frames.find((item) => item.connection.id === id);
     const source = nodes.current?.get(id)?.contentWindow;
@@ -69,8 +69,11 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
         const rect = readHostAnchor(message.rect);
         const theme = message.theme === "light" || message.theme === "dark" ? message.theme : undefined;
         if (rect && rect.left >= 0 && rect.top >= 0) setSurfaces((previous) => ({ ...previous, [id]: { ...rect, theme } }));
+      } else if (message.type === "open-management" && latest.current.selectedId === id && !frame.offline) {
+        setAnchor(null);
+        latest.current.onManagementChange?.(true);
       } else if (message.type === "leave-management" && latest.current.selectedId === id) {
-        latest.current.onLeaveManagement?.();
+        latest.current.onManagementChange?.(false);
       } else if (message.type === "reveal-notification" && frame.loaded && !frame.offline) {
         // Source/origin/nonce above select only this already-open view. No
         // requested host id, destination URL, or connection command is accepted.
@@ -112,13 +115,13 @@ export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | u
     const peer = parent.current;
     peer?.source.postMessage({ channel: HOST_BRIDGE, type: "surface", nonce: peer.nonce, rect, theme }, peer.origin);
   }, []);
-  const leaveManagement = () => {
+  const requestManagement = (open: boolean) => {
     const peer = parent.current;
-    peer?.source.postMessage({ channel: HOST_BRIDGE, type: "leave-management", nonce: peer.nonce }, peer.origin);
+    peer?.source.postMessage({ channel: HOST_BRIDGE, type: open ? "open-management" : "leave-management", nonce: peer.nonce }, peer.origin);
   };
-  return { anchor, close: () => setAnchor(null), readyIds, initialize, focus, hostedManagement, reportSurface, leaveManagement,
+  return { anchor, close: () => setAnchor(null), readyIds, initialize, focus, hostedManagement, reportSurface, leaveManagement: () => requestManagement(false),
     surface: selectedId ? surfaces[selectedId] || null : null,
-    embedded: embedded ? { ...embedded, kind: "embedded" as const, open: (position: HostAnchor) => {
+    embedded: embedded ? { ...embedded, kind: "embedded" as const, manage: () => requestManagement(true), open: (position: HostAnchor) => {
       const peer = parent.current;
       peer?.source.postMessage({ channel: HOST_BRIDGE, type: "open", nonce: peer.nonce, anchor: position }, peer.origin);
     } } : null };

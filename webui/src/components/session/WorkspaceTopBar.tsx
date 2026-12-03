@@ -1,4 +1,4 @@
-import { type MouseEvent, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useContext, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -20,6 +20,7 @@ import {
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
+import { HostNavigationContext } from "@/components/remote/host-navigation";
 import { HostSwitcher, HostSwitcherMenuItem, HostSwitcherSheet } from "@/components/remote/HostSwitcher";
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
@@ -132,6 +133,7 @@ export function WorkspaceTopBar({
   onGoalHostChange,
 }: WorkspaceTopBarProps) {
   const { t } = useTranslation();
+  const hostPicker = useContext(HostNavigationContext);
   const apple = isApplePlatform();
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -298,20 +300,21 @@ export function WorkspaceTopBar({
     </DropdownMenuContent>
   );
 
+  const surfaces = [
+    { id: "overview", label: homeHintLabel, onClick: () => onOpenOverview(null) },
+    { id: "apps", label: t("sidebar.apps"), onClick: onOpenApps },
+    { id: "automations", label: t("sidebar.automations"), onClick: onOpenAutomations },
+    ...(hostPicker || view === "remote" ? [{ id: "remote", label: t("remote.title"), onClick: view === "remote" ? undefined : hostPicker?.manage }] : []),
+    { id: "settings", label: t("sidebar.settings"), onClick: onOpenSettings },
+  ];
   const surfacesMenuContent = rootMenuOpen && !inChat && (
     <DropdownMenuContent align="start" sideOffset={8} className="zen-no-scrollbar w-44">
-      {(
-        [
-          { id: "overview" as const, label: homeHintLabel, onClick: () => onOpenOverview(null) },
-          { id: "apps" as const, label: t("sidebar.apps"), onClick: onOpenApps },
-          { id: "automations" as const, label: t("sidebar.automations"), onClick: onOpenAutomations },
-          { id: "settings" as const, label: t("sidebar.settings"), onClick: onOpenSettings },
-        ]
-      ).map((item) => {
+      {surfaces.map((item) => {
         const isCurrent = view === item.id;
         return (
           <DropdownMenuItem
             key={item.id}
+            aria-current={isCurrent ? "page" : undefined}
             onSelect={item.onClick}
             className={cn(
               "gap-2 rounded-[9px] py-1.5",
@@ -410,8 +413,7 @@ export function WorkspaceTopBar({
           </div>
         ) : null}
 
-        {/* Interactive breadcrumb for Settings / Apps / Automations */}
-        {(view === "settings" || view === "apps" || view === "automations") ? (
+        {(view === "settings" || view === "apps" || view === "automations" || view === "remote") ? (
           <nav
             aria-label={t("workspace.navigation.breadcrumb")}
             className="flex min-w-0 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none"
@@ -431,11 +433,7 @@ export function WorkspaceTopBar({
               {surfacesMenuContent}
             </DropdownMenu>
             <span className="truncate pl-0.5 font-medium text-foreground/90">
-              {view === "settings"
-                ? t("sidebar.settings")
-                : view === "apps"
-                  ? t("sidebar.apps")
-                  : t("sidebar.automations")}
+              {surfaces.find(item => item.id === view)?.label}
             </span>
           </nav>
         ) : null}

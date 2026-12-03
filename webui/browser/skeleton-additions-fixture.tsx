@@ -129,7 +129,7 @@ function SkeletonSurface() {
       directory: empty ? null : directory, directoryError: false, refresh: async () => directory,
       watchDirectory: () => noop, selectLocal: noop, closeManagement: noop, cancel: noop,
       rename: async () => {}, connect: async () => {}, disconnect: async () => {}, remove: async () => {},
-    }}><RemoteConnectionsPage onBackToChat={noop} /></RemoteContext.Provider></div>;
+    }}><RemoteConnectionsPage /></RemoteContext.Provider></div>;
   }
   return <div data-testid="skeleton-additions" className="min-h-[85vh] bg-settings-canvas">
       {surface === "settings" ? <div style={{ minHeight: "85vh" }} className="flex flex-col"><SettingsPage controller={{ ...controller, loading, settings: empty ? null : previewSettings, error: state === "error" ? "Preview read failed" : null,

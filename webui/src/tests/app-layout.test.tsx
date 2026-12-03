@@ -911,7 +911,6 @@ describe("App layout", () => {
     expect(window.location.hash).toBe(originalHash);
     expect(document.title).toBe(originalTitle);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     expect(window.location.hash).toBe("#/new");
     expect(screen.queryByRole("textbox", { name: "SSH address" })).not.toBeInTheDocument();
@@ -931,11 +930,16 @@ describe("App layout", () => {
     });
     render(<App />);
     const topBar = await screen.findByTestId("workspace-top-bar");
-    fireEvent.pointerDown(await within(topBar).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
+    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    const switchView = await within(topBar).findByRole("button", { name: "Switch view" });
+    fireEvent.pointerDown(switchView, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remote connections" }));
     expect(await screen.findByRole("region", { name: "Remote connections" })).toBeVisible();
-    fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
-    expect(await screen.findByRole("heading", { name: "Apps" })).toBeInTheDocument();
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Remote connections");
+    fireEvent.pointerDown(switchView, { button: 0, ctrlKey: false });
+    expect(screen.getByRole("menuitem", { name: "Remote connections" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Apps" }));
+    expect(await screen.findByRole("heading", { name: "Apps" }, { timeout: 4000 })).toBeInTheDocument();
     expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Apps");
     expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument();
     expect(window.location.hash).toBe("#/apps");
