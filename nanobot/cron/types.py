@@ -1,9 +1,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any, Literal, cast, overload
 
+from pydantic.alias_generators import to_camel
+
 from nanobot.utils.dict_keys import get_camel_snake
+
+# Only model field names pass through this cache, never arbitrary metadata keys.
+_store_key = cache(to_camel)
+
+
+def _store_value(data: dict[str, Any], name: str, default: Any = None) -> Any:
+    return get_camel_snake(data, _store_key(name), name, default)
+
+
+def _store_fields(record: object, *names: str) -> dict[str, Any]:
+    return {_store_key(name): getattr(record, name) for name in names}
 
 
 @overload
@@ -37,8 +51,8 @@ class CronSchedule:
     def from_store_dict(cls, data: dict[str, Any]) -> CronSchedule:
         return cls(
             kind=data["kind"],
-            at_ms=_store_int(get_camel_snake(data, "atMs", "at_ms"), None),
-            every_ms=_store_int(get_camel_snake(data, "everyMs", "every_ms"), None),
+            at_ms=_store_int(_store_value(data, "at_ms"), None),
+            every_ms=_store_int(_store_value(data, "every_ms"), None),
             expr=data.get("expr"),
             tz=data.get("tz"),
         )
@@ -68,16 +82,12 @@ class CronPayload:
             deliver=data.get("deliver", False),
             channel=data.get("channel"),
             to=data.get("to"),
-            channel_meta=dict(
-                get_camel_snake(data, "channelMeta", "channel_meta", {}) or {}
-            ),
-            session_key=get_camel_snake(data, "sessionKey", "session_key"),
-            origin_channel=get_camel_snake(data, "originChannel", "origin_channel"),
-            origin_chat_id=get_camel_snake(data, "originChatId", "origin_chat_id"),
-            origin_metadata=dict(
-                get_camel_snake(data, "originMetadata", "origin_metadata", {}) or {}
-            ),
-            binding_version=_store_int(get_camel_snake(data, "bindingVersion", "binding_version", 0)),
+            channel_meta=dict(_store_value(data, "channel_meta") or {}),
+            session_key=_store_value(data, "session_key"),
+            origin_channel=_store_value(data, "origin_channel"),
+            origin_chat_id=_store_value(data, "origin_chat_id"),
+            origin_metadata=dict(_store_value(data, "origin_metadata") or {}),
+            binding_version=_store_int(_store_value(data, "binding_version", 0)),
         )
 
 
@@ -102,14 +112,14 @@ class CronRunRecord:
 
     @classmethod
     def from_store_dict(cls, data: dict[str, Any]) -> CronRunRecord:
-        run_id = get_camel_snake(data, "runId", "run_id")
+        run_id = _store_value(data, "run_id")
         return cls(
-            run_at_ms=_store_int(get_camel_snake(data, "runAtMs", "run_at_ms", 0)),
+            run_at_ms=_store_int(_store_value(data, "run_at_ms", 0)),
             status=data["status"],
-            duration_ms=_store_int(get_camel_snake(data, "durationMs", "duration_ms", 0)),
+            duration_ms=_store_int(_store_value(data, "duration_ms", 0)),
             error=data.get("error"),
             run_id=run_id if isinstance(run_id, str) else None,
-            session_key=get_camel_snake(data, "sessionKey", "session_key"),
+            session_key=_store_value(data, "session_key"),
         )
 
 
@@ -124,19 +134,12 @@ class CronJobState:
 
     @classmethod
     def from_store_dict(cls, data: dict[str, Any]) -> CronJobState:
-        history = cast(
-            list[object],
-            get_camel_snake(data, "runHistory", "run_history", []) or [],
-        )
+        history = cast(list[object], _store_value(data, "run_history") or [])
         return cls(
-            next_run_at_ms=_store_int(
-                get_camel_snake(data, "nextRunAtMs", "next_run_at_ms"), None
-            ),
-            last_run_at_ms=_store_int(
-                get_camel_snake(data, "lastRunAtMs", "last_run_at_ms"), None
-            ),
-            last_status=get_camel_snake(data, "lastStatus", "last_status"),
-            last_error=get_camel_snake(data, "lastError", "last_error"),
+            next_run_at_ms=_store_int(_store_value(data, "next_run_at_ms"), None),
+            last_run_at_ms=_store_int(_store_value(data, "last_run_at_ms"), None),
+            last_status=_store_value(data, "last_status"),
+            last_error=_store_value(data, "last_error"),
             run_history=[
                 record
                 if isinstance(record, CronRunRecord)
@@ -186,12 +189,29 @@ class CronJob:
             schedule=CronSchedule.from_store_dict(data["schedule"]),
             payload=CronPayload.from_store_dict(data.get("payload") or {}),
             state=CronJobState.from_store_dict(data.get("state") or {}),
-            created_at_ms=_store_int(get_camel_snake(data, "createdAtMs", "created_at_ms", 0)),
-            updated_at_ms=_store_int(get_camel_snake(data, "updatedAtMs", "updated_at_ms", 0)),
-            delete_after_run=bool(
-                get_camel_snake(data, "deleteAfterRun", "delete_after_run", False)
-            ),
+            created_at_ms=_store_int(_store_value(data, "created_at_ms", 0)),
+            updated_at_ms=_store_int(_store_value(data, "updated_at_ms", 0)),
+            delete_after_run=bool(_store_value(data, "delete_after_run", False)),
         )
+
+    def to_store_dict(self) -> dict[str, Any]:
+        """Project only jobs.json fields; nested caller-owned metadata keeps its original keys."""
+        return {
+            **_store_fields(self, "id", "name", "enabled"),
+            "schedule": _store_fields(self.schedule, "kind", "at_ms", "every_ms", "expr", "tz"),
+            "payload": _store_fields(
+                self.payload, "kind", "message", "deliver", "channel", "to", "channel_meta",
+                "session_key", "origin_channel", "origin_chat_id", "origin_metadata", "binding_version",
+            ),
+            "state": {
+                **_store_fields(self.state, "next_run_at_ms", "last_run_at_ms", "last_status", "last_error"),
+                "runHistory": [
+                    _store_fields(run, "run_at_ms", "status", "duration_ms", "error", "run_id", "session_key")
+                    for run in self.state.run_history
+                ],
+            },
+            **_store_fields(self, "created_at_ms", "updated_at_ms", "delete_after_run"),
+        }
 
 
 @dataclass
