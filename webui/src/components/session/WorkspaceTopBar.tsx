@@ -409,20 +409,12 @@ export function WorkspaceTopBar({
             onClick={() => onOpenOverview(null)}
             className="host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-none"
           >
-            <span className="relative h-[23px] w-[23px] shrink-0">
-              <img
-                src="/brand/nanobot_mark.svg"
-                alt=""
-                className="theme-art h-[23px] w-[23px] select-none object-contain dark:opacity-0"
-                draggable={false}
-              />
-              <img
-                src="/brand/nanobot_mark_night.svg"
-                alt=""
-                className="theme-art absolute inset-0 h-[23px] w-[23px] select-none object-contain opacity-0 dark:opacity-100"
-                draggable={false}
-              />
-            </span>
+            <img
+              src="/brand/nanobot_mark.svg"
+              alt=""
+              className="h-[23px] w-[23px] shrink-0 select-none object-contain"
+              draggable={false}
+            />
           </button>
         </HoverHint>
 

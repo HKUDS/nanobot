@@ -2,8 +2,13 @@
 @layer base {
   :root {
     color-scheme: light;
-    --content-link: #0369a1;
-    --content-link-hover: #075985;
+    --content-link: #207781;
+    --content-link-hover: #1b636e;
+    --web-activity-link-hover: #164f58;
+    --usage-series-first: #ef8e30;
+    --usage-series-second: #646ca4;
+    --mcp-badge-bg: #e8e8f3;
+    --mcp-badge-fg: #50598e;
     --background: 0 0% 100%;
     --foreground: 240 3% 12%;
     --card: 0 0% 100%;
@@ -24,12 +29,12 @@
     --input: 40 8% 90.5%;
     --ring: 0 0% 3.9%;
     --inline-token-highlight: #ad450b;
-    --inline-reference-highlight: rgb(244 169 73);
+    --inline-reference-highlight: var(--inline-token-highlight);
     --code-comment: #62626b;
-    --code-string: #166534;
-    --code-keyword: #7e22ce;
-    --code-function: #1d4ed8;
-    --code-property: #854d0e;
+    --code-string: #207781;
+    --code-keyword: #ad450b;
+    --code-function: #50598e;
+    --code-property: #69513e;
     --diff-added: rgb(16 185 129 / 0.09);
     --diff-added-foreground: #047857;
     --diff-deleted: rgb(244 63 94 / 0.09);
@@ -86,8 +91,11 @@
 
   .dark {
     color-scheme: dark;
-    --content-link: #bae6fd;
-    --content-link-hover: #e0f2fe;
+    --content-link: #91d6de;
+    --content-link-hover: #d9ebe9;
+    --web-activity-link-hover: var(--content-link-hover);
+    --mcp-badge-bg: rgb(100 108 164 / 0.2);
+    --mcp-badge-fg: #c6c9e4;
     --background: 0 0% 19%;
     --foreground: 240 4% 96%;
     --card: 0 0% 22%;
@@ -108,12 +116,12 @@
     --input: var(--border);
     --ring: 0 0% 83.1%;
     --inline-token-highlight: #ef8e30;
-    --inline-reference-highlight: rgb(244 169 73);
-    --code-comment: #c8c8d0;
-    --code-string: #b5d99c;
-    --code-keyword: #e3a5f7;
-    --code-function: #93c5fd;
-    --code-property: #f6c177;
+    --inline-reference-highlight: #f4a949;
+    --code-comment: #b0afb5;
+    --code-string: #91d6de;
+    --code-keyword: #f4a949;
+    --code-function: #c6c9e4;
+    --code-property: #d4b799;
     --diff-added: rgb(110 231 183 / 0.11);
     --diff-added-foreground: #6ee7b7;
     --diff-deleted: rgb(253 164 175 / 0.11);

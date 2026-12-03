@@ -106,7 +106,7 @@ export function FileReferenceChip({
                   : "text-muted-foreground",
                 interactive && [
                   "cursor-pointer rounded-compact",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/45",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--content-link)]",
                 ],
               )}
             >

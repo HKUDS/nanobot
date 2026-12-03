@@ -23,7 +23,7 @@ for (const width of [360, 1024]) {
     await expect(longPath).toContainText("…");
     await expect(references.nth(1)).not.toContainText("…");
     const filename = longPath.locator(".font-semibold");
-    await expect(filename).toHaveCSS("color", "rgb(3, 105, 161)");
+    await expect(filename).toHaveCSS("color", "rgb(32, 119, 129)");
     const tail = await filename.evaluate((element) => {
       const clip = element.parentElement!.parentElement!.getBoundingClientRect();
       const name = element.getBoundingClientRect();
@@ -38,7 +38,7 @@ for (const width of [360, 1024]) {
     await references.nth(1).hover();
     await expect(page.getByRole("tooltip")).toHaveText("src/verify.py");
     await longPath.hover();
-    await expect(filename).toHaveCSS("color", "rgb(7, 89, 133)");
+    await expect(filename).toHaveCSS("color", "rgb(27, 99, 110)");
     const hint = page.getByRole("tooltip");
     await expect(hint).toHaveText(longEditPath);
     const surface = page.locator('[data-radix-popper-content-wrapper] > [data-state="delayed-open"], [data-radix-popper-content-wrapper] > [data-state="instant-open"]');
