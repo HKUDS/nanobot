@@ -597,7 +597,10 @@ function Shell({
       recordView(route.activeKey, Boolean(route.temporary || temporarySessionsRef.current[route.activeKey]));
     }
   }, [archivedPaneKeys, recordView]);
-  const commitNavigation = useCallback((route: ShellRoute, options?: { replace?: boolean; viewed?: boolean }) => {
+  const [composerFocusTarget, setComposerFocusTarget] = useState<string | null>();
+  const consumeComposerFocus = useCallback(() => setComposerFocusTarget(undefined), []);
+  const commitNavigation = useCallback((route: ShellRoute, options?: { replace?: boolean; viewed?: boolean; focusComposer?: boolean }) => {
+    setComposerFocusTarget(options?.focusComposer ? route.activeKey : undefined);
     creationNavigation.current++;
     if (options?.viewed) recordRouteView(route);
     // The visible sidebar always belongs to its existing host. Navigation
@@ -629,7 +632,7 @@ function Shell({
     return "switch-view";
   }, [changesVisibleSession]);
   const navigate = useCallback(
-    (route: ShellRoute, options?: { replace?: boolean; animate?: boolean; viewed?: boolean }) => {
+    (route: ShellRoute, options?: { replace?: boolean; animate?: boolean; viewed?: boolean; focusComposer?: boolean }) => {
       creationNavigation.current++;
       setPendingLanding(false);
       const current = currentShellRouteRef.current;
@@ -1121,7 +1124,7 @@ function Shell({
   const onNewChatInProject = useCallback((projectPath?: string, projectName?: string) => {
     const path = projectPath?.trim();
     const accessMode = workspaces?.default_scope.access_mode ?? "restricted";
-    navigate(defaultShellRoute());
+    navigate(defaultShellRoute(), { focusComposer: true });
     setTemporaryChatEnabled(false);
     setDraftWorkspaceScope(path ? normalizeWorkspaceScope({
       project_path: path, project_name: projectName, access_mode: accessMode,
@@ -1197,7 +1200,7 @@ function Shell({
         activeKey: key,
         settingsSection: "overview",
         ...(selectedTemporary ? { temporary: true } : {}),
-      }, { animate: !visibleInCurrentTab, viewed: true });
+      }, { animate: !visibleInCurrentTab, viewed: true, focusComposer: true });
     },
     [activeTabState, deletingKeys, mobileWorkbench, navigate, sessions, view],
   );
@@ -2089,6 +2092,7 @@ function Shell({
                             <ThreadShell
                               session={activeSession}
                               openingHistoryKey={openingHistoryKey}
+                              onNavigationFocus={chatVisible && composerFocusTarget === activeKey ? consumeComposerFocus : undefined}
                               sessions={topicSessions}
                               titleOverrides={sidebarState.title_overrides}
                               title={headerTitle}
@@ -2174,6 +2178,7 @@ function Shell({
                             composerPortalTarget={context.composerPortalTarget}
                             navigationFrame={context.navigationFrame}
                             composerActive={context.active}
+                            onNavigationFocus={chatVisible && context.active && composerFocusTarget === pane.key ? consumeComposerFocus : undefined}
                             multiplePanes={context.multiplePanes}
                             composerInputAriaLabel={t("workbench.composerAria", {
                               title: pane.title,
