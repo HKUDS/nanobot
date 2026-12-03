@@ -18,15 +18,13 @@ from packaging.utils import canonicalize_name
 from nanobot.channels._setup import channel_setup_spec
 from nanobot.channels.contracts import (
     ChannelSetupSpec,
+    channel_config_snapshot,
     channel_feature_instances,
-    channel_field_value,
     channel_instance_specs,
     channel_local_state_present,
     channel_set_config_enabled,
-    channel_value_present,
     refresh_channel_feature_metadata,
     resolve_channel_action_target,
-    stringify_channel_value,
 )
 from nanobot.channels.plugin import ChannelPlugin
 from nanobot.channels.registry import channel_default_enabled
@@ -361,33 +359,6 @@ def channel_enabled(
     return bool(channel_instance_specs(plugin, section, enabled_only=True))
 
 
-def _channel_config_snapshot(
-    section: Any,
-    name: str,
-    spec: ChannelSetupSpec | None,
-) -> tuple[dict[str, str], list[str]]:
-    if hasattr(section, "model_dump"):
-        section = section.model_dump(mode="json", by_alias=True)
-    if not isinstance(section, dict):
-        return {}, []
-
-    if spec is None:
-        return {}, []
-
-    values: dict[str, str] = {}
-    configured_fields: list[str] = []
-    for field in spec.snapshot_fields:
-        value = channel_field_value(section, field)
-        if not channel_value_present(value):
-            continue
-        key = f"channels.{name}.{field}"
-        configured_fields.append(key)
-        if field in spec.secrets:
-            continue
-        values[key] = stringify_channel_value(value)
-    return values, configured_fields
-
-
 def _channel_has_required_setup(section: Any, spec: ChannelSetupSpec | None) -> bool:
     return bool(spec and spec.is_configured(section))
 
@@ -528,7 +499,7 @@ def optional_features_payload(
                 "ready": ready,
                 "status": status,
             })
-            config_values, configured_fields = _channel_config_snapshot(
+            config_values, configured_fields = channel_config_snapshot(
                 getattr(config.channels, name, None),
                 name,
                 setup_spec,
