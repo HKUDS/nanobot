@@ -23,6 +23,7 @@ from nanobot.agent.context_governance import (
 )
 from nanobot.agent.execution_policy import ExecutionControlError
 from nanobot.agent.hook import AgentHook, AgentHookContext, AgentRunHookContext
+from nanobot.agent.prompt_usage import PromptUsagePrefix
 from nanobot.agent.tools.context import tool_log_content_allowed
 from nanobot.agent.tools.execution import ToolCallResult, execute_tool_calls
 from nanobot.agent.tools.message import capture_message_reply
@@ -139,6 +140,7 @@ class AgentRunSpec:
     llm_usage_source: LLMUsageSource | None = None
     events: EventSink = NO_EVENTS
     reply_target: tuple[str, str] | None = None
+    prompt_usage_prefix: PromptUsagePrefix | None = None
 
 
 @dataclass(slots=True)
@@ -164,6 +166,8 @@ class AgentRunResult:
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
     summary_checkpoint: SessionSummaryCheckpoint | None = field(default=None, repr=False)
     provider_compaction_applied: bool = field(default=False, repr=False)
+    # Only a newly measured independent request, never the seed or the turn total.
+    prompt_usage_prefix: PromptUsagePrefix | None = field(default=None, repr=False)
 
 
 class AgentRunner:
@@ -432,6 +436,7 @@ class AgentRunner:
             config=governance_config,
             conversation=conversation_state,
             compaction=compaction,
+            prompt_usage_prefix=spec.prompt_usage_prefix,
             events=spec.events,
         )
 
@@ -935,6 +940,10 @@ class AgentRunner:
             provider_state=conversation_state.finish(messages),
             summary_checkpoint=request_state.compaction.summary_checkpoint,
             provider_compaction_applied=request_state.provider_compaction_applied,
+            prompt_usage_prefix=(
+                request_state.prompt_usage_prefix
+                if request_state.prompt_usage_prefix is not spec.prompt_usage_prefix else None
+            ),
         )
 
     async def _prepare_model_request(
@@ -1483,8 +1492,23 @@ class AgentRunner:
             usage = self._usage_or_estimate(
                 spec, state.messages, response, tool_definitions=state.tool_definitions,
             )
-        # A rewritten input or another model's count cannot bound the next request.
-        state.usage = None if response.provider_compaction_applied or response.is_fallback else usage
+        # Only one provider measurement of the visible request can attest to its
+        # prefix. Keep the last eligible receipt across resumed requests and errors.
+        reported = response.usage
+        if (
+            reported is None or reported.source != "reported" or reported.request_count != 1
+            or reported.input_tokens <= 0 or response.finish_reason == "error" or response.is_fallback
+            or state.request_is_resumed or response.provider_compaction_applied or state.provider_compaction_applied
+        ):
+            state.usage = None
+            return usage
+        state.usage = usage
+        provider: object = getattr(spec.runtime.provider, "provider_name", None)
+        if isinstance(provider, str) and provider.strip() and spec.runtime.model.strip():
+            state.prompt_usage_prefix = await self.prepare_prompt(
+                PromptUsagePrefix.capture, provider=provider, model=spec.runtime.model,
+                messages=state.messages, tools=state.tool_definitions, input_tokens=reported.input_tokens,
+            )
         return usage
 
     def _estimate_response_usage(

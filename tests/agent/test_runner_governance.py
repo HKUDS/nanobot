@@ -195,7 +195,7 @@ async def test_runner_summarizes_history_and_preserves_current_input(monkeypatch
             {"role": "user", "content": "old question"},
             {"role": "assistant", "content": old_answer},
         ],
-        "existing checkpoint",
+        "existing checkpoint", None,
     )
     assert requests[0][0] == [
         {"role": "system", "content": "fresh checkpoint"},
@@ -240,7 +240,7 @@ async def test_runner_rejects_oversized_delta_without_summarizable_history(monke
 
     consolidate.assert_awaited_once_with(
         [{"role": "system", "content": "system"}],
-        None,
+        None, None,
     )
     provider.chat_stream_with_retry.assert_not_awaited()
 
@@ -482,7 +482,7 @@ async def test_runner_keeps_current_tool_exchange_outside_summary(monkeypatch):
             {"role": "system", "content": "system"},
             {"role": "user", "content": "inspect the project"},
         ],
-        None,
+        None, None,
     )
     assert [message["role"] for message in requests[1]] == [
         "system", "user", "assistant", "tool",

@@ -18,6 +18,11 @@ from uuid import uuid4
 
 from loguru import logger
 
+from nanobot.agent.prompt_usage import (
+    PROMPT_USAGE_PREFIX_KEY,
+    PromptUsagePrefix,
+    estimate_with_prefix,
+)
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
@@ -30,7 +35,6 @@ from nanobot.utils.helpers import (
     atomic_write_lines,
     build_assistant_message,
     ensure_dir,
-    estimate_prompt_tokens_chain,
     strip_think,
     truncate_text,
     truncate_text_to_tokens,
@@ -662,6 +666,7 @@ class MemoryArchiver:
         history: list[dict[str, Any]],
         request_tools: list[dict[str, Any]],
         input_token_budget: int | None = None,
+        prompt_usage_prefix: PromptUsagePrefix | None = None,
         provider_state: ProviderConversationState | None = None,
         persist: bool = True,
     ) -> str | None:
@@ -708,7 +713,7 @@ class MemoryArchiver:
             ]
         if input_token_budget is not None and provider_context is None:
             estimated, source = await asyncio.to_thread(
-                estimate_prompt_tokens_chain, runtime.provider,
+                estimate_with_prefix, prompt_usage_prefix, runtime.provider,
                 runtime.model,
                 request_messages,
                 call_tools,
@@ -819,7 +824,9 @@ class MemoryArchiver:
             messages=list(session.messages[:archive_end]),
             last_consolidated=session.last_archived,
         )
-        history = await asyncio.to_thread(prefix.get_text_history, max_tokens=input_token_budget)
+        # The complete archive request is budgeted below. Counting and trimming the
+        # transcript here would discard a reusable measured prefix before that check.
+        history = await asyncio.to_thread(prefix.get_text_history)
         archive_history = Session(
             key=session.key,
             messages=messages,
@@ -845,6 +852,7 @@ class MemoryArchiver:
             history=history_messages,
             request_tools=tools,
             input_token_budget=input_token_budget,
+            prompt_usage_prefix=PromptUsagePrefix.from_dict(session.metadata.get(PROMPT_USAGE_PREFIX_KEY)),
         )
 
 
@@ -883,6 +891,7 @@ class Consolidator:
         self,
         accepted_messages: list[dict[str, Any]],
         previous_summary: str | None,
+        prompt_usage_prefix: PromptUsagePrefix | None = None,
         *,
         runtime: LLMRuntime,
         session_key: str,
@@ -908,6 +917,7 @@ class Consolidator:
             history=accepted_messages,
             request_tools=tools,
             input_token_budget=input_token_budget,
+            prompt_usage_prefix=prompt_usage_prefix,
             provider_state=provider_state,
             persist=persist,
         )
@@ -956,7 +966,8 @@ class Consolidator:
             channel=channel,
             session_summary=summary,
         )
-        return estimate_prompt_tokens_chain(
+        return estimate_with_prefix(
+            PromptUsagePrefix.from_dict(session.metadata.get(PROMPT_USAGE_PREFIX_KEY)),
             runtime.provider,
             runtime.model,
             probe_messages,

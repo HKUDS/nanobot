@@ -21,6 +21,7 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.context import TranscriptInput, message_content_blocks
+from nanobot.agent.prompt_usage import PromptUsagePrefix
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
@@ -60,7 +61,7 @@ if TYPE_CHECKING:
 TranscriptBuilder = Callable[[TranscriptInput], list[dict[str, Any]]]
 SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
 HistoryConsolidator = Callable[
-    [list[dict[str, Any]], str | None],
+    [list[dict[str, Any]], str | None, PromptUsagePrefix | None],
     Awaitable[str | None],
 ]
 ProviderCompactionConsolidator = Callable[
@@ -266,6 +267,8 @@ class ModelRequestState:
     conversation: ProviderConversationStateController
     compaction: ContextCompactionState
     usage: LLMUsage | None = None
+    prompt_usage_prefix: PromptUsagePrefix | None = None
+    request_is_resumed: bool = False
     messages: list[dict[str, Any]] | None = None
     tool_definitions: list[dict[str, Any]] | None = None
     provider_compaction_applied: bool = False
@@ -486,6 +489,7 @@ class ContextGovernor:
         usage_prefixes_messages: bool,
         tool_definitions: list[dict[str, Any]] | None,
         request_context_tokens: int | None = None,
+        prompt_usage_prefix: PromptUsagePrefix | None = None,
     ) -> tuple[int, str] | None:
         """Return the authoritative measurement when a request is pressured."""
         if not config.context_window_tokens:
@@ -502,14 +506,16 @@ class ContextGovernor:
             measured = usage.context_tokens
             source = "matching provider usage"
         else:
-            measured, source = estimate_prompt_tokens_chain(
-                config.provider,
-                config.model,
-                messages,
-                tool_definitions,
-            )
+            reused = prompt_usage_prefix.estimate(
+                provider=config.provider.provider_name, model=config.model, messages=messages, tools=tool_definitions,
+            ) if prompt_usage_prefix is not None else None
+            if reused is None:
+                measured, source = estimate_prompt_tokens_chain(config.provider, config.model, messages, tool_definitions)
+            else:
+                measured, source = reused, "reported input plus delta"
             if (
-                usage_prefixes_messages
+                reused is None
+                and usage_prefixes_messages
                 and usage is not None
                 and usage.reported_tokens > 0
                 and usage.context_tokens is not None
@@ -618,6 +624,7 @@ class ContextGovernor:
             summary = await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
                 compaction.active_summary,
+                state.prompt_usage_prefix,
             )
             if not summary:
                 raise ContextWindowExceededError(
@@ -733,6 +740,7 @@ class ContextGovernor:
             usage_prefixes_messages=usage_prefixes_messages,
             tool_definitions=tool_definitions,
             request_context_tokens=request_context_tokens,
+            prompt_usage_prefix=state.prompt_usage_prefix,
         )
         provider_context = (
             state.conversation.prepare_request(
@@ -776,6 +784,7 @@ class ContextGovernor:
             provider_context = replace(
                 provider_context or ProviderCallContext(), events=state.events,
             )
+        state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
         state.messages, state.tool_definitions = await self.prepare_in_background(
             self._request_snapshot, prepared, tool_definitions,
         )
