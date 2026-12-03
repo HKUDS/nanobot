@@ -280,6 +280,16 @@ function hasStringField(value: Record<string, unknown>, field: string): boolean 
   return typeof value[field] === "string";
 }
 
+function isTurnFileDiff(value: unknown): boolean {
+  if (!isRecord(value) || !Number.isSafeInteger(value.added) || Number(value.added) < 0
+    || !Number.isSafeInteger(value.deleted) || Number(value.deleted) < 0) return false;
+  const diff = value.diff;
+  return diff === undefined || (isRecord(diff) && typeof diff.format === "string"
+    && (diff.context === undefined || typeof diff.context === "number")
+    && (diff.truncated === undefined || typeof diff.truncated === "boolean")
+    && (diff.text === undefined || typeof diff.text === "string"));
+}
+
 function isProjectionFileEdit(value: unknown): boolean {
   return isRecord(value)
     && hasStringField(value, "call_id")
@@ -287,6 +297,7 @@ function isProjectionFileEdit(value: unknown): boolean {
     && hasStringField(value, "path")
     && typeof value.added === "number"
     && typeof value.deleted === "number"
+    && (value.turn_diff == null || isTurnFileDiff(value.turn_diff))
     && ["editing", "done", "error"].includes(String(value.status));
 }
 

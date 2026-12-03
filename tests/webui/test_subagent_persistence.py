@@ -351,6 +351,9 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
                 "path": "example.txt", "action": "replace", "old_text": "before", "new_text": "after",
             }]}),
         ]),
+        LLMResponse(content="Extend the file", tool_calls=[
+            ToolCallRequest("extend", "write_file", {"path": "example.txt", "content": "after\nextra\n"}),
+        ]),
         LLMResponse(content="Check the missing file", tool_calls=[
             ToolCallRequest("missing", "read_file", {"path": "missing.txt"}),
         ]),
@@ -371,7 +374,7 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
     try:
         await manager.spawn("Edit and inspect files", session_key="websocket:parent", runtime=runtime)
         task_id, = manager.statuses_for_session("websocket:parent")
-        await wait_for_model_requests(manager, task_id, model_requests, 4)
+        await wait_for_model_requests(manager, task_id, model_requests, 5)
         path = f"/api/sessions/websocket%3Aparent/subagents/{task_id}/webui-thread"
 
         async def assert_activity(gateway, connection, headers):
@@ -383,18 +386,24 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
             failure = next(tool for tool in tools if tool["call_id"] == "missing" and tool["phase"] == "error")
             assert "File not found" in failure["error"]
             edits = [edit for event in thread["events"] if event["event"] == "file_edit" for edit in event["edits"]]
-            completed = next(edit for edit in edits if edit["phase"] == "end")
-            assert completed["added"] == completed["deleted"] == 1
-            assert "+after" in completed["diff"]["text"]
-            assert "-before" in completed["diff"]["text"]
-            assert (workspace / "example.txt").read_text(encoding="utf-8") == "after\n"
+            first, second = [edit for edit in edits if edit["phase"] == "end"]
+            assert first["added"] == first["deleted"] == 1
+            assert "turn_diff" not in first
+            assert "+after" in first["diff"]["text"] and "-before" in first["diff"]["text"]
+            assert (second["added"], second["deleted"]) == (1, 0)
+            assert "+extra" in second["diff"]["text"]
+            net = second["turn_diff"]
+            assert (net["added"], net["deleted"]) == (2, 1)
+            assert all(line in net["diff"]["text"].splitlines() for line in ("-before", "+after", "+extra"))
             assert {file.name: file.read_bytes() for file in root.glob("*.jsonl")} == before
             return thread
 
         assert (await assert_activity(gateway, connection, headers))["active_turn_id"]
+        assert (workspace / "example.txt").read_text(encoding="utf-8") == "after\nextra\n"
         release.set()
         await asyncio.gather(*list(manager._running_tasks.values()))
         await manager.close()
+        (workspace / "example.txt").unlink()  # Replaying either diff must not require the current file.
         manager, sessions, _ = manager_with_storage(workspace, root)
         gateway, connection, headers = gateway_for(manager, sessions, workspace)
         assert (await assert_activity(gateway, connection, headers))["active_turn_id"] is None

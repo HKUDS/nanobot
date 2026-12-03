@@ -200,7 +200,11 @@ function projectOrderedTurn(
     }
   };
 
-  for (const message of messages) {
+  for (const message of anchorTurnFileEdits(messages)) {
+    if (!message) {
+      absorbDisplayNoop();
+      continue;
+    }
     if (message.kind === "compaction" || message.renderAs === "text" || message.sideChannel) {
       flushActivity();
       flushAnswers();
@@ -253,6 +257,34 @@ function projectOrderedTurn(
     }
   }
   return units;
+}
+
+/** File rows span activity surfaces; answers, non-file traces and source counts
+ * stay in sequence. Never mutate cached transcript messages or their arrays. */
+function anchorTurnFileEdits(messages: UIMessage[]): (UIMessage | null)[] {
+  const anchors = new Map<string, number>();
+  const editsByIndex = new Map<number, NonNullable<UIMessage["fileEdits"]>>();
+  const changed = new Set<number>();
+  for (const [index, message] of messages.entries()) {
+    if (message.kind !== "trace" || !message.fileEdits?.length) continue;
+    editsByIndex.set(index, []);
+    for (const edit of message.fileEdits) {
+      const path = edit.absolute_path || edit.path;
+      const anchor = anchors.get(path) ?? index;
+      if (path) anchors.set(path, anchor);
+      editsByIndex.get(anchor)!.push(edit);
+      if (anchor !== index) { changed.add(anchor); changed.add(index); }
+    }
+  }
+  if (!changed.size) return messages;
+  return messages.map((message, index) => {
+    if (!changed.has(index)) return message;
+    const fileEdits = editsByIndex.get(index)!;
+    if (fileEdits.length || message.content || message.traces?.length || message.toolEvents?.length || message.media?.length) {
+      return { ...message, fileEdits };
+    }
+    return null;
+  });
 }
 
 function isRawActivity(message: UIMessage): boolean {

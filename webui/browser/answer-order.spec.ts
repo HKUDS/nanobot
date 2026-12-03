@@ -341,3 +341,29 @@ test.describe("answer order", () => {
     expect(errors).toEqual([]);
   });
 });
+
+// Exercise the socket projection as well as the row: the content can change
+// while the net counters stay exactly the same.
+test("updates an open file in place across successive tool calls", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({ fileEditDisplayMode: "collapsed_diff" })));
+  const { emit, errors } = await openThread(page);
+  emit({ event: "user_message", ...base, text: "Update timeout", starts_turn: true, active_turn_id: turnId });
+  const patch = (from: number, to: number) => ({ format: "unified" as const, text: `--- a/infer.py\n+++ b/infer.py\n@@ -1 +1 @@\n-timeout = ${from}\n+timeout = ${to}\n` });
+  const edit = { call_id: "first", path: "infer.py", tool: "edit_file", phase: "end", status: "done" as const, added: 1, deleted: 1, diff: patch(5, 10) };
+  emit({ event: "file_edit", ...base, turn_seq: 2, edits: [edit] });
+  const toggle = page.getByTestId("file-edit-diff-toggle");
+  await toggle.click();
+  const diff = page.getByTestId("file-edit-diff");
+  await expect(diff.getByText("timeout = 10", { exact: true })).toBeVisible();
+  // An interim answer separates activity surfaces, but does not start a new turn.
+  emit({ event: "delta", ...base, stream_id: "progress", turn_seq: 3, text: "Checking the timeout." },
+    { event: "stream_end", ...base, stream_id: "progress", turn_seq: 4, resuming: true });
+  await expect(page.getByText("Checking the timeout.", { exact: true })).toBeVisible();
+  emit({ event: "file_edit", ...base, turn_seq: 5, edits: [{ ...edit, call_id: "second", diff: patch(10, 30), turn_diff: { added: 1, deleted: 1, diff: patch(5, 30) } }] });
+  await expect(toggle).toHaveCount(1);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(diff.getByText("timeout = 30", { exact: true })).toBeVisible();
+  await expect(diff.getByText("timeout = 5", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("activity-diff-pair")).toHaveText("+1-1");
+  expect(errors).toEqual([]);
+});

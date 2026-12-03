@@ -2844,45 +2844,20 @@ async def test_send_file_edit_progress_uses_file_edit_event() -> None:
     mock_ws = AsyncMock()
     channel._attach(mock_ws, "chat-1")
 
+    edit = {
+        "version": 1, "phase": "end", "call_id": "call-2", "tool": "write_file",
+        "path": "src/app.py", "added": 1, "deleted": 1, "approximate": False, "status": "done",
+        "turn_diff": {"added": 0, "deleted": 0},
+    }
     await channel.send(OutboundMessage(
         channel="websocket",
         chat_id="chat-1",
         content="",
-        event=ProgressEvent(
-            file_edit_events=[
-                {
-                    "version": 1,
-                    "phase": "start",
-                    "call_id": "call-1",
-                    "tool": "write_file",
-                    "path": "src/app.py",
-                    "added": 12,
-                    "deleted": 2,
-                    "approximate": True,
-                    "status": "editing",
-                }
-            ],
-        ),
+        event=ProgressEvent(file_edit_events=[edit]),
     ))
 
     payload = json.loads(mock_ws.send.await_args.args[0])
-    assert payload == {
-        "event": "file_edit",
-        "chat_id": "chat-1",
-        "edits": [
-            {
-                "version": 1,
-                "phase": "start",
-                "call_id": "call-1",
-                "tool": "write_file",
-                "path": "src/app.py",
-                "added": 12,
-                "deleted": 2,
-                "approximate": True,
-                "status": "editing",
-            }
-        ],
-    }
+    assert payload == {"event": "file_edit", "chat_id": "chat-1", "edits": [edit]}
 
 
 @pytest.mark.asyncio
