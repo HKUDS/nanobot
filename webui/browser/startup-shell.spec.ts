@@ -1,4 +1,29 @@
 import { expect, test } from "@playwright/test";
+import { installArchiveCatalog } from "./archive-rows-fixture";
+
+test("chat is usable before loading the overview", async ({ page }) => {
+  await installArchiveCatalog(page);
+  let requested = false;
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  await page.route(/\/MissionControlView(?:\.tsx|-[^/]+\.js)(?:\?|$)/, async route => {
+    requested = true;
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto("/#/new", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("thread-composer-dock")).toBeVisible();
+    expect(requested).toBe(false);
+    await page.getByTestId("topbar-overview-button").click();
+    await expect.poll(() => requested).toBe(true);
+    await expect(page.locator('[data-workspace-stage] .startup-overview')).toBeVisible();
+    await expect(page.getByTestId("workspace-top-bar")).toBeVisible();
+  } finally {
+    resume();
+  }
+  await expect(page.getByRole("button", { name: /^Review the outline/ })).toBeVisible();
+});
 
 const routes = [
   ["", "landing"], ["overview", "overview"], ["new", "chat"], ["chat/websocket%3Aexample", "chat"],

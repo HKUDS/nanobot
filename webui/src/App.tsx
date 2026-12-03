@@ -13,7 +13,6 @@ import { Trans, useTranslation } from "react-i18next";
 import { ChannelPairing } from "@/components/pairing/ChannelPairing";
 import { StarPrompt } from "@/components/StarPrompt";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
-import { MissionControlView } from "@/components/session/MissionControlView";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
 import { useRemoteConnections } from "@/components/remote/remote-context";
 import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
@@ -116,6 +115,10 @@ const loadSettingsView = () => import("@/components/settings/SettingsView").then
 const SettingsView = lazy(async () => {
   const module = await loadSettingsView();
   return { default: module.SettingsView };
+});
+const MissionControlView = lazy(async () => {
+  const module = await import("@/components/session/MissionControlView");
+  return { default: module.MissionControlView };
 });
 const SessionSearchDialog = lazy(async () => {
   const module = await import("@/components/SessionSearchDialog");
@@ -1996,32 +1999,34 @@ function Shell({
             <div className={cn("absolute inset-0 flex flex-col", managingConnections && "hidden")}
               aria-hidden={managingConnections || undefined} {...(managingConnections ? { inert: "" } : {})}>
               {view === "overview" && localActive && !managingConnections ? (
-                <MissionControlView
-                  refreshAutomationCounts={refreshAutomationCounts}
-                  intelligence={sessionIntelligence}
-                  temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
-                  loading={sidebarStateLoading}
-                  activeKey={activeKey}
-                  initialTab={overviewTab}
-                  selectedProjectId={overviewProjectId}
-                  onSelectedProjectChange={setOverviewProjectId}
-                  onSelectSession={onSelectChat}
-                  onCloseTemporaryChat={onCloseTemporaryChat}
-                  onSelectWorkbenchGroup={onSelectSidebarTab}
-                  onNewChat={onNewChat}
-                  onNewChatInProject={onNewChatInProject}
-                  onTogglePin={onTogglePin}
-                  onArchiveMany={onArchiveMany}
-                  onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
-                  onRequestRename={onRequestRename}
-                  onRequestRenameProject={onRequestRenameProject}
-                  onRequestRenameTab={onRequestRenameTab}
-                  onCreateTab={mobileWorkbench ? undefined : onCreateWorkbenchTab}
-                  onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
-                  onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
-                  onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
-                  onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
-                />
+                <Suspense fallback={<StartupShell embedded surface="overview" />}>
+                  <MissionControlView
+                    refreshAutomationCounts={refreshAutomationCounts}
+                    intelligence={sessionIntelligence}
+                    temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
+                    loading={sidebarStateLoading}
+                    activeKey={activeKey}
+                    initialTab={overviewTab}
+                    selectedProjectId={overviewProjectId}
+                    onSelectedProjectChange={setOverviewProjectId}
+                    onSelectSession={onSelectChat}
+                    onCloseTemporaryChat={onCloseTemporaryChat}
+                    onSelectWorkbenchGroup={onSelectSidebarTab}
+                    onNewChat={onNewChat}
+                    onNewChatInProject={onNewChatInProject}
+                    onTogglePin={onTogglePin}
+                    onArchiveMany={onArchiveMany}
+                    onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
+                    onRequestRename={onRequestRename}
+                    onRequestRenameProject={onRequestRenameProject}
+                    onRequestRenameTab={onRequestRenameTab}
+                    onCreateTab={mobileWorkbench ? undefined : onCreateWorkbenchTab}
+                    onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
+                    onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
+                    onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
+                    onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
+                  />
+                </Suspense>
               ) : null}
               {(renderChat || chatVisited) && <div
                 className={cn(
