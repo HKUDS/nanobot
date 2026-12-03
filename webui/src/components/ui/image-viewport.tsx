@@ -22,7 +22,7 @@ export interface ImageViewportProps {
   imageClassName?: string;
   controlsClassName?: string;
   testId?: string;
-  /** Read at native size from the start of the image, rather than zooming relative to fit. */
+  /** Report zoom relative to native size and offer a separate original-size action. */
   intrinsicSize?: { width: number; height: number };
   /** Disable when a surrounding gallery owns the arrow keys. */
   panWithArrows?: boolean;
@@ -49,7 +49,7 @@ export function ImageViewport({
   const [fitScale, setFitScale] = useState(1);
   // Pointer and resize handlers share current bounds without restarting an active gesture.
   const minimum = useRef(1);
-  const followFit = useRef(false);
+  const followFit = useRef(true);
   const width = intrinsicSize?.width;
   const height = intrinsicSize?.height;
 
@@ -74,17 +74,11 @@ export function ImageViewport({
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
-    let first = true;
     const measure = () => {
       if (!element.clientWidth || !element.clientHeight) return;
       if (width && height) {
         minimum.current = Math.min(1, element.clientWidth / width, element.clientHeight / height);
         setFitScale(minimum.current);
-        if (first) {
-          first = false;
-          original();
-          return;
-        }
       }
       apply(followFit.current ? { ...FIT, scale: minimum.current } : viewRef.current);
     };
@@ -92,7 +86,7 @@ export function ImageViewport({
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [width, height, original, apply]);
+  }, [width, height, apply]);
 
   const zoom = useCallback((scale: number, from?: Point, to = from) => {
     const rect = viewport.current?.getBoundingClientRect();

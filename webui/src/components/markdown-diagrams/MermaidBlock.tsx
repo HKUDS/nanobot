@@ -133,11 +133,13 @@ export default function MermaidBlock({ source }: { source: string }) {
         <HoverHint content={t("diagram.enlarge")}>
           <DialogTrigger asChild><button type="button" className={buttonClass} aria-label={t("diagram.enlarge")} disabled={!image}><Maximize2 className="h-3.5 w-3.5" /></button></DialogTrigger>
         </HoverHint>
-        <DialogContent className="h-[85dvh] max-w-[min(96vw,90rem)] gap-0 overflow-hidden p-3 sm:p-4" aria-describedby={undefined}>
+        <DialogContent className="gap-0 overflow-hidden rounded-lg border border-border/60 p-0"
+          style={{ maxWidth: image ? `min(48rem, max(22rem, ${image.width + 24}px))` : undefined }} aria-describedby={undefined}>
           <DialogTitle className="sr-only">{t("diagram.title")}</DialogTitle>
-          {image && <div className="flex h-full min-h-0 flex-col gap-2 pt-6">
+          {image && <div className="flex min-h-0 flex-col" style={{ height: `min(80dvh, calc(${image.height}px + 3rem))` }}>
             <ImageViewport src={image.url} alt={image.label || t("diagram.title")}
-              intrinsicSize={{ width: image.width, height: image.height }} className="mermaid-theme mermaid-canvas flex-1" />
+              intrinsicSize={{ width: image.width, height: image.height }} className="mermaid-theme mermaid-canvas flex-1"
+              controlsClassName="order-first justify-start rounded-none border-b border-border/60 px-2 pe-12" />
           </div>}
         </DialogContent>
       </Dialog>

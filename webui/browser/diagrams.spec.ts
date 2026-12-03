@@ -198,7 +198,7 @@ async function expectOpaque(surface: Locator) {
   expect((await sample("red")).equals(await sample("blue")), "wallpaper bled through the diagram canvas").toBe(true);
 }
 
-test("a long Chinese sequence opens at its beginning and remains readable while panning, fitting and recoloring", async ({ page }) => {
+test("a long Chinese sequence opens as a centered overview and can be read at original size", async ({ page }) => {
   await page.setViewportSize({ width: 1080, height: 800 });
   await page.goto("/browser/fixture.html?case=diagrams&reading");
   const block = page.getByTestId("mermaid-block");
@@ -223,8 +223,16 @@ test("a long Chinese sequence opens at its beginning and remains readable while 
     expect(Math.abs(view.top)).toBeLessThan(1);
     expect(view.bottom).toBeGreaterThan(100);
   };
-  await original();
+  const expectOverview = async () => {
+    await expect.poll(async () => {
+      const { top, left, bottom, right, scale } = await camera();
+      return scale < 1 && top >= -1 && left >= -1 && Math.abs(top + bottom) < 1 && Math.abs(left + right) < 1;
+    }).toBe(true);
+  };
+  await expectOverview();
   await expectOpaque(viewport);
+  await dialog.getByRole("button", { name: "Original size" }).click();
+  await original();
   await viewport.hover();
   await page.mouse.wheel(0, 220);
   await expect.poll(async () => (await camera()).top).toBeLessThan(-100);
@@ -241,10 +249,8 @@ test("a long Chinese sequence opens at its beginning and remains readable while 
 
   await page.setViewportSize({ width: 390, height: 844 });
   await fit.click();
+  await expectOverview();
   const fitted = await camera();
-  expect(fitted.scale).toBeLessThan(1);
-  expect(Math.min(fitted.top, fitted.left)).toBeGreaterThan(-1);
-  expect(Math.max(fitted.right, fitted.bottom)).toBeLessThan(1);
   await expect(fit).toHaveText(`${Math.round(fitted.scale * 100)}%`);
   await dialog.getByRole("button", { name: "Original size" }).click();
   await expect(fit).toHaveText("100%");
