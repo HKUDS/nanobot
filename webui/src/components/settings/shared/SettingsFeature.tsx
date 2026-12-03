@@ -80,7 +80,7 @@ export function SettingsFeature({
           // Let Radix restore its Configure trigger if the opener cannot focus.
           if (document.activeElement === opener.current) event.preventDefault();
         }
-      }} className="settings-grid max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none overflow-y-auto p-0 [--settings-surface:var(--background)]">
+      }} className="settings-grid max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none overflow-y-auto p-0">
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <div className="pb-4 pt-8">{children}</div>
       </DialogContent> : null}
