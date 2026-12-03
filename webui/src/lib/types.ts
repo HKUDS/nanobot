@@ -1362,6 +1362,7 @@ export interface McpPresetInfo {
   transport: "stdio" | "streamableHttp" | "sse" | "oauth" | string;
   auth?: "oauth" | null;
   use_proxy?: boolean;
+  proxy_apply_status?: "applying" | "applied" | "failed";
   requires: string;
   note: string;
   install_supported: boolean;

@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input, SearchInput } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -82,10 +83,6 @@ export function McpManagementDialog({
   const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy;
   const configuredInstalled = preset.installed && preset.configured;
   const isOAuth = preset.auth === "oauth";
-  const remote = preset.transport !== "stdio";
-  const useProxy = values.use_proxy ?? String(preset.use_proxy ?? false);
-  const proxyDirty = remote && useProxy !== String(preset.use_proxy ?? false);
-  const connectionValues = remote ? { ...values, use_proxy: useProxy } : values;
   const inspectionRequestedRef = useRef(false);
   const allowAllTools = draftEnabledTools.includes("*");
   const selectedTools = new Set(allowAllTools ? toolNames : draftEnabledTools);
@@ -128,16 +125,19 @@ export function McpManagementDialog({
   };
 
   const connect = () => {
+    const { use_proxy: draftProxy, ...fields } = values;
+    const savedProxy = String(preset.use_proxy ?? false);
+    const connectionValues = preset.transport === "stdio" ? fields : {
+      ...fields, use_proxy: configuredInstalled ? savedProxy : draftProxy ?? savedProxy,
+    };
     onOpenChange(false);
     if (isOAuth) {
       onOAuthConnect(preset.name, configuredInstalled, connectionValues);
-      return;
+    } else if (configuredInstalled) {
+      onAction("reconnect", preset.name, fields);
+    } else {
+      onAction("enable", preset.name, connectionValues);
     }
-    if (configuredInstalled && proxyDirty) {
-      onAction("proxy", preset.name, { use_proxy: useProxy });
-      return;
-    }
-    onAction(configuredInstalled ? "reconnect" : "enable", preset.name, configuredInstalled ? values : connectionValues);
   };
 
   const inspectTools = () => {
@@ -168,6 +168,7 @@ export function McpManagementDialog({
           "flex h-[min(34rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-[42rem] flex-col gap-0 overflow-hidden p-0",
         )}
       >
+        <LocalToastViewport surface="catalog" />
         <div className="flex shrink-0 items-center gap-3 border-b border-border/45 px-5 py-3.5 sm:px-6">
           <div className="shrink-0">{icon}</div>
           <div className="min-w-0 flex-1">
@@ -240,8 +241,10 @@ export function McpManagementDialog({
             <ConnectionPanel
               onConfigureProxy={onConfigureProxy}
               preset={preset}
-              values={connectionValues}
+              values={values}
               busy={busy}
+              proxyBusy={proxyBusy}
+              onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
               connectBusy={reconnectBusy || enableBusy || oauthBusy}
               removeBusy={removeBusy}
               requiredFieldsComplete={requiredFieldsComplete}
@@ -254,23 +257,6 @@ export function McpManagementDialog({
             />
           )}
         </div>
-
-        {tab === "connection" && preset.installed && proxyDirty ? (
-          <div className="flex shrink-0 items-center justify-end border-t border-border/45 bg-background/95 px-5 py-3 sm:px-6">
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                onOpenChange(false);
-                onAction("proxy", preset.name, { use_proxy: useProxy });
-              }}
-              className="h-9 rounded-full px-4 text-[13px] font-semibold"
-            >
-              {proxyBusy ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
-              {tx("settings.mcp.applyChanges", "Apply changes")}
-            </Button>
-          </div>
-        ) : null}
 
         {tab === "tools" && toolsDirty ? (
           <div className="flex shrink-0 items-center justify-end border-t border-border/45 bg-background/95 px-5 py-3 sm:px-6">
@@ -541,6 +527,8 @@ function ToolsPanel({
 
 function ConnectionPanel({
   onConfigureProxy,
+  onApplyProxy,
+  proxyBusy,
   preset,
   values,
   busy,
@@ -557,6 +545,8 @@ function ConnectionPanel({
   connectBusy: boolean;
   removeBusy: boolean;
   requiredFieldsComplete: boolean;
+  proxyBusy: boolean;
+  onApplyProxy: (checked: boolean) => void;
   onConfigureProxy?: () => void;
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
   onConnect: () => void;
@@ -571,6 +561,13 @@ function ConnectionPanel({
     : hasFields
       ? tx("settings.mcp.credentials", "Credentials")
       : tx("settings.mcp.none", "None");
+  const savedProxy = preset.use_proxy ?? false;
+  const checkedProxy = (!configuredInstalled || proxyBusy) && values.use_proxy !== undefined
+    ? values.use_proxy === "true" : savedProxy;
+  const changeProxy = (checked: boolean) => {
+    onFieldChange(preset.name, "use_proxy", String(checked));
+    if (configuredInstalled) onApplyProxy(checked);
+  };
   const connectionLabel = preset.transport === "stdio"
     ? tx("settings.mcp.command", "Command")
     : tx("settings.mcp.endpointLabel", "Endpoint");
@@ -639,13 +636,15 @@ function ConnectionPanel({
       ) : null}
 
       {preset.transport !== "stdio" ? (
-        <ProxySettingsControl
-          className="rounded-control bg-muted/40 px-4 py-3.5"
-          checked={values.use_proxy === "true"}
-          disabled={busy}
-          onChange={(checked) => onFieldChange(preset.name, "use_proxy", String(checked))}
-          onConfigure={onConfigureProxy}
-        />
+        <div className="flex items-center gap-3 rounded-control bg-muted/40 px-4 py-3.5">
+          <ProxySettingsControl className="min-w-0 flex-1" checked={checkedProxy} disabled={busy}
+            onChange={changeProxy} onConfigure={onConfigureProxy} />
+          {configuredInstalled && preset.proxy_apply_status === "failed" && !onConfigureProxy ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => changeProxy(savedProxy)}>
+              {t("common.retry")}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
 
       {hasFields ? (

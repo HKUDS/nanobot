@@ -32,6 +32,7 @@ def _router(
     config_path: Path | None = None,
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     mcp_reload: Callable[[], Awaitable[dict[str, object]]] | None = None,
+    mcp_apply_proxy: Callable[[str, str], None] | None = None,
     image_generation_reload: Callable[[], Awaitable[dict[str, object]]] | None = None,
     rename_model_preset: Callable[[str, str], int] | None = None,
     refresh_runtime_config: Callable[[], None] | None = None,
@@ -55,6 +56,7 @@ def _router(
         runtime_capabilities={},
         mcp_runtime_snapshot=mcp_runtime_snapshot,
         mcp_reload=mcp_reload,
+        mcp_apply_proxy=mcp_apply_proxy,
         image_generation_reload=image_generation_reload,
         mcp_oauth_redirect_uri=lambda _request: "https://gateway.example/auth/mcp/callback",
     )
@@ -827,15 +829,23 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
 
     gateway_loop = asyncio.get_running_loop()
     entered = asyncio.Event()
+    second_queued = asyncio.Event()
     finish = asyncio.Event()
     requests = []
 
+    class ResolverLock(asyncio.Lock):
+        async def acquire(self):
+            if self.locked():
+                second_queued.set()
+            return await super().acquire()
+
     def resolve(url, **_kwargs):
         if url == f"{PYPI_URL}/json":
-            asyncio.get_running_loop().call_soon(gateway_loop.call_soon_threadsafe, finish.set)
+            gateway_loop.call_soon_threadsafe(finish.set)
         return True, "", ("93.184.216.34",)
 
     async def respond(request):
+        assert asyncio.get_running_loop() is gateway_loop
         requests.append(str(request.url))
         if request.url.host == "mcp.example":
             entered.set()
@@ -854,7 +864,7 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
     def transport():
         return network.PinnedDNSAsyncTransport(inner=httpx.MockTransport(respond))
 
-    monkeypatch.setattr(network.PinnedDNSAsyncTransport, "_resolver_lock", asyncio.Lock())
+    monkeypatch.setattr(network.PinnedDNSAsyncTransport, "_resolver_lock", ResolverLock())
     monkeypatch.setattr(network, "resolve_url_target", resolve)
     monkeypatch.setattr(nanobot, "__version__", "0.3.5")
     monkeypatch.setattr(version_check, "read_update_channel", UpdateChannel)
@@ -868,8 +878,8 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
         first = asyncio.create_task(client.get("https://mcp.example/first"))
         await asyncio.wait_for(entered.wait(), timeout=5)
         second = asyncio.create_task(client.get("https://mcp.example/second"))
-        await asyncio.sleep(0)
         try:
+            await asyncio.wait_for(second_queued.wait(), timeout=5)
             response = await asyncio.wait_for(_router().dispatch(None, request, request.path), timeout=5)
         finally:
             finish.set()
@@ -1122,7 +1132,10 @@ async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
     from mcp.shared.auth import OAuthToken
     from websockets.http11 import Request
 
+    from nanobot.agent.tools.mcp import MCPProvider
+    from nanobot.agent.tools.mcp_metadata import mcp_connection_target
     from nanobot.agent.tools.mcp_oauth import MCPOAuthStorage
+    from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.config.loader import load_config, save_config
@@ -1144,38 +1157,98 @@ async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
     storage = MCPOAuthStorage("team-docs", original.url)
     await storage.set_tokens(OAuthToken(access_token="synthetic-access", token_type="Bearer"))
 
-    async def reload_mcp() -> dict[str, object]:
-        assert load_config(config_path).tools.mcp_servers["team-docs"].use_proxy is use_proxy
-        return {"ok": True, "connected": ["team-docs"], "requires_restart": False}
+    attempts = []
+    handshake = asyncio.Event()
+    fail = True
 
-    reload = AsyncMock(side_effect=reload_mcp)
+    def load_servers():
+        saved = load_config(config_path)
+        return saved.tools.mcp_servers, saved.network
+
+    async def connect(servers, _registry, *, network):
+        cfg = servers["team-docs"]
+        attempts.append(list(servers))
+        await handshake.wait()
+        if fail:
+            return {}
+        return {"team-docs": SimpleNamespace(
+            active_target=mcp_connection_target(cfg, network.resolve_proxy(cfg.use_proxy)),
+            icons=[], aclose=AsyncMock(),
+        )}
+
+    monkeypatch.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", connect)
+    config.tools.mcp_servers["unrelated"] = MCPServerConfig(command="not-run")
+    config.network.proxy = "http://demo:proxy-secret@proxy.example:8080"
+    save_config(config, config_path)
+    provider = MCPProvider.from_config(config, ToolRegistry(), server_loader=load_servers)
     gateway = build_gateway_services(
         config=WebSocketConfig(), bus=MessageBus(), session_manager=None,
         static_dist_path=None, workspace_path=tmp_path, config_path=config_path,
         default_restrict_to_workspace=True, runtime_model_name=None,
-        runtime_surface="browser", runtime_capabilities_overrides=None, mcp_reload=reload,
+        runtime_surface="browser", runtime_capabilities_overrides=None, mcp_reload=provider.reload,
+        mcp_apply_proxy=provider.apply_proxy, mcp_runtime_snapshot=provider.runtime_snapshot,
     )
     connection = SimpleNamespace(
         remote_address=("127.0.0.1", 12345),
         request=Request("/", Headers({"Host": "127.0.0.1:8765"})),
     )
-    path = "/api/settings/mcp-presets/proxy"
-    try:
-        http_response = await gateway.http.dispatch(connection, Request(path, Headers()))
-        assert http_response.status_code == 405
-        response = await gateway.http.dispatch_webui_mutation(
+    path = "/api/settings/mcp-presets"
+    headers = Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(300)}"})
+
+    async def read():
+        response = await gateway.http.dispatch(connection, Request(path, headers))
+        assert response.status_code == 200
+        assert b"proxy-secret" not in response.body
+        payload = json.loads(response.body)
+        assert payload["requires_restart"] is False
+        return next(row for row in payload["presets"] if row["name"] == "team-docs")
+
+    async def save():
+        response = await asyncio.wait_for(gateway.http.dispatch_webui_mutation(
             connection, "settings.mcp.proxy", {"name": "team-docs", "use_proxy": str(use_proxy).lower()},
-        )
+        ), timeout=2)
         assert response.status_code == 200
         payload = response.result
-        assert payload["hot_reload"]["ok"] is True
         assert payload["requires_restart"] is False
         row = next(row for row in payload["presets"] if row["name"] == "team-docs")
         assert row["use_proxy"] is use_proxy
+        return row["proxy_apply_status"]
+
+    async def wait_status(expected):
+        async with asyncio.timeout(2):
+            while (await read()).get("proxy_apply_status") != expected:
+                await asyncio.sleep(0)
+
+    try:
+        http_response = await gateway.http.dispatch(connection, Request(path + "/proxy", Headers()))
+        assert http_response.status_code == 405
+        assert "proxy_apply_status" not in await read()
+        assert await save() == "applying"
         assert load_config(config_path).tools.mcp_servers["team-docs"] == original.model_copy(update={"use_proxy": use_proxy})
+        await wait_status("applying")
+        handshake.set()
+        await wait_status("failed")
+        fail = False
+        assert await save() == "applying"
+        await wait_status("applied")
         assert storage.has_credentials() is True
-        reload.assert_awaited_once()
+        assert attempts == [["team-docs"], ["team-docs"]]
+        saved = load_config(config_path)
+        saved.network.proxy = "http://different.example:8080"
+        save_config(saved, config_path)
+        assert (await read())["proxy_apply_status"] == ("failed" if use_proxy else "applied")
+        assert len(attempts) == 2
+
+        await provider.aclose()
+        response = await gateway.http.dispatch_webui_mutation(
+            connection, "settings.mcp.proxy", {"name": "team-docs", "use_proxy": str(not use_proxy).lower()},
+        )
+        assert response.status_code == 200
+        assert response.result["last_action"]["ok"] is False
+        row = next(row for row in response.result["presets"] if row["name"] == "team-docs")
+        assert row["use_proxy"] == (await read())["use_proxy"] == (not use_proxy)
     finally:
+        await provider.aclose()
         await gateway.http.settings_routes.close()
 
 
@@ -1235,3 +1308,24 @@ async def test_restart_reasons_follow_fields_across_forms_and_mcp_recovery(tmp_p
     assert await save("mcp-presets/tools", {"name": "demo", "enabled_tools": ["read"]}) == [cold, "mcp"]
     assert await save("mcp-presets/tools", {"name": "demo", "enabled_tools": ["list"]}) == [cold]
     assert await save("runtime-config/update", {"values": {cold: config.gateway.port}}) == []
+
+
+async def test_mcp_proxy_mutation_requires_runtime_and_resolvable_target(tmp_path, monkeypatch):
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config
+
+    path = tmp_path / "config.json"
+    config = Config.model_validate({
+        "network": {"proxy": "http://proxy.example:8080"},
+        "tools": {"mcpServers": {"docs": {"url": "https://docs.example/mcp", "headers": {"X-Key": "${DOCS_KEY}"}}}},
+    })
+    monkeypatch.delenv("DOCS_KEY", raising=False)
+    save_config(config, path)
+    request = _mutation_request("/api/settings/mcp-presets/proxy", {"name": "docs", "use_proxy": "true"})
+    unsupported = _router(config_path=path)
+    assert (await _mutate(unsupported, request)).status_code == 503
+    apply_proxy = MagicMock()
+    wired = _router(config_path=path, mcp_apply_proxy=apply_proxy)
+    assert (await _mutate(wired, request)).status_code == 400
+    assert load_config(path).tools.mcp_servers["docs"].use_proxy is False
+    apply_proxy.assert_not_called()

@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 
 import type { AutomationAction } from "@/components/settings/system/AutomationsSettings";
 import { DEFAULT_CUSTOM_MCP_FORM } from "@/components/settings/system/AppsSettings";
+import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
 import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
   cancelMcpOAuth,
@@ -13,6 +14,7 @@ import {
   fetchMcpOAuthStatus,
   fetchMcpPresets,
   importMcpConfig,
+  isRequestTimeout,
   runAutomationAction,
   runCliAppAction,
   runMcpPresetAction,
@@ -175,7 +177,7 @@ export function createSystemSettingsActions({
       setCliAppsMessage(payload.last_action?.message ?? null);
       setCliAppsFocusName(action === "uninstall" ? null : name);
     } catch (err) {
-      setCliAppsError((err as Error).message);
+      setCliAppsError(catalogRequestErrorMessage(err, t));
     } finally {
       setCliAppsAction(null);
     }
@@ -380,7 +382,7 @@ export function createSystemSettingsActions({
         setMcpMessage(null);
         setMcpError(null);
       } catch (err) {
-        setMcpError((err as Error).message);
+        setMcpError(catalogRequestErrorMessage(err, t));
       }
       return;
     }
@@ -436,7 +438,7 @@ export function createSystemSettingsActions({
         setMcpOAuthCallbackUrl("");
         setMcpOAuthCompleting(false);
         setMcpOAuthCallbackError(null);
-        setMcpError((err as Error).message);
+        setMcpError(catalogRequestErrorMessage(err, t));
         return;
       }
     }
@@ -470,7 +472,7 @@ export function createSystemSettingsActions({
       setMcpOAuthCallbackUrl("");
       setMcpOAuthCompleting(false);
       setMcpOAuthCallbackError(null);
-      setMcpError((err as Error).message);
+      setMcpError(catalogRequestErrorMessage(err, t));
     }
   };
 
@@ -487,7 +489,7 @@ export function createSystemSettingsActions({
     try {
       await cancelMcpOAuth(client, flow.flow_id);
     } catch (err) {
-      setMcpError((err as Error).message);
+      setMcpError(catalogRequestErrorMessage(err, t));
     }
   };
 
@@ -558,18 +560,20 @@ export function createSystemSettingsActions({
       const payload = await runMcpPresetAction(client, action, name, values);
       setMcpPresets(payload);
       applyMcpActionFeedback(payload, action === "test");
-      if (
-        (action === "proxy" || action === "remove")
-        && payload.last_action?.ok !== false
-      ) {
+      if (action === "remove" && payload.last_action?.ok !== false) {
         retireMcpProxyDrafts([name]);
       }
       if (action === "enable" && payload.last_action?.ok !== false) {
         setMcpFieldValues((prev) => ({ ...prev, [name]: {} }));
       }
     } catch (err) {
-      setMcpError((err as Error).message);
+      setMcpError(catalogRequestErrorMessage(err, t));
+      if (action === "proxy" && isRequestTimeout(err)) {
+        // Losing the reply does not mean the save failed. Read back; never replay it.
+        state.toolsCatalog.invalidateMcpPresets();
+      }
     } finally {
+      if (action === "proxy") retireMcpProxyDrafts([name]);
       setMcpPresetAction(null);
     }
   };
@@ -613,7 +617,7 @@ export function createSystemSettingsActions({
       }
       if (payload.last_action?.ok !== false) setCustomMcpForm(prev => prev === customMcpForm ? { ...DEFAULT_CUSTOM_MCP_FORM, transport: prev.transport } : prev);
     } catch (err) {
-      setMcpError((err as Error).message);
+      setMcpError(catalogRequestErrorMessage(err, t));
     } finally {
       setMcpPresetAction(null);
     }
@@ -634,7 +638,7 @@ export function createSystemSettingsActions({
       }
       if (payload.last_action?.ok !== false) setMcpConfigImport(prev => prev === mcpConfigImport ? "" : prev);
     } catch (err) {
-      setMcpError((err as Error).message);
+      setMcpError(catalogRequestErrorMessage(err, t));
     } finally {
       setMcpPresetAction(null);
     }
@@ -649,7 +653,7 @@ export function createSystemSettingsActions({
       setMcpPresets(payload);
       applyMcpActionFeedback(payload);
     } catch (err) {
-      setMcpError((err as Error).message);
+      setMcpError(catalogRequestErrorMessage(err, t));
     } finally {
       setMcpPresetAction(null);
     }

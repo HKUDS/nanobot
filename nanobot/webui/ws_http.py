@@ -351,6 +351,7 @@ class GatewayHTTPHandler:
         channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
         mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
         mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        mcp_apply_proxy: Callable[[str, str], None] | None = None,
         image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         skill_state_action: Callable[[set[str]], None] | None = None,
         recovery_action: (
@@ -407,6 +408,7 @@ class GatewayHTTPHandler:
             channel_runtime_status=channel_runtime_status,
             mcp_runtime_snapshot=mcp_runtime_snapshot,
             mcp_reload=mcp_reload,
+            mcp_apply_proxy=mcp_apply_proxy,
             image_generation_reload=image_generation_reload,
             mcp_oauth_redirect_uri=self._mcp_oauth_redirect_uri,
         )

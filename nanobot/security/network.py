@@ -325,7 +325,7 @@ class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
         if self._public_only:
             resolved_ips = await _require_public_ips(request)
         else:
-            ok, error, resolved_ips = resolve_url_target(url, allow_loopback=self._allow_loopback)
+            ok, error, resolved_ips = await asyncio.to_thread(resolve_url_target, url, allow_loopback=self._allow_loopback)
             if not ok:
                 raise UnsafeURLRequestError(error, request=request)
         async with self._resolver_lock:

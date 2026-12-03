@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from mcp.types import Icon
+
+    from nanobot.config.schema import MCPServerConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,10 +32,32 @@ class MCPIcon(TypedDict):
     theme: NotRequired[str]
 
 
+def mcp_connection_target(server: MCPServerConfig, selected_proxy: str | None) -> str:
+    """Internal equality key for resolved handshake inputs; never sent to clients."""
+    material = json.dumps([server.model_dump(mode="json"), selected_proxy], sort_keys=True)
+    return hashlib.sha256(material.encode()).hexdigest()
+
+
+ProxyApplyStatus = Literal["applying", "applied", "failed"]
+
+
+@dataclass(frozen=True)
+class MCPProxyEvidence:
+    target: str
+    status: ProxyApplyStatus
+
+    def for_target(self, desired: str | None) -> ProxyApplyStatus | None:
+        if desired == self.target:
+            return self.status
+        # A live but differently configured connection is positive evidence of a mismatch.
+        return "failed" if self.status == "applied" else None
+
+
 @dataclass(frozen=True)
 class MCPRuntimeSnapshot:
     statuses: Mapping[str, str]
     icons: Mapping[str, list[MCPIcon]] = field(default_factory=dict[str, list[MCPIcon]])
+    proxy: Mapping[str, MCPProxyEvidence] = field(default_factory=dict[str, MCPProxyEvidence])
 
 
 _MAX_ICONS = 8

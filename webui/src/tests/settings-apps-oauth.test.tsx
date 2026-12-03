@@ -339,7 +339,7 @@ describe("SettingsView Apps catalog", () => {
     const row = heading.closest("article");
     expect(row).not.toBeNull();
     expect(row?.parentElement).toHaveClass("xl:grid-cols-2");
-    const failed = within(row as HTMLElement).getByText("Connection failed.");
+    const failed = within(row as HTMLElement).getByText("Connection failed");
     expect(failed.closest("button")).toHaveAccessibleName("Xmind");
     expect(failed.closest("p")?.querySelector('[data-icon="alert-triangle"]')).not.toBeNull();
     expect(row?.querySelector('[data-icon="check"]')).toBeNull();
@@ -348,7 +348,7 @@ describe("SettingsView Apps catalog", () => {
     );
 
     await act(async () => { await i18n.changeLanguage("zh-CN"); });
-    expect(within(row as HTMLElement).getByText("连接失败。")).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText("连接失败")).toBeInTheDocument();
     const manage = within(row as HTMLElement).getByRole("button", { name: "管理 Xmind" });
     expect(manage).toHaveTextContent("修复连接");
     fireEvent.click(manage);
@@ -398,9 +398,52 @@ describe("SettingsView Apps catalog", () => {
     const heading = await screen.findByRole("heading", { name: "Xmind" });
     const row = heading.closest("article");
     expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByText("Connection failed.")).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText("Connection failed")).toBeInTheDocument();
     expect(within(row as HTMLElement).getByRole("button", { name: "Manage Xmind" }))
       .toHaveTextContent("Fix connection");
+  });
+
+  it.each([
+    { status: 504, message: "No reply", timeout: true },
+    { status: 400, message: "WebUI request timed out after 20000ms", timeout: false },
+  ])("uses status $status, not its message, to decide whether to read back a proxy change", async ({ status, message, timeout }) => {
+    let submitted = false;
+    let readsAfterSubmit = 0;
+    const settings = { ...settingsPayload(), runtime_config: { "network.proxy": "http://proxy.test:8080" } };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settings);
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (url === "/api/settings/mcp-presets") {
+        const applying = submitted && ++readsAfterSubmit === 1;
+        return jsonResponse({ presets: [{
+          ...xmindMcpPreset, installed: true, configured: true, status: "configured", use_proxy: submitted,
+          runtime_status: applying ? "connecting" : "connected", proxy_apply_status: applying ? "applying" : "applied",
+        }], installed_count: 1 });
+      }
+      return jsonResponse({});
+    }));
+    requestMutationMock.mockImplementation(async () => {
+      submitted = true;
+      throw Object.assign(new Error(message), { status });
+    });
+    renderSettingsView({ initialSection: "apps" });
+    await showOnlyReadyTools(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage Xmind" }));
+    const dialog = await screen.findByRole("dialog", { name: "Xmind" });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
+    const notice = await within(dialog).findByText(timeout ? i18n.t("settings.mcp.requestTimeout") : message);
+    expect(notice.closest('[data-toast-tone="error"]')).not.toBeNull();
+    if (timeout) {
+      expect(await within(dialog).findByText(i18n.t("settings.mcp.connectingLabel"), { exact: true })).toBeInTheDocument();
+      await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });
+      expect(within(dialog).getByRole("switch", { name: "Use proxy" })).toBeChecked();
+    } else {
+      expect(readsAfterSubmit).toBe(0);
+      expect(within(dialog).getByRole("switch", { name: "Use proxy" })).not.toBeChecked();
+    }
+    expect(requestMutationMock.mock.calls.map(([action]) => action)).toEqual(["settings.mcp.proxy"]);
   });
 
   it("refreshes a connecting MCP snapshot until the runtime attempt settles", async () => {
@@ -457,7 +500,10 @@ describe("SettingsView Apps catalog", () => {
     expect(await screen.findByRole("heading", { name: "Xmind" })).toBeInTheDocument();
   });
 
-  it("retries a failed custom MCP and only shows a success check after it connects", async () => {
+  it.each([
+    { runtime_status: "failed" },
+    { runtime_status: "connected", proxy_apply_status: "failed" },
+  ])("keeps an unusable custom MCP out of Ready until reconnect succeeds ($runtime_status)", async (runtime) => {
     const failedCustom = {
       ...xmindMcpPreset,
       name: "team-docs",
@@ -468,10 +514,10 @@ describe("SettingsView Apps catalog", () => {
       configured: true,
       available: true,
       status: "configured",
-      runtime_status: "failed",
+      ...runtime,
       connection_summary: "https://mcp.example.com/mcp",
     };
-    const connectedCustom = { ...failedCustom, runtime_status: "connected" };
+    const connectedCustom = { ...failedCustom, runtime_status: "connected", proxy_apply_status: "applied" };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
@@ -499,8 +545,10 @@ describe("SettingsView Apps catalog", () => {
 
     renderSettingsView({ initialSection: "apps" });
     await selectToolType("MCP");
+    await showOnlyReadyTools(true);
+    expect(await screen.findByText("No tools are ready yet")).toBeInTheDocument();
     await showOnlyReadyTools(false);
-    expect(await screen.findByText("Connection failed.")).toBeInTheDocument();
+    expect(await screen.findByText("Connection failed")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Manage team-docs" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "team-docs" }))

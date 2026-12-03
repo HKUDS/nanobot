@@ -87,6 +87,7 @@ class SystemSettingsOperations:
     deny_code: SettingsOperation
     mcp_presets_action: SettingsOperation
     reload_mcp: SettingsOperation
+    apply_mcp_proxy: Callable[[str, str], None] | None
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None
     check_for_update: Callable[[], Awaitable[dict[str, Any]]]
     channel_feature_action: SettingsOperation | None = None
@@ -1191,6 +1192,7 @@ class SystemSettingsHandler:
                 action,
                 request.query,
                 reload_mcp=operations.reload_mcp,
+                apply_mcp_proxy=operations.apply_mcp_proxy,
                 mcp_runtime_snapshot=operations.mcp_runtime_snapshot,
                 config=self.settings.config,
             )

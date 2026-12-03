@@ -45,7 +45,7 @@ export const useToast = () => useContext(ToastContext);
 
 const ToastHostContext = createContext<{ collisionBoundary: HTMLElement | null; unavailable: boolean }>({ collisionBoundary: null, unavailable: false });
 const LocalToastEntries = createContext<ReactNode>(null);
-type LocalSurface = "thread" | "preview";
+type LocalSurface = "thread" | "preview" | "catalog";
 
 function ToastViewport({ children, surface = "global" }: { children: ReactNode; surface?: LocalSurface | "global" }) {
   const local = surface !== "global";
@@ -76,7 +76,7 @@ function ToastViewport({ children, surface = "global" }: { children: ReactNode; 
   }, [viewport]);
   return <ToastHostContext.Provider value={host}>
     <div ref={setViewport} data-toast-viewport={surface}
-      className={`pointer-events-none inset-x-3 z-50 mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2 ${local ? "absolute top-3" : "fixed top-[calc(0.75rem+env(safe-area-inset-top))] [.native-host_&]:top-12"}`}
+      className={`pointer-events-none inset-x-3 z-50 mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2 ${local && surface !== "catalog" ? "absolute top-3" : "fixed top-[calc(0.75rem+env(safe-area-inset-top))] [.native-host_&]:top-12"}`}
       style={unavailable ? { visibility: "hidden" } : undefined}>
       {children}
     </div>

@@ -1063,7 +1063,7 @@ def test_proxy_action_preserves_existing_server_and_materializes_presets(
     payload = mcp_presets_action("proxy", {"name": [name], "use_proxy": ["true"]})
     before = load_config().tools.mcp_servers[name]
     assert before.use_proxy is True
-    assert payload["requires_restart"] is True
+    assert payload.get("requires_restart", False) is False
     assert next(row for row in payload["presets"] if row["name"] == name)["use_proxy"] is True
 
     mcp_presets_action("proxy", {"name": [name], "use_proxy": ["false"]})

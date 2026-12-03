@@ -129,11 +129,13 @@ async def test_owned_mcp_connection_closes_from_its_owner_task():
         tasks["close"] = asyncio.current_task()  # type: ignore[assignment]
 
     owner = asyncio.create_task(own_connection())
-    connection = mcp_runtime._OwnedMCPConnection(owner, close_requested, [])
+    connection = mcp_runtime._OwnedMCPConnection(owner, close_requested, [], "test-target")
     await ready.wait()
+    assert connection.active_target == "test-target"
 
     await connection.aclose()
 
+    assert connection.active_target is None
     assert tasks["open"] is owner
     assert tasks["close"] is owner
     assert tasks["close"] is not asyncio.current_task()
@@ -767,6 +769,7 @@ async def test_shared_proxy_snapshot_survives_reconnect_and_reloads_only_opted_i
             stack = AsyncExitStack()
             await stack.__aenter__()
             stack.push_async_callback(mark_closed, name)
+            stack.active_target = mcp_runtime.mcp_connection_target(cfg, network.resolve_proxy(cfg.use_proxy))
             connections[name] = stack
         return connections
 
@@ -822,3 +825,64 @@ async def test_shared_proxy_snapshot_survives_reconnect_and_reloads_only_opted_i
         assert closed == ["proxied"] * 4
     finally:
         await provider.aclose()
+
+
+@pytest.mark.asyncio
+async def test_proxy_workers_are_scoped_superseded_and_drained(monkeypatch):
+    network = NetworkConfig(proxy="http://proxy.example:8080")
+    servers = {name: MCPServerConfig(url=f"https://{name}.example/mcp", use_proxy=True) for name in ("slow", "fast")}
+    provider = MCPProvider({}, ToolRegistry(), server_loader=lambda: (servers, network))
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+    attempts = []
+    handles = {}
+
+    def target(name):
+        cfg = servers[name]
+        return mcp_runtime.mcp_connection_target(cfg, network.resolve_proxy(cfg.use_proxy))
+
+    async def connect(batch, _registry, *, network):
+        (name, cfg), = batch.items()
+        attempts.append((name, cfg.use_proxy))
+        if name == "slow" and cfg.use_proxy:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+        handles[name] = SimpleNamespace(active_target=target(name), icons=[], aclose=AsyncMock())
+        return {name: handles[name]}
+
+    async def wait_applied(name):
+        async with asyncio.timeout(2):
+            while provider.runtime_snapshot().proxy[name].for_target(target(name)) != "applied":
+                await asyncio.sleep(0.001)
+
+    monkeypatch.setattr(mcp_runtime, "connect_mcp_servers", connect)
+    try:
+        provider.apply_proxy("slow", target("slow"))
+        await asyncio.wait_for(started.wait(), 2)
+        provider.apply_proxy("fast", target("fast"))
+        provider.apply_proxy("slow", target("slow"))
+        await wait_applied("fast")
+
+        servers["slow"] = servers["slow"].model_copy(update={"use_proxy": False})
+        provider.apply_proxy("slow", target("slow"))
+        await wait_applied("slow")
+        assert stopped.is_set()
+        assert attempts == [("slow", True), ("fast", True), ("slow", False)]
+        assert (await provider.reload())["changed"] == []
+        # An owner that dies after initialization must stop confirming the saved target.
+        handles["fast"].active_target = None
+        assert provider.runtime_snapshot().proxy["fast"].for_target(target("fast")) == "failed"
+
+        started.clear()
+        stopped.clear()
+        servers["slow"] = servers["slow"].model_copy(update={"use_proxy": True})
+        provider.apply_proxy("slow", target("slow"))
+        await asyncio.wait_for(started.wait(), 2)
+    finally:
+        await asyncio.wait_for(provider.aclose(), 2)
+    assert stopped.is_set()
+    assert provider.connected_server_names == set()
+    assert not provider.runtime_snapshot().proxy
