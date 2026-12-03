@@ -1,4 +1,5 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import type { ActiveDialogueRow } from "../src/lib/types";
 
 // Use the application shell, not a panel fixture: a visible running topic must count too.
 test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {
@@ -22,12 +23,24 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
     return route.fulfill({ status: 404, json: {} });
   });
   let socket: WebSocketRoute;
-  await page.routeWebSocket("**/active-dialogues-events*", ws => { socket = ws; });
+  const rows: ActiveDialogueRow[] = [];
+  await page.routeWebSocket("**/active-dialogues-events*", ws => {
+    socket = ws;
+    ws.onMessage(raw => {
+      if (JSON.parse(String(raw)).type === "get_active_dialogues") {
+        ws.send(JSON.stringify({ event: "active_dialogues", snapshot: true, revision: rows.length, rows, removed: [] }));
+      }
+    });
+  });
   await page.goto("/#/chat/websocket%3Atopic-0");
   await expect(page.getByRole("textbox", { name: "Message Review release notes" })).toBeVisible();
   await expect.poll(() => Boolean(socket)).toBe(true);
-  const start = (i: number) => socket.send(JSON.stringify({ event: "goal_status", chat_id: `topic-${i}`,
-    turn_id: `run-${i}`, status: "running", started_at: Date.now() / 1000 - 60 }));
+  const start = (i: number) => {
+    const row = { key: sessions[i].key, sequence: i + 1, running: true, queued: false, unread: false,
+      recovery: false, viewed_until_ms: 0, active_until_ms: 0 };
+    rows.push(row);
+    socket.send(JSON.stringify({ event: "active_dialogues", snapshot: false, revision: rows.length, rows: [row], removed: [] }));
+  };
   start(0); start(1);
   const trigger = (count: number) => page.getByRole("button", { name: `Active conversations: ${count}` });
   const unpin = page.getByRole("button", { name: "Unpin panel" });
@@ -52,8 +65,8 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   expect(moved.x).toBeLessThan(before.x - 100);
   expect(moved.y).toBeGreaterThan(before.y + 90);
   start(2);
-  const rows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
-  await expect(rows.last()).toContainText(titles[2]);
+  const panelRows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
+  await expect(panelRows.last()).toContainText(titles[2]);
   await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
   const row = page.getByRole("button", { name: /^Check browser layout @layout Running$/ });
   const logo = page.getByTestId("topbar-overview-button");

@@ -4,6 +4,8 @@ import { uploadAttachments, uploadCapability, type AttachmentReference, type Upl
 import { DeliveryReceipts } from "../../../packages/client-events/delivery";
 import { decodeNotification } from "../../../packages/client-events/notifications";
 import type {
+  ActiveDialogueIntent,
+  ActiveDialogueSnapshot,
   ConnectionStatus,
   InboundEvent,
   Outbound,
@@ -19,6 +21,7 @@ import type {
 import { webuiThreadCache } from "./webui-thread-cache";
 import { createHostWebSocket } from "./runtime";
 import { ClientRunLedger } from "./client-run-ledger";
+import { ActiveDialogueFeed } from "./active-dialogue-feed";
 import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
 
 export type { CanonicalRunSnapshot, RunState } from "./client-run-ledger";
@@ -255,6 +258,7 @@ export class NanobotClient {
   private sessionsChangedHandlers = new Set<() => void>();
   private sessionUpdateHandlers = new Set<SessionUpdateHandler>();
   private sidebarStateUpdateHandlers = new Set<SidebarStateUpdateHandler>();
+  private activeDialogues = new ActiveDialogueFeed();
   private runStatusHandlers = new Set<RunStatusHandler>();
   private runCompletionHandlers = new Set<RunCompletionHandler>();
   private errorHandlers = new Set<ErrorHandler>();
@@ -358,6 +362,19 @@ export class NanobotClient {
   onReady(handler: () => void): Unsubscribe {
     this.readyHandlers.add(handler);
     return () => { this.readyHandlers.delete(handler); };
+  }
+
+  onActiveDialogues(handler: (state: ActiveDialogueSnapshot) => void): Unsubscribe {
+    return this.activeDialogues.subscribe(handler);
+  }
+
+  requestActiveDialogues(): void {
+    if (this.status_ === "open") this.rawSend({ type: "get_active_dialogues" });
+  }
+
+  updateActiveDialogue(key: string, intent: ActiveDialogueIntent): void {
+    if (this.status_ !== "open" || (key.startsWith("websocket:") && this.temporaryChatIds.has(key.slice(10)))) return;
+    this.rawSend({ type: "update_active_dialogue", key, ...intent });
   }
 
   onSidebarStateUpdate(handler: SidebarStateUpdateHandler): Unsubscribe {
@@ -944,6 +961,7 @@ export class NanobotClient {
   }
 
   private handleOpen(): void {
+    this.activeDialogues.reset();
     this.setStatus("open");
     this.reconnectAttempts = 0;
     for (const chatId of this.knownChats) {
@@ -975,6 +993,11 @@ export class NanobotClient {
 
     if (wsInboundDebugEnabled()) {
       console.log("[nanobot ws inbound]", summarizeInboundWsPayload(parsed));
+    }
+
+    if (parsed.event === "active_dialogues") {
+      if (this.activeDialogues.receive(parsed) === "resync") this.requestActiveDialogues();
+      return;
     }
 
     if (parsed.event === "webui_response") {

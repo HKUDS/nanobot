@@ -22,7 +22,7 @@ from nanobot.session.image_attachments import replay_user_image_blocks
 from nanobot.session.location import SessionLocation
 from nanobot.session.message_content import message_text, text_history_blocks
 from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT, is_summary_checkpoint
-from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY, SessionTypes
+from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 from nanobot.utils.helpers import (
     estimate_message_tokens,
     find_legal_message_start,
@@ -408,7 +408,7 @@ class SessionManager:
         self._store = SqliteSessionStore(self.sessions_dir)
         self._store.initialize(workspace)
         self._delete_observer: Callable[[str], None] | None = None
-        self.types = SessionTypes()
+        self.types = self._store.types
         self._generation_exclusions: set[str] = set()
         self._state: SessionState | None = None
 

@@ -62,7 +62,7 @@ import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToast
 import { useLocalGateway } from "@/hooks/useLocalGateway";
 import { useSessions } from "@/hooks/useSessions";
 import { useOptimisticArchive } from "@/hooks/useOptimisticArchive";
-import { useActiveDialogues, useDialogueViews, type DialogueCandidate } from "@/hooks/use-active-dialogues";
+import { useActiveDialogues, useDialogueFeed, type TemporaryDialogue } from "@/hooks/use-active-dialogues";
 import { useSessionAutomationCounts } from "@/hooks/useSessionAutomationCounts";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useDeferredTitleRefresh } from "@/hooks/useDeferredTitleRefresh";
@@ -591,7 +591,8 @@ function Shell({
     retainedTemporaryChatIdsRef.current = retained;
   }, [temporaryChatIds, threadMessageCache, filePreviewStore, draftStore]);
 
-  const { views: dialogueViews, recordView } = useDialogueViews();
+  const dialogueFeed = useDialogueFeed(client);
+  const { recordView } = dialogueFeed;
   const recordRouteView = useCallback((route: ShellRoute) => {
     if (route.view === "chat" && route.activeKey && !archivedPaneKeys.has(route.activeKey)) {
       recordView(route.activeKey, Boolean(route.temporary || temporarySessionsRef.current[route.activeKey]));
@@ -892,22 +893,20 @@ function Shell({
     );
   }, [activeKey, catalogLoaded, loading, navigate, sessions, temporarySessions, topicSessions]);
 
+  const recordThreadUpdate = useCallback((chatId: string) => {
+    if (temporarySessionsRef.current[`websocket:${chatId}`]) return;
+    const unread = !visibleChatIdsRef.current.has(chatId);
+    setUpdatedChatIds(current => {
+      if (current.has(chatId) === unread) return current;
+      const next = new Set(current);
+      if (unread) next.add(chatId); else next.delete(chatId);
+      return next;
+    });
+  }, []);
   useEffect(() => {
     return client.onSessionUpdate((chatId, scope, workspaceScope) => {
       if (scope === "history_invalidated") threadMessageCache.delete(chatId);
-      if (scope === "thread" || scope === "history_invalidated") {
-        setUpdatedChatIds((current) => {
-          const next = new Set(current);
-          if (visibleChatIdsRef.current.has(chatId)) {
-            next.delete(chatId);
-          } else {
-            next.add(chatId);
-          }
-          return next.size === current.size && next.has(chatId) === current.has(chatId)
-            ? current
-            : next;
-        });
-      }
+      if (scope === "thread" || scope === "history_invalidated") recordThreadUpdate(chatId);
       if (!workspaceScope) return;
       setScopeEdits(current => {
         if (!current[chatId]) return current;
@@ -924,7 +923,7 @@ function Shell({
       setWorkspaceError(null);
       void refreshWorkspaces();
     });
-  }, [client, refreshWorkspaces, threadMessageCache]);
+  }, [client, recordThreadUpdate, refreshWorkspaces, threadMessageCache]);
 
   useEffect(() => {
     return client.onError((error) => {
@@ -1515,6 +1514,7 @@ function Shell({
   useEffect(() => {
     return client.onRunStatus((chatId, state) => {
       if (state.active) {
+        if (runningChatIdsRef.current.has(chatId)) return;
         const nextRunning = new Set(runningChatIdsRef.current);
         nextRunning.add(chatId);
         runningChatIdsRef.current = nextRunning;
@@ -1533,22 +1533,9 @@ function Shell({
       nextRunning.delete(chatId);
       runningChatIdsRef.current = nextRunning;
       setRunningChatIds(nextRunning);
-      if (
-        Object.values(temporarySessionsRef.current).some(
-          (session) => session.chatId === chatId,
-        )
-      ) return;
-      setUpdatedChatIds((current) => {
-        const next = new Set(current);
-        if (visibleChatIdsRef.current.has(chatId)) {
-          next.delete(chatId);
-        } else {
-          next.add(chatId);
-        }
-        return next;
-      });
+      recordThreadUpdate(chatId);
     });
-  }, [client]);
+  }, [client, recordThreadUpdate]);
 
   useEffect(() => {
     let wasOpen = client.status === "open";
@@ -1888,15 +1875,14 @@ function Shell({
     ],
   );
 
-  const dialogueCandidates = useMemo<DialogueCandidate[]>(() => [
-    ...sessionIntelligence.all,
-    ...temporarySessionList.map((session): DialogueCandidate => ({
-      session, archived: false,
-      title: deriveTemporaryChatTitle(session.preview, t("temporaryChat.title")),
-      attention: runningChatIds.has(session.chatId) ? "running" : "idle",
-    })),
-  ], [sessionIntelligence.all, temporarySessionList, t, runningChatIds]);
-  const activeDialogues = useActiveDialogues(client, dialogueCandidates, dialogueViews);
+  const temporaryDialogues = useMemo(() => temporarySessionList.map((session): TemporaryDialogue => ({
+    session, title: deriveTemporaryChatTitle(session.preview, t("temporaryChat.title")),
+    attention: runningChatIds.has(session.chatId) ? "running" : "idle",
+  })), [temporarySessionList, t, runningChatIds]);
+  const activeDialogues = useActiveDialogues(client, {
+    catalog: sessionIntelligence.byKey, temporary: temporaryDialogues, feed: dialogueFeed,
+    deleting: deletingKeys, archived: archivedPaneKeys, updatedChatIds, visible: visibleSessionKeys,
+  });
 
   function navigateForArchive(keys: string[]) {
     const route = readShellRoute();

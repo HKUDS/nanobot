@@ -88,6 +88,30 @@ describe("NanobotClient", () => {
     client.close();
   });
 
+  it("recovers a missing activity update without letting a stale frame reorder the panel", () => {
+    const client = new NanobotClient({ url: "ws://test", reconnect: false,
+      socketFactory: url => new FakeSocket(url) as unknown as WebSocket });
+    const receive = vi.fn();
+    client.onActiveDialogues(receive);
+    client.connect();
+    const ws = lastSocket();
+    ws.fakeOpen();
+    const row = (key: string, sequence: number) => ({ key, sequence, viewed_until_ms: Date.now() + 60_000,
+      active_until_ms: 0, queued: false, unread: false, running: false, recovery: false });
+    const a = row("websocket:a", 1), b = row("websocket:b", 2);
+    const frame = (snapshot: boolean, revision: number, rows: typeof a[]) => ({ event: "active_dialogues", snapshot, revision, rows, removed: [] });
+    ws.fakeMessage(frame(true, 4, [a, b]));
+    ws.fakeMessage(frame(false, 6, [{ ...a, running: true }]));
+    ws.fakeMessage(frame(false, 7, []));
+    expect(ws.sent.map(raw => JSON.parse(raw))).toEqual([{ type: "get_active_dialogues" }]);
+    expect(receive).toHaveBeenCalledTimes(1);
+    const rejoined = row(a.key, 3);
+    ws.fakeMessage(frame(true, 7, [b, rejoined]));
+    ws.fakeMessage(frame(true, 6, [a, b]));
+    expect(receive).toHaveBeenLastCalledWith({ revision: 7, rows: [b, rejoined] });
+    client.close();
+  });
+
   it("sends the current language with each slash command on the same connection", async () => {
     const original = currentLocale();
     const client = new NanobotClient({ url: "ws://test", reconnect: false,

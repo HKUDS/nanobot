@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, TypeVar, cast
 
 from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
+from nanobot.session.active_dialogues import ActiveDialogueUpdate
 from nanobot.session.display_history import HistoryFact, HistoryImport, HistoryKind, HistoryReader
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import (
@@ -896,6 +897,44 @@ class SessionState:
         )
         self._archives_imported = True
         return imported
+
+    def observe_active_dialogues(self, callback: Callable[[ActiveDialogueUpdate], None]) -> Callable[[], None]:
+        """Deliver committed activity changes onto the gateway loop, never from inside a transaction."""
+        loop = asyncio.get_running_loop()
+        def notify(change: ActiveDialogueUpdate) -> None:
+            loop.call_soon_threadsafe(callback, change)
+
+        self._store.dialogue_observer = notify
+
+        def unsubscribe() -> None:
+            self._store.dialogue_observer = None
+
+        return unsubscribe
+
+    async def active_dialogues(self) -> ActiveDialogueUpdate:
+        def read() -> ActiveDialogueUpdate:
+            with self._store.transaction(write=False) as db:
+                return self._store.dialogues.snapshot(db)
+
+        return await self._execute(None, read, write=False, barrier=False, operation_name="active_dialogues")
+
+    async def update_active_dialogue(self, key: str, *, viewed: bool = False, queued: bool | None = None,
+                                     unread: bool | None = None, running: bool | None = None,
+                                     generation: str | None = None) -> bool:
+        def update() -> bool:
+            with self._store.transaction() as db:
+                return self._store.dialogues.update(db, key, viewed=viewed, queued=queued, unread=unread,
+                                                   running=running, generation=generation)
+
+        return await self._execute(key, update, operation_name="update_active_dialogue")
+
+    async def reset_dialogue_runs(self) -> None:
+        def reset() -> None:
+            with self._store.transaction() as db:
+                for key, in db.execute("SELECT key FROM active_dialogues WHERE running=1").fetchall():
+                    self._store.dialogues.update(db, key, running=False)
+
+        await self._execute(None, reset, operation_name="reset_dialogue_runs")
 
     async def set_archived(self, keys: Sequence[str], archived: bool) -> None:
         values = list(keys)

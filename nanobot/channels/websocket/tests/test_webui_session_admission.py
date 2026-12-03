@@ -207,3 +207,69 @@ async def test_temporary_chat_retains_its_own_generation(history, runtime: _Runt
     assert {row["key"] for row in await state.list_sessions()} == {retired.key}
     saved = runtime.sessions.read_session_snapshot(retired.key)
     assert saved is not None and saved.messages == retired.messages
+
+
+async def test_active_dialogues_share_order_and_deny_untrusted_or_transient_keys(runtime: _Runtime) -> None:
+    channel, first, second, generic = runtime.channel, runtime.connection, _Connection(), _Connection()
+    channel._webui_connections.add(second)
+    key = 'websocket:shared'
+    await runtime.sessions.state.update_metadata(key, {'title': 'Shared'}, create_if_missing=True)
+
+    async def command(client: _Connection, kind: str, **fields: object) -> None:
+        await channel._dispatch_envelope(client, 'client', {'type': kind, **fields})
+
+    async def take(client: _Connection, event: str) -> dict[str, Any]:
+        async with asyncio.timeout(3):
+            while True:
+                for i, frame in enumerate(client.sent):
+                    if frame.get('event') == event:
+                        return client.sent.pop(i)
+                await asyncio.sleep(0)
+
+    try:
+        for client in [first, second]:
+            await command(client, 'get_active_dialogues')
+            assert (await take(client, 'active_dialogues'))['rows'] == []
+        await command(generic, 'get_active_dialogues')
+        assert (await take(generic, 'error'))['detail'] == 'access_denied'
+        await command(generic, 'update_active_dialogue', key=key, unread=True)
+        assert (await take(generic, 'error'))['detail'] == 'access_denied'
+        await command(first, 'update_active_dialogue', key=key, viewed=True)
+        admission = await take(first, 'active_dialogues')
+        assert admission == await take(second, 'active_dialogues')
+        assert not admission['snapshot'] and admission['rows'][0]['key'] == key
+        await command(second, 'update_active_dialogue', key=key, queued=True)
+        changed = await take(first, 'active_dialogues')
+        assert changed == await take(second, 'active_dialogues')
+        assert changed['rows'][0]['sequence'] == admission['rows'][0]['sequence']
+        assert changed['rows'][0]['queued'] and changed['revision'] == admission['revision'] + 1
+        await command(second, 'update_active_dialogue', key=key, queued=True)
+        await command(second, 'get_active_dialogues')
+        assert await take(second, 'active_dialogues') == {**changed, 'snapshot': True}
+        await command(first, 'new_temporary_chat')
+        temporary = await take(first, 'attached')
+        for foreign in ['websocket:missing', f"websocket:{temporary['chat_id']}"]:
+            await command(second, 'update_active_dialogue', key=foreign, viewed=True)
+            assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
+        await runtime.sessions.state.set_archived([key], True)
+        removal = await take(second, 'active_dialogues')
+        assert removal['rows'] == [] and removal['removed'] == [key]
+        assert not generic.sent
+    finally:
+        await channel._cleanup_connection(second)
+        await channel._cleanup_connection(generic)
+
+
+async def test_gateway_start_projection_clears_stale_runs_not_other_reasons(runtime: _Runtime) -> None:
+    from nanobot.bus.events import OutboundMessage
+    from nanobot.bus.outbound_events import GoalStatusEvent
+
+    state = runtime.sessions.state
+    await state.update_metadata('websocket:stale', {}, create_if_missing=True)
+    await state.update_active_dialogue('websocket:stale', queued=True)
+    await runtime.channel.send(OutboundMessage('websocket', 'stale', '', event=GoalStatusEvent(status='running')))
+    row, = (await state.active_dialogues())['rows']
+    assert row['running']
+    await runtime.channel._outbound.initialize()
+    restored, = (await state.active_dialogues())['rows']
+    assert restored == {**row, 'running': False}

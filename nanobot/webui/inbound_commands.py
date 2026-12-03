@@ -49,6 +49,7 @@ from nanobot.session.webui_turns import (
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import safe_filename
 from nanobot.utils.prompt_templates import render_template
+from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
 from nanobot.webui.attachments import inspect_local_attachment
 from nanobot.webui.cli_apps_api import normalize_cli_app_mentions
 from nanobot.webui.file_preview import (
@@ -160,6 +161,7 @@ class WebUICommandRouter:
         self._temporary_chats = gateway.temporary_chats
         self._session_projection = gateway.session_projection
         self._webui_connections = gateway.endpoint.webui_connections
+        self._dialogues = ActiveDialogueFeed(gateway.session_manager, self._webui_connections, transport.webui_send_event)
         self._session_access = (
             WebuiSessionAccess(gateway.session_manager)
             if gateway.session_manager is not None
@@ -234,6 +236,7 @@ class WebUICommandRouter:
 
     async def cleanup_connection(self, connection: ServerConnection) -> None:
         """Release command-owned state associated with one transport connection."""
+        self._dialogues.discard(connection)
         chat_ids = self._transport.webui_connection_chats(connection)
         for chat_id in chat_ids:
             if self._temporary_chats.owns(connection, chat_id):
@@ -352,6 +355,9 @@ class WebUICommandRouter:
     ) -> None:
         """Execute one typed WebUI command."""
         command_type = envelope.get("type")
+        if command_type in ("get_active_dialogues", "update_active_dialogue"):
+            await self._dialogues.command(connection, envelope)
+            return
         if command_type == "webui_request":
             await self.start_webui_request(connection, envelope)
             return
@@ -1377,6 +1383,7 @@ class WebUICommandRouter:
         self.request_tasks.clear()
         self.request_locks.clear()
         self.request_operations.clear()
+        await self._dialogues.close()
         await self._http_router.settings_routes.close()
         self.gateway.tokens.clear()
         self.gateway.endpoint.clear()
