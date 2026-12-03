@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 interface SidebarTopicRenameProps {
   title: string;
   onSave: (title: string) => void;
-  onClose: () => void;
+  onClose: (reason: "save" | "cancel") => void;
 }
 
 export function SidebarTopicRename({ title, onSave, onClose }: SidebarTopicRenameProps) {
@@ -25,7 +25,7 @@ export function SidebarTopicRename({ title, onSave, onClose }: SidebarTopicRenam
     const cleaned = value.trim();
     if (!cleaned) return;
     onSave(cleaned);
-    onClose();
+    onClose("save");
   };
 
   return (
@@ -48,7 +48,7 @@ export function SidebarTopicRename({ title, onSave, onClose }: SidebarTopicRenam
           if (!composing) void save();
         } else if (event.key === "Escape" && !composing) {
           event.preventDefault();
-          onClose();
+          onClose("cancel");
         }
       }}
     >
@@ -75,7 +75,7 @@ export function SidebarTopicRename({ title, onSave, onClose }: SidebarTopicRenam
         <button
           type="button"
           aria-label={t("common.cancel")}
-          onClick={onClose}
+          onClick={() => onClose("cancel")}
           className="touch-target inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-sidebar-muted-foreground disabled:opacity-40"
         >
           <X className="h-3.5 w-3.5" aria-hidden />

@@ -150,9 +150,11 @@ export function WorkspaceTopBar({
     <div className="host-no-drag relative min-w-0 max-w-md flex-1 leading-normal [&_[role=alert]]:absolute [&_[role=alert]]:rounded-md [&_[role=alert]]:bg-background">
       <SidebarTopicRename key={editingKey} title={activeSession.title}
         onSave={title => onRequestRename(editingKey, title)}
-        onClose={() => {
+        onClose={reason => {
           setEditingKey(current => current === editingKey ? null : current);
-          requestAnimationFrame(() => (mobile ? mobileMenuButton : renameButton).current?.focus());
+          if (mobile || reason === "cancel") {
+            requestAnimationFrame(() => (mobile ? mobileMenuButton : renameButton).current?.focus());
+          }
         }} />
     </div>
   );
