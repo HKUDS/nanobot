@@ -133,7 +133,7 @@ describe("catalog loading", () => {
     expect(screen.getByRole("heading", { name: "Refreshed app" })).toBeInTheDocument();
   });
 
-  it("keeps loaded Apps rows visible while waiting for Agent Plugins", async () => {
+  it("replaces the initial placeholders with ready MCP tools before CLI apps arrive", async () => {
     const cli = deferred<Response>();
     const mcp = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
@@ -143,18 +143,21 @@ describe("catalog loading", () => {
       return Promise.resolve(jsonResponse(settingsPayload()));
     }));
     renderSettingsView({ initialSettings: settingsPayload() });
-    await selectToolType("CLI Apps");
     expect(screen.getByRole("status", { name: "Loading apps" })).toHaveAttribute("aria-busy", "true");
 
-    await act(async () => { cli.resolve(jsonResponse({ apps: [app], installed_count: 1 })); });
-    expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();
-    await act(async () => { mcp.resolve(jsonResponse({ presets: [plugin], installed_count: 1 })); });
-    expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
-    await selectToolType("Agent Plugins");
-    await showOnlyReadyTools(false);
-    expect(screen.getByRole("heading", { name: "Computer Use" })).toBeInTheDocument();
+    const linear: McpPresetInfo = {
+      name: "linear", display_name: "Linear", category: "Workflow", description: "Track issues.",
+      transport: "streamableHttp", install_supported: true, installed: true, configured: true,
+      available: true, status: "configured", runtime_status: "connected", required_fields: [],
+      docs_url: "", note: "", requires: "", connection_summary: "",
+    };
+    await act(async () => { mcp.resolve(jsonResponse({ presets: [linear], installed_count: 1 })); });
+    expect(screen.getByRole("button", { name: "Manage Linear" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
+
+    await act(async () => { cli.resolve(jsonResponse({ apps: [app], installed_count: 1 })); });
+    expect(screen.getByRole("button", { name: "Manage Linear" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
   });
 
   it("searches MCP independently and waits for Apps only after switching tabs", async () => {
