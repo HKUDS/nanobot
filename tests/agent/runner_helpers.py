@@ -12,7 +12,7 @@ async def failed_test_consolidator(
     _messages: list[dict[str, Any]],
     _previous_summary: str | None,
 ) -> None:
-    """Model a failed summary and raw fallback in tests not exercising compaction."""
+    """Return no summary in tests that do not exercise compaction."""
 
 
 def make_run_spec(provider: LLMProvider, **kwargs: Any) -> AgentRunSpec:
