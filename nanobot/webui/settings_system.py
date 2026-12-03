@@ -749,19 +749,12 @@ class SystemSettingsHandler:
     ) -> dict[str, Any]:
         return operations.nanobot_features_payload(config_path=self.settings.config.path)
 
-    def _nanobot_features_action(
-        self,
-        action: str,
-        query: QueryParams,
-        operations: SystemSettingsOperations,
-        *,
-        allow_install: bool = True,
+    async def _run_feature_action(
+        self, request: SettingsRequest, action: str, query: QueryParams, operations: SystemSettingsOperations,
     ) -> dict[str, Any]:
-        return self.settings.mutate(
-            operations.nanobot_features_action,
-            action,
-            query,
-            allow_install=allow_install,
+        allow_install = action != "enable" or self.allow_feature_package_install(request)
+        return await asyncio.to_thread(
+            self.settings.mutate, operations.nanobot_features_action, action, query, allow_install=allow_install,
         )
 
     async def _features_action(
@@ -776,16 +769,7 @@ class SystemSettingsHandler:
             in {"1", "true", "yes"}
         )
         try:
-            payload = await asyncio.to_thread(
-                self._nanobot_features_action,
-                action,
-                request.query,
-                operations,
-                allow_install=(
-                    action != "enable"
-                    or self.allow_feature_package_install(request)
-                ),
-            )
+            payload = await self._run_feature_action(request, action, request.query, operations)
         except OptionalFeatureError as exc:
             return SettingsRouteResult.failure(exc.status, exc.message)
         except Exception as exc:
@@ -877,37 +861,29 @@ class SystemSettingsHandler:
         updated["requires_restart"] = bool(result.get("requires_restart"))
         message = result.get("message")
         if isinstance(message, str) and message:
-            last_action = dict(updated.get("last_action") or {})
-            previous = last_action.get("message")
-            last_action["message"] = (
-                f"{previous}. {message}"
-                if isinstance(previous, str) and previous
-                else message
+            last_action = self._hot_reload_action(
+                payload, message, hot_reload=bool(result.get("ok")) and not updated["requires_restart"],
             )
-            last_action["hot_reload"] = bool(result.get("ok")) and not updated["requires_restart"]
             if "ok" in result:
                 last_action["ok"] = bool(result["ok"])
             updated["last_action"] = last_action
         return updated
 
     @staticmethod
-    def feature_runtime_fallback(
-        payload: dict[str, Any],
-        *,
-        message: str,
-    ) -> dict[str, Any]:
-        updated = dict(payload)
-        updated["requires_restart"] = True
-        last_action = dict(updated.get("last_action") or {})
+    def _hot_reload_action(payload: dict[str, Any], message: str, *, hot_reload: bool) -> dict[str, Any]:
+        last_action = dict(payload.get("last_action") or {})
         previous = last_action.get("message")
-        last_action["message"] = (
-            f"{previous}. {message}"
-            if isinstance(previous, str) and previous
-            else message
-        )
-        last_action["hot_reload"] = False
-        updated["last_action"] = last_action
-        return updated
+        last_action["message"] = f"{previous}. {message}" if isinstance(previous, str) and previous else message
+        last_action["hot_reload"] = hot_reload
+        return last_action
+
+    @staticmethod
+    def feature_runtime_fallback(payload: dict[str, Any], *, message: str) -> dict[str, Any]:
+        return {
+            **payload,
+            "requires_restart": True,
+            "last_action": SystemSettingsHandler._hot_reload_action(payload, message, hot_reload=False),
+        }
 
     async def _channel_configure(
         self,
@@ -961,13 +937,7 @@ class SystemSettingsHandler:
         if instance_id:
             feature_query["instance_id"] = [instance_id]
         try:
-            features = await asyncio.to_thread(
-                self._nanobot_features_action,
-                "enable",
-                feature_query,
-                operations,
-                allow_install=self.allow_feature_package_install(request),
-            )
+            features = await self._run_feature_action(request, "enable", feature_query, operations)
         except OptionalFeatureError as exc:
             return SettingsRouteResult.failure(
                 exc.status,
@@ -1128,13 +1098,7 @@ class SystemSettingsHandler:
         if payload.get("instance_id"):
             target["instance_id"] = [str(payload["instance_id"])]
         try:
-            features = await asyncio.to_thread(
-                self._nanobot_features_action,
-                "enable",
-                target,
-                operations,
-                allow_install=self.allow_feature_package_install(request),
-            )
+            features = await self._run_feature_action(request, "enable", target, operations)
         except OptionalFeatureError as exc:
             features = self.feature_runtime_fallback(
                 self._nanobot_features_payload(operations),
