@@ -28,6 +28,7 @@ from nanobot.channels.contracts import (
     resolve_channel_action_target,
     stringify_channel_value,
 )
+from nanobot.channels.plugin import ChannelPlugin
 from nanobot.channels.registry import channel_default_enabled
 from nanobot.config.schema import Config
 from nanobot.installation_receipt import application_package_blocked_reason
@@ -431,6 +432,17 @@ def channel_configured(
     return _channel_has_required_setup(section, spec)
 
 
+def _lookup_feature(name: str) -> tuple[ChannelPlugin | None, dict[str, list[str] | None]]:
+    from nanobot.channels.registry import discover_plugins
+
+    extras = optional_dependency_groups()
+    plugins = discover_plugins()
+    if name not in plugins and name not in extras:
+        available = ", ".join(sorted(plugins.keys() | extras.keys()))
+        raise OptionalFeatureError(f"Unknown feature: {name}. Available: {available}", status=404)
+    return plugins.get(name), extras
+
+
 def _feature_dependencies(
     name: str,
     channel_plugin: Any | None,
@@ -694,18 +706,10 @@ def install_optional_feature_support(
     runner: Any = run_install_command,
 ) -> dict[str, Any]:
     """Install channel dependencies without enabling or changing configuration."""
-    from nanobot.channels.registry import discover_plugins
     from nanobot.config.loader import get_config_path, load_config
 
     config_path = config_path or get_config_path()
-    extras = optional_dependency_groups()
-    channel_plugins = discover_plugins()
-    known = set(channel_plugins) | set(extras)
-    if name not in known:
-        available = ", ".join(sorted(known))
-        raise OptionalFeatureError(f"Unknown feature: {name}. Available: {available}", status=404)
-
-    channel_plugin = channel_plugins.get(name)
+    channel_plugin, extras = _lookup_feature(name)
     if channel_plugin is None:
         raise OptionalFeatureError(
             "Install-only actions are supported for channel features only.",
@@ -760,7 +764,6 @@ def enable_optional_feature(
     instance_id: str | None = None,
     runner: Any = run_install_command,
 ) -> dict[str, Any]:
-    from nanobot.channels.registry import discover_plugins
     from nanobot.config.loader import get_config_path
 
     if name in _BUNDLED_FEATURE_ALIASES:
@@ -775,14 +778,7 @@ def enable_optional_feature(
         return payload
     config_path = config_path or get_config_path()
     requested_instance_id = (instance_id or "").strip() or None
-    extras = optional_dependency_groups()
-    channel_plugins = discover_plugins()
-    known = set(channel_plugins) | set(extras)
-    if name not in known:
-        available = ", ".join(sorted(known))
-        raise OptionalFeatureError(f"Unknown feature: {name}. Available: {available}", status=404)
-
-    channel_plugin = channel_plugins.get(name)
+    channel_plugin, extras = _lookup_feature(name)
     dependencies = _feature_dependencies(name, channel_plugin, extras)
     installed_now = _install_feature_dependencies(
         name,
@@ -882,21 +878,13 @@ def disable_optional_feature(
     config_path: Path | None = None,
     instance_id: str | None = None,
 ) -> dict[str, Any]:
-    from nanobot.channels.registry import discover_plugins
     from nanobot.config.loader import get_config_path, load_config
 
     config_path = config_path or get_config_path()
     requested_instance_id = (instance_id or "").strip() or None
-    extras = optional_dependency_groups()
-    channel_plugins = discover_plugins()
-    known_channels = set(channel_plugins)
-    known = known_channels | set(extras)
-    if name not in known:
-        available = ", ".join(sorted(known))
-        raise OptionalFeatureError(f"Unknown feature: {name}. Available: {available}", status=404)
-    if name not in known_channels:
+    channel_plugin, _ = _lookup_feature(name)
+    if channel_plugin is None:
         raise OptionalFeatureError(f"Feature '{name}' cannot be disabled", status=400)
-    channel_plugin = channel_plugins[name]
     target_instance_id = resolve_channel_action_target(requested_instance_id)
     set_channel_config_enabled(
         config_path,
