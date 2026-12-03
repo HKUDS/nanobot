@@ -34,15 +34,13 @@ interface DiffProps {
   onOpenFilePreview?: (path: string) => void;
 }
 
-/** Disclosure preferences belong to the file/entry, not the current patch object. */
+/** Disclosure preferences belong to the file, not the current patch object. */
 export function FileDiffDisclosure({
-  diff, displayMode, previewPath, labelTarget = previewPath, onOpenFilePreview, renderSummary, action,
+  diff, displayMode, previewPath, onOpenFilePreview, renderSummary,
 }: DiffProps & {
   diff?: UIFileDiff;
   displayMode: FileEditDisplayMode;
-  labelTarget?: string;
   renderSummary: (toggle?: () => void) => ReactNode;
-  action?: ReactNode;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -65,26 +63,23 @@ export function FileDiffDisclosure({
   };
   return (
     <div className="min-w-0">
-      <div className="flex min-w-0 items-center gap-1">
-        <div
-          className={cn("flex min-w-0 flex-1 items-center gap-1", available && "cursor-pointer rounded-md hover:bg-muted/35")}
-          onClick={available ? toggle : undefined}
-        >
-          {available && (
-            <button
-              type="button"
-              aria-label={formatActivityTarget(t, t(large ? "message.fileEditViewLargeDiff" : "message.fileEditViewDiff"), labelTarget)}
-              aria-expanded={open}
-              aria-controls={id}
-              data-testid="file-edit-diff-toggle"
-              className="shrink-0 cursor-pointer rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ChevronRight className={cn("h-3 w-3 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
-            </button>
-          )}
-          <div className="min-w-0 flex-1">{renderSummary(available && startsCollapsed ? toggle : undefined)}</div>
-        </div>
-        {action}
+      <div
+        className={cn("flex min-w-0 items-center gap-1", available && "cursor-pointer rounded-md hover:bg-muted/35")}
+        onClick={available ? toggle : undefined}
+      >
+        {available && (
+          <button
+            type="button"
+            aria-label={formatActivityTarget(t, t(large ? "message.fileEditViewLargeDiff" : "message.fileEditViewDiff"), previewPath)}
+            aria-expanded={open}
+            aria-controls={id}
+            data-testid="file-edit-diff-toggle"
+            className="shrink-0 cursor-pointer rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRight className={cn("h-3 w-3 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
+          </button>
+        )}
+        <div className="min-w-0 flex-1">{renderSummary(available && startsCollapsed ? toggle : undefined)}</div>
       </div>
       {available && diff && (
         <DisclosureContent id={id} open={open} onExitComplete={release}>

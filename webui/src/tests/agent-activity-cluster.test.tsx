@@ -2199,7 +2199,7 @@ describe("AgentActivityCluster", () => {
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("minecraft-fps/index.html");
       expect(screen.getByTestId("file-edit-diff")).toHaveTextContent("const fps = 60;");
       expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent("+2-1");
-      expect(screen.getByRole("button", { name: /View details/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /View details/i })).not.toBeInTheDocument();
     } finally {
       localStorage.removeItem("nanobot-webui.settings-preferences");
     }

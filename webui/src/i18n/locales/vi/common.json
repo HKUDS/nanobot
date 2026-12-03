@@ -2352,7 +2352,6 @@
     "expandUserMessage": "Hiển thị thêm",
     "collapseUserMessage": "Thu gọn",
     "turnLatencyTitle": "Thời gian phản hồi (end-to-end)",
-    "fileEditDetails": "Xem chi tiết",
     "fileEditDiffUnavailable": "Không thể hiển thị thay đổi tổng hợp",
     "fileEditNoNetChanges": "Không có thay đổi sau cùng",
     "fileEditViewDiff": "Xem thay đổi",

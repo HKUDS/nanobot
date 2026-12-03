@@ -28,15 +28,14 @@ describe("file edit row", () => {
     rerender(show({ ...row, status: "editing", history: [first, pending], diff: { ...first.diff! } }));
     const failed = { ...pending, status: "error" as const, error: "target not found" };
     rerender(show({ ...row, status: "error", history: [first, failed], diff: { ...first.diff! } }));
-    fireEvent.click(screen.getByRole("button", { name: /View details/ }));
-    expect(screen.getByText("target not found")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Could not edit" })).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("file-edit-diff")).toBe(body);
     expect(vi.mocked(DiffSyntaxHighlight).mock.calls).toHaveLength(initialRenders);
     const third = { ...first, call_id: "third", diff: patch("one", "three") };
     rerender(show({ ...row, history: [first, failed, third], diff: patch("original", "three") }));
     expect(body).toHaveTextContent("three");
-    expect(screen.getByRole("button", { name: /View details/ })).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 
   it("keeps an inline patch open and its line limit intact as the patch grows", () => {
@@ -52,16 +51,15 @@ describe("file edit row", () => {
     expect(screen.getByTestId("file-edit-diff-toggle")).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("distinguishes reverted net changes from unavailable net changes, with individual patches still accessible", () => {
+  it("distinguishes reverted and unavailable changes and opens the file when there is no combined diff", () => {
     const history = [first, { ...first, call_id: "undo", diff: patch("one", "original") }];
     const reverted = { ...row, history, added: 0, deleted: 0, diff: undefined };
     const { rerender } = render(show(reverted));
     expect(screen.getByText("No net changes")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /View details|\d+ edits/ })).not.toBeInTheDocument();
-    rerender(show({ ...reverted, netUnavailable: true }));
+    const openFile = vi.fn();
+    rerender(<FileEditGroup edits={[{ ...reverted, netUnavailable: true }]} displayMode="collapsed_diff" onOpenFilePreview={openFile} />);
     expect(screen.getByText("Combined diff unavailable")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /View details/ }));
-    fireEvent.click(screen.getByRole("button", { name: "View changes 2. Edited" }));
-    expect(screen.getByTestId("file-edit-diff")).toHaveTextContent("original");
+    fireEvent.click(screen.getByRole("button", { name: "test.ts" }));
+    expect(openFile).toHaveBeenCalledWith("test.ts");
   });
 });
