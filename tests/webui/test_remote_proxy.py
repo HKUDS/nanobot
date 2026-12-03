@@ -29,6 +29,7 @@ from nanobot.webui.remote_ssh import RemoteProfile, open_tunnel
 
 ROOT = "synthetic-remote-root"
 MEDIA = "/api/media/AAAAAAAAAAAAAAAAAAAAAA/remoteFilePayload"
+SIZED_MEDIA = MEDIA + "#nb-size=13x7"
 
 
 @pytest.fixture
@@ -78,7 +79,7 @@ async def remote(tmp_path, monkeypatch):
             if path == "/api/block":
                 state.entered.set()
                 await state.block.wait()
-            response = connection.respond(200, json.dumps({"text": f"![image]({MEDIA})"}))
+            response = connection.respond(200, json.dumps({"text": f"![image]({SIZED_MEDIA})"}))
             response.headers["Content-Type"] = "application/json"
             response.headers["Set-Cookie"] = "credential=" + ROOT
             return response
@@ -101,7 +102,7 @@ async def remote(tmp_path, monkeypatch):
         assert ws in services.endpoint.webui_connections
         assert ws.request.headers.get("X-Nanobot-Auth") is None
         try:
-            await ws.send(json.dumps({"ready": True, "media": MEDIA,
+            await ws.send(json.dumps({"ready": True, "media": SIZED_MEDIA,
                                       "query": parse_qs(urlsplit(ws.request.path).query).get("client_id"),
                                       **({"event": "ready", "upload": services.uploads.issue(ws)}
                                          if state.binary_upload else {})}))
@@ -435,6 +436,7 @@ async def test_signed_media_wrapped_over_http_and_websocket_and_range_preserved(
         "Authorization": "Bearer " + issued["api_token"],
     })
     local = response.json()["text"].split("(")[1][:-1]
+    assert urlsplit(local).fragment == "nb-size=13x7"
     async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None) as ws:
         assert json.loads(await ws.recv())["media"] == local
     response = await remote.client.get(remote.proxy.origin + local, headers={"Range": "bytes=0-4"})
@@ -443,6 +445,7 @@ async def test_signed_media_wrapped_over_http_and_websocket_and_range_preserved(
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["content-security-policy"].startswith("sandbox;")
     assert "allow-scripts" not in response.headers["content-security-policy"]
+    assert remote.seen[-1].path == MEDIA
     assert remote.seen[-1].headers["Range"] == "bytes=0-4"
     assert (await remote.client.get(remote.proxy.origin + MEDIA)).status_code == 401
 

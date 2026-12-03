@@ -11,6 +11,7 @@ import pytest
 
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.session.manager import SessionManager
+from nanobot.utils.image_dimensions import record_image_dimensions
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.media_api import (
     b64url_decode,
@@ -25,7 +26,7 @@ _PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"
     b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
     b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
-    b"\x00\x00\x00\nIDATx\x9cc\x00\x00\x00\x02\x00\x01"
+    b"\x00\x00\x00\rIDATx\x9cc````\x00\x00\x00\x05\x00\x01\xa5\xf6E@"
     b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
@@ -109,10 +110,13 @@ def test_sign_media_path_round_trips_via_hmac(
 ) -> None:
     media = tmp_path / "media"
     media.mkdir()
-    (media / "a.png").write_bytes(_PNG_BYTES)
+    image = media / "a.png"
+    image.write_bytes(_PNG_BYTES)
     channel = _ch(bus, port=0)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        url = _sign_media_path(channel, media / "a.png")
+        url = _sign_media_path(channel, image)
+        record_image_dimensions(image)
+        assert _sign_media_path(channel, image) == f"{url}#nb-size=1x1"
     assert url is not None
     assert url.startswith("/api/media/")
     sig, payload = url[len("/api/media/"):].split("/", 1)
@@ -133,7 +137,10 @@ def test_local_markdown_image_is_staged_and_rewritten(
     media = tmp_path / "media"
     channel = _ch(bus, workspace_path=workspace, port=0)
 
-    with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
+    with (
+        patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)),
+        patch("nanobot.webui.media_api.record_image_dimensions", wraps=record_image_dimensions) as record,
+    ):
         first = channel.gateway.media.rewrite_local_markdown_images(
             "The result:\n![Cloud Architecture Diagram](demo_arch.png)"
         )
@@ -142,10 +149,11 @@ def test_local_markdown_image_is_staged_and_rewritten(
         )
 
     assert "![Cloud Architecture Diagram](/api/media/" in first
+    assert first.endswith("#nb-size=1x1)")
     assert second == first
-    staged = list((media / "websocket").iterdir())
-    assert len(staged) == 1
-    assert staged[0].read_bytes() == _PNG_BYTES
+    staged, = (media / "websocket").iterdir()
+    record.assert_called_once_with(staged)
+    assert staged.read_bytes() == _PNG_BYTES
 
 
 def test_modified_local_markdown_image_gets_a_new_immutable_url(
