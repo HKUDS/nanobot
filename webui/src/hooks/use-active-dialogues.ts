@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { useQueuedGuidanceChatIds } from "@/lib/queued-guidance-presence";
 import type { EnrichedSession } from "@/lib/session-intelligence";
-import type { ActiveDialogueRow, ActiveDialogueSnapshot } from "@/lib/types";
+import type { ActiveDialogueRow } from "@/lib/types";
 
 export interface ActiveDialogue {
   key: string;
@@ -16,7 +16,6 @@ export const RECENT_CONVERSATION_MS = 30 * 60_000;
 export const RECENT_VIEW_MS = 8 * 60 * 60_000;
 
 type DialogueClient = Pick<NanobotClient, "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue">;
-const EMPTY_SNAPSHOT: ActiveDialogueSnapshot = { revision: 0, rows: [] };
 
 function renew(previous: ReadonlyMap<string, number>, key: string, duration: number) {
   const now = Date.now();
@@ -24,16 +23,16 @@ function renew(previous: ReadonlyMap<string, number>, key: string, duration: num
 }
 
 export function useDialogueFeed(client: DialogueClient) {
-  const [snapshot, setSnapshot] = useState(EMPTY_SNAPSHOT);
+  const [sharedRows, setSharedRows] = useState<ActiveDialogueRow[]>([]);
   const [online, setOnline] = useState(false);
   const [views, setViews] = useState(() => new Map<string, number>());
   const clearing = useRef(new Set<string>());
   const unread = useRef(new Set<string>());
   useEffect(() => {
     const unsubscribe = client.onActiveDialogues(next => {
-      unread.current = new Set(next.rows.filter(row => row.unread).map(row => row.key));
+      unread.current = new Set(next.filter(row => row.unread).map(row => row.key));
       for (const key of clearing.current) if (!unread.current.has(key)) clearing.current.delete(key);
-      setSnapshot(next);
+      setSharedRows(next);
     });
     const offStatus = client.onStatus(status => {
       setOnline(status === "open");
@@ -58,7 +57,7 @@ export function useDialogueFeed(client: DialogueClient) {
       client.updateActiveDialogue(key, { viewed: true, unread: false });
     }
   }, [client]);
-  return { snapshot, online, views, recordView, clearVisible };
+  return { sharedRows, online, views, recordView, clearVisible };
 }
 
 export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention">;
@@ -79,8 +78,8 @@ function reasonFor(row: ActiveDialogueRow, now: number): ActiveDialogue["reason"
 }
 
 export function useActiveDialogues(client: DialogueClient, { catalog, temporary, feed, deleting, archived, updatedChatIds, visible }: Inputs) {
-  const { snapshot, online, views, clearVisible } = feed;
-  useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, snapshot, visible]);
+  const { sharedRows, online, views, clearVisible } = feed;
+  useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
 
   // Publish only a new *local* unread edge. An inactive window must not reassert its
   // old marker on refresh, or when a stale notice follows a read on another device.
@@ -144,7 +143,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
       if (reason === "viewed") expiresAt = Math.min(expiresAt, viewed);
     }
     const anchors = new Map<string, number>();
-    let tail = snapshot.rows.at(-1)?.sequence ?? -1;
+    let tail = sharedRows.at(-1)?.sequence ?? -1;
     for (const [key, sequence] of previousAnchors.current) {
       if (!local.has(key)) continue;
       anchors.set(key, sequence);
@@ -161,7 +160,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
         slot = slots.next();
       }
     }
-    for (const row of snapshot.rows) {
+    for (const row of sharedRows) {
       emitLocalBefore(row.sequence);
       if (deleting.has(row.key) || archived.has(row.key)) continue;
       const reason = reasonFor(row, now);
@@ -174,7 +173,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
     }
     emitLocalBefore(Infinity);
     return { rows, anchors, expiresAt };
-  }, [archived, catalog, completions, deleting, queued, snapshot, temporary, tick, views]);
+  }, [archived, catalog, completions, deleting, queued, sharedRows, temporary, tick, views]);
   useLayoutEffect(() => { previousAnchors.current = anchors; }, [anchors]);
   useEffect(() => {
     if (!Number.isFinite(expiresAt)) return;

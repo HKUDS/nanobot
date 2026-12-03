@@ -11,7 +11,7 @@ import { TOAST_ACTION_MS } from "@/components/ui/toast";
 import type { NanobotClientOptions, RunState, StreamError } from "@/lib/nanobot-client";
 import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
 import type {
-  ActiveDialogueSnapshot,
+  ActiveDialogueRow,
   ChatSummary,
   ConnectionStatus,
   SessionAutomationJob,
@@ -41,7 +41,7 @@ let mockClientStatus: ConnectionStatus = "idle";
 const setWorkspaceScopeSpy = vi.fn();
 const errorHandlers = new Set<(error: StreamError) => void>();
 const statusHandlers = new Set<(status: ConnectionStatus) => void>();
-const activeDialogueHandlers = new Set<(state: ActiveDialogueSnapshot) => void>();
+const activeDialogueHandlers = new Set<(rows: ActiveDialogueRow[]) => void>();
 const updateActiveDialogueSpy = vi.fn();
 const runStatusHandlers = new Set<(chatId: string, state: RunState) => void>();
 const runState = (startedAt: number | null): RunState => ({
@@ -313,7 +313,7 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
   class MockClient {
     constructor(options: NanobotClientOptions) { clientOptions = options; }
     onTaskNotice = () => () => {};
-    onActiveDialogues = (handler: (state: ActiveDialogueSnapshot) => void) => {
+    onActiveDialogues = (handler: (rows: ActiveDialogueRow[]) => void) => {
       activeDialogueHandlers.add(handler);
       return () => activeDialogueHandlers.delete(handler);
     };
@@ -2565,11 +2565,10 @@ describe("App layout", () => {
     const topics = archiveTopics(["a", "other", "recent", "b", "c"]);
     topics[1].workspaceScope = { project_path: "/other", project_name: "Other", access_mode: "restricted" };
     await openArchiveTarget(topicKey("a"), {}, topics);
-    act(() => activeDialogueHandlers.forEach(handler => handler({ revision: 4,
-      rows: ["other", "recent", "c", "b"].map((id, i) => ({ key: topicKey(id), sequence: i + 1,
-        active_until_ms: Date.now() + 60_000, viewed_until_ms: 0, unread: id !== "recent",
-        running: false, recovery: false, queued: false })),
-    })));
+    const rows = ["other", "recent", "c", "b"].map((id, i) => ({ key: topicKey(id), sequence: i + 1,
+      active_until_ms: Date.now() + 60_000, viewed_until_ms: 0, unread: id !== "recent",
+      running: false, recovery: false, queued: false }));
+    act(() => activeDialogueHandlers.forEach(handler => handler(rows)));
     for (const expected of [topicKey("c"), topicKey("b"), null]) {
       fireEvent.click(await within(getTopBar()).findByRole("button", { name: "Archive session" }));
       await waitFor(() => expect(window.location.hash).toBe(expected ? `#/chat/${encodeURIComponent(expected)}` : "#/overview"));
@@ -3468,10 +3467,10 @@ describe("App layout", () => {
       ["websocket:chat-b", { viewed: true, unread: false }],
       ["websocket:chat-a", { viewed: true, unread: false }],
     ]);
-    act(() => activeDialogueHandlers.forEach(handler => handler({ revision: 4, rows: [{
+    act(() => activeDialogueHandlers.forEach(handler => handler([{
       key: "websocket:chat-b", sequence: 2, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
       running: false, queued: false, recovery: false, unread: false,
-    }] })));
+    }])));
     const activePanel = screen.getByRole("region", { name: "Active conversations" });
     const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
     expect(activeRow).toBeVisible();

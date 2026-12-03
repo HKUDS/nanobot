@@ -522,11 +522,6 @@ export interface ActiveDialogueRow {
   recovery: boolean;
 }
 
-export interface ActiveDialogueSnapshot {
-  revision: number;
-  rows: ActiveDialogueRow[];
-}
-
 export interface ActiveDialogueIntent {
   viewed?: true;
   queued?: boolean;
@@ -1777,7 +1772,7 @@ export type InboundEvent =
       workspace_scope?: WorkspaceScopePayload;
     }
   | { event: "sessions_changed" }
-  | ({ event: "active_dialogues"; snapshot: boolean; removed: string[] } & ActiveDialogueSnapshot)
+  | { event: "active_dialogues"; rows: ActiveDialogueRow[] }
   | {
       event: "sidebar_state_updated";
       state: SidebarStatePayload;

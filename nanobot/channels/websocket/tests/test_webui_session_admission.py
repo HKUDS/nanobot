@@ -237,39 +237,63 @@ async def test_active_dialogues_share_order_and_deny_untrusted_or_transient_keys
         await command(first, 'update_active_dialogue', key=key, viewed=True)
         admission = await take(first, 'active_dialogues')
         assert admission == await take(second, 'active_dialogues')
-        assert not admission['snapshot'] and admission['rows'][0]['key'] == key
+        assert admission['rows'][0]['key'] == key
         await command(second, 'update_active_dialogue', key=key, queued=True)
         changed = await take(first, 'active_dialogues')
         assert changed == await take(second, 'active_dialogues')
         assert changed['rows'][0]['sequence'] == admission['rows'][0]['sequence']
-        assert changed['rows'][0]['queued'] and changed['revision'] == admission['revision'] + 1
+        assert changed['rows'][0]['queued']
         await command(second, 'update_active_dialogue', key=key, queued=True)
         await command(second, 'get_active_dialogues')
-        assert await take(second, 'active_dialogues') == {**changed, 'snapshot': True}
+        assert await take(second, 'active_dialogues') == changed
         await command(first, 'new_temporary_chat')
         temporary = await take(first, 'attached')
-        for foreign in ['websocket:missing', f"websocket:{temporary['chat_id']}"]:
+        await runtime.sessions.state.update_metadata('websocket:private', {'session_type': 'subagent'}, create_if_missing=True)
+        for foreign in ['websocket:missing', 'websocket:private', f"websocket:{temporary['chat_id']}"]:
             await command(second, 'update_active_dialogue', key=foreign, viewed=True)
             assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
-        await runtime.sessions.state.set_archived([key], True)
-        removal = await take(second, 'active_dialogues')
-        assert removal['rows'] == [] and removal['removed'] == [key]
+        await command(first, 'webui_request', request_id='archive', action='sessions.archive',
+                      payload={'keys': [key], 'archived': True})
+        assert (await take(first, 'webui_response'))['ok']
+        assert (await take(second, 'active_dialogues'))['rows'] == []
+        await command(second, 'update_active_dialogue', key=key, viewed=True)
+        assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
         assert not generic.sent
     finally:
         await channel._cleanup_connection(second)
         await channel._cleanup_connection(generic)
 
 
-async def test_gateway_start_projection_clears_stale_runs_not_other_reasons(runtime: _Runtime) -> None:
-    from nanobot.bus.events import OutboundMessage
-    from nanobot.bus.outbound_events import GoalStatusEvent
+async def test_panel_restart_expiry_and_readmission(runtime: _Runtime, tmp_path: Path, monkeypatch) -> None:
+    from nanobot.webui import active_dialogue_feed as panel
 
-    state = runtime.sessions.state
-    await state.update_metadata('websocket:stale', {}, create_if_missing=True)
-    await state.update_active_dialogue('websocket:stale', queued=True)
-    await runtime.channel.send(OutboundMessage('websocket', 'stale', '', event=GoalStatusEvent(status='running')))
-    row, = (await state.active_dialogues())['rows']
-    assert row['running']
-    await runtime.channel._outbound.initialize()
-    restored, = (await state.active_dialogues())['rows']
-    assert restored == {**row, 'running': False}
+    now = 2_000_000_000_000
+    monkeypatch.setattr(panel.time, 'time_ns', lambda: now * 1_000_000)
+    client = runtime.connection
+    events = []
+
+    async def send(_, event, **fields):
+        assert event == 'active_dialogues'
+        events.append(fields['rows'])
+
+    path = tmp_path / 'webui' / 'active-dialogues.json'
+    def restart():
+        return panel.ActiveDialogueFeed(runtime.sessions, path, {client}, send)
+
+    a, b = 'websocket:first', 'websocket:second'
+    for key in [a, b]:
+        await runtime.sessions.state.update_metadata(key, {}, create_if_missing=True)
+    feed = restart()
+    await feed.command(client, {'type': 'get_active_dialogues'})
+    await asyncio.gather(*(feed.command(client, {'type': 'update_active_dialogue', 'key': key, 'viewed': True})
+                           for key in [a, b]))
+    now += 60_000
+    await feed.command(client, {'type': 'update_active_dialogue', 'key': b, 'viewed': True})
+    before = events[-1]
+    assert [row['key'] for row in before] == [a, b]
+    feed = restart()
+    await feed.command(client, {'type': 'get_active_dialogues'})
+    assert events[-1] == before
+    now += panel.VIEW_MS - 60_000
+    await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'viewed': True})
+    assert [row['key'] for row in events[-1]] == [b, a]

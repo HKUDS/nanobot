@@ -5,7 +5,7 @@ import { DeliveryReceipts } from "../../../packages/client-events/delivery";
 import { decodeNotification } from "../../../packages/client-events/notifications";
 import type {
   ActiveDialogueIntent,
-  ActiveDialogueSnapshot,
+  ActiveDialogueRow,
   ConnectionStatus,
   InboundEvent,
   Outbound,
@@ -21,7 +21,6 @@ import type {
 import { webuiThreadCache } from "./webui-thread-cache";
 import { createHostWebSocket } from "./runtime";
 import { ClientRunLedger } from "./client-run-ledger";
-import { ActiveDialogueFeed } from "./active-dialogue-feed";
 import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
 
 export type { CanonicalRunSnapshot, RunState } from "./client-run-ledger";
@@ -86,6 +85,15 @@ function summarizeInboundWsPayload(ev: InboundEvent): unknown {
     row.text = `${text.slice(0, max)}… (${text.length} chars)`;
   }
   return row;
+}
+
+function validDialogueRow(row: ActiveDialogueRow): boolean {
+  return !!row && typeof row.key === "string"
+    && Number.isSafeInteger(row.sequence) && row.sequence >= 0
+    && Number.isSafeInteger(row.viewed_until_ms) && row.viewed_until_ms >= 0
+    && Number.isSafeInteger(row.active_until_ms) && row.active_until_ms >= 0
+    && typeof row.queued === "boolean" && typeof row.unread === "boolean"
+    && typeof row.running === "boolean" && typeof row.recovery === "boolean";
 }
 
 type SystemCommandReply = Extract<InboundEvent, { event: "message" }> | undefined;
@@ -258,7 +266,7 @@ export class NanobotClient {
   private sessionsChangedHandlers = new Set<() => void>();
   private sessionUpdateHandlers = new Set<SessionUpdateHandler>();
   private sidebarStateUpdateHandlers = new Set<SidebarStateUpdateHandler>();
-  private activeDialogues = new ActiveDialogueFeed();
+  private activeDialogueHandlers = new Set<(rows: ActiveDialogueRow[]) => void>();
   private runStatusHandlers = new Set<RunStatusHandler>();
   private runCompletionHandlers = new Set<RunCompletionHandler>();
   private errorHandlers = new Set<ErrorHandler>();
@@ -364,8 +372,9 @@ export class NanobotClient {
     return () => { this.readyHandlers.delete(handler); };
   }
 
-  onActiveDialogues(handler: (state: ActiveDialogueSnapshot) => void): Unsubscribe {
-    return this.activeDialogues.subscribe(handler);
+  onActiveDialogues(handler: (rows: ActiveDialogueRow[]) => void): Unsubscribe {
+    this.activeDialogueHandlers.add(handler);
+    return () => { this.activeDialogueHandlers.delete(handler); };
   }
 
   requestActiveDialogues(): void {
@@ -961,7 +970,6 @@ export class NanobotClient {
   }
 
   private handleOpen(): void {
-    this.activeDialogues.reset();
     this.setStatus("open");
     this.reconnectAttempts = 0;
     for (const chatId of this.knownChats) {
@@ -996,7 +1004,9 @@ export class NanobotClient {
     }
 
     if (parsed.event === "active_dialogues") {
-      if (this.activeDialogues.receive(parsed) === "resync") this.requestActiveDialogues();
+      if (Array.isArray(parsed.rows) && parsed.rows.every(validDialogueRow)) {
+        for (const handler of this.activeDialogueHandlers) handler(parsed.rows);
+      }
       return;
     }
 

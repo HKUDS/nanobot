@@ -148,6 +148,7 @@ class WebUICommandRouter:
 
     def __init__(
         self, transport: WebUICommandTransport, gateway: GatewayServices, *, outbound: WebUIOutboundDelivery,
+        dialogues: ActiveDialogueFeed,
     ) -> None:
         self._transport = transport
         self._outbound = outbound
@@ -161,7 +162,7 @@ class WebUICommandRouter:
         self._temporary_chats = gateway.temporary_chats
         self._session_projection = gateway.session_projection
         self._webui_connections = gateway.endpoint.webui_connections
-        self._dialogues = ActiveDialogueFeed(gateway.session_manager, self._webui_connections, transport.webui_send_event)
+        self._dialogues = dialogues
         self._session_access = (
             WebuiSessionAccess(gateway.session_manager)
             if gateway.session_manager is not None
@@ -1329,7 +1330,10 @@ class WebUICommandRouter:
                     if action == "sidebar.update":
                         await self.broadcast_webui_event("sidebar_state_updated", state=response.result)
                     elif action == "sessions.archive":
+                        await self._dialogues.changed(payload["keys"], confirmed_removal=payload["archived"])
                         await self.broadcast_webui_event("sessions_changed")
+                    elif action == "session.delete" and response.result and response.result.get("deleted"):
+                        await self._dialogues.changed([payload["key"]], confirmed_removal=True)
                     return WebUIRequestResult(result=response.result)
                 return WebUIRequestResult(status=response.status_code, message=response.message)
         except asyncio.CancelledError:
@@ -1383,7 +1387,6 @@ class WebUICommandRouter:
         self.request_tasks.clear()
         self.request_locks.clear()
         self.request_operations.clear()
-        await self._dialogues.close()
         await self._http_router.settings_routes.close()
         self.gateway.tokens.clear()
         self.gateway.endpoint.clear()

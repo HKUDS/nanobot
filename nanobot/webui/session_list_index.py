@@ -19,6 +19,11 @@ _INDEXED_WORKSPACE_SCOPE_KEYS = ("project_path", "path", "access_mode")
 _MAX_INDEXED_WORKSPACE_SCOPE_BYTES = 4096
 
 
+def conversation_activity_ms(row: dict[str, Any]) -> int:
+    """The last interaction, not the last title or metadata edit."""
+    return max(int(_timestamp(row["visible_updated_at"]) * 1000), row["history_updated_at_ms"] or 0)
+
+
 def list_webui_sessions(
     session_manager: SessionManager,
     stored_sessions: list[dict[str, Any]] | None = None,
@@ -36,8 +41,7 @@ def list_webui_sessions(
         rows.append({
             "key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
             "updated_at": _latest_updated_at(row["visible_updated_at"], activity) or row["updated_at"],
-            # Unlike the sidebar sort key, this must never fall back to a session metadata write.
-            "conversation_activity_ms": max(int(_timestamp(row["visible_updated_at"]) * 1000), millis or 0) or None,
+            "conversation_activity_ms": conversation_activity_ms(row) or None,
             "title": row["title"], "preview": row["preview"] or row["history_preview"],
             "model_preset": selection.base_preset,
             "model_options": selection.overrides.to_dict(),

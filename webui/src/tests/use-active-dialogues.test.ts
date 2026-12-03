@@ -34,8 +34,10 @@ const row = (id: string, sequence: number, fields: Partial<ActiveDialogueRow> = 
   key: key(id), sequence, viewed_until_ms: 0, active_until_ms: 0,
   queued: false, unread: false, running: false, recovery: false, ...fields,
 });
-function frame(snapshot: boolean, revision: number, rows: ActiveDialogueRow[], removed: string[] = []): InboundEvent {
-  return { event: "active_dialogues", snapshot, revision, rows, removed };
+function broadcastTo(...hosts: ReturnType<typeof host>[]) {
+  return (...rows: ActiveDialogueRow[]) => act(() => {
+    for (const { socket } of hosts) socket.receive({ event: "active_dialogues", rows });
+  });
 }
 function candidate(id: string): TemporaryDialogue {
   return { title: `Topic ${id}`, attention: "idle", session: { key: key(id), channel: "websocket", chatId: id,
@@ -59,28 +61,30 @@ it("uses the same durable admissions on two clients, interleaving private activi
   const a = host(), b = host();
   const local = { ...initial, temporary: [candidate("private")], catalog: catalog("a", "b") };
   const left = mount(a.client, local), right = mount(b.client, initial);
-  const broadcast = (event: InboundEvent) => act(() => { a.socket.receive(event); b.socket.receive(event); });
+  const broadcast = broadcastTo(a, b);
   expect(a.socket.sent).toContainEqual({ type: "get_active_dialogues" });
   expect(b.socket.sent).toContainEqual({ type: "get_active_dialogues" });
   const first = row("a", 1, { running: true });
-  broadcast(frame(true, 31, [first]));
+  broadcast(first);
   act(() => left.result.current.recordView(key("private"), true));
   act(() => right.result.current.recordView(key("b"), false));
   expect(b.socket.intents).toEqual([{ type: "update_active_dialogue", key: key("b"), viewed: true, unread: false }]);
   const second = row("b", 2, { viewed_until_ms: Date.now() + RECENT_VIEW_MS });
-  broadcast(frame(false, 32, [second]));
+  broadcast(first, second);
   expect(left.result.current.keys).toEqual([key("a"), key("private"), key("b")]);
   expect(right.result.current.keys).toEqual([key("a"), key("b")]); // no catalog yet
 
   left.rerender({ ...local, deleting: new Set([key("a")]), catalog: catalog("b") });
   expect(left.result.current.keys).toEqual([key("private"), key("b")]);
-  broadcast(frame(false, 33, [{ ...second, recovery: true }]));
+  const recovering = { ...second, recovery: true };
+  broadcast(first, recovering);
   left.rerender(local); // undo uses the original slot, unlike real removal below
   right.rerender({ ...initial, catalog: catalog("b", "a") });
   expect(left.result.current.rows.map(r => r.title)).toEqual(["Topic a", "Topic private", "Topic b"]);
   expect(right.result.current.rows[1]).toMatchObject({ title: "Topic b", projectName: "Project", reason: "recovery" });
-  broadcast(frame(false, 34, [], [first.key]));
-  broadcast(frame(false, 35, [{ ...first, sequence: 3 }]));
+  broadcast(recovering);
+  expect(left.result.current.keys).toEqual([key("private"), key("b")]);
+  broadcast(recovering, { ...first, sequence: 3 });
   expect(left.result.current.keys).toEqual([key("private"), key("b"), key("a")]);
   expect(right.result.current.keys).toEqual([key("b"), key("a")]);
   expect(a.socket.intents).toEqual([]);
@@ -92,32 +96,33 @@ it("clears a visible pane once without renewing, and an already-unread peer does
   const active = { ...initial, visible: new Set([key("news")]), catalog: catalog("news", "other") };
   const inactive = { ...initial, catalog: catalog("news", "other") };
   const left = mount(a.client, active), right = mount(b.client, inactive);
-  const broadcast = (event: InboundEvent) => act(() => { a.socket.receive(event); b.socket.receive(event); });
-  broadcast(frame(true, 5, []));
+  const broadcast = broadcastTo(a, b);
+  broadcast();
   const unread = new Set(["news"]);
   right.rerender({ ...inactive, updatedChatIds: unread });
   const news = row("news", 6, { unread: true });
-  broadcast(frame(false, 6, [news]));
+  broadcast(news);
   const clear = { type: "update_active_dialogue", key: news.key, unread: false };
   expect(a.socket.intents).toEqual([clear]);
   for (let i = 0; i < 4; i++) left.rerender({ ...active, catalog: catalog("other", "news") });
-  broadcast(frame(false, 7, [], [news.key]));
+  broadcast();
   right.rerender({ ...inactive, updatedChatIds: new Set(unread) }); // delayed duplicate notice
   expect(b.socket.intents).toEqual([{ ...clear, unread: true }]);
   expect(a.socket.intents).toEqual([clear]);
 
   left.unmount();
   const restored = mount(a.client, { ...active, catalog: catalog() });
-  broadcast(frame(true, 8, [row("other", 8, { queued: true })]));
+  broadcast(row("other", 8, { queued: true }));
   expect(restored.result.current.keys).toEqual([key("other")]);
   expect(a.socket.intents).toEqual([clear]);
 });
 
-it("expires the active and viewed reasons separately, and replaces the feed after a gateway restart", () => {
+it("expires the active and viewed reasons separately, and uses the new snapshot on reconnect", () => {
   vi.useFakeTimers();
   const a = host();
   const shell = mount(a.client, initial);
-  act(() => a.socket.receive(frame(true, 42, [row("a", 1, { active_until_ms: Date.now() + 250, viewed_until_ms: Date.now() + 500 })])));
+  const broadcast = broadcastTo(a);
+  broadcast(row("a", 1, { active_until_ms: Date.now() + 250, viewed_until_ms: Date.now() + 500 }));
   expect(shell.result.current.rows.map(r => r.reason)).toEqual(["recent"]);
   act(() => vi.advanceTimersByTime(250));
   expect(shell.result.current.rows.map(r => r.reason)).toEqual(["viewed"]);
@@ -125,7 +130,7 @@ it("expires the active and viewed reasons separately, and replaces the feed afte
   expect(shell.result.current.keys).toEqual([]);
   act(() => { a.client.close(); a.connect(); });
   expect(a.socket.sent).toContainEqual({ type: "get_active_dialogues" });
-  act(() => a.socket.receive(frame(true, 0, [row("new", 2, { unread: true })])));
+  broadcast(row("new", 2, { unread: true }));
   expect(shell.result.current.rows.map(r => r.reason)).toEqual(["updated"]);
   expect(a.socket.intents).toEqual([]);
 });
@@ -134,6 +139,7 @@ it.each([false, true])("publishes only real durable composer queue edges, tempor
   const a = host();
   const local = temporary ? { ...initial, temporary: [candidate("away")] } : { ...initial, catalog: catalog("away") };
   const shell = mount(a.client, local);
+  const broadcast = broadcastTo(a);
   const before = stored();
   const composer = renderHook(() => useQueuedPrompt(temporary ? null : "away", { isStreaming: true, activeTurnId: "turn" },
     { disabled: false, onSend: vi.fn(), validate: () => true, onSendAttempt: vi.fn() }, temporary ? "away" : undefined));
@@ -142,13 +148,13 @@ it.each([false, true])("publishes only real durable composer queue edges, tempor
   if (temporary) expect(a.socket.intents).toEqual([]);
   else {
     expect(a.socket.intents).toEqual([intent]);
-    act(() => a.socket.receive(frame(true, 1, [row("away", 1, { queued: true })])));
+    broadcast(row("away", 1, { queued: true }));
   }
   expect(shell.result.current.rows.map(r => r.reason)).toEqual(["queued"]);
   shell.rerender({ ...local, catalog: catalog() }); // not evidence of a dequeue
   act(() => composer.result.current.clear());
   if (temporary) expect(stored()).toEqual(before);
-  else act(() => a.socket.receive(frame(false, 2, [], [key("away")])));
+  else broadcast();
   expect(shell.result.current.rows).toEqual([]);
   expect(a.socket.intents).toEqual(temporary ? [] : [intent, { ...intent, queued: false }]);
 });

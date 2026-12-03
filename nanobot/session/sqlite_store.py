@@ -13,8 +13,6 @@ from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from nanobot.providers.base import ProviderConversationState
-from nanobot.session import active_dialogues
-from nanobot.session.active_dialogues import ActiveDialogueUpdate
 from nanobot.session.display_history import HistoryFact, HistoryImport, HistoryKind, HistoryReader
 from nanobot.session.history_graph import history_record_size
 from nanobot.session.history_visibility import is_hidden_history_message
@@ -152,7 +150,7 @@ def _create_schema_v6(db: sqlite3.Connection) -> None:
 # Entries upgrade version N to N+1. Preserve released entries and append upgrades.
 _SCHEMA_MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _create_schema_v1, _create_schema_v2, _create_schema_v3, _create_schema_v4, _create_schema_v5,
-    _create_schema_v6, active_dialogues.create_schema,
+    _create_schema_v6,
 )
 
 
@@ -176,18 +174,8 @@ class SqliteSessionStore:
     """
 
     def __init__(self, sessions_dir: Path) -> None:
-        from nanobot.session.types import SessionTypes
-
-        self.types = SessionTypes()
-        self.dialogues = active_dialogues.ActiveDialogues(self.types, self._dialogue_changed)
-        self.dialogue_observer: Callable[[ActiveDialogueUpdate], None] | None = None
-        self._dialogue_schema = False
         self.path = sessions_dir / "sessions.sqlite3"
         self._local = threading.local()
-
-    def _dialogue_changed(self, change: ActiveDialogueUpdate) -> None:
-        if self.dialogue_observer is not None:
-            self._local.dialogue_changes.append(change)
 
     def run_write(self, operation: Callable[[], _T]) -> _T:
         """Run one repository command inside a write transaction."""
@@ -268,8 +256,6 @@ class SqliteSessionStore:
         if connection is None:
             connection = self._open_connection()
         self._local.connection = connection
-        changes: list[ActiveDialogueUpdate] = []
-        self._local.dialogue_changes = changes
         try:
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield connection
@@ -279,13 +265,8 @@ class SqliteSessionStore:
             raise
         finally:
             self._local.connection = None
-            self._local.dialogue_changes = None
             if owned:
                 connection.close()
-        observer = self.dialogue_observer
-        if observer is not None:
-            for change in changes:
-                observer(change)
 
     # TODO(0.5.0): Remove JSONL import and backup finalization; retain throughout 0.4.x.
     def initialize(self, workspace: Path) -> None:
@@ -316,17 +297,6 @@ class SqliteSessionStore:
             for target, migrate in enumerate(_SCHEMA_MIGRATIONS[version:], start=version + 1):
                 migrate(db)
                 db.execute(f"PRAGMA user_version = {target}")
-            self._dialogue_schema = active_dialogues.create_schema in _SCHEMA_MIGRATIONS
-            if active_dialogues.create_schema in _SCHEMA_MIGRATIONS[version:]:
-                # One-time upgrade, never a navigation/reconnect operation.
-                db.create_function("visible_ms", 1, active_dialogues.timestamp_ms, deterministic=True)
-                for key, activity_ms in db.execute("""SELECT key,
-                    max(visible_ms(visible_updated_at),coalesce(updated_at_ms,0)) AS activity_ms
-                    FROM sessions LEFT JOIN history_heads ON session_key=key WHERE key GLOB 'websocket:*'
-                    AND (activity_ms > ? OR json_extract(metadata,'$.webui_recovery.status') IN ('awaiting_user','failed'))
-                    AND NOT EXISTS (SELECT 1 FROM session_archives WHERE session_archives.key=sessions.key)
-                    ORDER BY activity_ms, key""", (active_dialogues.now_ms() - active_dialogues.INTERACTION_MS,)):
-                    self.dialogues.update(db, key, activity_ms=activity_ms)
             marker = db.execute(
                 "SELECT value FROM storage_meta WHERE key='jsonl_import'"
             ).fetchone()
@@ -481,8 +451,6 @@ class SqliteSessionStore:
                 ])
             db.execute("DELETE FROM messages WHERE session_key=? AND position>=?", (session.key, len(session.messages)))
             self._write_metadata(db, session.key, session.metadata, bump_revision=False)
-            if self._dialogue_schema:
-                self.dialogues.update(db, session.key, activity_ms=active_dialogues.timestamp_ms(last_visible))
         session.revision += 1
         session.persisted = True
 
@@ -511,8 +479,6 @@ class SqliteSessionStore:
             if payload is None:
                 return False
             self._write_metadata(db, key, {**payload["metadata"], **updates})
-            if self._dialogue_schema and {SESSION_TYPE_KEY, 'webui_recovery', active_dialogues.WEBUI_PRESET_DRAFT_KEY} & updates.keys():
-                self.dialogues.update(db, key)
             return True
 
     def rename_model_preset(self, old_name: str, new_name: str) -> list[str]:
@@ -538,8 +504,6 @@ class SqliteSessionStore:
     ) -> None:
         with self.transaction() as db:
             self._write_metadata(db, key, metadata)
-            if self._dialogue_schema:
-                self.dialogues.update(db, key)
             if updated_at is not None:
                 db.execute("UPDATE sessions SET updated_at=? WHERE key=?", (updated_at.isoformat(), key))
 
@@ -732,7 +696,6 @@ class SqliteSessionStore:
             ordinal, position = (int(tail[0]), int(tail[1])) if tail is not None else (0, 0)
             completed = tail is not None and bool(tail[2])
             appended = False
-            interaction_ms = 0
             for kind, created_at_ms, record, preview in encoded:
                 if kind is HistoryKind.INPUT and db.execute(
                     """SELECT 1 FROM history_entries WHERE session_key=? AND kind='input'
@@ -741,8 +704,6 @@ class SqliteSessionStore:
                 ).fetchone() is not None:
                     continue
                 appended = True
-                if kind in (HistoryKind.INPUT, HistoryKind.COMPLETION, HistoryKind.ANSWER):
-                    interaction_ms = max(interaction_ms, created_at_ms)
                 if completed:
                     ordinal, position = ordinal + 1, 0
                 if position == 0:
@@ -767,8 +728,6 @@ class SqliteSessionStore:
                            (created_at_ms, key))
             if appended:
                 db.execute("UPDATE history_heads SET revision=revision+1 WHERE session_key=?", (key,))
-            if self._dialogue_schema and interaction_ms:
-                self.dialogues.update(db, key, activity_ms=interaction_ms)
         return errors
 
     def _truncate_display_history(self, key: str, ordinal: int, position: int) -> None:
@@ -887,26 +846,14 @@ class SqliteSessionStore:
                     SELECT key, ? FROM sessions WHERE key IN (SELECT value FROM json_each(?))
                     ON CONFLICT(key) DO NOTHING
                 """, (datetime.now().isoformat(), _encode(keys)))
-                if self._dialogue_schema:
-                    for key in keys:
-                        self.dialogues.remove(db, key)
             else:
-                restored = db.execute("DELETE FROM session_archives WHERE key IN (SELECT value FROM json_each(?)) RETURNING key",
-                                      (_encode(keys),)).fetchall()
-                if self._dialogue_schema:
-                    for key, in sorted(restored, key=lambda r: r[0]):
-                        row = db.execute("""SELECT visible_updated_at, updated_at_ms FROM sessions
-                            LEFT JOIN history_heads ON session_key=key WHERE key=?""", (key,)).fetchone()
-                        if row is not None:
-                            self.dialogues.update(db, key, activity_ms=max(active_dialogues.timestamp_ms(row[0]), row[1] or 0))
+                db.execute("DELETE FROM session_archives WHERE key IN (SELECT value FROM json_each(?))", (_encode(keys),))
 
     def delete(self, key: str, *, preserve_archive: bool = False) -> bool:
         with self.transaction() as db:
             archived = False
             if not preserve_archive:
                 archived = db.execute("DELETE FROM session_archives WHERE key=?", (key,)).rowcount > 0
-            if self._dialogue_schema:
-                self.dialogues.remove(db, key)
             deleted = db.execute("DELETE FROM sessions WHERE key=?", (key,)).rowcount > 0
             return archived or deleted
 
@@ -968,16 +915,19 @@ class SqliteSessionStore:
             (_encode(keys), parent_key),
         )
 
-    def list_metadata(self, *, archived: bool | None = None) -> list[dict[str, Any]]:
+    def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         archive_join = "JOIN" if archived is True else "LEFT JOIN"
-        archive_filter = "WHERE session_archives.key IS NULL" if archived is False else ""
+        filters = ["session_archives.key IS NULL"] if archived is False else []
+        if keys is not None:
+            filters.append("sessions.key IN (SELECT value FROM json_each(?))")
+        where = "WHERE " + " AND ".join(filters) if filters else ""
         with self.transaction(write=False) as db:
             # Fetch one value so a large list does not cross the Python/SQLite
             # iterator boundary for every session while other workers are busy.
             encoded = db.execute(f"""
                 SELECT json_group_array(json_object(
                     'key', key, 'created_at', created_at, 'updated_at', updated_at,
-                    'archived', archived, 'title', title, 'preview', preview, 'visible_updated_at', visible_updated_at,
+                    'archived', archived, 'generation', generation, 'title', title, 'preview', preview, 'visible_updated_at', visible_updated_at,
                     'metadata', metadata, 'history_updated_at_ms', history_updated_at_ms,
                     'history_preview', history_preview
                 )) FROM (
@@ -986,10 +936,10 @@ class SqliteSessionStore:
                            coalesce(nullif(history_heads.user_preview, ''), history_heads.preview, '') AS history_preview
                     FROM sessions {archive_join} session_archives ON session_archives.key=sessions.key
                     LEFT JOIN history_heads ON history_heads.session_key=sessions.key
-                    {archive_filter}
+                    {where}
                     ORDER BY sessions.updated_at DESC
                 )
-            """).fetchone()[0]
+            """, (_encode(keys),) if keys is not None else ()).fetchone()[0]
             rows = cast(list[dict[str, Any]], json.loads(encoded))
             for row in rows:
                 row["path"] = str(self.path)

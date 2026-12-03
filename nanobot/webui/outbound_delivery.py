@@ -45,7 +45,6 @@ from nanobot.pairing.events import PairingChanged
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.webui_turns import (
     clear_websocket_turn_if_current,
-    latest_live_websocket_turn,
     mark_websocket_turn_transcript_persistence_failed,
     websocket_turn_transcript_persistence_failed,
 )
@@ -85,6 +84,8 @@ from nanobot.webui.transcript import (
 
 if TYPE_CHECKING:
     from websockets.asyncio.server import ServerConnection
+
+    from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
 
 
 @dataclass(frozen=True)
@@ -138,7 +139,9 @@ class WebUIOutboundDelivery:
         transcripts: WebUITranscriptRecorder,
         temporary_chats: WebUITemporaryChats,
         session_projection: WebUISessionProjection,
+        dialogues: ActiveDialogueFeed | None = None,
     ) -> None:
+        self._dialogues = dialogues
         self._transport = transport
         self._history_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._media = media
@@ -173,15 +176,6 @@ class WebUIOutboundDelivery:
 
     async def initialize(self) -> None:
         await self._transcripts.initialize()
-        if self._transcripts.sessions is not None:
-            await self._transcripts.sessions.state.reset_dialogue_runs()
-
-    async def _dialogue_running(self, chat_id: str, running: bool, metadata: dict[str, Any] | None) -> None:
-        sessions = self._transcripts.sessions
-        if sessions is not None and self._temporary_chats.should_persist_transcript(chat_id):
-            generation = (metadata or {}).get(HISTORY_GENERATION_METADATA_KEY)
-            await sessions.state.update_active_dialogue(webui_session_key(chat_id), running=running,
-                                                       generation=generation if isinstance(generation, str) else None)
 
     def bind_pairing(self, bus: MessageBus, *, channel: str) -> Callable[[], None]:
         async def queue_changed(event: PairingChanged) -> None:
@@ -343,6 +337,10 @@ class WebUIOutboundDelivery:
                         and delivery.session_generation and HISTORY_GENERATION_METADATA_KEY not in msg.metadata):
                     msg = replace(msg, metadata={**msg.metadata, HISTORY_GENERATION_METADATA_KEY: delivery.session_generation})
                 await self._send_event(msg)
+                if self._dialogues is not None and (msg.event is None or isinstance(
+                    msg.event, (GoalStatusEvent, UserInputEvent, TurnEndEvent, SessionUpdatedEvent, SideChannelReplyEvent),
+                )) and self._temporary_chats.should_persist_transcript(msg.chat_id):
+                    await self._dialogues.changed([webui_session_key(msg.chat_id)])
             else:
                 await self._send_batch(messages)
 
@@ -442,8 +440,6 @@ class WebUIOutboundDelivery:
             return
         if isinstance(event, GoalStatusEvent):
             turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
-            if event.status in ("running", "idle"):
-                await self._dialogue_running(msg.chat_id, event.status == "running" or latest_live_websocket_turn(msg.chat_id) is not None, msg.metadata)
             if recipients and event.status in ("running", "idle"):
                 await self._send_goal_status(
                     msg.chat_id, event.status, started_at=event.started_at,
@@ -719,7 +715,6 @@ class WebUIOutboundDelivery:
                 transcript_overrides={WEBUI_TRANSCRIPT_INCOMPLETE_KEY: True} if prior_failure else None,
             )
             clear_websocket_turn_if_current(chat_id, turn_owner, preserve_persistence_failure=not persisted)
-            await self._dialogue_running(chat_id, latest_live_websocket_turn(chat_id) is not None, metadata)
             self.discard(chat_id, complete=True)
             # Include connections that may have seen this owner as live while
             # the terminal write was pending.

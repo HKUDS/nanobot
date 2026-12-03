@@ -24,22 +24,20 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   });
   let socket: WebSocketRoute;
   const rows: ActiveDialogueRow[] = [];
+  const snapshot = () => JSON.stringify({ event: "active_dialogues", rows });
   await page.routeWebSocket("**/active-dialogues-events*", ws => {
     socket = ws;
     ws.onMessage(raw => {
-      if (JSON.parse(String(raw)).type === "get_active_dialogues") {
-        ws.send(JSON.stringify({ event: "active_dialogues", snapshot: true, revision: rows.length, rows, removed: [] }));
-      }
+      if (JSON.parse(String(raw)).type === "get_active_dialogues") ws.send(snapshot());
     });
   });
   await page.goto("/#/chat/websocket%3Atopic-0");
   await expect(page.getByRole("textbox", { name: "Message Review release notes" })).toBeVisible();
   await expect.poll(() => Boolean(socket)).toBe(true);
   const start = (i: number) => {
-    const row = { key: sessions[i].key, sequence: i + 1, running: true, queued: false, unread: false,
-      recovery: false, viewed_until_ms: 0, active_until_ms: 0 };
-    rows.push(row);
-    socket.send(JSON.stringify({ event: "active_dialogues", snapshot: false, revision: rows.length, rows: [row], removed: [] }));
+    rows.push({ key: sessions[i].key, sequence: i + 1, running: true, queued: false, unread: false,
+      recovery: false, viewed_until_ms: 0, active_until_ms: 0 });
+    socket.send(snapshot());
   };
   start(0); start(1);
   const trigger = (count: number) => page.getByRole("button", { name: `Active conversations: ${count}` });

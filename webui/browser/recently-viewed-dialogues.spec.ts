@@ -19,7 +19,8 @@ test("explicit visits reach open and newly connected tabs in the same order with
   } }));
   const peers = new Set<WebSocketRoute>();
   const rows = new Map<string, ActiveDialogueRow>();
-  let revision = 0;
+  const snapshot = () => JSON.stringify({ event: "active_dialogues", rows: [...rows.values()] });
+  const visits: string[] = [];
   let now = Date.parse("2025-02-01T08:00:00Z");
   await context.routeWebSocket("**/dialogue-events*", ws => {
     peers.add(ws);
@@ -27,13 +28,12 @@ test("explicit visits reach open and newly connected tabs in the same order with
     ws.onMessage(raw => {
       const frame = JSON.parse(String(raw));
       if (frame.type === "get_active_dialogues") {
-        ws.send(JSON.stringify({ event: "active_dialogues", snapshot: true, revision, rows: [...rows.values()], removed: [] }));
+        ws.send(snapshot());
       } else if (frame.type === "update_active_dialogue" && frame.viewed) {
-        const row = { key: frame.key, sequence: rows.get(frame.key)?.sequence ?? rows.size + 1,
-          viewed_until_ms: now + 8 * 3_600_000, active_until_ms: 0, running: false, queued: false, unread: false, recovery: false };
-        rows.set(row.key, row);
-        const message = JSON.stringify({ event: "active_dialogues", snapshot: false, revision: ++revision, rows: [row], removed: [] });
-        for (const peer of peers) peer.send(message);
+        visits.push(frame.key);
+        rows.set(frame.key, { key: frame.key, sequence: rows.get(frame.key)?.sequence ?? rows.size + 1,
+          viewed_until_ms: now + 8 * 3_600_000, active_until_ms: 0, running: false, queued: false, unread: false, recovery: false });
+        for (const peer of peers) peer.send(snapshot());
       }
     });
   });
@@ -85,7 +85,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
   await expect(viewed(guide.title)).toBeVisible();
   await expect(viewed(release.title)).toBeVisible();
   await expect(panel.getByRole("listitem")).toHaveText([guide.title, release.title]);
-  expect(revision).toBe(2);
+  expect(visits).toEqual([`websocket:${guide.id}`, `websocket:${release.id}`]);
   await freshTab.close();
   await page.clock.fastForward("00:02:00");
   await expect(viewed(guide.title)).toHaveCount(0);
