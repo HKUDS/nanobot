@@ -479,9 +479,9 @@ class LLMProvider(ABC):
         kwargs: dict[str, Any],
     ) -> LLMUsage | None:
         usage = response.usage
-        if usage is None or usage.total_tokens == 0:
+        if usage is None or usage.total_tokens == 0 or usage.needs_input_estimate:
             if response.finish_reason in {"error", "cancelled"}:
-                return None
+                return usage if usage is not None and usage.total_tokens else None
             messages = kwargs.get("messages")
             if not isinstance(messages, list):
                 return usage
@@ -502,6 +502,10 @@ class LLMProvider(ABC):
                     cast(list[dict[str, Any]], messages),
                     tools,
                 )
+                if usage is not None and usage.needs_input_estimate:
+                    return usage.with_estimated_input(input_tokens).with_timing(
+                        generation_ms=response.generation_ms, ttft_ms=response.ttft_ms,
+                    )
                 assistant_message = build_assistant_message(
                     response.content or "",
                     tool_calls=[call.to_openai_tool_call() for call in response.tool_calls],
@@ -550,10 +554,10 @@ class LLMProvider(ABC):
         stream: bool,
     ) -> LLMResponse:
         observer = self._llm_call_observer
-        if (
-            observer is None
-            or response.finish_reason in {"error", "cancelled"}
-            or (response.usage is not None and response.usage.total_tokens > 0)
+        usage = response.usage
+        partial = usage is not None and usage.needs_input_estimate
+        if response.finish_reason in {"error", "cancelled"} or (
+            not partial and (observer is None or (usage is not None and usage.total_tokens > 0))
         ):
             return self._observe_llm_call(
                 response, kwargs, started_at_ms=started_at_ms,
@@ -564,6 +568,9 @@ class LLMProvider(ABC):
         async def observe() -> LLMResponse:
             async with self._usage_estimation_slots:
                 usage = await asyncio.to_thread(self._usage_for_call, response, kwargs)
+            if observer is None:
+                response.usage = usage
+                return response
             return self._record_llm_call(
                 response, kwargs, observer=observer, usage=usage,
                 started_at_ms=started_at_ms, started_at_ns=started_at_ns,

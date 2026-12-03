@@ -47,6 +47,7 @@ from nanobot.providers.openai_responses.errors import (
     is_unsupported_feature_error,
     response_error_details,
 )
+from nanobot.providers.openai_usage import openai_usage
 from nanobot.providers.registry import KIMI_K3_MODELS
 from nanobot.providers.request_body import merge_request_body as _deep_merge
 
@@ -1328,7 +1329,7 @@ class OpenAICompatProvider(LLMProvider):
             ("prompt_tokens_details", "cache_write_tokens"),
         )
 
-        return LLMUsage.reported(
+        return openai_usage(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=wire_total,
