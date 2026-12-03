@@ -140,8 +140,6 @@ After a successful import, JSONL files and their checkpoints from `<workspace>/s
 
 WebUI chat history is saved in the same session database. The gateway automatically imports old `<config-dir>/webui/*.jsonl` files and numbered JSONL files inside `<config-dir>/webui/*.segments/` directories. If old history is damaged or cannot be matched to one conversation, startup stops with an error; resolve the reported problem before restarting.
 
-Archiving a WebUI chat removes it from the active list immediately. After the undo window, the gateway can compress saved history for idle archived chats and their finished subtasks in the background. You can still read the history and unarchive the chat. SQLite reuses the freed space for new conversations; the database file may not get smaller on disk.
-
 The old WebUI history files remain unchanged as backups. Imported chats deleted after the upgrade stay deleted on restart. Keep the `webui` directory: it still contains sidebar preferences and other saved WebUI state.
 
 Before changing versions, stop all nanobot instances using the same config directory and back up that entire directory and the workspace together. Copying only `sessions.sqlite3` while nanobot is running can miss recent messages. To downgrade, restore a complete pre-upgrade backup compatible with the older release. Older releases cannot read newly saved WebUI history; do not combine the current session database with old WebUI history files.
