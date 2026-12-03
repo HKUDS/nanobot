@@ -577,6 +577,7 @@ function PresetPill({
   offset?: number;
   scale?: number;
 }) {
+  const showLabel = !iconOnly || needsSetup;
   const labelRef = useRef<HTMLSpanElement | null>(null);
   const [labelOverflows, setLabelOverflows] = useState(false);
   const inferredProvider = needsSetup
@@ -591,7 +592,7 @@ function PresetPill({
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     observer?.observe(node);
     return () => observer?.disconnect();
-  }, [label]);
+  }, [label, showLabel]);
 
   return (
     <span
@@ -628,7 +629,7 @@ function PresetPill({
           isHero={isHero || compactMeta}
         />
       ) : null}
-      {!(iconOnly && !needsSetup) ? (
+      {showLabel ? (
         <span
           ref={labelRef}
           className={cn(

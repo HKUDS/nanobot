@@ -23,6 +23,7 @@ const catalog: WorkspacesPayload = {
 };
 
 export function MobileChatLayoutFixture({ parameters }: { parameters: URLSearchParams }) {
+  const [goal, setGoal] = useState(parameters.has("goal"));
   const [dark, setDark] = useState(parameters.has("dark"));
   const [scope, setScope] = useState<WorkspaceScopePayload>(() => parameters.has("long-project")
     ? { ...initialScope, project_name: "nanobot-mobile-layout-preview" }
@@ -39,7 +40,8 @@ export function MobileChatLayoutFixture({ parameters }: { parameters: URLSearchP
         {(renderContextUsage) => <ThreadViewport messages={messages} isStreaming={false} conversationReady conversationKey="websocket:mobile-layout-preview"
           hasMoreBefore={false} showScrollToBottomButton
           composer={<ThreadComposer variant="thread" onSend={() => {}}
-            modelLabel="6.1-max" modelProvider="openai-codex" onTranscribeAudio={async () => ""}
+            footerGoal={goal ? <button onClick={() => setGoal(false)}>Finish goal</button> : null}
+            modelLabel={parameters.has("goal") ? "Local multilingual reasoning model" : "6.1-max"} modelProvider="openai-codex" onTranscribeAudio={async () => ""}
             renderContextUsage={renderContextUsage}
             workspaceScope={scope} workspaceDefaultScope={initialScope} workspaceControls={catalog.controls}
             workspaceProjectLocked={!parameters.has("project")}

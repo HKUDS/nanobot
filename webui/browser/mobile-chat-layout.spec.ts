@@ -17,6 +17,16 @@ async function recordBottomButtonFrames(page: Page) {
   });
 }
 
+test("restores the overflow fade when a mobile goal releases the model label", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/browser/fixture.html?case=mobile-chat-layout&goal&project");
+  await page.getByRole("button", { name: "Finish goal" }).click();
+  const label = page.locator(".thread-composer-model-label");
+  await expect(label).toHaveText("Local multilingual reasoning model");
+  expect(await label.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect(label).toHaveCSS("mask-image", /linear-gradient/);
+});
+
 for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: true }, { width: 600, dark: false }]) {
   test.describe(`mobile transcript at ${width}px`, () => {
     test.use({ viewport: { width, height: 740 }, hasTouch: true, reducedMotion: "reduce" });
