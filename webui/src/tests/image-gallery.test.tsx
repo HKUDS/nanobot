@@ -94,6 +94,18 @@ describe("image presentation", () => {
     expect(within(screen.getByRole("dialog")).getByRole("img", { name: "portrait.png" })).toBeVisible();
   });
 
+  it("lays out a known portrait before its pixels arrive, then trusts the loaded image", () => {
+    render(<ImageGallery size="compact" images={[{ url: "/api/media/local/wrappedPayload==#nb-size=600x900", name: "portrait.png" }]} />);
+    const open = screen.getByRole("button", { name: "View image: portrait.png" });
+    expect(Number.parseFloat(open.style.width)).toBeCloseTo(320 * 2 / 3);
+    expect(open.style.height).toBe("320px");
+    const image = screen.getByRole("img");
+    Object.defineProperties(image, { naturalWidth: { value: 120 }, naturalHeight: { value: 90 } });
+    fireEvent.load(image);
+    expect(open.style.width).toBe("120px");
+    expect(open.style.height).toBe("90px");
+  });
+
   it("settles a mixed gallery together after loading and preserves click order through regrouping", async () => {
     const user = userEvent.setup();
     const { container } = render(<ImageGallery images={images.slice(0, 4)} size="compact" />);

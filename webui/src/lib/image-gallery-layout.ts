@@ -3,6 +3,13 @@ export interface ImageDimensions {
   height: number;
 }
 
+// The gateway appends this display hint only to owned media; external URLs keep their own fragment semantics.
+export function signedImageDimensions(url?: string): ImageDimensions | undefined {
+  if (!url?.startsWith("/api/media/")) return;
+  const match = /^\/api\/media\/[^/?#]+\/[^/?#]+#nb-size=([1-9]\d{0,8})x([1-9]\d{0,8})$/.exec(url);
+  if (match) return { width: Number(match[1]), height: Number(match[2]) };
+}
+
 export interface ImageRow {
   start: number;
   widths: number[];

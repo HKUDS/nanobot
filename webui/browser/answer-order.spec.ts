@@ -288,6 +288,30 @@ test.describe("answer order", () => {
     });
   }
 
+  test("keeps the caption in place while a Markdown image loads", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { emit } = await openThread(page);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/media/sign/portrait*", async (route) => {
+      await gate;
+      await route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="300"><rect width="120" height="300" fill="navy"/></svg>' });
+    });
+    emit(
+      { event: "message", ...base, turn_seq: 1, text: "![Portrait](/api/media/sign/portrait#nb-size=120x300)\n\nFigure caption." },
+      { event: "turn_end", ...base, turn_seq: 2 },
+    );
+    const image = page.getByRole("img", { name: "Portrait", exact: true });
+    const caption = page.getByText("Figure caption.", { exact: true });
+    await expect(caption).toBeVisible();
+    await expect(image).toHaveJSProperty("naturalWidth", 0);
+    const captionOffset = async () => (await caption.boundingBox())!.y - (await image.boundingBox())!.y;
+    const before = await captionOffset();
+    release();
+    await expect(image).toHaveJSProperty("naturalHeight", 300);
+    expect(await captionOffset()).toBeCloseTo(before, 0);
+  });
+
   test("keeps a rewritten image intact before a hosted tool", async ({ page }, info) => {
     const { emit, errors } = await openThread(page);
     await page.route("**/api/media/**", (route) => route.fulfill({ contentType: "image/png", body: Buffer.from(

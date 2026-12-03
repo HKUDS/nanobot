@@ -18,6 +18,7 @@ from pathlib import Path
 
 from nanobot.channels.websocket.attachment_policy import (
     DOCUMENT_MIME_ALLOWED,
+    IMAGE_MIME_ALLOWED,
     MAX_VIDEOS_PER_MESSAGE,
     UPLOAD_IDLE_TIMEOUT_SECONDS,
     UPLOAD_MIME_ALLOWED,
@@ -26,6 +27,7 @@ from nanobot.channels.websocket.attachment_policy import (
     validate_upload_batch,
     validate_upload_size,
 )
+from nanobot.utils.image_dimensions import record_image_dimensions
 from nanobot.utils.media_decode import media_destination
 
 
@@ -137,6 +139,8 @@ class AttachmentStore:
                         output.write(chunk)
             if received != size:
                 raise AttachmentUploadError("Incomplete attachment body")
+            if mime in IMAGE_MIME_ALLOWED:
+                await asyncio.to_thread(record_image_dimensions, path)
             reference = secrets.token_urlsafe(32)
             self._entries[reference] = StagedAttachment(
                 owner, path, mime, size, time.monotonic() + self.ttl_seconds,

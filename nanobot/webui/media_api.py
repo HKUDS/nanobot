@@ -20,6 +20,7 @@ from websockets.http11 import Response
 from nanobot.config.paths import get_media_dir
 from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.utils.helpers import safe_filename
+from nanobot.utils.image_dimensions import read_image_dimensions, record_image_dimensions
 from nanobot.webui.file_preview import WebUIFilePreviewError, resolve_file_path
 from nanobot.webui.http_utils import (
     case_insensitive_header as _case_insensitive_header,
@@ -107,12 +108,17 @@ def sign_media_path(
     """Return a signed ``/api/media/<sig>/<payload>`` URL for a media-root path."""
     try:
         media_root = media_dir(None).resolve()
-        rel = abs_path.resolve().relative_to(media_root)
+        resolved = abs_path.resolve()
+        rel = resolved.relative_to(media_root)
     except (OSError, ValueError):
         return None
     payload = b64url_encode(rel.as_posix().encode("utf-8"))
     mac = hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()[:16]
-    return f"/api/media/{b64url_encode(mac)}/{payload}"
+    url = f"/api/media/{b64url_encode(mac)}/{payload}"
+    if size := read_image_dimensions(resolved):
+        width, height = size
+        return f"{url}#nb-size={width}x{height}"
+    return url
 
 
 def sign_local_attachment(path: str, *, session_key: str, secret: bytes) -> str:
@@ -153,6 +159,7 @@ def sign_or_stage_media_path(
             staged_tmp = target_dir / f".{source_digest}-{uuid.uuid4().hex}.tmp"
             shutil.copyfile(resolved, staged_tmp)
             staged_tmp.replace(staged)
+            record_image_dimensions(staged)
     except OSError as exc:
         if logger is not None:
             logger.warning("failed to stage outbound media {}: {}", path, exc)
