@@ -1,10 +1,12 @@
 import { useCallback, useEffect, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
 
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import {
   CLI_APPS_REFRESH_MAX_RETRIES,
   CLI_APPS_REFRESH_RETRY_MS,
 } from "@/components/settings/system/AppsSettings";
+import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
 import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
   fetchAutomations,
@@ -32,6 +34,7 @@ export function useSystemSettingsEffects({
   latestSettings,
   applyRestartState,
 }: SystemSettingsEffectsOptions) {
+  const { t } = useTranslation();
   const {
     automationRevision,
     setAutomations,
@@ -78,7 +81,7 @@ export function useSystemSettingsEffects({
         })
         .catch((err) => {
           if (!cancelled) {
-            setCliAppsError((err as Error).message);
+            setCliAppsError(catalogRequestErrorMessage(err, t));
             setCliAppsLoading(false);
           }
         });
@@ -91,7 +94,7 @@ export function useSystemSettingsEffects({
       cancelled = true;
       if (retry !== null) window.clearTimeout(retry);
     };
-  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, cliPending]);
+  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, cliPending, t]);
 
   useEffect(() => {
     if (
@@ -169,7 +172,7 @@ export function useSystemSettingsEffects({
         })
         .catch((err) => {
           if (cancelled) return;
-          if (!readFailed) setMcpError((err as Error).message);
+          if (!readFailed) setMcpError(catalogRequestErrorMessage(err, t));
           readFailed = true;
           if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), 5_000);
         })
@@ -185,7 +188,7 @@ export function useSystemSettingsEffects({
       cancelled = true;
       if (retry !== null) window.clearTimeout(retry);
     };
-  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, pageVisible, mcpConnecting]);
+  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, pageVisible, mcpConnecting, t]);
 
   const refreshAutomations = useCallback(
     async (showLoading = false) => {

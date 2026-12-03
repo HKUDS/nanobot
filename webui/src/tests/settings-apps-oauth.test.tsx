@@ -403,7 +403,10 @@ describe("SettingsView Apps catalog", () => {
       .toHaveTextContent("Fix connection");
   });
 
-  it("shows a timeout toast in the open dialog and reads back a proxy change without replaying it", async () => {
+  it.each([
+    { status: 504, message: "No reply", timeout: true },
+    { status: 400, message: "WebUI request timed out after 20000ms", timeout: false },
+  ])("uses status $status, not its message, to decide whether to read back a proxy change", async ({ status, message, timeout }) => {
     let submitted = false;
     let readsAfterSubmit = 0;
     const settings = { ...settingsPayload(), runtime_config: { "network.proxy": "http://proxy.test:8080" } };
@@ -422,7 +425,7 @@ describe("SettingsView Apps catalog", () => {
     }));
     requestMutationMock.mockImplementation(async () => {
       submitted = true;
-      throw new Error("WebUI request timed out after 20000ms");
+      throw Object.assign(new Error(message), { status });
     });
     renderSettingsView({ initialSection: "apps" });
     await showOnlyReadyTools(true);
@@ -430,11 +433,16 @@ describe("SettingsView Apps catalog", () => {
     const dialog = await screen.findByRole("dialog", { name: "Xmind" });
     fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
     fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
-    const notice = await within(dialog).findByText(i18n.t("settings.mcp.requestTimeout"));
+    const notice = await within(dialog).findByText(timeout ? i18n.t("settings.mcp.requestTimeout") : message);
     expect(notice.closest('[data-toast-tone="error"]')).not.toBeNull();
-    expect(await within(dialog).findByText(i18n.t("settings.mcp.connectingLabel"), { exact: true })).toBeInTheDocument();
-    await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });
-    expect(within(dialog).getByRole("switch", { name: "Use proxy" })).toBeChecked();
+    if (timeout) {
+      expect(await within(dialog).findByText(i18n.t("settings.mcp.connectingLabel"), { exact: true })).toBeInTheDocument();
+      await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });
+      expect(within(dialog).getByRole("switch", { name: "Use proxy" })).toBeChecked();
+    } else {
+      expect(readsAfterSubmit).toBe(0);
+      expect(within(dialog).getByRole("switch", { name: "Use proxy" })).not.toBeChecked();
+    }
     expect(requestMutationMock.mock.calls.map(([action]) => action)).toEqual(["settings.mcp.proxy"]);
   });
 

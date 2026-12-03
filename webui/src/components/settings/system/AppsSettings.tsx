@@ -56,7 +56,6 @@ import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
 import { LocalToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
-import { isRequestTimeoutMessage } from "@/lib/http";
 import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEditor";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -275,9 +274,9 @@ export function AppsCatalogSettings({
   const error = mcpError || cliError;
   useEffect(() => {
     if (!error || !showToast) return;
-    showToast({ tone: "error", message: isRequestTimeoutMessage(error) ? t("settings.mcp.requestTimeout") : error, dedupeKey: "settings:apps:error" });
+    showToast({ tone: "error", message: error, dedupeKey: "settings:apps:error" });
     onDismissStatus();
-  }, [error, onDismissStatus, showToast, t]);
+  }, [error, onDismissStatus, showToast]);
   const oauthStatusAnnouncement = mcpOAuthFlow
     ? mcpOAuthStatusText(
       mcpOAuthFlow.status,

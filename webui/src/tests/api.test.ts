@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { RequestTimeoutError } from "@/lib/http";
 import {
   changeAutomationChat,
   parseWebuiThreadPayload,
@@ -886,9 +887,7 @@ describe("webui API helpers", () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
 
-    const pending = expect(listSessions("tok")).rejects.toThrow(
-      "Request timed out after 20000ms",
-    );
+    const pending = expect(listSessions("tok")).rejects.toBeInstanceOf(RequestTimeoutError);
     await vi.advanceTimersByTimeAsync(20_000);
 
     await pending;

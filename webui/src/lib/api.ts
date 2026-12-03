@@ -56,7 +56,7 @@ import type {
   WebuiThreadTraceDetailPayload,
   WorkspaceScopePayload,
 } from "./types";
-import { fetchWithTimeout } from "./http";
+import { fetchWithTimeout, RequestTimeoutError } from "./http";
 import { isSubagentTask } from "./subagent-tasks";
 
 const API_READ_TIMEOUT_MS = 20_000;
@@ -83,6 +83,11 @@ export class ApiError extends Error {
     this.status = status;
     this.name = "ApiError";
   }
+}
+
+export function isRequestTimeout(cause: unknown): boolean {
+  return cause instanceof RequestTimeoutError
+    || (cause instanceof ApiError && (cause.status === 408 || cause.status === 504));
 }
 
 export interface WebUIMutationTransport {
