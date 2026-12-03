@@ -16,7 +16,6 @@ from loguru import logger
 
 from nanobot.agent.hook import AgentHook, AgentHookContext
 from nanobot.agent.hooks import create_file_edit_activity_hook
-from nanobot.agent.prompt_usage import PROMPT_USAGE_PREFIX_KEY, PromptUsagePrefix
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunSpec
 from nanobot.agent.session_activity import SessionActivity
 from nanobot.agent.subagent_sessions import SubagentSessions
@@ -903,7 +902,6 @@ class SubagentManager:
             )
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=messages,
-                prompt_usage_prefix=PromptUsagePrefix.from_dict(record.session.metadata.get(PROMPT_USAGE_PREFIX_KEY)),
                 tools=tools,
                 runtime=runtime,
                 max_iterations=record.settings.max_tool_iterations,
@@ -932,8 +930,6 @@ class SubagentManager:
         if result.messages:
             record.session.messages = activity.transcript(result.messages)
         record.session.provider_state = result.provider_state
-        if result.prompt_usage_prefix is not None:
-            record.session.metadata[PROMPT_USAGE_PREFIX_KEY] = result.prompt_usage_prefix.to_dict()
         checkpoint = result.summary_checkpoint
         if checkpoint is not None:
             boundary = checkpoint.transcript_boundary

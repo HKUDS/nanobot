@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import tiktoken
 
+from nanobot.agent.context_governance import MeasuredArchivePrefix
 from nanobot.agent.memory import (
     _ARCHIVE_TOOL_RESULT,
     _HISTORY_ENTRY_HARD_CAP,
@@ -13,7 +14,6 @@ from nanobot.agent.memory import (
     Consolidator,
     MemoryStore,
 )
-from nanobot.agent.prompt_usage import PROMPT_USAGE_PREFIX_KEY, PromptUsagePrefix
 from nanobot.events import AgentEvent, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
     GenerationSettings,
@@ -403,31 +403,29 @@ class TestConsolidatorArchiveErrorHandling:
         assert result == "Checkpoint."
         assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][0] == messages[0]
 
-    async def test_idle_archive_uses_persisted_input_count_only_while_prefix_matches(
-        self, consolidator, mock_provider, runtime,
-    ):
-        mock_provider.provider_name = "test"
-        mock_provider.estimate_prompt_tokens = None
+    async def test_archive_counts_only_the_delta_of_a_matching_request(self, consolidator, mock_provider, runtime):
+        history = [{"role": "user", "content": "old question"}, {"role": "assistant", "content": "done"}]
+        tools = [{"type": "function", "function": {"name": "inspect"}}]
+        prefix = MeasuredArchivePrefix(mock_provider, runtime.model, history[:1], tools, 120)
+        mock_provider.estimate_prompt_tokens.return_value = (10, "provider")
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
-        consolidator.archiver._build_messages = _build_test_messages
-        session = Session(key="test:measured")
-        session.add_message("user", " hello" * 2_000)
-        covered = _build_test_messages(history=session.get_text_history(), current_message=None)
-        session.metadata[PROMPT_USAGE_PREFIX_KEY] = PromptUsagePrefix.capture(
-            provider="test", model=runtime.model, tools=[], messages=covered, input_tokens=2_010,
-        ).to_dict()
-        session.add_message("assistant", "done")
 
         async def archive():
-            return await consolidator.archiver.archive_session(
-                session, archive_end=2, runtime=runtime, input_token_budget=5_000,
+            return await consolidator.archiver.archive(
+                history, runtime=runtime, session_key="test:archive", history=history, request_tools=tools,
+                input_token_budget=125, measured_prefix=prefix, persist=False,
             )
 
-        assert await archive() == "Checkpoint."
-        session.messages[0]["content"] += " changed"
-        with pytest.raises(ArchiveError, match="exceeds the input budget"):
+        with pytest.raises(ArchiveError, match="130/125 via reported input plus archive delta"):
             await archive()
-        mock_provider.chat_stream_with_retry.assert_awaited_once()
+        delta, counted_tools, _ = mock_provider.estimate_prompt_tokens.call_args.args
+        assert delta[:-1] == history[1:] and delta[-1]["role"] == "user" and counted_tools is None
+        mock_provider.chat_stream_with_retry.assert_not_awaited()
+
+        history[0] = {"role": "user", "content": "changed question"}
+        assert await archive() == "Checkpoint."
+        full, counted_tools, _ = mock_provider.estimate_prompt_tokens.call_args.args
+        assert full[:-1] == history and counted_tools == tools
 
     async def test_archive_preserves_summary_on_success(
         self, consolidator, mock_provider, store, runtime

@@ -21,7 +21,6 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.context import TranscriptInput, message_content_blocks
-from nanobot.agent.prompt_usage import PromptUsagePrefix
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
@@ -60,8 +59,21 @@ if TYPE_CHECKING:
 
 TranscriptBuilder = Callable[[TranscriptInput], list[dict[str, Any]]]
 SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredArchivePrefix:
+    """The last independent request in this run, borrowed only while archiving."""
+
+    provider: LLMProvider
+    model: str
+    messages: list[dict[str, Any]]
+    tools: list[dict[str, Any]] | None
+    input_tokens: int
+
+
 HistoryConsolidator = Callable[
-    [list[dict[str, Any]], str | None, PromptUsagePrefix | None],
+    [list[dict[str, Any]], str | None, MeasuredArchivePrefix | None],
     Awaitable[str | None],
 ]
 ProviderCompactionConsolidator = Callable[
@@ -267,7 +279,6 @@ class ModelRequestState:
     conversation: ProviderConversationStateController
     compaction: ContextCompactionState
     usage: LLMUsage | None = None
-    prompt_usage_prefix: PromptUsagePrefix | None = None
     request_is_resumed: bool = False
     messages: list[dict[str, Any]] | None = None
     tool_definitions: list[dict[str, Any]] | None = None
@@ -489,7 +500,6 @@ class ContextGovernor:
         usage_prefixes_messages: bool,
         tool_definitions: list[dict[str, Any]] | None,
         request_context_tokens: int | None = None,
-        prompt_usage_prefix: PromptUsagePrefix | None = None,
     ) -> tuple[int, str] | None:
         """Return the authoritative measurement when a request is pressured."""
         if not config.context_window_tokens:
@@ -506,16 +516,14 @@ class ContextGovernor:
             measured = usage.context_tokens
             source = "matching provider usage"
         else:
-            reused = prompt_usage_prefix.estimate(
-                provider=config.provider.provider_name, model=config.model, messages=messages, tools=tool_definitions,
-            ) if prompt_usage_prefix is not None else None
-            if reused is None:
-                measured, source = estimate_prompt_tokens_chain(config.provider, config.model, messages, tool_definitions)
-            else:
-                measured, source = reused, "reported input plus delta"
+            measured, source = estimate_prompt_tokens_chain(
+                config.provider,
+                config.model,
+                messages,
+                tool_definitions,
+            )
             if (
-                reused is None
-                and usage_prefixes_messages
+                usage_prefixes_messages
                 and usage is not None
                 and usage.reported_tokens > 0
                 and usage.context_tokens is not None
@@ -621,10 +629,19 @@ class ContextGovernor:
                 self.prepare_messages_for_model, state.config,
                 compaction.accepted_messages,
             )
+            prefix = None
+            usage = state.usage
+            if (
+                state.messages is not None and usage is not None and usage.source == "reported"
+                and usage.request_count == 1 and usage.input_tokens > 0
+                and not state.request_is_resumed and not state.provider_compaction_applied
+            ):
+                prefix = MeasuredArchivePrefix(
+                    state.config.provider, state.config.model, state.messages, state.tool_definitions, usage.input_tokens,
+                )
             summary = await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
-                compaction.active_summary,
-                state.prompt_usage_prefix,
+                compaction.active_summary, prefix,
             )
             if not summary:
                 raise ContextWindowExceededError(
@@ -740,7 +757,6 @@ class ContextGovernor:
             usage_prefixes_messages=usage_prefixes_messages,
             tool_definitions=tool_definitions,
             request_context_tokens=request_context_tokens,
-            prompt_usage_prefix=state.prompt_usage_prefix,
         )
         provider_context = (
             state.conversation.prepare_request(

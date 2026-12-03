@@ -432,7 +432,7 @@ async def test_runner_keeps_current_tool_exchange_outside_summary(monkeypatch):
     provider.can_resume_conversation_state.return_value = False
     responses = [
         LLMResponse(
-            content=None,
+            content=None, usage=LLMUsage.reported(input_tokens=100, output_tokens=4),
             tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
         ),
         LLMResponse(content="done"),
@@ -477,13 +477,11 @@ async def test_runner_keeps_current_tool_exchange_outside_summary(monkeypatch):
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
 
-    consolidate.assert_awaited_once_with(
-        [
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "inspect the project"},
-        ],
-        None, None,
-    )
+    consolidate.assert_awaited_once()
+    history, _, prefix = consolidate.await_args.args
+    assert history == prefix.messages == requests[0]
+    assert prefix.input_tokens == 100
+    assert [m["role"] for m in history] == ["system", "user"]
     assert [message["role"] for message in requests[1]] == [
         "system", "user", "assistant", "tool",
     ]

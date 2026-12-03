@@ -27,7 +27,6 @@ from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.memory import Consolidator
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
-from nanobot.agent.prompt_usage import PROMPT_USAGE_PREFIX_KEY, PromptUsagePrefix
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
 from nanobot.agent.subagent import SubagentManager
@@ -1239,9 +1238,6 @@ class AgentLoop:
                     execution_scope.continuation_prompt if execution_scope is not None else None
                 ),
                 provider_state=provider_state,
-                prompt_usage_prefix=(
-                    PromptUsagePrefix.from_dict(session.metadata.get(PROMPT_USAGE_PREFIX_KEY)) if session else None
-                ),
                 llm_usage_source=source_from_request(
                     active_session_key,
                     channel=request_ctx.channel,
@@ -1251,8 +1247,6 @@ class AgentLoop:
             ))
         if session is not None and retain_session_state:
             session.provider_state = result.provider_state
-            if result.prompt_usage_prefix is not None:
-                session.metadata[PROMPT_USAGE_PREFIX_KEY] = result.prompt_usage_prefix.to_dict()
         if result.stop_reason == "max_iterations":
             logger.warning("Max iterations ({}) reached", settings.max_tool_iterations)
         if result.stop_reason == "max_iterations" or result.pending_stream_content is not None:
