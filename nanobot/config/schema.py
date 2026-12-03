@@ -149,6 +149,24 @@ class InlineFallbackConfig(RequestOverrides):
     reasoning_effort: str | None = None
     api: ModelAPIConfig | None = None
 
+    def to_preset(self, primary: ModelPresetConfig) -> ModelPresetConfig:
+        """Inherit only the omitted generation limits and temperature from the primary."""
+        return ModelPresetConfig(
+            model=self.model,
+            provider=self.provider,
+            supports_images=self.supports_images,
+            max_tokens=self.max_tokens if self.max_tokens is not None else primary.max_tokens,
+            context_window_tokens=(
+                self.context_window_tokens if self.context_window_tokens is not None else primary.context_window_tokens
+            ),
+            temperature=self.temperature if self.temperature is not None else primary.temperature,
+            reasoning_effort=self.reasoning_effort,
+            api=self.api,
+            extra_headers=self.extra_headers,
+            extra_query=self.extra_query,
+            extra_body=self.extra_body,
+        )
+
 
 FallbackCandidate = str | InlineFallbackConfig
 
