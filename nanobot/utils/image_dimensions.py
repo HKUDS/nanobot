@@ -141,7 +141,9 @@ def record_image_dimensions(path: Path) -> None:
             except Exception:
                 # Malformed plugin / EXIF data must not reject an ordinary save.
                 return
-            if not size or key != _file_key(path, os.fstat(stream.fileno())):
+            # Compare path snapshots: on Windows, lstat and fstat can report
+            # different ctimes for the same unchanged file.
+            if not size or key != _file_key(path, path.lstat()):
                 return
         index = _index_path()
         index.parent.mkdir(parents=True, exist_ok=True)
