@@ -620,7 +620,7 @@ export function CliAppMentionPalette({
                     <HighlightedText text={candidate.displayName} query={query} />
                   </span>
                   {kind !== "session" ? (
-                    <span className={cn("ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold leading-none tracking-normal", kind === "cli" ? "bg-orange-500/10 text-orange-600 dark:text-orange-300" : "bg-sky-500/10 text-sky-600 dark:text-sky-300")}>
+                    <span className={cn("ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold leading-none tracking-normal", kind === "cli" ? "bg-orange-500/10 text-orange-600 dark:text-orange-300" : "bg-[var(--mcp-badge-bg)] text-[color:var(--mcp-badge-fg)]")}>
                       {typeLabel}
                     </span>
                   ) : null}

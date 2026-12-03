@@ -217,13 +217,14 @@ for (const narrow of [false, true]) {
       const sessionLink = page.getByRole("link", { name: "相关会话", exact: true });
       await sessionLink.waitFor({ state: "visible", timeout: 15_000 });
       await expect(sessionLink).toHaveAttribute("href", "#/chat/websocket%3Atypography");
-      await expect(sessionLink.locator("span")).toHaveCSS("color", "rgb(244, 169, 73)");
+      const referenceInk = theme === "light" ? "rgb(173, 69, 11)" : "rgb(244, 169, 73)";
+      await expect(sessionLink.locator("span")).toHaveCSS("color", referenceInk);
       await sessionLink.click();
       await expect(page).toHaveURL(/#\/chat\/websocket%3Atypography$/);
       const externalLink = page.getByRole("link", { name: "外部文档", exact: true });
       await expect(externalLink).toHaveAttribute("href", "https://example.com/reference");
       await expect(externalLink).toHaveAttribute("target", "_blank");
-      await expect(externalLink).toHaveCSS("color", theme === "light" ? "rgb(3, 105, 161)" : "rgb(186, 230, 253)");
+      await expect(externalLink).toHaveCSS("color", theme === "light" ? "rgb(32, 119, 129)" : "rgb(145, 214, 222)");
 
       const input = page.getByRole("textbox", { name: "Message input", exact: true });
       const overlay = page.locator(".thread-composer-input > div[aria-hidden]");
@@ -232,13 +233,13 @@ for (const narrow of [false, true]) {
       await input.pressSequentially("/goal ");
       const composerCommand = page.getByTestId("composer-slash-command");
       await expect(composerCommand).toHaveText("/goal");
-      await expect(composerCommand).toHaveCSS("color", "rgb(244, 169, 73)");
+      await expect(composerCommand).toHaveCSS("color", referenceInk);
       await expect(composerCommand).toHaveCSS("font-weight", "400");
       await expectMatchingInputLayers(input);
       await input.pressSequentially(text.slice("/goal ".length));
       const skill = page.getByTestId("composer-skill-reference-workflow");
       await expect(skill).toHaveText("$workflow");
-      await expect(skill).toHaveCSS("color", "rgb(244, 169, 73)");
+      await expect(skill).toHaveCSS("color", referenceInk);
       await expect(skill).toHaveCSS("font-weight", "400");
       expect(await skill.getAttribute("title")).toBeNull();
       await expectMatchingInputLayers(input);
@@ -273,7 +274,7 @@ for (const narrow of [false, true]) {
       await page.screenshot({ path: info.outputPath("composer-skills.png") });
       await page.getByRole("button", { name: "Send message", exact: true }).click();
       await expect(page.getByTestId("message-skill-reference-workflow")).toHaveText("$workflow");
-      await expect(page.getByTestId("message-skill-reference-workflow")).toHaveCSS("color", "rgb(244, 169, 73)");
+      await expect(page.getByTestId("message-skill-reference-workflow")).toHaveCSS("color", referenceInk);
       const command = page.getByTestId("message-slash-command");
       const sentSkill = page.getByTestId("message-skill-reference-workflow");
       await expect(command).toHaveText("/goal");

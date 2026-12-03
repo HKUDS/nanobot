@@ -8,7 +8,14 @@ import { cn } from "@/lib/utils";
 import { UsageAxis, UsageDateAxis, usageAxisTicks, usagePeakCenter } from "@/components/settings/usage-chart";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
-const COLORS = ["bg-orange-600 dark:bg-orange-500", "bg-amber-300 dark:bg-amber-300", "bg-stone-700 dark:bg-stone-300", "bg-orange-300 dark:bg-orange-200", "bg-zinc-500 dark:bg-neutral-500", "bg-neutral-400 dark:bg-neutral-600"];
+const COLORS = [
+  "bg-[var(--usage-series-first)]",
+  "bg-[var(--usage-series-second)]",
+  "bg-stone-700 dark:bg-stone-300",
+  "bg-orange-300 dark:bg-orange-200",
+  "bg-zinc-500 dark:bg-neutral-500",
+  "bg-neutral-400 dark:bg-neutral-600",
+];
 
 export function TokenUsageModelTrend({ days, modelDays, models }: {
   days: { date: string; usage?: Usage["days"][number] }[];
