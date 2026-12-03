@@ -3,8 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, run_session
 from nanobot.agent.loop import AgentLoop
+from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import (
     GenerationSettings,
@@ -91,6 +92,48 @@ async def test_runner_pressure_commits_summary_and_current_delta(tmp_path) -> No
         "continue the task",
         "done",
     ]
+
+
+@pytest.mark.asyncio
+async def test_chat_continues_after_automatic_summary_fails(tmp_path) -> None:
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+    loop.provider.can_resume_conversation_state.return_value = False
+    session = loop.sessions.get_or_create("websocket:retry")
+    session.add_message("user", "Keep all invoices.")
+    session.add_message("assistant", "Noted.")
+    loop.sessions.save(session)
+    original = list(session.messages)
+
+    def estimate(messages, _tools, _model):
+        # The history triggers chat compaction but fits in a single summary request.
+        has_history = any(m.get("content") == "Noted." for m in messages)
+        return (600 if has_history else 100), "test-counter"
+
+    loop.provider.estimate_prompt_tokens.side_effect = estimate
+    chat = loop.provider.chat_stream_with_retry
+    chat.side_effect = [
+        LLMResponse(content=None, finish_reason="error"),
+        LLMResponse(content="The user asked which invoices to keep."),
+        LLMResponse(content="Keep them all."),
+    ]
+
+    async def send(text):
+        await run_session(loop, InboundMessage(channel="websocket", sender_id="user", chat_id="retry", content=text))
+
+    await send("Which invoices should I keep?")
+    failed = await loop.sessions.state.get(session.key)
+    chat.assert_awaited_once()
+    assert failed.messages[:len(original)] == original
+    assert failed.last_archived == 0 and "_last_summary" not in failed.metadata
+    assert loop.context.memory.read_unprocessed_history(0) == []
+
+    await send("Please continue.")
+    _, retry, answer = chat.await_args_list
+    assert any("Which invoices should I keep?" in str(m.get("content")) for m in retry.kwargs["messages"])
+    assert "The user asked which invoices to keep." in answer.kwargs["messages"][0]["content"]
+    assert "Please continue." in answer.kwargs["messages"][-1]["content"]
+    saved = await loop.sessions.state.get(session.key)
+    assert saved.messages[-1]["content"] == "Keep them all."
 
 
 @pytest.mark.asyncio
