@@ -43,6 +43,7 @@ __all__ = [
     "ChannelSetupSpec",
     "ChannelValidationContext",
     "SetupRequirement",
+    "assign_channel_field",
     "channel_feature_instances",
     "channel_default_config",
     "channel_field_value",
@@ -301,7 +302,7 @@ def channel_default_config(plugin: ChannelPlugin) -> dict[str, Any]:
                 }
                 value = fallback_defaults.get(field.kind, _MISSING)
             if value is not _MISSING:
-                _assign_channel_field(defaults, name, deepcopy(value))
+                assign_channel_field(defaults, name, deepcopy(value))
 
     factory = plugin.management.default_config
     if factory is None:
@@ -313,7 +314,8 @@ def channel_default_config(plugin: ChannelPlugin) -> dict[str, Any]:
     return cast(dict[str, Any], merge_missing_defaults(values, defaults))
 
 
-def _assign_channel_field(values: dict[str, Any], field: str, value: Any) -> None:
+def assign_channel_field(values: dict[str, Any], field: str, value: Any) -> None:
+    """Write a dotted setup field into its nested config mapping."""
     target = values
     parts = field.split(".")
     for part in parts[:-1]:
