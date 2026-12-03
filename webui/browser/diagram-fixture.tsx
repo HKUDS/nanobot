@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { MessageBubble } from "@/components/MessageBubble";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
@@ -11,7 +11,61 @@ export const diagramExamples = {
   invalid: 'flowchart LR\nA[Unclosed',
 };
 
+const reviewSequence = `sequenceDiagram
+participant U as 用户
+participant A as 助手
+participant R as 审核服务
+participant S as 任务队列
+U->>A: 提交工作区请求
+A->>R: 校验身份与权限
+R-->>A: 返回有效凭据
+A->>S: 创建审核任务
+S-->>A: 返回任务编号
+A-->>U: 显示审核进度
+alt 需要人工复核
+  R->>U: 请求补充说明
+  U-->>R: 提交审核材料
+  R->>A: 确认材料完整
+else 自动审核通过
+  R-->>A: 返回审核结论
+end
+A->>S: 提交执行计划
+S-->>A: 分配执行资源
+A-->>U: 通知任务开始
+S->>R: 查询资源状态
+R-->>S: 返回资源清单
+S->>S: 汇总执行结果
+S-->>A: 返回结果摘要
+A->>R: 登记完成记录
+R-->>A: 确认记录已保存
+A-->>U: 交付最终结果`;
+
+function ReadingFixture() {
+  const { theme } = useTheme();
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.customBackground = "";
+    root.style.setProperty("--custom-background-image", "linear-gradient(125deg, #75aeb3, #a1cbd4 32%, #e8c99c 64%, #988cb4)");
+    root.style.setProperty("--custom-background-tint", "0.35");
+    return () => {
+      delete root.dataset.customBackground;
+      root.style.removeProperty("--custom-background-image");
+      root.style.removeProperty("--custom-background-tint");
+    };
+  }, []);
+  return <ThemeProvider theme={theme}><main className="relative mx-auto p-4" style={{ maxWidth: "var(--content-column-width)" }}>
+    <DiagramScope identity="review"><MessageBubble message={{
+      id: "review-sequence", role: "assistant", createdAt: 1,
+      content: `审核流程分为权限校验、任务执行和结果交付三个阶段。\n\n\`\`\`mermaid\n${reviewSequence}\n\`\`\``,
+    }} /></DiagramScope>
+  </main></ThemeProvider>;
+}
+
 export function DiagramFixture({ parameters }: { parameters: URLSearchParams }) {
+  return parameters.has("reading") ? <ReadingFixture /> : <ExamplesFixture parameters={parameters} />;
+}
+
+function ExamplesFixture({ parameters }: { parameters: URLSearchParams }) {
   const { theme, toggle } = useTheme();
   const [streaming, setStreaming] = useState(parameters.has("stream"));
   const [closed, setClosed] = useState(!streaming);

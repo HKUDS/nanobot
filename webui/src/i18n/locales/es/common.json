@@ -2592,6 +2592,7 @@
     "source": "Código fuente",
     "copy": "Copiar código fuente",
     "enlarge": "Ampliar diagrama",
+    "originalSize": "Tamaño original",
     "title": "Diagrama Mermaid",
     "errors": {
       "syntax": "Comprueba la sintaxis del diagrama en el código fuente.",

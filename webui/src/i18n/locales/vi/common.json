@@ -2592,6 +2592,7 @@
     "source": "Mã nguồn",
     "copy": "Sao chép mã nguồn",
     "enlarge": "Phóng to sơ đồ",
+    "originalSize": "Kích thước gốc",
     "title": "Sơ đồ Mermaid",
     "errors": {
       "syntax": "Hãy kiểm tra cú pháp sơ đồ trong mã nguồn.",

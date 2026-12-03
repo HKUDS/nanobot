@@ -2592,6 +2592,7 @@
     "source": "소스",
     "copy": "소스 복사",
     "enlarge": "다이어그램 확대",
+    "originalSize": "원본 크기",
     "title": "Mermaid 다이어그램",
     "errors": {
       "syntax": "소스의 다이어그램 문법을 확인하세요.",

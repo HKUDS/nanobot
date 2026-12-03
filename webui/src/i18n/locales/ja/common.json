@@ -2592,6 +2592,7 @@
     "source": "ソース",
     "copy": "ソースをコピー",
     "enlarge": "図を拡大",
+    "originalSize": "原寸表示",
     "title": "Mermaid 図",
     "errors": {
       "syntax": "ソースの図の構文を確認してください。",

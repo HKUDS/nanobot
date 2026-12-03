@@ -2592,6 +2592,7 @@
     "source": "Sumber",
     "copy": "Salin sumber",
     "enlarge": "Perbesar diagram",
+    "originalSize": "Ukuran asli",
     "title": "Diagram Mermaid",
     "errors": {
       "syntax": "Periksa sintaks diagram pada sumber.",
