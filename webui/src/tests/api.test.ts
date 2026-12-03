@@ -22,6 +22,7 @@ import {
   fetchInstalledCliApps,
   fetchMcpOAuthStatus,
   fetchMcpPresets,
+  fetchPairingRequests,
   fetchMarketplaceSkillTrends,
   fetchNanobotFeatures,
   fetchProviderModels,
@@ -459,15 +460,22 @@ describe("webui API helpers", () => {
     );
   });
 
-  it("fetches workspace automations", async () => {
-    await fetchAutomations("tok");
-
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/webui/automations",
-      expect.objectContaining({
-        headers: { Authorization: "Bearer tok" },
-      }),
-    );
+  it.each([
+    ["/api/webui/automations", fetchAutomations],
+    ["/api/webui/sidebar-state", fetchSidebarState],
+    ["/api/webui/skills", fetchSkills],
+    ["/api/settings/cli-apps", fetchCliApps],
+    ["/api/settings/cli-apps?installed_only=1", fetchInstalledCliApps],
+    ["/api/settings/nanobot-features", fetchNanobotFeatures],
+    ["/api/settings/pairing", fetchPairingRequests],
+    ["/api/settings/mcp-presets", fetchMcpPresets],
+  ] as const)("reads %s from the selected base with authentication", async (path, read) => {
+    const payload = { example: "gateway response" };
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => payload } as Response);
+    await expect(read("tok", "/base")).resolves.toEqual(payload);
+    expect(fetch).toHaveBeenCalledWith(`/base${path}`, expect.objectContaining({
+      headers: { Authorization: "Bearer tok" }, credentials: "same-origin",
+    }));
   });
 
   it("fetches the selected run response with authentication and an encoded identity", async () => {
@@ -594,17 +602,6 @@ describe("webui API helpers", () => {
       20_000,
     );
     expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("fetches the WebUI skill summary", async () => {
-    await fetchSkills("tok");
-
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/webui/skills",
-      expect.objectContaining({
-        headers: { Authorization: "Bearer tok" },
-      }),
-    );
   });
 
   it("percent-encodes skill names when fetching skill details", async () => {
@@ -1081,24 +1078,7 @@ describe("webui API helpers", () => {
     );
   });
 
-  it("reads CLI Apps catalog and serializes actions", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        apps: [],
-        installed_count: 0,
-        catalog_updated_at: "2026-04-18",
-      }),
-    } as Response);
-
-    await expect(fetchCliApps("tok")).resolves.toMatchObject({ apps: [] });
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/settings/cli-apps",
-      expect.objectContaining({
-        headers: { Authorization: "Bearer tok" },
-      }),
-    );
-
+  it("allows a package installation timeout for CLI apps", async () => {
     await runCliAppAction(mutationTransport, "install", "gimp");
     expect(requestMutation).toHaveBeenCalledWith(
       "settings.cli_app.install",
@@ -1107,42 +1087,7 @@ describe("webui API helpers", () => {
     );
   });
 
-  it("reads installed CLI Apps without fetching the full catalog", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        apps: [],
-        installed_count: 0,
-        catalog_updated_at: null,
-      }),
-    } as Response);
-
-    await expect(fetchInstalledCliApps("tok")).resolves.toMatchObject({ apps: [] });
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/settings/cli-apps?installed_only=1",
-      expect.objectContaining({
-        headers: { Authorization: "Bearer tok" },
-      }),
-    );
-  });
-
-  it("reads and toggles nanobot optional features", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        features: [],
-        enabled_count: 0,
-      }),
-    } as Response);
-
-    await expect(fetchNanobotFeatures("tok")).resolves.toMatchObject({ features: [] });
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/settings/nanobot-features",
-      expect.objectContaining({
-        headers: { Authorization: "Bearer tok" },
-      }),
-    );
-
+  it("toggles nanobot optional features", async () => {
     await enableNanobotFeature(mutationTransport, "matrix");
     expect(requestMutation).toHaveBeenLastCalledWith(
       "settings.feature.enable",
@@ -1165,23 +1110,7 @@ describe("webui API helpers", () => {
     );
   });
 
-  it("reads MCP presets and serializes actions", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        presets: [],
-        installed_count: 0,
-      }),
-    } as Response);
-
-    await expect(fetchMcpPresets("tok")).resolves.toMatchObject({ presets: [] });
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/settings/mcp-presets",
-      expect.objectContaining({
-        headers: { Authorization: "Bearer tok" },
-      }),
-    );
-
+  it("serializes MCP preset actions", async () => {
     await runMcpPresetAction(mutationTransport, "enable", "browserbase", {
       browserbase_api_key: "bb_live_test",
     });

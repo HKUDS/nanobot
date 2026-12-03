@@ -1262,131 +1262,74 @@ function ThreadShellContent({
         <p role="alert" className="px-3 text-sm text-destructive">{restoredFirstDraft.error}</p>
       ) : null}
       <SubagentTaskDock inputKey={latestSubagentInputKey(displayMessages)} />
-      {session ? (
-        <ThreadComposer
-          key={`${draftKey}:${restoredFirstDraft?.chatId === chatId ? restoredFirstDraft.revision : 0}`}
-          draftKey={draftKey}
-          draftStore={draftStore}
-          persistDraft={persistDraft}
-          onSend={handleThreadSend}
-          autoFocus={composerActive && !openingHistoryKey}
-          onNavigationFocus={onNavigationFocus}
-          imageInputBlocked={imageInputBlocked}
-          onInspectImagePreset={inspectImagePreset}
-          disabled={!chatId || !!pendingWorkspaceScope}
-          inputAriaLabel={composerInputAriaLabel}
-          isStreaming={turnActive}
-          activeTurnId={turnActive && chatId ? client.getRunTurnId(chatId) ?? historyActiveTurnId : null}
-          completedTurnIds={messagesReady && !recoveryNeedsDecision
-            && chatId && !client.hasUnsettledRun(chatId) ? queueCompletedTurnIds : undefined}
-          modelLabel={modelBadgeLabel}
-          modelDetail={modelBadge.model}
-          modelPreset={activeModelPreset}
-          modelPresets={modelPresetOptions}
-          modelOptionsControl={{ data: modelOptionsData, onChange: selectModelOptions }}
-          onModelMenuOpenChange={setModelMenuOpen}
-          onModelPresetChange={handleModelPresetChange}
-          modelProvider={modelBadge.provider}
-          modelProviderLabel={modelBadge.providerLabel}
-          modelNeedsSetup={modelBadge.needsSetup}
-          onModelBadgeClick={modelBadge.needsSetup ? onOpenModelSettings : undefined}
-          onManageModels={onOpenModelSettings}
-          renderContextUsage={renderContextUsage}
-          variant={composerVariant}
-          surfaceRef={setComposerSurface}
-          slashCommands={availableSlashCommands}
-          onMentionSearch={requestMentionCatalogs}
-          cliApps={cliApps}
-          mcpPresets={mcpPresets}
-          sessions={mentionSessions}
-          skills={skills}
-          onStop={stop}
-          stopPending={stopPending}
-          onInspectAttachment={inspectAttachment}
-          onTranscribeAudio={transcribeAudio}
-          goalState={currentGoalState}
-          footerGoal={footerGoalElement}
-          onFavoriteWorkspaceProject={favoriteWorkspaceProject}
-          onResolveWorkspaceProject={resolveWorkspaceProject}
-          onLoadWorkspaceProjects={loadWorkspaceProjects}
-          workspacePickerLayoutAnchor={conversationElement}
-          hostOnline={online}
-          onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
-          workspaceScope={pendingWorkspaceScope ?? workspaceScope}
-          workspaceControlsHidden={temporary}
-          workspaceDefaultScope={workspaceDefaultScope}
-          workspaceControls={workspaceControls}
-          workspaceScopeDisabled={workspaceScopeDisabled}
-          workspaceProjectLocked={projectLocked}
-          workspaceError={workspaceError}
-          onWorkspaceScopeChange={onWorkspaceScopeChange}
-          pendingQueueKey={temporary ? null : chatId}
-          temporaryQueueChatId={temporary ? chatId ?? undefined : undefined}
-          transcriptionProvider={settingsSnapshot?.transcription?.provider}
-          ingressLimits={ingressLimits}
-          quotedContext={quotedContext}
-          focusRequest={composerFocusSignal}
-          onQuotedContextChange={setQuotedContext}
-        />
-      ) : (
-        <ThreadComposer
-          key={draftKey}
-          draftKey={draftKey}
-          draftStore={draftStore}
-          persistDraft={persistDraft}
-          onSend={handleWelcomeSend}
-          onNavigationFocus={onNavigationFocus}
-          imageInputBlocked={imageInputBlocked}
-          onInspectImagePreset={inspectImagePreset}
-          disabled={booting}
-          inputAriaLabel={composerInputAriaLabel}
-          isStreaming={turnActive}
-          placeholder={booting ? t("thread.composer.placeholderOpening") : undefined}
-          modelLabel={modelBadgeLabel}
-          modelDetail={modelBadge.model}
-          modelPreset={activeModelPreset}
-          modelPresets={modelPresetOptions}
-          modelOptionsControl={{ data: modelOptionsData, onChange: selectModelOptions }}
-          onModelMenuOpenChange={setModelMenuOpen}
-          onModelPresetChange={handleModelPresetChange}
-          modelProvider={modelBadge.provider}
-          modelProviderLabel={modelBadge.providerLabel}
-          modelNeedsSetup={modelBadge.needsSetup}
-          onModelBadgeClick={modelBadge.needsSetup ? onOpenModelSettings : undefined}
-          onManageModels={onOpenModelSettings}
-          renderContextUsage={renderContextUsage}
-          variant="hero"
-          slashCommands={availableSlashCommands}
-          onMentionSearch={requestMentionCatalogs}
-          cliApps={cliApps}
-          mcpPresets={mcpPresets}
-          sessions={mentionSessions}
-          skills={skills}
-          surfaceRef={setComposerSurface}
-          onInspectAttachment={inspectAttachment}
-          onTranscribeAudio={transcribeAudio}
-          goalState={currentGoalState}
-          footerGoal={footerGoalElement}
-          onFavoriteWorkspaceProject={favoriteWorkspaceProject}
-          onResolveWorkspaceProject={resolveWorkspaceProject}
-          onLoadWorkspaceProjects={loadWorkspaceProjects}
-          workspacePickerLayoutAnchor={conversationElement}
-          hostOnline={online}
-          onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
-          workspaceScope={workspaceScope}
-          workspaceControlsHidden={temporary}
-          workspaceDefaultScope={workspaceDefaultScope}
-          workspaceControls={workspaceControls}
-          workspaceScopeDisabled={workspaceScopeDisabled}
-          workspaceProjectLocked={projectLocked}
-          workspaceError={workspaceError}
-          onWorkspaceScopeChange={onWorkspaceScopeChange}
-          transcriptionProvider={settingsSnapshot?.transcription?.provider}
-          ingressLimits={ingressLimits}
-          quotedContext={quotedContext}
-          onQuotedContextChange={setQuotedContext}
-        />
-      )}
+      <ThreadComposer
+        key={session ? `${draftKey}:${restoredFirstDraft?.chatId === chatId ? restoredFirstDraft.revision : 0}` : draftKey}
+        draftKey={draftKey}
+        draftStore={draftStore}
+        persistDraft={persistDraft}
+        onSend={session ? handleThreadSend : handleWelcomeSend}
+        autoFocus={!session || (composerActive && !openingHistoryKey)}
+        onNavigationFocus={onNavigationFocus}
+        imageInputBlocked={imageInputBlocked}
+        onInspectImagePreset={inspectImagePreset}
+        disabled={session ? !chatId || !!pendingWorkspaceScope : booting}
+        placeholder={!session && booting ? t("thread.composer.placeholderOpening") : undefined}
+        inputAriaLabel={composerInputAriaLabel}
+        isStreaming={turnActive}
+        modelLabel={modelBadgeLabel}
+        modelDetail={modelBadge.model}
+        modelPreset={activeModelPreset}
+        modelPresets={modelPresetOptions}
+        modelOptionsControl={{ data: modelOptionsData, onChange: selectModelOptions }}
+        onModelMenuOpenChange={setModelMenuOpen}
+        onModelPresetChange={handleModelPresetChange}
+        modelProvider={modelBadge.provider}
+        modelProviderLabel={modelBadge.providerLabel}
+        modelNeedsSetup={modelBadge.needsSetup}
+        onModelBadgeClick={modelBadge.needsSetup ? onOpenModelSettings : undefined}
+        onManageModels={onOpenModelSettings}
+        renderContextUsage={renderContextUsage}
+        variant={session ? composerVariant : "hero"}
+        surfaceRef={setComposerSurface}
+        slashCommands={availableSlashCommands}
+        onMentionSearch={requestMentionCatalogs}
+        cliApps={cliApps}
+        mcpPresets={mcpPresets}
+        sessions={mentionSessions}
+        skills={skills}
+        onInspectAttachment={inspectAttachment}
+        onTranscribeAudio={transcribeAudio}
+        goalState={currentGoalState}
+        footerGoal={footerGoalElement}
+        onFavoriteWorkspaceProject={favoriteWorkspaceProject}
+        onResolveWorkspaceProject={resolveWorkspaceProject}
+        onLoadWorkspaceProjects={loadWorkspaceProjects}
+        workspacePickerLayoutAnchor={conversationElement}
+        hostOnline={online}
+        onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
+        workspaceScope={session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope}
+        workspaceControlsHidden={temporary}
+        workspaceDefaultScope={workspaceDefaultScope}
+        workspaceControls={workspaceControls}
+        workspaceScopeDisabled={workspaceScopeDisabled}
+        workspaceProjectLocked={projectLocked}
+        workspaceError={workspaceError}
+        onWorkspaceScopeChange={onWorkspaceScopeChange}
+        transcriptionProvider={settingsSnapshot?.transcription?.provider}
+        ingressLimits={ingressLimits}
+        quotedContext={quotedContext}
+        onQuotedContextChange={setQuotedContext}
+        {...session && {
+          activeTurnId: turnActive && chatId ? client.getRunTurnId(chatId) ?? historyActiveTurnId : null,
+          completedTurnIds: messagesReady && !recoveryNeedsDecision
+            && chatId && !client.hasUnsettledRun(chatId) ? queueCompletedTurnIds : undefined,
+          onStop: stop,
+          stopPending,
+          pendingQueueKey: temporary ? null : chatId,
+          temporaryQueueChatId: temporary ? chatId ?? undefined : undefined,
+          focusRequest: composerFocusSignal,
+        }}
+      />
     </div>
   );
 

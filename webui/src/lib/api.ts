@@ -22,6 +22,7 @@ import type {
   NanobotFeaturesPayload,
   ModelConfigurationCreate,
   ModelConfigurationUpdate,
+  ModelGenerationSettings,
   NetworkSafetySettingsUpdate,
   PairingPayload,
   PromptIndex,
@@ -59,7 +60,6 @@ import type {
 import { fetchWithTimeout, RequestTimeoutError } from "./http";
 import { isSubagentTask } from "./subagent-tasks";
 
-const API_READ_TIMEOUT_MS = 20_000;
 const API_MUTATION_TIMEOUT_MS = 20_000;
 const PACKAGE_MUTATION_TIMEOUT_MS = 150_000;
 const SLASH_COMMAND_LIFECYCLES = new Set<SlashCommandLifecycle>([
@@ -102,7 +102,7 @@ async function request<T>(
   url: string,
   token: string,
   init?: RequestInit,
-  timeoutMs: number = 0,
+  timeoutMs?: number,
 ): Promise<T> {
   const res = await fetchWithTimeout(
     url,
@@ -144,6 +144,10 @@ async function request<T>(
     );
   }
   return (await res.json()) as T;
+}
+
+function readEndpoint<T>(path: string) {
+  return (token: string, base = "") => request<T>(`${base}${path}`, token);
 }
 
 async function mutation<T>(
@@ -200,7 +204,7 @@ function normalizeSessionHandle(value: unknown): SessionHandle | null {
 }
 
 export async function fetchWorkbenchKeys(token: string): Promise<string[]> {
-  const { keys } = await request<{ keys: unknown }>("/api/sessions?view=workbench-keys", token, undefined, API_READ_TIMEOUT_MS);
+  const { keys } = await request<{ keys: unknown }>("/api/sessions?view=workbench-keys", token);
   if (!Array.isArray(keys) || !keys.every((key): key is string => typeof key === "string")) {
     throw new Error("Invalid workbench key list");
   }
@@ -230,8 +234,6 @@ export async function listSessions(
   const body = await request<{ sessions: Row[] }>(
     archived === undefined ? "/api/sessions" : `/api/sessions?archived=${archived}`,
     token,
-    undefined,
-    API_READ_TIMEOUT_MS,
   );
   return body.sessions.map((s) => {
     const handle = normalizeSessionHandle(s.handle);
@@ -631,7 +633,7 @@ export function fetchLinkPreview(token: string, url: string): Promise<LinkPrevie
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
     cache: "no-store",
-  }, API_READ_TIMEOUT_MS);
+  });
 }
 
 export async function fetchFilePreview(
@@ -640,14 +642,8 @@ export async function fetchFilePreview(
   path: string,
   base: string = "",
 ): Promise<FilePreviewPayload> {
-  const query = new URLSearchParams();
-  query.set("path", path);
-  return request<FilePreviewPayload>(
-    `${base}/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`,
-    token,
-    { cache: "no-store" },
-    API_READ_TIMEOUT_MS,
-  );
+  const query = new URLSearchParams({ path });
+  return request(`${base}/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`, token, { cache: "no-store" });
 }
 
 export async function fetchFileReferenceMetadata(
@@ -656,12 +652,7 @@ export async function fetchFileReferenceMetadata(
   path: string,
 ): Promise<FileReferenceMetadata> {
   const query = new URLSearchParams({ path, metadata: "1" });
-  return request<FileReferenceMetadata>(
-    `/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`,
-    token,
-    { cache: "no-store" },
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`, token, { cache: "no-store" });
 }
 
 export async function fetchFilePreviewAvailability(
@@ -670,14 +661,11 @@ export async function fetchFilePreviewAvailability(
   path: string,
   base: string = "",
 ): Promise<boolean> {
-  const query = new URLSearchParams();
-  query.set("path", path);
-  query.set("probe", "1");
+  const query = new URLSearchParams({ path, probe: "1" });
   const payload = await request<{ available?: boolean }>(
     `${base}/api/sessions/${encodeURIComponent(key)}/file-preview?${query}`,
     token,
     { cache: "no-store" },
-    API_READ_TIMEOUT_MS,
   );
   return payload.available !== false;
 }
@@ -687,29 +675,14 @@ export async function fetchSessionAutomations(
   key: string,
   base: string = "",
 ): Promise<SessionAutomationsPayload> {
-  return request<SessionAutomationsPayload>(
-    `${base}/api/sessions/${encodeURIComponent(key)}/automations`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/sessions/${encodeURIComponent(key)}/automations`, token);
 }
 
-export async function fetchAutomations(
-  token: string,
-  base: string = "",
-): Promise<AutomationsPayload> {
-  return request<AutomationsPayload>(
-    `${base}/api/webui/automations`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
+export const fetchAutomations = readEndpoint<AutomationsPayload>("/api/webui/automations");
 
 export async function fetchSessionAutomationCounts(token: string, signal: AbortSignal): Promise<ReadonlyMap<string, number>> {
   const { counts } = await request<{ counts: Record<string, number> }>(
-    "/api/webui/automations/counts", token, { signal, cache: "no-store" }, API_READ_TIMEOUT_MS,
+    "/api/webui/automations/counts", token, { signal, cache: "no-store" },
   );
   return new Map(Object.entries(counts));
 }
@@ -721,7 +694,7 @@ function notifyAutomationBindingsChanged() {
 }
 
 export async function fetchAutomationChats(token: string, id: string, signal?: AbortSignal): Promise<AutomationChatsPayload> {
-  return request(`/api/webui/automations/chats?id=${encodeURIComponent(id)}`, token, { signal }, API_READ_TIMEOUT_MS);
+  return request(`/api/webui/automations/chats?id=${encodeURIComponent(id)}`, token, { signal });
 }
 
 export async function changeAutomationChat(transport: WebUIMutationTransport, id: string, values: AutomationChatUpdate): Promise<AutomationsPayload> {
@@ -738,9 +711,7 @@ export async function fetchAutomationRunResult(
   signal?: AbortSignal,
 ): Promise<{ response: string | null }> {
   const query = new URLSearchParams({ id, run_at_ms: String(runAtMs), kind });
-  return request<{ response: string | null }>(
-    `/api/webui/automations/result?${query}`, token, { signal }, API_READ_TIMEOUT_MS,
-  );
+  return request(`/api/webui/automations/result?${query}`, token, { signal });
 }
 
 export async function runAutomationAction(
@@ -795,9 +766,7 @@ export async function fetchSubagentTasks(
   queries.push(query);
   const tasks = new Map<string, SubagentTasksPayload["tasks"][number]>();
   for (const query of queries) {
-    const payload = await request<unknown>(
-      `${path}?${query}`, token, undefined, API_READ_TIMEOUT_MS,
-    );
+    const payload = await request<unknown>(`${path}?${query}`, token);
     if (!isRecord(payload) || !Array.isArray(payload.tasks) || !payload.tasks.every(isSubagentTask)
       || new Set(payload.tasks.map((task) => task.task_id)).size !== payload.tasks.length) {
       throw new Error("Invalid subagent tasks response");
@@ -815,7 +784,7 @@ export async function fetchSubagentThread(
 ): Promise<WebuiThreadPersistedPayload> {
   const payload = await request<unknown>(
     `/api/sessions/${encodeURIComponent(sessionKey)}/subagents/${encodeURIComponent(taskId)}/webui-thread`,
-    token, { signal, cache: "no-store" }, API_READ_TIMEOUT_MS,
+    token, { signal, cache: "no-store" },
   );
   return parseWebuiThreadPayload(payload);
 }
@@ -830,29 +799,14 @@ export async function cancelSubagentTask(
   return result;
 }
 
-export async function fetchSkills(
-  token: string,
-  base: string = "",
-): Promise<SkillsPayload> {
-  return request<SkillsPayload>(
-    `${base}/api/webui/skills`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
+export const fetchSkills = readEndpoint<SkillsPayload>("/api/webui/skills");
 
 export async function fetchSkillDetail(
   token: string,
   name: string,
   base: string = "",
 ): Promise<SkillDetail> {
-  return request<SkillDetail>(
-    `${base}/api/webui/skills/${encodeURIComponent(name)}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/webui/skills/${encodeURIComponent(name)}`, token);
 }
 
 export async function updateSkillEnabled(
@@ -877,12 +831,7 @@ export async function searchMarketplaceSkills(
   base: string = "",
 ): Promise<SkillsSearchPayload> {
   const params = new URLSearchParams({ q: query, provider });
-  return request<SkillsSearchPayload>(
-    `${base}/api/webui/skills/search?${params}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/webui/skills/search?${params}`, token);
 }
 
 export async function fetchTrendingMarketplaceSkills(
@@ -891,12 +840,7 @@ export async function fetchTrendingMarketplaceSkills(
   base: string = "",
 ): Promise<SkillsTrendingPayload> {
   const params = new URLSearchParams({ provider });
-  return request<SkillsTrendingPayload>(
-    `${base}/api/webui/skills/trending?${params}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/webui/skills/trending?${params}`, token);
 }
 
 export async function fetchMarketplaceSkillTrends(
@@ -906,12 +850,7 @@ export async function fetchMarketplaceSkillTrends(
 ): Promise<SkillsTrendsPayload> {
   const params = new URLSearchParams();
   skillIds.forEach((id) => params.append("id", id));
-  return request<SkillsTrendsPayload>(
-    `${base}/api/webui/skills/trends?${params}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/webui/skills/trends?${params}`, token);
 }
 
 export async function installMarketplaceSkill(
@@ -954,7 +893,7 @@ export function fetchSettings(
   base: string = "",
   scope?: WebUIMutationTransport,
 ): Promise<SettingsPayload> {
-  const load = () => request<SettingsPayload>(`${base}/api/settings`, token, undefined, API_READ_TIMEOUT_MS);
+  const load = () => request<SettingsPayload>(`${base}/api/settings`, token);
   if (!scope) return load();
   let reads = settingsReads.get(scope);
   if (!reads) {
@@ -977,7 +916,7 @@ export async function fetchSettingsUsage(
   if (options.cached?.revision) headers["If-None-Match"] = `W/"${options.cached.revision}"`;
   const response = await fetchWithTimeout(`/api/settings/usage${options.details ? "?details=true" : ""}`, {
     headers, credentials: "same-origin", cache: "no-store", signal: options.signal,
-  }, API_READ_TIMEOUT_MS);
+  });
   if (response.status === 304 && options.cached) return options.cached;
   if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);
   return await response.json() as NonNullable<SettingsPayload["usage"]>;
@@ -1023,12 +962,7 @@ export async function fetchWorkspaces(
   token: string,
   { base = "", locations = false }: { base?: string; locations?: boolean } = {},
 ): Promise<WorkspacesPayload> {
-  return request<WorkspacesPayload>(
-    `${base}/api/workspaces${locations ? "?locations=1" : ""}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/workspaces${locations ? "?locations=1" : ""}`, token);
 }
 
 export const UPDATE_METHODS = ["managed", "uv", "pipx", "pip", "source", "container", "system", "application"] as const;
@@ -1084,10 +1018,10 @@ export function createUpdateReview(transport: WebUIMutationTransport): Promise<U
   return mutation(transport, "settings.nanobot.update.plan", { restart_running: true }, 60_000);
 }
 export function readUpdateReview(token: string, id: string): Promise<UpdateReviewResponse> {
-  return request(`/api/settings/nanobot-update/plan?id=${encodeURIComponent(id)}`, token, undefined, API_READ_TIMEOUT_MS);
+  return request(`/api/settings/nanobot-update/plan?id=${encodeURIComponent(id)}`, token);
 }
 export function readUpdateJob(token: string, id: string): Promise<{ job: UpdateJob }> {
-  return request(`/api/settings/nanobot-update/job?id=${encodeURIComponent(id)}`, token, undefined, API_READ_TIMEOUT_MS);
+  return request(`/api/settings/nanobot-update/job?id=${encodeURIComponent(id)}`, token);
 }
 export function prepareUpdate(transport: WebUIMutationTransport, id: string): Promise<{ job: UpdateJob }> {
   return mutation(transport, "settings.nanobot.update.prepare", { id });
@@ -1108,49 +1042,12 @@ export async function fetchWorkspaceDirectories(
   allowPartial = false,
 ): Promise<WorkspaceDirectoriesPayload> {
   const params = new URLSearchParams({ path, q: query, hidden: showHidden ? "1" : "0", partial: allowPartial ? "1" : "0" });
-  return request<WorkspaceDirectoriesPayload>(
-    `/api/workspaces/directories?${params}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`/api/workspaces/directories?${params}`, token);
 }
 
-export async function fetchCliApps(
-  token: string,
-  base: string = "",
-): Promise<CliAppsPayload> {
-  return request<CliAppsPayload>(
-    `${base}/api/settings/cli-apps`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
-
-export async function fetchInstalledCliApps(
-  token: string,
-  base: string = "",
-): Promise<CliAppsPayload> {
-  return request<CliAppsPayload>(
-    `${base}/api/settings/cli-apps?installed_only=1`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
-
-export async function fetchNanobotFeatures(
-  token: string,
-  base: string = "",
-): Promise<NanobotFeaturesPayload> {
-  return request<NanobotFeaturesPayload>(
-    `${base}/api/settings/nanobot-features`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
+export const fetchCliApps = readEndpoint<CliAppsPayload>("/api/settings/cli-apps");
+export const fetchInstalledCliApps = readEndpoint<CliAppsPayload>("/api/settings/cli-apps?installed_only=1");
+export const fetchNanobotFeatures = readEndpoint<NanobotFeaturesPayload>("/api/settings/nanobot-features");
 
 export async function enableNanobotFeature(
   transport: WebUIMutationTransport,
@@ -1181,17 +1078,7 @@ export async function disableNanobotFeature(
   );
 }
 
-export async function fetchPairingRequests(
-  token: string,
-  base: string = "",
-): Promise<PairingPayload> {
-  return request<PairingPayload>(
-    `${base}/api/settings/pairing`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
+export const fetchPairingRequests = readEndpoint<PairingPayload>("/api/settings/pairing");
 
 export async function runPairingAction(
   transport: WebUIMutationTransport,
@@ -1293,17 +1180,7 @@ export async function runCliAppAction(
   );
 }
 
-export async function fetchMcpPresets(
-  token: string,
-  base: string = "",
-): Promise<McpPresetsPayload> {
-  return request<McpPresetsPayload>(
-    `${base}/api/settings/mcp-presets`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
+export const fetchMcpPresets = readEndpoint<McpPresetsPayload>("/api/settings/mcp-presets");
 
 export async function startMcpOAuth(
   transport: WebUIMutationTransport,
@@ -1325,12 +1202,7 @@ export async function fetchMcpOAuthStatus(
   base: string = "",
 ): Promise<McpOAuthFlowPayload> {
   const query = new URLSearchParams({ flow_id: flowId });
-  return request<McpOAuthFlowPayload>(
-    `${base}/api/settings/mcp-oauth/status?${query}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/settings/mcp-oauth/status?${query}`, token);
 }
 
 export async function completeMcpOAuth(
@@ -1364,9 +1236,7 @@ export async function fetchAutomaticModelAPI(
   base: string = "",
 ): Promise<AutomaticModelAPIPayload> {
   const query = new URLSearchParams({ provider, model, reasoning_effort: reasoningEffort });
-  const payload = await request<unknown>(
-    `${base}/api/settings/model-api?${query}`, token, undefined, API_READ_TIMEOUT_MS,
-  );
+  const payload = await request<unknown>(`${base}/api/settings/model-api?${query}`, token);
   if (typeof payload !== "object" || payload === null) throw new Error("Invalid model API resolution");
   const result = payload as Record<string, unknown>;
   const api = result.api;
@@ -1386,12 +1256,7 @@ export async function fetchProviderModels(
   const query = new URLSearchParams();
   query.set("provider", provider);
   if (options?.refresh) query.set("refresh", "1");
-  return request<ProviderModelsPayload>(
-    `${base}/api/settings/provider-models?${query}`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  return request(`${base}/api/settings/provider-models?${query}`, token);
 }
 
 export async function runMcpPresetAction(
@@ -1450,12 +1315,7 @@ export async function listSlashCommands(
     lifecycle?: unknown;
     accepts_args?: unknown;
   };
-  const body = await request<{ commands: Row[] }>(
-    `${base}/api/commands`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
+  const body = await request<{ commands: Row[] }>(`${base}/api/commands`, token);
   return body.commands
     .flatMap((command) => {
       if (!isSlashCommandLifecycle(command.lifecycle)) return [];
@@ -1471,51 +1331,20 @@ export async function listSlashCommands(
     });
 }
 
-export async function fetchSidebarState(
-  token: string,
-  base: string = "",
-): Promise<SidebarStatePayload> {
-  return request<SidebarStatePayload>(
-    `${base}/api/webui/sidebar-state`,
-    token,
-    undefined,
-    API_READ_TIMEOUT_MS,
-  );
-}
+export const fetchSidebarState = readEndpoint<SidebarStatePayload>("/api/webui/sidebar-state");
 
-function modelGenerationSettingsPayload(
-  configuration: Pick<
-    ModelConfigurationCreate,
-    "maxTokens" | "contextWindowTokens" | "temperature" | "reasoningEffort" | "codexFastMode" | "supportsImages" | "api" | "extraHeaders" | "extraQuery" | "extraBody"
-  >,
-): Record<string, unknown> {
+function modelGenerationSettingsPayload(configuration: ModelGenerationSettings): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
-  if (configuration.maxTokens !== undefined) {
-    payload.max_tokens = configuration.maxTokens;
-  }
-  if (configuration.contextWindowTokens !== undefined) {
-    payload.context_window_tokens = configuration.contextWindowTokens;
-  }
-  if (configuration.temperature !== undefined) {
-    payload.temperature = configuration.temperature;
-  }
-  if (configuration.supportsImages !== undefined) {
-    payload.supports_images = configuration.supportsImages;
-  }
-  if (configuration.reasoningEffort !== undefined) {
-    payload.reasoning_effort = configuration.reasoningEffort ?? "";
-  }
-  if (configuration.codexFastMode !== undefined) {
-    payload.codex_fast_mode = configuration.codexFastMode ?? "";
-  }
-  if (configuration.api !== undefined) {
-    payload.api = configuration.api;
-  }
   for (const [key, field] of [
+    ["maxTokens", "max_tokens"], ["contextWindowTokens", "context_window_tokens"],
+    ["temperature", "temperature"], ["supportsImages", "supports_images"], ["api", "api"],
     ["extraHeaders", "extra_headers"], ["extraQuery", "extra_query"], ["extraBody", "extra_body"],
   ] as const) {
     if (configuration[key] !== undefined) payload[field] = configuration[key];
   }
+  // These two controls use an empty string to clear their override.
+  if (configuration.reasoningEffort !== undefined) payload.reasoning_effort = configuration.reasoningEffort ?? "";
+  if (configuration.codexFastMode !== undefined) payload.codex_fast_mode = configuration.codexFastMode ?? "";
   return payload;
 }
 

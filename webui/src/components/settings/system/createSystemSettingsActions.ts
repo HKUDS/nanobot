@@ -363,15 +363,19 @@ export function createSystemSettingsActions({
     setMcpOAuthPopupBlocked(true);
   };
 
-  const finishMcpOAuthFlow = async (flow: McpOAuthFlowPayload) => {
-    if (mcpOAuthFlowRef.current?.flow_id !== flow.flow_id) return;
-    closeMcpOAuthPopup();
+  const clearMcpOAuthFlow = () => {
     mcpOAuthFlowRef.current = null;
     setMcpOAuthFlow(null);
     setMcpPresetAction(null);
     setMcpOAuthCallbackUrl("");
     setMcpOAuthCompleting(false);
     setMcpOAuthCallbackError(null);
+  };
+
+  const finishMcpOAuthFlow = async (flow: McpOAuthFlowPayload) => {
+    if (mcpOAuthFlowRef.current?.flow_id !== flow.flow_id) return;
+    closeMcpOAuthPopup();
+    clearMcpOAuthFlow();
 
     applyRestartState(flow);
     if (flow.status === "connected") {
@@ -432,12 +436,7 @@ export function createSystemSettingsActions({
       } catch (err) {
         if (mcpOAuthFlowRef.current?.flow_id !== current.flow_id) return;
         closeMcpOAuthPopup();
-        mcpOAuthFlowRef.current = null;
-        setMcpOAuthFlow(null);
-        setMcpPresetAction(null);
-        setMcpOAuthCallbackUrl("");
-        setMcpOAuthCompleting(false);
-        setMcpOAuthCallbackError(null);
+        clearMcpOAuthFlow();
         setMcpError(catalogRequestErrorMessage(err, t));
         return;
       }
@@ -466,12 +465,7 @@ export function createSystemSettingsActions({
       void monitorMcpOAuthFlow(flow);
     } catch (err) {
       closeMcpOAuthPopup();
-      mcpOAuthFlowRef.current = null;
-      setMcpOAuthFlow(null);
-      setMcpPresetAction(null);
-      setMcpOAuthCallbackUrl("");
-      setMcpOAuthCompleting(false);
-      setMcpOAuthCallbackError(null);
+      clearMcpOAuthFlow();
       setMcpError(catalogRequestErrorMessage(err, t));
     }
   };
@@ -479,12 +473,7 @@ export function createSystemSettingsActions({
   const handleMcpOAuthCancel = async () => {
     const flow = mcpOAuthFlowRef.current;
     if (!flow) return;
-    mcpOAuthFlowRef.current = null;
-    setMcpOAuthFlow(null);
-    setMcpPresetAction(null);
-    setMcpOAuthCallbackUrl("");
-    setMcpOAuthCompleting(false);
-    setMcpOAuthCallbackError(null);
+    clearMcpOAuthFlow();
     closeMcpOAuthPopup();
     try {
       await cancelMcpOAuth(client, flow.flow_id);
@@ -524,11 +513,29 @@ export function createSystemSettingsActions({
     }
   };
 
-  const applyMcpActionFeedback = (
+  const beginMcpAction = (key: string) => {
+    setMcpPresetAction(key);
+    setMcpMessage(null);
+    setMcpError(null);
+  };
+
+  const withMcpAction = async (key: string, action: () => Promise<void>) => {
+    beginMcpAction(key);
+    try {
+      await action();
+    } catch (err) {
+      setMcpError(catalogRequestErrorMessage(err, t));
+    } finally {
+      setMcpPresetAction(null);
+    }
+  };
+
+  const applyMcpActionResult = (
     payload: McpPresetsPayload,
     announceSuccess = false,
     expectedOAuthPendingName?: string,
   ) => {
+    setMcpPresets(payload);
     applyRestartState(payload);
     const expectedOAuthPending = isExpectedMcpOAuthPendingReloadFailure(
       payload,
@@ -552,14 +559,10 @@ export function createSystemSettingsActions({
     name: string,
     values: Record<string, string> = {},
   ) => {
-    const key = `${action}:${name}`;
-    setMcpPresetAction(key);
-    setMcpMessage(null);
-    setMcpError(null);
+    beginMcpAction(`${action}:${name}`);
     try {
       const payload = await runMcpPresetAction(client, action, name, values);
-      setMcpPresets(payload);
-      applyMcpActionFeedback(payload, action === "test");
+      applyMcpActionResult(payload, action === "test");
       if (action === "remove" && payload.last_action?.ok !== false) {
         retireMcpProxyDrafts([name]);
       }
@@ -578,23 +581,16 @@ export function createSystemSettingsActions({
     }
   };
 
-  const handleSaveCustomMcp = async () => {
+  const handleSaveCustomMcp = () => {
     const name = customMcpForm.name.trim();
     const expectsOAuthAuthorization = (
       customMcpForm.transport !== "stdio" && customMcpForm.auth === "oauth"
     );
-    const key = `custom:${name || "new"}`;
-    setMcpPresetAction(key);
-    setMcpMessage(null);
-    setMcpError(null);
-    try {
+    return withMcpAction(`custom:${name || "new"}`, async () => {
       const payload = await saveCustomMcpServer(client, {
         name,
         transport: customMcpForm.transport,
-        auth:
-          customMcpForm.transport !== "stdio" && customMcpForm.auth === "oauth"
-            ? "oauth"
-            : "",
+        auth: expectsOAuthAuthorization ? "oauth" : "",
         command: customMcpForm.command,
         args: customMcpForm.args,
         url: customMcpForm.url,
@@ -606,57 +602,32 @@ export function createSystemSettingsActions({
         tool_timeout: customMcpForm.toolTimeout,
         ...(customMcpForm.transport !== "stdio" ? { use_proxy: String(customMcpForm.useProxy) } : {}),
       });
-      setMcpPresets(payload);
-      applyMcpActionFeedback(
-        payload,
-        false,
-        expectsOAuthAuthorization ? name : undefined,
-      );
+      applyMcpActionResult(payload, false, expectsOAuthAuthorization ? name : undefined);
       if (payload.last_action?.ok !== false) {
         retireMcpProxyDrafts([name]);
+        setCustomMcpForm(prev => prev === customMcpForm ? { ...DEFAULT_CUSTOM_MCP_FORM, transport: prev.transport } : prev);
       }
-      if (payload.last_action?.ok !== false) setCustomMcpForm(prev => prev === customMcpForm ? { ...DEFAULT_CUSTOM_MCP_FORM, transport: prev.transport } : prev);
-    } catch (err) {
-      setMcpError(catalogRequestErrorMessage(err, t));
-    } finally {
-      setMcpPresetAction(null);
-    }
+    });
   };
 
-  const handleImportMcpConfig = async () => {
-    setMcpPresetAction("import");
-    setMcpMessage(null);
-    setMcpError(null);
-    try {
+  const handleImportMcpConfig = () => {
+    return withMcpAction("import", async () => {
       const payload = await importMcpConfig(client, mcpConfigImport);
-      setMcpPresets(payload);
-      applyMcpActionFeedback(payload);
+      applyMcpActionResult(payload);
       if (payload.last_action?.ok !== false) {
         // The accepted import has been validated by the server; its response has no name list.
         const config: { mcpServers?: object } = JSON.parse(mcpConfigImport);
         retireMcpProxyDrafts(Object.keys(config.mcpServers ?? config));
+        setMcpConfigImport(prev => prev === mcpConfigImport ? "" : prev);
       }
-      if (payload.last_action?.ok !== false) setMcpConfigImport(prev => prev === mcpConfigImport ? "" : prev);
-    } catch (err) {
-      setMcpError(catalogRequestErrorMessage(err, t));
-    } finally {
-      setMcpPresetAction(null);
-    }
+    });
   };
 
-  const handleMcpToolsChange = async (name: string, enabledTools: string[]) => {
-    setMcpPresetAction(`tools:${name}`);
-    setMcpMessage(null);
-    setMcpError(null);
-    try {
+  const handleMcpToolsChange = (name: string, enabledTools: string[]) => {
+    return withMcpAction(`tools:${name}`, async () => {
       const payload = await updateMcpServerTools(client, name, enabledTools);
-      setMcpPresets(payload);
-      applyMcpActionFeedback(payload);
-    } catch (err) {
-      setMcpError(catalogRequestErrorMessage(err, t));
-    } finally {
-      setMcpPresetAction(null);
-    }
+      applyMcpActionResult(payload);
+    });
   };
 
   return {

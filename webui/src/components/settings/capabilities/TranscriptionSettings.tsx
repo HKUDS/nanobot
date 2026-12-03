@@ -183,8 +183,6 @@ export function TranscriptionSettings({
           dirty={dirty}
           saving={saving}
           pendingRestart={!embedded && requiresRestartPending}
-          dirtyMessage={tx("settings.status.restartAfterSaving", "Save changes, then restart nanobot to apply them.")}
-          pendingMessage={tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")}
           onSave={onSave}
           onRestart={onRestart}
           isRestarting={isRestarting}
