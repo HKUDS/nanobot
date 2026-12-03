@@ -16,7 +16,7 @@ from nanobot.agent.model_presets import UnknownModelPresetError
 from nanobot.bus.events import INBOUND_META_MODEL_CONTROL, OutboundMessage
 from nanobot.bus.outbound_events import CommandLine
 from nanobot.command.results import command_reply, line, render
-from nanobot.command.router import CommandContext, CommandRouter
+from nanobot.command.router import CommandContext, CommandRouter, Handler
 from nanobot.command.spec import BuiltinCommandSpec
 from nanobot.command.spec import CommandLifecycle as CommandLifecycle
 from nanobot.command.status import status_lines
@@ -34,57 +34,6 @@ _RESTART_ACK_TIMEOUT_S = 10.0
 USER_SHELL_COMMAND = "/__shell"
 # Both graphical and terminal chat composers provide the $ skill picker.
 CHAT_UI_COMMAND_REPLACEMENTS = {"/skill": "$"}
-
-
-CORE_COMMAND_SPECS: tuple[BuiltinCommandSpec, ...] = (
-    BuiltinCommandSpec.localized(
-        "/new", "square-pen",
-        lifecycle="finalize_active_turn",
-    ),
-    BuiltinCommandSpec.localized("/compact", "archive"),
-    BuiltinCommandSpec.localized(
-        "/stop", "square",
-        lifecycle="stop_active_turn",
-    ),
-    BuiltinCommandSpec.localized("/restart", "rotate-cw"),
-    BuiltinCommandSpec.localized("/status", "activity"),
-    BuiltinCommandSpec.localized(
-        "/model", "brain",
-        "[preset]",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec.localized(
-        "/trigger", "zap",
-        "<name>",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec.localized("/dream", "sparkles"),
-    BuiltinCommandSpec.localized(
-        "/dream-log", "book-open",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec.localized(
-        "/dream-restore", "undo-2",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec.localized(
-        "/dream-prompt", "file-text",
-        "[init]",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec.localized(
-        "/evaluator-prompt", "file-text",
-        "[init]",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec.localized("/skill", "wrench"),
-    BuiltinCommandSpec.localized("/help", "circle-help"),
-    BuiltinCommandSpec.localized(
-        "/pairing", "shield",
-        "[list|approve <code>|deny <code>|revoke <user_id>]",
-        accepts_args=True,
-    ),
-)
 
 
 async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
@@ -537,36 +486,51 @@ async def cmd_help(ctx: CommandContext) -> OutboundMessage:
     return command_reply(ctx.msg, "/help", *_help_parts(specs))
 
 
+def _binding(
+    command: str, handler: Handler, icon: str, arg_hint: str = "", *,
+    lifecycle: CommandLifecycle = "side_channel", accepts_args: bool = False,
+) -> tuple[BuiltinCommandSpec, Handler]:
+    spec = BuiltinCommandSpec.localized(
+        command, icon, arg_hint, lifecycle=lifecycle, accepts_args=bool(arg_hint) or accepts_args,
+    )
+    return spec, handler
+
+
+_CORE_BINDINGS = (
+    _binding("/new", cmd_new, "square-pen", lifecycle="finalize_active_turn"),
+    _binding("/compact", cmd_compact, "archive"),
+    _binding("/stop", cmd_stop, "square", lifecycle="stop_active_turn"),
+    _binding("/restart", cmd_restart, "rotate-cw"),
+    _binding("/status", cmd_status, "activity"),
+    _binding("/model", cmd_model, "brain", "[preset]"),
+    _binding("/trigger", cmd_trigger, "zap", "<name>"),
+    _binding("/dream", cmd_dream, "sparkles"),
+    _binding("/dream-log", cmd_dream_log, "book-open", accepts_args=True),
+    _binding("/dream-restore", cmd_dream_restore, "undo-2", accepts_args=True),
+    _binding("/dream-prompt", cmd_dream_prompt, "file-text", "[init]"),
+    _binding("/evaluator-prompt", cmd_evaluator_prompt, "file-text", "[init]"),
+    _binding("/skill", cmd_skill, "wrench"),
+    _binding("/help", cmd_help, "circle-help"),
+    _binding("/pairing", cmd_pairing, "shield", "[list|approve <code>|deny <code>|revoke <user_id>]"),
+)
+CORE_COMMAND_SPECS = tuple(spec for spec, _ in _CORE_BINDINGS)
+
+
 def build_help_text(specs: tuple[BuiltinCommandSpec, ...] = CORE_COMMAND_SPECS, *, locale: object = None) -> str:
     return render(tuple({"text": p} if isinstance(p, str) else p for p in _help_parts(specs)), locale)
 
 
 def register_core_commands(router: CommandRouter) -> None:
     """Register slash commands owned by the core runtime."""
-    for spec in CORE_COMMAND_SPECS:
+    for spec, handler in _CORE_BINDINGS:
         router.add_spec(spec)
-    router.priority("/stop", cmd_stop)
-    router.priority("/restart", cmd_restart)
-    router.priority("/status", cmd_status)
-    router.exact("/new", cmd_new)
-    router.exact("/compact", cmd_compact, session_queue=True)
-    router.exact("/status", cmd_status)
-    router.exact("/model", cmd_model)
-    router.prefix("/model ", cmd_model)
-    router.exact("/trigger", cmd_trigger)
-    router.prefix("/trigger ", cmd_trigger)
-    router.exact("/dream", cmd_dream)
-    router.exact("/dream-log", cmd_dream_log)
-    router.prefix("/dream-log ", cmd_dream_log)
-    router.exact("/dream-restore", cmd_dream_restore)
-    router.prefix("/dream-restore ", cmd_dream_restore)
-    router.exact("/dream-prompt", cmd_dream_prompt)
-    router.prefix("/dream-prompt ", cmd_dream_prompt)
-    router.exact("/evaluator-prompt", cmd_evaluator_prompt)
-    router.prefix("/evaluator-prompt ", cmd_evaluator_prompt)
-    router.exact("/skill", cmd_skill)
-    router.exact("/help", cmd_help)
-    router.exact("/pairing", cmd_pairing)
-    router.prefix("/pairing ", cmd_pairing)
+        command = spec.command
+        if command in {"/stop", "/restart", "/status"}:
+            router.priority(command, handler)
+            if command != "/status":
+                continue
+        router.exact(command, handler, session_queue=command == "/compact")
+        if spec.accepts_args:
+            router.prefix(f"{command} ", handler)
     router.exact(USER_SHELL_COMMAND, cmd_user_shell)
     router.prefix(f"{USER_SHELL_COMMAND} ", cmd_user_shell)
