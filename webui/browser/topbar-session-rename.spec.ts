@@ -43,9 +43,13 @@ test("renames from the breadcrumb without shifting the title and reopens from mo
   await expect(rename).toHaveCSS("opacity", "1");
   await rename.press("Enter");
   const input = page.getByRole("textbox", { name: "Topic name" });
+  await switcher.hover();
   await input.fill("Reviewed release checklist");
   await input.press("Enter");
   await expect(breadcrumb.getByText("Reviewed release checklist")).toBeVisible();
+  await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  await expect(rename).not.toBeFocused();
+  await expect(page.getByRole("tooltip", { name: "Rename" })).toBeHidden();
   // On a cold reload the top bar can be interactive before the chat composer mounts.
   let loadThread!: () => void;
   const threadGate = new Promise<void>(resolve => { loadThread = resolve; });
