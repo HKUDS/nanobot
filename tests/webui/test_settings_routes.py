@@ -1238,6 +1238,15 @@ async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
         save_config(saved, config_path)
         assert (await read())["proxy_apply_status"] == ("failed" if use_proxy else "applied")
         assert len(attempts) == 2
+
+        await provider.aclose()
+        response = await gateway.http.dispatch_webui_mutation(
+            connection, "settings.mcp.proxy", {"name": "team-docs", "use_proxy": str(not use_proxy).lower()},
+        )
+        assert response.status_code == 200
+        assert response.result["last_action"]["ok"] is False
+        row = next(row for row in response.result["presets"] if row["name"] == "team-docs")
+        assert row["use_proxy"] == (await read())["use_proxy"] == (not use_proxy)
     finally:
         await provider.aclose()
         await gateway.http.settings_routes.close()

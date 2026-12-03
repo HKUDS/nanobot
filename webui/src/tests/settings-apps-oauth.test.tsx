@@ -339,7 +339,7 @@ describe("SettingsView Apps catalog", () => {
     const row = heading.closest("article");
     expect(row).not.toBeNull();
     expect(row?.parentElement).toHaveClass("xl:grid-cols-2");
-    const failed = within(row as HTMLElement).getByText("Connection failed.");
+    const failed = within(row as HTMLElement).getByText("Connection failed");
     expect(failed.closest("button")).toHaveAccessibleName("Xmind");
     expect(failed.closest("p")?.querySelector('[data-icon="alert-triangle"]')).not.toBeNull();
     expect(row?.querySelector('[data-icon="check"]')).toBeNull();
@@ -348,7 +348,7 @@ describe("SettingsView Apps catalog", () => {
     );
 
     await act(async () => { await i18n.changeLanguage("zh-CN"); });
-    expect(within(row as HTMLElement).getByText("连接失败。")).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText("连接失败")).toBeInTheDocument();
     const manage = within(row as HTMLElement).getByRole("button", { name: "管理 Xmind" });
     expect(manage).toHaveTextContent("修复连接");
     fireEvent.click(manage);
@@ -398,7 +398,7 @@ describe("SettingsView Apps catalog", () => {
     const heading = await screen.findByRole("heading", { name: "Xmind" });
     const row = heading.closest("article");
     expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByText("Connection failed.")).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText("Connection failed")).toBeInTheDocument();
     expect(within(row as HTMLElement).getByRole("button", { name: "Manage Xmind" }))
       .toHaveTextContent("Fix connection");
   });
@@ -500,7 +500,10 @@ describe("SettingsView Apps catalog", () => {
     expect(await screen.findByRole("heading", { name: "Xmind" })).toBeInTheDocument();
   });
 
-  it("retries a failed custom MCP and only shows a success check after it connects", async () => {
+  it.each([
+    { runtime_status: "failed" },
+    { runtime_status: "connected", proxy_apply_status: "failed" },
+  ])("keeps an unusable custom MCP out of Ready until reconnect succeeds ($runtime_status)", async (runtime) => {
     const failedCustom = {
       ...xmindMcpPreset,
       name: "team-docs",
@@ -511,10 +514,10 @@ describe("SettingsView Apps catalog", () => {
       configured: true,
       available: true,
       status: "configured",
-      runtime_status: "failed",
+      ...runtime,
       connection_summary: "https://mcp.example.com/mcp",
     };
-    const connectedCustom = { ...failedCustom, runtime_status: "connected" };
+    const connectedCustom = { ...failedCustom, runtime_status: "connected", proxy_apply_status: "applied" };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
@@ -542,8 +545,10 @@ describe("SettingsView Apps catalog", () => {
 
     renderSettingsView({ initialSection: "apps" });
     await selectToolType("MCP");
+    await showOnlyReadyTools(true);
+    expect(await screen.findByText("No tools are ready yet")).toBeInTheDocument();
     await showOnlyReadyTools(false);
-    expect(await screen.findByText("Connection failed.")).toBeInTheDocument();
+    expect(await screen.findByText("Connection failed")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Manage team-docs" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "team-docs" }))

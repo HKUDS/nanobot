@@ -1188,7 +1188,7 @@ def _save_mcp_proxy(name: str, query: QueryParams, config_path: Path | None) -> 
     _validate_proxy(cfg, config.network)
     target = _desired_target(cfg, config.network)
     if target is None:
-        raise McpPresetError("Could not resolve this MCP connection's settings.")
+        raise McpPresetError("Could not resolve MCP connection settings")
     config.tools.mcp_servers[name] = cfg
     save_config(config, config_path)
     return target
@@ -1331,17 +1331,19 @@ async def mcp_presets_settings_action(
         if not name:
             raise McpPresetError("missing MCP preset name")
         if apply_mcp_proxy is None:
-            raise McpPresetError("This gateway cannot apply MCP proxy changes.", status=503)
+            raise McpPresetError("This gateway cannot apply MCP proxy changes", status=503)
         if config is not None:
             target = await asyncio.to_thread(config.run_serialized, lambda path: _save_mcp_proxy(name, query, path))
         else:
             target = await asyncio.to_thread(_save_mcp_proxy, name, query, config_path)
+        last_action = None
         try:
             apply_mcp_proxy(name, target)
         except Exception:
-            raise McpPresetError("Proxy setting saved, but the MCP connection is unavailable.", status=503) from None
+            last_action = {"ok": False, "message": "Proxy setting saved but MCP reconnect is unavailable"}
         return await asyncio.to_thread(
             mcp_presets_payload,
+            last_action=last_action,
             config_path=config_path,
             runtime_snapshot=mcp_runtime_snapshot() if mcp_runtime_snapshot is not None else None,
         )

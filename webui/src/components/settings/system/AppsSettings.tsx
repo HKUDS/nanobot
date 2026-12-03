@@ -617,18 +617,16 @@ function McpAppsCatalogRow({
   const needsSetupInput = missingFields.length > 0;
   const configuredInstalled = preset.installed && preset.configured;
   const readyInstalled = preset.enabled ?? configuredInstalled;
-  const runtimeConnected = !toggleable && preset.runtime_status === "connected";
-  const proxyApplying = preset.proxy_apply_status === "applying";
-  const runtimeConnecting = !toggleable && (proxyApplying || preset.runtime_status === "connecting");
-  const runtimeFailed = !toggleable && preset.installed && (preset.proxy_apply_status === "failed" || preset.runtime_status === "failed");
+  const runtime = toggleable ? undefined : mcpConnectionStatus(preset);
+  const runtimeConnecting = runtime === "connecting";
+  const runtimeFailed = preset.installed && runtime === "failed";
   const connecting = Boolean(oauthFlow) || (runtimeConnecting && configuredInstalled);
   const statusLabel = toggleable
     ? preset.enabled ? tx("settings.values.enabled", "Enabled") : tx("settings.values.disabled", "Disabled")
-    : runtimeConnected
+    : runtime === "connected"
       ? tx("connection.open", "Connected")
       : mcpPresetStatusLabel(preset.status, tx);
-  const failureLabel = tx("settings.mcp.connectionFailed", "Connection failed.");
-  const failureStatusLabel = failureLabel.replace(/[.!。！]+$/u, "");
+  const failureLabel = t("settings.mcp.connectionFailed");
   const description = tx(
     `settings.mcp.presetDescriptions.${preset.name}`,
     preset.description || preset.note || preset.name,
@@ -692,7 +690,7 @@ function McpAppsCatalogRow({
               <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
             ) : null}
             <span className="truncate">
-              {connecting ? tx("settings.mcp.connectingLabel", "Connecting…") : runtimeFailed ? failureLabel : detail}
+              {connecting ? t("settings.mcp.connectingLabel") : runtimeFailed ? failureLabel : detail}
             </span>
             {!connecting && !runtimeFailed && agentPlugin && description && preset.requires ? (
               <span className="min-w-0 truncate">{preset.requires}</span>
@@ -708,7 +706,7 @@ function McpAppsCatalogRow({
               tone="danger"
               onClick={onOAuthCancel}
             />
-          ) : runtimeConnecting && configuredInstalled && !proxyApplying ? (
+          ) : runtimeConnecting && configuredInstalled && preset.proxy_apply_status !== "applying" ? (
             <AppsActionButton
               ariaLabel={tx("settings.mcp.remove", "Remove")}
               busy={removeBusy}
@@ -763,7 +761,7 @@ function McpAppsCatalogRow({
                 visibleLabel={tx("settings.mcp.manage", "Manage")}
                 busy={testBusy || toolsBusy || removeBusy || reconnectBusy || proxyBusy}
                 disabled={busy}
-                tone={runtimeConnected ? "installed" : "default"}
+                tone={runtime === "connected" ? "installed" : "default"}
                 onClick={() => openManagement("overview")}
               >
                 <AppActionsIcon className="h-4 w-4" aria-hidden />
@@ -937,8 +935,8 @@ function McpAppsCatalogRow({
           preset={preset}
           values={values}
           actionKey={actionKey}
-          statusLabel={proxyApplying ? tx("settings.mcp.connectingLabel", "Connecting…") : runtimeFailed ? failureStatusLabel : statusLabel}
-          statusTone={proxyApplying ? "neutral" : runtimeFailed ? "warning" : configuredInstalled ? "success" : "neutral"}
+          statusLabel={runtimeConnecting ? t("settings.mcp.connectingLabel") : runtimeFailed ? failureLabel : statusLabel}
+          statusTone={runtimeConnecting ? "neutral" : runtimeFailed ? "warning" : configuredInstalled ? "success" : "neutral"}
           tab={managementTab}
           icon={<McpPresetLogo preset={preset} showBrandLogos={showBrandLogos} compact />}
           onTabChange={setManagementTab}
@@ -1016,9 +1014,15 @@ function appsTitle(item: AppsCatalogItem): string {
   return item.kind === "cli" ? item.app.display_name : item.preset.display_name;
 }
 
+function mcpConnectionStatus(preset: McpPresetInfo) {
+  if (preset.proxy_apply_status === "applying") return "connecting";
+  if (preset.proxy_apply_status === "failed") return "failed";
+  return preset.runtime_status;
+}
+
 function mcpPresetReady(preset: McpPresetInfo): boolean {
   if (preset.enabled !== undefined) return preset.enabled;
-  return preset.installed && preset.configured && preset.runtime_status === "connected";
+  return preset.installed && preset.configured && mcpConnectionStatus(preset) === "connected";
 }
 
 function appsReady(item: AppsCatalogItem): boolean {
@@ -1387,7 +1391,7 @@ function mcpOAuthStatusText(
     case "connected":
       return tx("settings.mcp.connected", "Connected.");
     case "failed":
-      return tx("settings.mcp.connectionFailed", "Connection failed.");
+      return tx("settings.mcp.connectionFailed", "Connection failed");
     case "cancelled":
       return tx("settings.mcp.connectionCancelled", "Connection cancelled.");
   }
