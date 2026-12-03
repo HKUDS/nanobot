@@ -516,21 +516,31 @@ class MattermostChannel(BaseChannel):
                         file_ids=(file_ids if i == 0 else None) or None,
                     )
 
-            if not isinstance(msg.event, ProgressEvent) and meta.get("message_id"):
-                try:
-                    await self._remove_reaction(meta["message_id"], self.config.react_emoji)
-                except Exception:
-                    self.logger.debug("remove reaction failed")
-                if self.config.done_emoji:
-                    try:
-                        await self._add_reaction(meta["message_id"], self.config.done_emoji)
-                    except Exception:
-                        self.logger.debug("done reaction failed")
+            if not isinstance(msg.event, ProgressEvent) and (message_id := meta.get("message_id")):
+                await self._finish_reactions(message_id, message_id)
 
         except Exception:
             self.logger.exception("Error sending message")
             raise
 
+
+    async def _finish_reactions(self, incoming_id: str | None, done_id: str | None) -> None:
+        if incoming_id:
+            try:
+                await self._remove_reaction(incoming_id, self.config.react_emoji)
+            except Exception:
+                self.logger.debug("remove reaction failed")
+        if done_id and self.config.done_emoji:
+            try:
+                await self._add_reaction(done_id, self.config.done_emoji)
+            except Exception:
+                self.logger.debug("done reaction failed")
+
+    @staticmethod
+    def _stream_root(meta: dict[str, Any]) -> str | None:
+        nested = meta.get("mattermost")
+        mm_meta = cast(dict[str, Any], nested) if isinstance(nested, dict) else {}
+        return mm_meta.get("root_id") or mm_meta.get("thread_ts") or meta.get("root_id")
 
     async def send_delta(
         self,
@@ -565,17 +575,7 @@ class MattermostChannel(BaseChannel):
                 return
 
             if final:
-                mm_meta = (
-                    cast(dict[str, Any], meta.get("mattermost", {}) or {})
-                    if isinstance(meta.get("mattermost"), dict)
-                    else {}
-                )
-                root_id = cast(str | None, (
-                    mm_meta.get("root_id")
-                    or mm_meta.get("thread_ts")
-                    or meta.get("root_id")
-                    or self._stream_root_ids.get(stream_id)
-                ))
+                root_id = self._stream_root(meta) or self._stream_root_ids.get(stream_id)
                 chunks = split_message(final, MATTERMOST_MAX_MESSAGE_LEN)
                 first_post_id: str | None = None
                 try:
@@ -590,16 +590,7 @@ class MattermostChannel(BaseChannel):
                     self.logger.exception("stream final post failed")
                     raise
 
-                if meta.get("message_id"):
-                    try:
-                        await self._remove_reaction(meta["message_id"], self.config.react_emoji)
-                    except Exception:
-                        self.logger.debug("remove reaction failed")
-                if first_post_id and self.config.done_emoji:
-                    try:
-                        await self._add_reaction(first_post_id, self.config.done_emoji)
-                    except Exception:
-                        self.logger.debug("done reaction failed")
+                await self._finish_reactions(meta.get("message_id"), first_post_id)
 
             self._clear_stream_state(stream_id)
             return
@@ -607,15 +598,7 @@ class MattermostChannel(BaseChannel):
         if not delta.strip():
             return
 
-        mm_meta = (
-            cast(dict[str, Any], meta.get("mattermost", {}) or {})
-            if isinstance(meta.get("mattermost"), dict)
-            else {}
-        )
-        root_id = cast(
-            str | None,
-            mm_meta.get("root_id") or mm_meta.get("thread_ts") or meta.get("root_id"),
-        )
+        root_id = self._stream_root(meta)
         if root_id:
             self._stream_root_ids[stream_id] = root_id
         committed = self._stream_committed.get(stream_id, "")
