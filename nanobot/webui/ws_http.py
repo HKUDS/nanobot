@@ -916,7 +916,7 @@ class GatewayHTTPHandler:
         )
         if session is None:
             return _http_error(404, "session not found")
-        return _http_json_response(session_context_payload(session))
+        return _http_json_response(await asyncio.to_thread(session_context_payload, session))
 
     async def _handle_sessions_archive(self, payload: dict[str, Any]) -> MutationResult:
         keys, archived = payload.get("keys"), payload.get("archived")

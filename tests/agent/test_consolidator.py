@@ -1,8 +1,12 @@
+import asyncio
 from dataclasses import replace
+from threading import Event
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import tiktoken
 
+from nanobot.agent.context_governance import MeasuredArchivePrefix
 from nanobot.agent.memory import (
     _ARCHIVE_TOOL_RESULT,
     _HISTORY_ENTRY_HARD_CAP,
@@ -373,6 +377,55 @@ class TestConsolidatorArchiveErrorHandling:
             await _archive(consolidator, messages, runtime)
         mock_provider.chat_stream_with_retry.assert_awaited_once()
         assert store.read_unprocessed_history(since_cursor=0) == []
+
+    async def test_cold_tokenizer_admits_archive_that_fits_in_tokens_not_bytes(
+        self, consolidator, mock_provider, runtime, monkeypatch,
+    ):
+        loop = asyncio.get_running_loop()
+        encoding = tiktoken.get_encoding("cl100k_base")
+
+        def load():
+            # A cold archive must wait for the loader without blocking its event loop.
+            release = Event()
+            loop.call_soon_threadsafe(release.set)
+            assert release.wait(5), "archive token counting blocked the event loop"
+            return encoding
+
+        monkeypatch.setattr("nanobot.utils.token_encoding._encoding", None)
+        monkeypatch.setattr("nanobot.utils.token_encoding._build_encoding", load)
+        mock_provider.estimate_prompt_tokens = None
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+        messages = [{"role": "user", "content": " hello" * 2_000}]
+        result = await consolidator.archiver.archive(
+            messages, runtime=runtime, session_key="test:cold-archive", history=messages,
+            request_tools=[], input_token_budget=4_096, persist=False,
+        )
+        assert result == "Checkpoint."
+        assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][0] == messages[0]
+
+    async def test_archive_counts_only_the_delta_of_a_matching_request(self, consolidator, mock_provider, runtime):
+        history = [{"role": "user", "content": "old question"}, {"role": "assistant", "content": "done"}]
+        tools = [{"type": "function", "function": {"name": "inspect"}}]
+        prefix = MeasuredArchivePrefix(mock_provider, runtime.model, history[:1], tools, 120)
+        mock_provider.estimate_prompt_tokens.return_value = (10, "provider")
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+
+        async def archive():
+            return await consolidator.archiver.archive(
+                history, runtime=runtime, session_key="test:archive", history=history, request_tools=tools,
+                input_token_budget=125, measured_prefix=prefix, persist=False,
+            )
+
+        with pytest.raises(ArchiveError, match="130/125 via reported input plus archive delta"):
+            await archive()
+        delta, counted_tools, _ = mock_provider.estimate_prompt_tokens.call_args.args
+        assert delta[:-1] == history[1:] and delta[-1]["role"] == "user" and counted_tools is None
+        mock_provider.chat_stream_with_retry.assert_not_awaited()
+
+        history[0] = {"role": "user", "content": "changed question"}
+        assert await archive() == "Checkpoint."
+        full, counted_tools, _ = mock_provider.estimate_prompt_tokens.call_args.args
+        assert full[:-1] == history and counted_tools == tools
 
     async def test_archive_preserves_summary_on_success(
         self, consolidator, mock_provider, store, runtime

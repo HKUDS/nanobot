@@ -200,7 +200,7 @@ class ResponsesBackend:
             provider=provider, model=model, input_items=prefix, output_items=[],
         ).with_pending_messages(state.pending_messages)
         # Compaction usage measures the old input, not the retained prefix.
-        continuation.payload["context_tokens"] = estimate_prompt_tokens([{
+        continuation.payload["context_tokens"] = await asyncio.to_thread(estimate_prompt_tokens, [{
             "role": "user", "content": json.dumps({**body, "input": prefix}, ensure_ascii=False),
         }])
         continuation.payload["context_tokens_source"] = "estimated"

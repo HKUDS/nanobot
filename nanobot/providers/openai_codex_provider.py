@@ -418,7 +418,7 @@ class OpenAICodexProvider(LLMProvider):
                         )
 
             if input_budget is not None:
-                estimated = estimate_prompt_tokens([{
+                estimated = await asyncio.to_thread(estimate_prompt_tokens, [{
                     "role": "user", "content": json.dumps(body, ensure_ascii=False),
                 }])
                 if input_budget <= 0 or estimated > input_budget:

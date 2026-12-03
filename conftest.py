@@ -5,19 +5,30 @@ import ssl
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from threading import Thread
 from uuid import uuid4
 
 import certifi
 import pytest
+import tiktoken
 from loguru import logger
 
 
+@pytest.fixture(scope="session")
+def byte_encoding() -> tiktoken.Encoding:
+    """Exercise the tokenizer API without downloading an upstream vocabulary."""
+    return tiktoken.Encoding(
+        name="test-bytes",
+        pat_str=r"(?s).",
+        mergeable_ranks={bytes([value]): value for value in range(256)},
+        special_tokens={"<|endoftext|>": 256},
+    )
+
+
 @pytest.fixture(autouse=True)
-def _isolate_tokenizer_warmup(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep tests deterministic and out of the user's tokenizer cache and network."""
-    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", None)
-    monkeypatch.setattr("nanobot.utils.token_encoding._warmup_thread", Thread())
+def _isolate_tokenizer(monkeypatch: pytest.MonkeyPatch, byte_encoding: tiktoken.Encoding) -> None:
+    """Use a ready offline vocabulary except in tests exercising cold loads."""
+    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", byte_encoding)
+    monkeypatch.setattr("nanobot.utils.token_encoding._loading", None)
 
 
 @pytest.fixture(autouse=True)

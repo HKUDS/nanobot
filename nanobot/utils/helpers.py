@@ -374,46 +374,21 @@ def truncate_text(text: str, max_chars: int) -> str:
 
 
 def truncate_text_to_tokens(text: str, max_tokens: int) -> str:
-    """Truncate text to a token budget with a stable suffix.
-
-    Uses cl100k_base when ready, which may differ from the model's tokenizer.
-    Falls back to a UTF-8 byte budget while loading or if initialization failed.
-    """
+    """Truncate text to a cl100k_base token budget with a stable suffix."""
     if max_tokens <= 0:
         return text
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            tokens = enc.encode_ordinary(text)
-            if len(tokens) <= max_tokens:
-                return text
-            suffix_tokens = enc.encode_ordinary(_TRUNCATED_SUFFIX)
-            body_budget = max_tokens - len(suffix_tokens)
-            if body_budget <= 0:
-                return enc.decode(tokens[:max_tokens])
-            for candidate_budget in range(body_budget, -1, -1):
-                result = enc.decode(tokens[:candidate_budget]) + _TRUNCATED_SUFFIX
-                if len(enc.encode_ordinary(result)) <= max_tokens:
-                    return result
-            return enc.decode(tokens[:max_tokens])
-    except Exception:
-        pass
-    if len(text.encode("utf-8")) <= max_tokens:
+    enc = _get_token_encoding()
+    tokens = enc.encode_ordinary(text)
+    if len(tokens) <= max_tokens:
         return text
-    suffix_bytes = len(_TRUNCATED_SUFFIX.encode("utf-8"))
-    if max_tokens <= suffix_bytes:
-        return _truncate_text_to_utf8_bytes(text, max_tokens)
-    body = _truncate_text_to_utf8_bytes(text, max_tokens - suffix_bytes)
-    return body + _TRUNCATED_SUFFIX
-
-
-def _truncate_text_to_utf8_bytes(text: str, max_bytes: int) -> str:
-    if max_bytes <= 0:
-        return ""
-    encoded = text.encode("utf-8")
-    if len(encoded) <= max_bytes:
-        return text
-    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+    body_budget = max_tokens - len(enc.encode_ordinary(_TRUNCATED_SUFFIX))
+    if body_budget <= 0:
+        return enc.decode(tokens[:max_tokens])
+    for candidate_budget in range(body_budget, -1, -1):
+        result = enc.decode(tokens[:candidate_budget]) + _TRUNCATED_SUFFIX
+        if len(enc.encode_ordinary(result)) <= max_tokens:
+            return result
+    return enc.decode(tokens[:max_tokens])
 
 
 def recent_message_start_index(
@@ -673,10 +648,10 @@ def build_assistant_message(
     return msg
 
 
-def _estimate_prompt_tokens_with_source(
+def estimate_prompt_tokens(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
-) -> tuple[int, str]:
+) -> int:
     parts: list[str] = []
     for msg in messages:
         content = msg.get("content")
@@ -705,33 +680,10 @@ def _estimate_prompt_tokens_with_source(
 
     message_payload = "\n".join(parts)
     per_message_overhead = len(messages) * 4
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            tool_tokens = (
-                _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
-            )
-            message_tokens = len(enc.encode_ordinary(message_payload)) if message_payload else 0
-            return message_tokens + tool_tokens + per_message_overhead, "tiktoken"
-    except Exception:
-        pass
-    tool_payload = (
-        ("\n" if message_payload else "") + json.dumps(tools, ensure_ascii=False)
-        if tools
-        else ""
-    )
-    payload = message_payload + tool_payload
-    estimated = len(payload.encode("utf-8"))
-    return estimated + per_message_overhead, "heuristic"
-
-
-def estimate_prompt_tokens(
-    messages: list[dict[str, Any]],
-    tools: list[dict[str, Any]] | None = None,
-) -> int:
-    """Estimate prompt tokens with tiktoken and a conservative byte fallback."""
-    estimated, _ = _estimate_prompt_tokens_with_source(messages, tools)
-    return estimated
+    enc = _get_token_encoding()
+    tool_tokens = _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
+    message_tokens = len(enc.encode_ordinary(message_payload)) if message_payload else 0
+    return message_tokens + tool_tokens + per_message_overhead
 
 
 def estimate_message_tokens(message: dict[str, Any]) -> int:
@@ -766,13 +718,7 @@ def estimate_message_tokens(message: dict[str, Any]) -> int:
     payload = "\n".join(parts)
     if not payload:
         return 4
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            return max(4, len(enc.encode_ordinary(payload)) + 4)
-    except Exception:
-        pass
-    return max(4, len(payload.encode("utf-8")) + 4)
+    return len(_get_token_encoding().encode_ordinary(payload)) + 4
 
 
 def estimate_prompt_tokens_chain(
@@ -781,17 +727,14 @@ def estimate_prompt_tokens_chain(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
 ) -> tuple[int, str]:
-    """Estimate prompt tokens via provider, tiktoken, then a byte heuristic."""
+    """Prefer the provider's counter; otherwise count locally with tiktoken."""
     provider_counter = getattr(provider, "estimate_prompt_tokens", None)
     if callable(provider_counter):
         with suppress(Exception):
             tokens, source = cast(tuple[object, object], provider_counter(messages, tools, model))
             if isinstance(tokens, (int, float)) and tokens > 0:
                 return int(tokens), str(source or "provider_counter")
-    estimated, source = _estimate_prompt_tokens_with_source(messages, tools)
-    if estimated > 0:
-        return int(estimated), source
-    return 0, "none"
+    return estimate_prompt_tokens(messages, tools), "tiktoken"
 
 
 def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]:

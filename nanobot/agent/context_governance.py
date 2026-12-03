@@ -59,8 +59,21 @@ if TYPE_CHECKING:
 
 TranscriptBuilder = Callable[[TranscriptInput], list[dict[str, Any]]]
 SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredArchivePrefix:
+    """The last independent request in this run, borrowed only while archiving."""
+
+    provider: LLMProvider
+    model: str
+    messages: list[dict[str, Any]]
+    tools: list[dict[str, Any]] | None
+    input_tokens: int
+
+
 HistoryConsolidator = Callable[
-    [list[dict[str, Any]], str | None],
+    [list[dict[str, Any]], str | None, MeasuredArchivePrefix | None],
     Awaitable[str | None],
 ]
 ProviderCompactionConsolidator = Callable[
@@ -266,6 +279,7 @@ class ModelRequestState:
     conversation: ProviderConversationStateController
     compaction: ContextCompactionState
     usage: LLMUsage | None = None
+    request_is_resumed: bool = False
     messages: list[dict[str, Any]] | None = None
     tool_definitions: list[dict[str, Any]] | None = None
     provider_compaction_applied: bool = False
@@ -615,9 +629,19 @@ class ContextGovernor:
                 self.prepare_messages_for_model, state.config,
                 compaction.accepted_messages,
             )
+            prefix = None
+            usage = state.usage
+            if (
+                state.messages is not None and usage is not None and usage.source == "reported"
+                and usage.request_count == 1 and usage.input_tokens > 0
+                and not state.request_is_resumed and not state.provider_compaction_applied
+            ):
+                prefix = MeasuredArchivePrefix(
+                    state.config.provider, state.config.model, state.messages, state.tool_definitions, usage.input_tokens,
+                )
             summary = await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
-                compaction.active_summary,
+                compaction.active_summary, prefix,
             )
             if not summary:
                 raise ContextWindowExceededError(
@@ -776,6 +800,7 @@ class ContextGovernor:
             provider_context = replace(
                 provider_context or ProviderCallContext(), events=state.events,
             )
+        state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
         state.messages, state.tool_definitions = await self.prepare_in_background(
             self._request_snapshot, prepared, tool_definitions,
         )

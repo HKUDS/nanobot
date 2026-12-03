@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from nanobot.agent.context_governance import MeasuredArchivePrefix
 from nanobot.agent.runner import AgentRunSpec
 from nanobot.config.schema import AgentDefaults
 from nanobot.providers.base import GenerationSettings, LLMProvider
@@ -11,6 +12,7 @@ from nanobot.utils.llm_runtime import LLMRuntime
 async def failed_test_consolidator(
     _messages: list[dict[str, Any]],
     _previous_summary: str | None,
+    _prefix: MeasuredArchivePrefix | None,
 ) -> None:
     """Return no summary in tests that do not exercise compaction."""
 

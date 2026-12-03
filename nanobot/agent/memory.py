@@ -44,6 +44,7 @@ from nanobot.utils.workspace_prompts import (
 )
 
 if TYPE_CHECKING:
+    from nanobot.agent.context_governance import MeasuredArchivePrefix
     from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.utils.llm_runtime import LLMRuntime
 
@@ -662,6 +663,7 @@ class MemoryArchiver:
         history: list[dict[str, Any]],
         request_tools: list[dict[str, Any]],
         input_token_budget: int | None = None,
+        measured_prefix: MeasuredArchivePrefix | None = None,
         provider_state: ProviderConversationState | None = None,
         persist: bool = True,
     ) -> str | None:
@@ -707,12 +709,18 @@ class MemoryArchiver:
                 prompt_message,
             ]
         if input_token_budget is not None and provider_context is None:
-            estimated, source = estimate_prompt_tokens_chain(
-                runtime.provider,
-                runtime.model,
-                request_messages,
-                call_tools,
-            )
+            def count_archive_input() -> tuple[int, str]:
+                if (
+                    measured_prefix is not None and measured_prefix.provider is runtime.provider
+                    and measured_prefix.model == runtime.model and measured_prefix.tools == call_tools
+                    and history[:len(measured_prefix.messages)] == measured_prefix.messages
+                ):
+                    delta = request_messages[len(measured_prefix.messages):]
+                    added, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, delta, None)
+                    return measured_prefix.input_tokens + added, "reported input plus archive delta"
+                return estimate_prompt_tokens_chain(runtime.provider, runtime.model, request_messages, call_tools)
+
+            estimated, source = await asyncio.to_thread(count_archive_input)
             if input_token_budget <= 0 or estimated > input_token_budget:
                 raise ArchiveError(
                     f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
@@ -819,7 +827,7 @@ class MemoryArchiver:
             messages=list(session.messages[:archive_end]),
             last_consolidated=session.last_archived,
         )
-        history = prefix.get_text_history(max_tokens=input_token_budget)
+        history = await asyncio.to_thread(prefix.get_text_history, max_tokens=input_token_budget)
         archive_history = Session(
             key=session.key,
             messages=messages,
@@ -883,6 +891,7 @@ class Consolidator:
         self,
         accepted_messages: list[dict[str, Any]],
         previous_summary: str | None,
+        measured_prefix: MeasuredArchivePrefix | None = None,
         *,
         runtime: LLMRuntime,
         session_key: str,
@@ -908,12 +917,13 @@ class Consolidator:
             history=accepted_messages,
             request_tools=tools,
             input_token_budget=input_token_budget,
+            measured_prefix=measured_prefix,
             provider_state=provider_state,
             persist=persist,
         )
         if summary is None:
             return None
-        return truncate_text_to_tokens(summary, max(1, max_output_tokens))
+        return await asyncio.to_thread(truncate_text_to_tokens, summary, max(1, max_output_tokens))
 
     async def summarize_provider_compaction(
         self,

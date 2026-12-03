@@ -998,7 +998,7 @@ async def test_compaction_keeps_system_sources_in_new_graph(history, tmp_path, m
     tools.get_definitions.return_value = []
     events = EventSink(send)
 
-    async def consolidate_history(_messages, _summary):
+    async def consolidate_history(_messages, _summary, _prefix):
         soul.write_text("Be precise. [Guide](guide.md)", encoding="utf-8")
         return "Summary of earlier work"
 

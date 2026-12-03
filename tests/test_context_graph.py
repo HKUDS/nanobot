@@ -58,14 +58,12 @@ def test_repeated_source_analysis_resolves_links_in_the_current_directory(tmp_pa
     assert source_receipt(first / "SKILL.md", "[New](new.md)")["links"] == [str(first / "new.md")]
 
 
-def test_source_token_estimate_updates_when_tokenizer_becomes_available(tmp_path: Path, monkeypatch):
+def test_source_receipt_counts_ordinary_tokens(tmp_path: Path, monkeypatch):
     import tiktoken
 
     import nanobot.file_references as context_graph
 
-    content = "Hello world"
-    monkeypatch.setattr(context_graph, "get_token_encoding", lambda: None)
-    assert source_receipt(tmp_path / "source.txt", content)["tokens"] == len(content.encode())
+    content = "Hello world <|endoftext|>"
     encoding = tiktoken.get_encoding("cl100k_base")
     monkeypatch.setattr(context_graph, "get_token_encoding", lambda: encoding)
     assert source_receipt(tmp_path / "source.txt", content)["tokens"] == len(encoding.encode_ordinary(content))
