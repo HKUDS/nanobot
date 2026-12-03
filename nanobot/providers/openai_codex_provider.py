@@ -648,7 +648,7 @@ def _build_codex_http_error(status_code: int, headers: httpx.Headers, raw: str) 
     return _CodexHTTPError(
         _friendly_error(status_code), status_code=status_code,
         retry_after=retry_after, error_type=error_type, error_code=error_code,
-        should_retry=_should_retry_status(status_code, error_type, error_code, raw),
+        should_retry=LLMProvider.retryable_http_status(status_code, error_type, error_code, raw),
         compaction_unsupported=compaction_unsupported,
         error_param=error_param, error_message=error_message,
         request_id=_diagnostic_token(headers.get("x-request-id")),
@@ -735,7 +735,7 @@ def _codex_error_response(exc: Exception) -> LLMResponse:
         retry_content = (
             None if int(status_code) == 429 and isinstance(exc, _CodexHTTPError) else detail
         )
-        should_retry = _should_retry_status(
+        should_retry = LLMProvider.retryable_http_status(
             int(status_code),
             getattr(exc, "error_type", None),
             getattr(exc, "error_code", None),
@@ -772,25 +772,6 @@ def _codex_log_summary(exc_type: str, response: LLMResponse) -> str:
         return f"{exc_type} {kind}"
 
     return exc_type
-
-
-def _should_retry_status(
-    status_code: int,
-    error_type: str | None,
-    error_code: str | None,
-    content: str | None,
-) -> bool:
-    if status_code == 429:
-        return LLMProvider._is_retryable_429_response(
-            LLMResponse(
-                content=content or "",
-                finish_reason="error",
-                error_status_code=status_code,
-                error_type=error_type,
-                error_code=error_code,
-            )
-        )
-    return status_code in LLMProvider._RETRYABLE_STATUS_CODES or status_code >= 500
 
 
 def get_openai_codex_model_catalog(

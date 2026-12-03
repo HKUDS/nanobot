@@ -523,7 +523,7 @@ def _build_xai_http_error(
         retry_after=retry_after,
         error_type=error_type,
         error_code=error_code,
-        should_retry=_should_retry_status(status_code, error_type, error_code, raw),
+        should_retry=LLMProvider.retryable_http_status(status_code, error_type, error_code, raw),
         response_body=response_body,
     )
 
@@ -609,7 +609,7 @@ def _xai_error_response(exc: Exception) -> LLMResponse:
     elif isinstance(exc, _XAIIncompleteHostedToolError):
         error_kind = "provider"
     if status_code is not None and should_retry is None:
-        should_retry = _should_retry_status(
+        should_retry = LLMProvider.retryable_http_status(
             int(status_code),
             getattr(exc, "error_type", None),
             getattr(exc, "error_code", None),
@@ -630,25 +630,6 @@ def _xai_error_response(exc: Exception) -> LLMResponse:
         error_retry_after_s=retry_after,
         error_should_retry=should_retry,
     )
-
-
-def _should_retry_status(
-    status_code: int,
-    error_type: str | None,
-    error_code: str | None,
-    content: str | None,
-) -> bool:
-    if status_code == 429:
-        return LLMProvider._is_retryable_429_response(  # pyright: ignore[reportPrivateUsage]
-            LLMResponse(
-                content=content or "",
-                finish_reason="error",
-                error_status_code=status_code,
-                error_type=error_type,
-                error_code=error_code,
-            )
-        )
-    return status_code in LLMProvider._RETRYABLE_STATUS_CODES or status_code >= 500  # pyright: ignore[reportPrivateUsage]
 
 
 def get_xai_grok_model_catalog(
@@ -684,9 +665,8 @@ def _fetch_xai_grok_models(proxy: str | None) -> tuple[ProviderModelSpec, ...]:
 def _parse_xai_grok_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
     if isinstance(payload, dict):
         payload_mapping = cast(dict[str, Any], payload)
-        rows: object = payload_mapping.get("data")
-        if not isinstance(rows, list):
-            rows = payload_mapping.get("models")
+        data = payload_mapping.get("data")
+        rows = cast(list[object], data) if isinstance(data, list) else payload_mapping.get("models")
     else:
         rows = payload
     fallback_by_id = catalog.fallback_by_wire_id("xai_grok")
@@ -781,12 +761,13 @@ def _decode_access_token_claims(token: str) -> dict[str, Any]:
 
 
 def _catalog_bool_field(row: dict[str, Any], *keys: str) -> bool:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, bool):
-            return value
-    meta = row.get("_meta")
-    return _catalog_bool_field(catalog.mapping(meta), *keys) if isinstance(meta, dict) else False
+    while row:
+        for key in keys:
+            value = row.get(key)
+            if isinstance(value, bool):
+                return value
+        row = catalog.mapping(row.get("_meta"))
+    return False
 
 
 _XAI_GROK_MODEL_CATALOG = OAuthModelCatalog(

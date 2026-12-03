@@ -416,14 +416,6 @@ class LLMProvider(ABC):
         "billing_not_active",
         "payment_required",
     })
-    _RETRYABLE_429_ERROR_TOKENS = frozenset({
-        "rate_limit_exceeded",
-        "rate_limit_error",
-        "too_many_requests",
-        "request_limit_exceeded",
-        "requests_limit_exceeded",
-        "overloaded_error",
-    })
     _NON_RETRYABLE_429_TEXT_MARKERS = (
         "insufficient_quota",
         "insufficient quota",
@@ -441,17 +433,6 @@ class LLMProvider(ABC):
         "out of credits",
         "out of quota",
         "exceeded your current quota",
-    )
-    _RETRYABLE_429_TEXT_MARKERS = (
-        "rate limit",
-        "rate_limit",
-        "too many requests",
-        "retry after",
-        "try again in",
-        "temporarily unavailable",
-        "overloaded",
-        "concurrency limit",
-        "速率限制",
     )
 
     _SENTINEL = object()
@@ -837,7 +818,7 @@ class LLMProvider(ABC):
         if response.error_status_code is not None:
             status = int(response.error_status_code)
             if status == 429:
-                return cls._is_retryable_429_response(response)
+                return not cls.is_arrearage_response(response)
             if status in cls._RETRYABLE_STATUS_CODES or status >= 500:
                 return True
 
@@ -944,26 +925,16 @@ class LLMProvider(ABC):
         )
 
     @classmethod
-    def _is_retryable_429_response(cls, response: LLMResponse) -> bool:
-        type_token = cls._normalize_error_token(response.error_type)
-        code_token = cls._normalize_error_token(response.error_code)
-        semantic_tokens = {
-            token for token in (type_token, code_token)
-            if token is not None
-        }
-        if any(token in cls._NON_RETRYABLE_429_ERROR_TOKENS for token in semantic_tokens):
-            return False
-
-        content = (response.content or "").lower()
-        if any(marker in content for marker in cls._NON_RETRYABLE_429_TEXT_MARKERS):
-            return False
-
-        if any(token in cls._RETRYABLE_429_ERROR_TOKENS for token in semantic_tokens):
-            return True
-        if any(marker in content for marker in cls._RETRYABLE_429_TEXT_MARKERS):
-            return True
-        # Unknown 429 defaults to WAIT+retry.
-        return True
+    def retryable_http_status(
+        cls, status: int, error_type: str | None, error_code: str | None, content: str | None,
+    ) -> bool:
+        """Classify an explicit upstream status; unknown 429s retry unless billing blocks them."""
+        if status == 429:
+            return not cls.is_arrearage_response(LLMResponse(
+                content=content, finish_reason="error", error_status_code=status,
+                error_type=error_type, error_code=error_code,
+            ))
+        return status in cls._RETRYABLE_STATUS_CODES or status >= 500
 
     @staticmethod
     def _content_as_blocks(content: Any) -> list[dict[str, Any]]:
