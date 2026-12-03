@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("renames from the breadcrumb without shifting the title and reopens from mobile More", async ({ page }) => {
+test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {
   const key = "websocket:review";
   const title = "Review the release checklist";
   let sidebar = {};
@@ -19,44 +19,54 @@ test("renames from the breadcrumb without shifting the title and reopens from mo
   await page.route("**/api/**", route => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
-      ? { keys: [key] } : { sessions: url.searchParams.get("archived") === "true" ? [] : [{ key, title, preview: title }] } });
+      ? { keys: [key] } : { sessions: url.searchParams.get("archived") === "true" ? [] : [{ key, title, preview: title,
+        project_locked: true, workspace_scope: { project_path: "/demo/release", project_name: "Release" } }] } });
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: sidebar });
     if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto("/#/chat/websocket%3Areview");
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
-  const label = breadcrumb.getByText(title, { exact: true });
-  const rename = breadcrumb.getByRole("button", { name: "Rename" });
-  await expect(rename).toHaveCSS("opacity", "0");
-  const before = await label.boundingBox();
-  // Enter through an always-interactive part of the breadcrumb to reveal its title.
-  const switcher = breadcrumb.getByRole("button", { name: "Switch session" });
-  await switcher.hover();
-  const anchor = await switcher.boundingBox();
-  await switcher.click();
-  await expect(page.getByRole("menuitem", { name: title })).toBeVisible();
-  await expect(label).toBeHidden();
-  expect(await switcher.boundingBox()).toEqual(anchor);
-  await page.keyboard.press("Escape");
-  await expect(switcher).toBeFocused();
-  await label.hover();
-  await expect(rename).toHaveCSS("opacity", "1");
-  expect(await label.boundingBox()).toEqual(before);
-  await page.mouse.move(0, 200);
-  await switcher.focus();
-  await page.keyboard.press("Tab");
-  await expect(rename).toBeFocused();
-  await expect(rename).toHaveCSS("opacity", "1");
-  await rename.press("Enter");
+  const project = breadcrumb.getByRole("button", { name: "Release", exact: true });
+  const label = breadcrumb.getByRole("button", { name: title });
+  // Playwright's toBeVisible() alone counts fully transparent controls as visible.
+  const titleIsPainted = () => label.evaluateAll(nodes => nodes.some(node =>
+    node.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  await expect(project).toBeVisible();
+  await expect.poll(titleIsPainted).toBe(false);
+  await project.hover();
+  await expect.poll(titleIsPainted).toBe(true);
+  await expect(breadcrumb.getByRole("button", { name: "Switch session" })).toHaveCount(0);
+  await expect(breadcrumb.getByRole("button", { name: "Rename", exact: true })).toHaveCount(0);
+
   const input = page.getByRole("textbox", { name: "Topic name" });
-  await switcher.hover();
+  await label.dblclick();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(title);
+  // Typing, rather than fill(), proves the original title was selected in full.
+  await page.keyboard.insertText("Discard this draft");
+  await expect(input).toHaveValue("Discard this draft");
+  await breadcrumb.getByRole("button", { name: "Cancel" }).click();
+  await expect(label).toBeFocused();
+
+  await page.mouse.move(0, 200);
+  await breadcrumb.getByRole("button", { name: "Switch project" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(label).toBeFocused();
+  await expect.poll(titleIsPainted).toBe(true);
+  await page.keyboard.press("F2");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(title);
+  await page.keyboard.press("Escape");
+  await expect(label).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(input).toBeFocused();
   await input.fill("Reviewed release checklist");
-  await input.press("Enter");
-  await expect(breadcrumb.getByText("Reviewed release checklist")).toBeVisible();
+  await breadcrumb.getByRole("button", { name: "Save" }).click();
+  const savedTitle = breadcrumb.getByRole("button", { name: "Reviewed release checklist" });
+  await expect(savedTitle).toBeVisible();
   await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-  await expect(rename).not.toBeFocused();
-  await expect(page.getByRole("tooltip", { name: "Rename" })).toBeHidden();
+  await expect(savedTitle).not.toBeFocused();
   // On a cold reload the top bar can be interactive before the chat composer mounts.
   let loadThread!: () => void;
   const threadGate = new Promise<void>(resolve => { loadThread = resolve; });

@@ -1923,6 +1923,7 @@
     "pin": "Fijar",
     "unpin": "Desfijar",
     "rename": "Renombrar",
+    "doubleClickRename": "Haz doble clic para cambiar el nombre",
     "renamePlaceholder": "Nombre del tema",
     "renameProjectTitle": "Renombrar proyecto",
     "renameProjectDescription": "Cambia solo el nombre del proyecto en la barra lateral WebUI.",

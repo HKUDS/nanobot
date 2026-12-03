@@ -1923,6 +1923,7 @@
     "pin": "Sematkan",
     "unpin": "Lepas sematan",
     "rename": "Ganti nama",
+    "doubleClickRename": "Klik dua kali untuk mengganti nama",
     "renamePlaceholder": "Nama topik",
     "renameProjectTitle": "Ubah nama proyek",
     "renameProjectDescription": "Ubah hanya nama proyek di sidebar WebUI.",

@@ -57,17 +57,35 @@ test("explicit visits reach open and newly connected tabs in the same order with
     await expect(page).toHaveURL(new RegExp(`${topic.id}$`));
     await expect(page.getByText(topic.answer, { exact: true })).toBeVisible();
   };
-  const select = async (topic: typeof release) => {
-    await page.getByTestId("topbar-session-switcher").click();
-    await page.getByRole("menuitem", { name: new RegExp(topic.title) }).click();
-    await read(topic);
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  const switcher = breadcrumb.getByRole("button", { name: "Switch session" });
+  const openSwitcher = async (current: typeof release, destination: typeof release) => {
+    await breadcrumb.getByRole("button", { name: "Home", exact: true }).hover();
+    const label = breadcrumb.getByRole("button", { name: current.title });
+    await label.focus();
+    await page.keyboard.press("Tab");
+    await expect(switcher).toBeFocused();
+    const anchor = await switcher.boundingBox();
+    await page.keyboard.press("Enter");
+    const option = page.getByRole("menuitem", { name: destination.title });
+    await option.hover(); // The pointer is now outside the breadcrumb.
+    await expect(page.getByRole("menuitem", { name: current.title })).toHaveCount(0);
+    await expect.poll(() => label.evaluate(node =>
+      node.checkVisibility({ opacityProperty: true, visibilityProperty: true }))).toBe(true);
+    expect(await switcher.boundingBox()).toEqual(anchor);
+    return option;
   };
   const panel = page.getByRole("region", { name: "Active conversations" });
   const viewed = (title: string) => panel.getByRole("button", { name: title, exact: true });
   await page.goto("/#/chat/websocket%3Arelease");
   await read(release);
   await expect(panel).toHaveCount(0); // Deep link alone is not a selection.
-  await select(guide);
+  const guideOption = await openSwitcher(release, guide);
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeFocused();
+  await switcher.click();
+  await guideOption.click();
+  await read(guide);
   await expect(viewed(guide.title)).toBeVisible();
   const freshTab = await context.newPage();
   await freshTab.goto(page.url());
@@ -75,7 +93,9 @@ test("explicit visits reach open and newly connected tabs in the same order with
   await expect(otherRows).toHaveText([guide.title]);
   now += 3_600_000;
   await page.clock.fastForward("01:00:00");
-  await select(release);
+  const releaseOption = await openSwitcher(guide, release);
+  await releaseOption.click();
+  await read(release);
   await expect(otherRows).toHaveText([guide.title, release.title]);
   await expect(viewed(guide.title)).toBeVisible();
   await expect(viewed(release.title)).toHaveAttribute("aria-current", "page");

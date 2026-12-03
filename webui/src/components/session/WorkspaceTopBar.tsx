@@ -1,4 +1,4 @@
-import { type MouseEvent, useContext, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -8,6 +8,7 @@ import {
   AutomationsIcon,
   CalendarClock,
   Check,
+  ChevronDown,
   ChevronRight,
   ComposeIcon,
   MoreHorizontal,
@@ -59,6 +60,29 @@ function BreadcrumbChevron({ className }: { className?: string }) {
   return <ChevronRight className={className} />;
 }
 
+function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children }: {
+  label: string; open: boolean; onOpenChange: (open: boolean) => void;
+  className: string; testId?: string; children: ReactNode;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [offset, setOffset] = useState(0);
+  return <DropdownMenu modal={false} open={open} onOpenChange={next => {
+    const button = trigger.current;
+    const capsule = button?.closest(".liquid-glass-capsule");
+    if (next && button && capsule) setOffset(capsule.getBoundingClientRect().left - button.getBoundingClientRect().left);
+    onOpenChange(next);
+  }}>
+    <DropdownMenuTrigger asChild>
+      <button type="button" ref={trigger} aria-label={label} data-testid={testId}
+        className="host-no-drag inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground">
+        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+      </button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="start" alignOffset={offset} sideOffset={8} className={className}
+      data-testid={testId && `${testId}-popover`}>{children}</DropdownMenuContent>
+  </DropdownMenu>;
+}
+
 // Only the bare layout surface can move the Mac window. Children (including
 // controls added later or rendered through a portal) keep ordinary web input.
 function dragWindowFromBackground(event: MouseEvent<HTMLElement>) {
@@ -77,6 +101,7 @@ export interface WorkspaceTopBarProps {
   temporarySessions?: ChatSummary[];
   activeSession: EnrichedSession | null;
   activeTemporaryTitle: string | null;
+  activeTemporaryKey?: string | null;
   visibleSessionKeys: ReadonlySet<string>;
   theme: "light" | "dark";
   hostChromeInset?: boolean;
@@ -112,6 +137,7 @@ export function WorkspaceTopBar({
   temporarySessions = [],
   activeSession,
   activeTemporaryTitle,
+  activeTemporaryKey,
   visibleSessionKeys,
   theme,
   hostChromeInset = false,
@@ -199,6 +225,11 @@ export function WorkspaceTopBar({
     return match ? match.openSessions : intelligence.open;
   }, [activeSession, intelligence.open, intelligence.projects]);
 
+  const otherSessions = currentProjectSessions.filter(item => item.session.key !== activeKey).slice(0, 20);
+  const otherTemporarySessions = temporarySessions.filter(item => item.key !== activeTemporaryKey);
+  const hasSwitchTarget = otherSessions.length > 0 || otherTemporarySessions.length > 0;
+  if (switcherOpen && !hasSwitchTarget) setSwitcherOpen(false);
+
   const sessionMenuItem = (item: EnrichedSession) => {
     const isCurrent = item.session.key === activeKey;
     return (
@@ -216,16 +247,12 @@ export function WorkspaceTopBar({
     );
   };
 
-  const switcherContent = switcherOpen && (
-    <DropdownMenuContent
-      align="start"
-      sideOffset={8}
-      data-testid="topbar-session-switcher-popover"
-      className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]"
-    >
-      {temporarySessions.length > 0 ? (
+  const switcher = hasSwitchTarget && (
+    <BreadcrumbMenu label={t("workspace.navigation.switchSession")} open={switcherOpen} onOpenChange={setSwitcherOpen}
+      testId="topbar-session-switcher" className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]">
+      {switcherOpen && otherTemporarySessions.length > 0 ? (
         <>
-          {temporarySessions.map((session) => {
+          {otherTemporarySessions.map((session) => {
             const label = deriveTemporaryChatTitle(session.preview, t("temporaryChat.title"));
             return (
               <div key={session.key} className="flex items-center gap-1">
@@ -245,24 +272,18 @@ export function WorkspaceTopBar({
               </div>
             );
           })}
-          {currentProjectSessions.length > 0 ? <DropdownMenuSeparator /> : null}
+          {otherSessions.length > 0 ? <DropdownMenuSeparator /> : null}
         </>
       ) : null}
 
-      {currentProjectSessions.slice(0, 20).map(sessionMenuItem)}
-    </DropdownMenuContent>
+      {switcherOpen && otherSessions.map(sessionMenuItem)}
+    </BreadcrumbMenu>
   );
 
-  const projectsMenuContent = rootMenuOpen && inChat && (
-    <DropdownMenuContent align="start" sideOffset={8} className="zen-no-scrollbar w-56">
-      <DropdownMenuItem
-        onSelect={() => onOpenOverview(null)}
-        className="rounded-[9px] py-1.5 text-foreground/70 focus:text-foreground"
-      >
-        <span className="truncate">{t("common.all")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      {intelligence.projects
+  const projectsMenu = (
+    <BreadcrumbMenu label={t("workspace.navigation.switchProject")} open={rootMenuOpen} onOpenChange={setRootMenuOpen}
+      className="zen-no-scrollbar w-56">
+      {rootMenuOpen && inChat && intelligence.projects
         .filter((group) => group.openSessions.length > 0 || group.project.id === activeSession?.project.id)
         .map((group) => {
           const isCurrentProject = group.project.id === activeSession?.project.id;
@@ -301,7 +322,7 @@ export function WorkspaceTopBar({
             </DropdownMenuSub>
           );
         })}
-    </DropdownMenuContent>
+    </BreadcrumbMenu>
   );
 
   const surfaces = [
@@ -378,7 +399,7 @@ export function WorkspaceTopBar({
           "relative z-20 flex min-w-0 items-center gap-1.5",
           showHoverSessionDetail ? "session-crumb-region" : "flex-1",
         )}
-        data-menu-open={rootMenuOpen || editing || undefined}
+        data-menu-open={rootMenuOpen || switcherOpen || editing || undefined}
         onMouseDown={dragWindowFromBackground}
       >
         <div
@@ -467,21 +488,6 @@ export function WorkspaceTopBar({
           >
             {activeSession ? (
               <>
-                <DropdownMenu modal={false} open={rootMenuOpen} onOpenChange={setRootMenuOpen}>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={t("workspace.navigation.switchProject")}
-                      className={breadcrumbArrowClass}
-                    >
-                      <span className={breadcrumbArrowWrapClass}>
-                        <BreadcrumbChevron className="h-3.5 w-3.5" />
-                      </span>
-                    </button>
-                  </DropdownMenuTrigger>
-                  {projectsMenuContent}
-                </DropdownMenu>
-
                 <button
                   type="button"
                   onClick={() => onOpenOverview(activeSession.project.id)}
@@ -489,22 +495,7 @@ export function WorkspaceTopBar({
                 >
                   <span className="truncate">{activeSession.project.name}</span>
                 </button>
-
-                <DropdownMenu modal={false} open={switcherOpen} onOpenChange={setSwitcherOpen}>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      data-testid="topbar-session-switcher"
-                      aria-label={t("workspace.navigation.switchSession")}
-                      className={breadcrumbArrowClass}
-                    >
-                      <span className={breadcrumbArrowWrapClass}>
-                        <BreadcrumbChevron className="h-3.5 w-3.5" />
-                      </span>
-                    </button>
-                  </DropdownMenuTrigger>
-                  {switcherContent}
-                </DropdownMenu>
+                {projectsMenu}
 
                 {isSplitChat && !mobile && editor ? editor : isSplitChat ? (
                   <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-0.5">
@@ -542,27 +533,17 @@ export function WorkspaceTopBar({
                     </span>}
                   </div>
                 ) : null}
+                {isSplitChat && switcher}
               </>
             ) : (
               <>
-                <DropdownMenu modal={false} open={switcherOpen} onOpenChange={setSwitcherOpen}>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      data-testid="topbar-session-switcher"
-                      aria-label={t("workspace.navigation.switchSession")}
-                      className={breadcrumbArrowClass}
-                    >
-                      <span className={breadcrumbArrowWrapClass}>
-                        <BreadcrumbChevron className="h-3.5 w-3.5" />
-                      </span>
-                    </button>
-                  </DropdownMenuTrigger>
-                  {switcherContent}
-                </DropdownMenu>
                 <span className="min-w-0 truncate pl-0.5 font-medium text-foreground/90">
                   {activeTemporaryTitle}
                 </span>
+                {switcher}
+                {activeTemporaryKey && onCloseTemporaryChat && <button type="button" className={breadcrumbArrowClass}
+                  aria-label={t("temporaryChat.closeAction", { title: activeTemporaryTitle })}
+                  onClick={() => onCloseTemporaryChat(activeTemporaryKey)}><X className="h-3.5 w-3.5" /></button>}
               </>
             )}
           </div>
@@ -572,16 +553,24 @@ export function WorkspaceTopBar({
         {showHoverSessionDetail && activeSession ? (
           <div
             ref={detailCapsuleRef}
+            data-edit-title={editing ? activeSession.title : undefined}
             className={cn(
-              "session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-none",
-              !switcherOpen && "md:inline-flex",
+              "session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-none md:inline-flex",
               editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
             )}
           >
             <MutedHandleBadge handle={activeSession.session.handle} />
-            {!mobile && editor ? editor : <span className="group/title inline-flex min-w-0 items-center gap-0.5">
-              <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
-              {renameAction}
+            {editor || <span className="inline-flex min-w-0 items-center gap-0.5">
+              <HoverHint content={t("chat.doubleClickRename")} side="bottom">
+                <button ref={renameButton} type="button" aria-keyshortcuts="F2"
+                  aria-label={`${t("chat.rename")}: ${activeSession.title}`}
+                  className="host-no-drag h-7 min-w-0 cursor-text select-none truncate rounded-sm text-start font-medium text-foreground/90"
+                  onDoubleClick={() => setEditingKey(activeKey)}
+                  onClick={event => { if (event.detail === 0) setEditingKey(activeKey); }}
+                  onKeyDown={event => { if (event.key === "F2") { event.preventDefault(); setEditingKey(activeKey); } }}
+                >{activeSession.title}</button>
+              </HoverHint>
+              {switcher}
             </span>}
           </div>
         ) : null}
