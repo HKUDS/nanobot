@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import { deriveTitle, visibleSessionPreview } from "@/lib/format";
 import { historyContentSnapshot, projectWebuiThreadMessages, sameHistoryContent } from "@/lib/thread-display-projection";
+import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import type { UIMessage } from "@/lib/types";
+
+it.each([deriveTitle, deriveTemporaryChatTitle])("%s truncates previews at a complete character", derive => {
+  const prefix = "甲".repeat(56);
+  for (const character of ["𠮷", "🚀", "👩‍💻", "e\u0301"]) {
+    expect(derive(`${prefix}${character}继续讨论下去`, "Chat")).toBe(`${prefix}…`);
+  }
+  expect(derive(`${prefix}🚀OK`, "Chat")).toBe(`${prefix}🚀OK`);
+});
 
 const STARTED_AT = Date.UTC(2026, 6, 25, 12, 34, 0);
 

@@ -38,12 +38,21 @@ function isLowInformationTitlePreview(text: string): boolean {
   );
 }
 
+let titleSegments: Intl.Segmenter | undefined;
+
+export function truncateChatTitle(text: string): string {
+  if (text.length <= 60) return text;
+  titleSegments ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const boundary = titleSegments.segment(text).containing(57)!;
+  return `${text.slice(0, boundary.index)}…`;
+}
+
 export function deriveTitle(preview: string | undefined, fallback: string): string {
   if (!preview) return fallback;
   const oneLine = visibleSessionPreview(preview).replace(/\s+/g, " ").trim();
   if (!oneLine) return fallback;
   if (isLowInformationTitlePreview(oneLine)) return fallback;
-  return oneLine.length > 60 ? `${oneLine.slice(0, 57)}…` : oneLine;
+  return truncateChatTitle(oneLine);
 }
 
 export function displayTitle(
