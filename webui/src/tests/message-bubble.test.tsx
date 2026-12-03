@@ -960,9 +960,6 @@ describe("MessageBubble", () => {
 
     const token = screen.getByTestId("message-cli-mention-drawio");
     expect(token).toHaveTextContent("@Draw.io");
-    expect(token.className).not.toContain("rounded");
-    expect(token.className).not.toContain("px-");
-    expect(token).toHaveClass("text-foreground");
     expect(screen.getByTestId("message-cli-mention-logo-drawio")).toBeInTheDocument();
   });
 
@@ -979,10 +976,7 @@ describe("MessageBubble", () => {
     const token = screen.getByTestId("message-mcp-mention-browserbase");
     expect(token).toHaveTextContent("@Browserbase");
     expect(token).toHaveAttribute("title", "MCP server: Browserbase (@browserbase)");
-    expect(token).toHaveClass("text-foreground");
-    const logo = screen.getByTestId("message-mcp-mention-logo-browserbase");
-    expect(logo).toHaveClass("h-[1.1em]", "w-[1.1em]", "rounded-[0.25em]", "top-1/2", "-translate-y-1/2");
-    expect(logo.parentElement).toHaveClass("mr-1", "w-[1.1em]");
+    expect(screen.getByTestId("message-mcp-mention-logo-browserbase")).toBeVisible();
   });
 
   it.each((["cli", "mcp"] as const).flatMap((kind) => [

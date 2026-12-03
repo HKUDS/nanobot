@@ -21,18 +21,6 @@ async function chooseProviderToConfigure(label: string) {
 describe("Settings providers", () => {
   installSettingsViewTestHooks();
 
-  it("offers AI/ML API in the provider picker", async () => {
-    const user = userEvent.setup();
-    const payload = settingsPayload();
-    payload.providers = [{ name: "aimlapi_gateway", label: "aimlapi.com", configured: false }];
-    renderProviderManager({ initialSection: "models", initialSettings: payload });
-    await user.click(screen.getByRole("button", { name: "Add provider" }));
-    await user.type(screen.getByRole("combobox", { name: "Search providers" }), "AI/ML API");
-    await user.click(screen.getByRole("option", { name: "aimlapi.com" }));
-    expect(screen.getByRole("dialog", { name: "aimlapi.com" })).toBeVisible();
-    expect(screen.getByPlaceholderText("Enter API key")).toBeInTheDocument();
-  });
-
   it("manages providers unused by presets and returns focus through the manager", async () => {
     const user = userEvent.setup();
     const payload = settingsPayload();
@@ -252,21 +240,22 @@ describe("Settings providers", () => {
   it("adds a built-in provider only after saving and returns focus to its management row", async () => {
     const user = userEvent.setup();
     const payload = settingsPayload();
-    payload.providers = [{ name: "moonshot", label: "Moonshot", configured: false }];
+    payload.providers = [{ name: "aimlapi_gateway", label: "aimlapi.com", configured: false }];
     requestMutationMock.mockResolvedValueOnce({
       ...payload, providers: [{ ...payload.providers[0], configured: true, api_key_hint: "configured" }],
     });
     renderProviderManager({ initialSection: "models", initialSettings: payload });
     const trigger = screen.getByRole("button", { name: "Add provider" });
     await user.click(trigger);
-    await user.click(screen.getByRole("option", { name: "Moonshot" }));
+    await user.type(screen.getByRole("combobox", { name: "Search providers" }), "AI/ML API");
+    await user.click(screen.getByRole("option", { name: "aimlapi.com" }));
     await user.type(screen.getByPlaceholderText("Enter API key"), "test-key");
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     await waitFor(() => expect(screen.getByRole("dialog", { name: "Manage providers" })).toBeVisible());
-    expect(screen.getByRole("button", { name: "Moonshot" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Moonshot" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "aimlapi.com" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "aimlapi.com" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Add provider" }));
-    expect(screen.queryByRole("option", { name: "Moonshot" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "aimlapi.com" })).not.toBeInTheDocument();
   });
 
   it.each([false, true])("retains the add-provider draft after a failed save (custom: %s)", async (custom) => {
@@ -284,7 +273,13 @@ describe("Settings providers", () => {
       await user.type(screen.getByPlaceholderText("My model provider"), "Company gateway");
       await user.type(screen.getByPlaceholderText("https://api.example.com/v1"), "https://gateway.example/v1");
     }
-    await user.type(screen.getByPlaceholderText("Enter API key"), "test-key");
+    const key = within(dialog).getByPlaceholderText("Enter API key");
+    await user.type(key, "test-key");
+    expect(key).toHaveFocus();
+    expect(key).toHaveAttribute("type", "password");
+    await user.click(within(dialog).getByRole("button", { name: "Show API key" }));
+    expect(key).toHaveAttribute("type", "text");
+    expect(key).toHaveValue("test-key");
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Add provider" })).toBeEnabled());

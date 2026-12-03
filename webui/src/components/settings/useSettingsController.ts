@@ -2,14 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { imageGenerationFormFromPayload } from "@/components/settings/capabilities/ImageGenerationSettings";
-import {
-  networkSafetyFormFromPayload,
-  visibleWebuiDefaultAccessMode,
-} from "@/components/settings/capabilities/SecuritySettings";
-import {
-  DEFAULT_TRANSCRIPTION_SETTINGS,
-  transcriptionFormFromPayload,
-} from "@/components/settings/capabilities/TranscriptionSettings";
+import { networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
+import { transcriptionFormFromPayload } from "@/components/settings/capabilities/TranscriptionSettings";
 import { useCapabilitySettingsActions } from "@/components/settings/capabilities/useCapabilitySettingsActions";
 import { useCapabilitySettingsState } from "@/components/settings/capabilities/useCapabilitySettingsState";
 import { webSearchDraftState, webSearchFormFromPayload } from "@/components/settings/capabilities/WebSettings";
@@ -57,6 +51,16 @@ interface SettingsControllerOptions {
 
 function sameList(left: string[], right: string[]) {
   return left.length === right.length && left.every((value, i) => value === right[i]);
+}
+
+// Compare only fields supplied by the host (e.g. image request overrides are optional).
+function useCapabilityDirty<T extends object>(settings: SettingsPayload | null, draft: T, fromPayload: (payload: SettingsPayload) => T) {
+  const saved = useMemo(() => settings && fromPayload(settings), [settings, fromPayload]);
+  return useMemo(() => {
+    if (!saved) return false;
+    for (const key in saved) if (saved[key] !== draft[key]) return true;
+    return false;
+  }, [saved, draft]);
 }
 
 export function useSettingsController({
@@ -205,6 +209,17 @@ export function useSettingsController({
     applyPayload(initialSettings, { preserveAgentForm: true, preserveCapabilityForms: true });
   }, [applyPayload, initialSettings, settings]);
 
+  const applyRefreshedSettings = useCallback((payload: SettingsPayload, requestDrafts: typeof draftsRef.current) => {
+    const current = draftsRef.current;
+    applyPayload(payload, {
+      preserveAgentForm: current.form !== requestDrafts.form,
+      preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
+        current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
+        current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
+    });
+    setError(null);
+  }, [applyPayload]);
+
   useEffect(() => {
     let cancelled = false;
     const showLoading = settings === null;
@@ -215,14 +230,7 @@ export function useSettingsController({
     fetchSettings(getToken(), "", client)
       .then((payload) => {
         if (!cancelled && latestSettings.current === requestSettings && latestInitialSettingsRef.current === requestInitialSettings) {
-          const current = draftsRef.current;
-          applyPayload(payload, {
-            preserveAgentForm: current.form !== requestDrafts.form,
-            preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
-              current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
-              current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
-          });
-          setError(null);
+          applyRefreshedSettings(payload, requestDrafts);
         }
       })
       .catch((err) => {
@@ -236,7 +244,7 @@ export function useSettingsController({
     return () => {
       cancelled = true;
     };
-  }, [applyPayload, client, getToken]);
+  }, [applyRefreshedSettings, client, getToken]);
 
   const { refreshAutomations } = useSystemSettingsEffects({
     state: systemState,
@@ -287,45 +295,9 @@ export function useSettingsController({
     );
   }, [form, modelPresetEditingName, settings]);
 
-  const imageGenerationDirty = useMemo(() => {
-    if (!settings) return false;
-    return (
-      imageGenerationForm.enabled !== settings.image_generation.enabled ||
-      imageGenerationForm.provider !== settings.image_generation.provider ||
-      imageGenerationForm.model !== settings.image_generation.model ||
-      imageGenerationForm.defaultAspectRatio !== settings.image_generation.default_aspect_ratio ||
-      imageGenerationForm.defaultImageSize !== settings.image_generation.default_image_size ||
-      imageGenerationForm.maxImagesPerTurn !== settings.image_generation.max_images_per_turn ||
-      (settings.image_generation.request_overrides_supported && (
-        imageGenerationForm.extraHeaders !== providerJsonValue(settings.image_generation.extra_headers) ||
-        imageGenerationForm.extraBody !== providerJsonValue(settings.image_generation.extra_body)
-      )) === true
-    );
-  }, [imageGenerationForm, settings]);
-
-  const transcriptionDirty = useMemo(() => {
-    if (!settings) return false;
-    const transcription = settings.transcription ?? DEFAULT_TRANSCRIPTION_SETTINGS;
-    return (
-      transcriptionForm.enabled !== transcription.enabled ||
-      transcriptionForm.provider !== transcription.provider ||
-      transcriptionForm.model !== transcription.model ||
-      transcriptionForm.language !== (transcription.language ?? "") ||
-      transcriptionForm.maxDurationSec !== transcription.max_duration_sec ||
-      transcriptionForm.maxUploadMb !== transcription.max_upload_mb
-    );
-  }, [settings, transcriptionForm]);
-
-  const networkSafetyDirty = useMemo(() => {
-    if (!settings) return false;
-    const currentLocalServiceAccess =
-      settings.advanced.webui_allow_local_service_access ?? settings.advanced.allow_local_preview_access ?? true;
-    const currentDefaultAccess = visibleWebuiDefaultAccessMode(settings.advanced.webui_default_access_mode);
-    return (
-      networkSafetyForm.webuiAllowLocalServiceAccess !== currentLocalServiceAccess ||
-      networkSafetyForm.webuiDefaultAccessMode !== currentDefaultAccess
-    );
-  }, [networkSafetyForm, settings]);
+  const imageGenerationDirty = useCapabilityDirty(settings, imageGenerationForm, imageGenerationFormFromPayload);
+  const transcriptionDirty = useCapabilityDirty(settings, transcriptionForm, transcriptionFormFromPayload);
+  const networkSafetyDirty = useCapabilityDirty(settings, networkSafetyForm, networkSafetyFormFromPayload);
 
   const configuredModelProviderOptions = useMemo(
     () =>
@@ -347,14 +319,7 @@ export function useSettingsController({
       try {
         const nextToken = await onNativeEngineRestart();
         const payload = await fetchSettings(nextToken, "", client);
-        const current = draftsRef.current;
-        applyPayload(payload, {
-          preserveAgentForm: current.form !== requestDrafts.form,
-          preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
-            current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
-            current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
-        });
-        setError(null);
+        applyRefreshedSettings(payload, requestDrafts);
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -363,7 +328,7 @@ export function useSettingsController({
       return;
     }
     onRestart?.();
-  }, [applyPayload, onNativeEngineRestart, onRestart, settings]);
+  }, [applyRefreshedSettings, onNativeEngineRestart, onRestart, settings]);
 
   const systemActions = createSystemSettingsActions({
     state: systemState,

@@ -6,10 +6,7 @@ import {
   ChevronLeft,
   Clipboard,
   ExternalLink,
-  Eye,
-  EyeOff,
   Globe2,
-  Pencil,
   Plus,
   Zap,
 } from "@/icons";
@@ -19,6 +16,7 @@ import type { ProviderOperation } from "@/components/settings/models/useModelSet
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ProviderSearchList } from "@/components/settings/models/ProviderSearchList";
 export { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
+import { ApiKeyField } from "@/components/settings/shared/ApiKeyField";
 import { CapabilityInstallNotice } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
@@ -825,59 +823,10 @@ export function ProvidersSettings({
                   <span className="block px-3 text-[12px] font-medium text-muted-foreground">
                     {t("settings.byok.apiKey")}
                   </span>
-                  <div className="relative">
-                    {editingKey ? (
-                      <>
-                        <Input
-                          type={keyVisible ? "text" : "password"}
-                          value={form.apiKey}
-                          onChange={(event) =>
-                            onChangeProviderForm(provider.name, { apiKey: event.target.value })
-                          }
-                          placeholder={
-                            provider.api_key_hint
-                              ? t("settings.byok.apiKeyConfiguredPlaceholder")
-                              : t("settings.byok.apiKeyPlaceholder")
-                          }
-                          className="h-9 rounded-full pr-11 text-[13px]"
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => onToggleProviderKey(provider.name)}
-                          aria-label={
-                            keyVisible
-                              ? t("settings.byok.hideApiKey")
-                              : t("settings.byok.showApiKey")
-                          }
-                          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-                        >
-                          {keyVisible ? (
-                            <EyeOff className="h-3.5 w-3.5" aria-hidden />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" aria-hidden />
-                          )}
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <div className="flex h-9 items-center rounded-full border border-input bg-background px-3 pr-11 text-[13px] text-muted-foreground">
-                          {provider.api_key_hint ?? t("settings.byok.configuredKeyHint")}
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => onToggleProviderKeyEditing(provider.name)}
-                          aria-label={t("settings.actions.edit")}
-                          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden />
-                        </Button>
-                      </>
-                    )}
-                  </div>
+                  <ApiKeyField value={form.apiKey} hint={provider.api_key_hint} visible={keyVisible}
+                    onChange={(apiKey) => onChangeProviderForm(provider.name, { apiKey })}
+                    onToggle={() => onToggleProviderKey(provider.name)}
+                    onEdit={editingKey ? undefined : () => onToggleProviderKeyEditing(provider.name)} />
                 </label>
                 <label className="block space-y-1.5">
                   <span className="block px-3 text-[12px] font-medium text-muted-foreground">
@@ -999,42 +948,10 @@ export function ProvidersSettings({
           <span className="block px-3 text-[12px] font-medium text-muted-foreground">
             {t("settings.byok.apiKey")}
           </span>
-          <div className="relative">
-            <Input
-              type={customProviderKeyVisible ? "text" : "password"}
-              value={customProviderDraft.apiKey}
-              onChange={(event) =>
-                setCustomProviderDraft((current) => ({
-                  ...current,
-                  apiKey: event.target.value,
-                }))
-              }
-              placeholder={t("settings.byok.apiKeyPlaceholder")}
-              autoCapitalize="none"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="h-9 rounded-full pr-11 text-[13px]"
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setCustomProviderKeyVisible((visible) => !visible)}
-              aria-label={
-                customProviderKeyVisible
-                  ? t("settings.byok.hideApiKey")
-                  : t("settings.byok.showApiKey")
-              }
-              className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-            >
-              {customProviderKeyVisible ? (
-                <EyeOff className="h-3.5 w-3.5" aria-hidden />
-              ) : (
-                <Eye className="h-3.5 w-3.5" aria-hidden />
-              )}
-            </Button>
-          </div>
+          <ApiKeyField value={customProviderDraft.apiKey} visible={customProviderKeyVisible}
+            autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false}
+            onChange={(apiKey) => setCustomProviderDraft((current) => ({ ...current, apiKey }))}
+            onToggle={() => setCustomProviderKeyVisible((visible) => !visible)} />
         </label>
         <ProviderAdvancedOptions
           onConfigureProxy={onConfigureProxy}

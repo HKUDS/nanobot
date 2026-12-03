@@ -784,6 +784,35 @@ export interface RestartState {
   restart_required_reasons: string[];
 }
 
+interface UsageCounters {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cache_read_observed_input_tokens: number;
+  cache_write_observed_input_tokens: number;
+  cache_miss_tokens?: number;
+  cache_unknown_tokens?: number;
+  total_tokens: number;
+  requests: number;
+}
+
+interface UsageDetails {
+  reported_tokens: number;
+  estimated_tokens: number;
+  reported_requests: number;
+  estimated_requests: number;
+  successful_requests: number;
+  failed_requests: number;
+  generation_ms: number;
+  measured_output_tokens: number;
+  ttft_ms: number;
+  timed_requests: number;
+  duration_ms: number;
+}
+
+type DailyUsage = UsageCounters & Partial<UsageDetails>;
+
 export interface SettingsPayload extends RestartState {
   runtime_config?: Record<string, RuntimeConfigValue>;
   surface?: RuntimeSurface;
@@ -967,55 +996,9 @@ export interface SettingsPayload extends RestartState {
     };
   };
   usage?: {
-    days: Array<{
+    days: Array<DailyUsage & {
       date: string;
-      input_tokens: number;
-      output_tokens: number;
-      cache_read_tokens: number;
-      cache_write_tokens: number;
-      cache_read_observed_input_tokens: number;
-      cache_write_observed_input_tokens: number;
-      cache_miss_tokens?: number;
-      cache_unknown_tokens?: number;
-      total_tokens: number;
-      reported_tokens?: number;
-      estimated_tokens?: number;
-      requests: number;
-      reported_requests?: number;
-      estimated_requests?: number;
-      successful_requests?: number;
-      failed_requests?: number;
-      generation_ms?: number;
-      measured_output_tokens?: number;
-      ttft_ms?: number;
-      timed_requests?: number;
-      duration_ms?: number;
-      sources?: Record<
-        "user" | "api" | "cron" | "dream" | "system" | string,
-        {
-          input_tokens: number;
-          output_tokens: number;
-          cache_read_tokens: number;
-          cache_write_tokens: number;
-          cache_read_observed_input_tokens: number;
-          cache_write_observed_input_tokens: number;
-          cache_miss_tokens?: number;
-          cache_unknown_tokens?: number;
-          total_tokens: number;
-          reported_tokens?: number;
-          estimated_tokens?: number;
-          requests: number;
-          reported_requests?: number;
-          estimated_requests?: number;
-          successful_requests?: number;
-          failed_requests?: number;
-          generation_ms?: number;
-          measured_output_tokens?: number;
-          ttft_ms?: number;
-          timed_requests?: number;
-          duration_ms?: number;
-        }
-      >;
+      sources?: Record<string, DailyUsage>;
     }>;
     revision?: string;
     range_start?: string;
@@ -1034,31 +1017,7 @@ export interface SettingsPayload extends RestartState {
     cache_read_tokens_30d?: number;
     cache_read_observed_input_tokens_30d?: number;
     cache_read_rate_30d?: number | null;
-    providers_30d?: Array<{
-      provider: string;
-      model: string;
-      input_tokens: number;
-      output_tokens: number;
-      cache_read_tokens: number;
-      cache_write_tokens: number;
-      cache_read_observed_input_tokens: number;
-      cache_write_observed_input_tokens: number;
-      cache_miss_tokens?: number;
-      cache_unknown_tokens?: number;
-      total_tokens: number;
-      reported_tokens: number;
-      estimated_tokens: number;
-      requests: number;
-      successful_requests: number;
-      failed_requests: number;
-      reported_requests: number;
-      estimated_requests: number;
-      generation_ms: number;
-      measured_output_tokens: number;
-      ttft_ms: number;
-      timed_requests: number;
-      duration_ms: number;
-    }>;
+    providers_30d?: Array<UsageCounters & UsageDetails & { provider: string; model: string }>;
     model_days_30d?: Array<{
       date: string;
       provider: string;
@@ -1464,10 +1423,7 @@ export interface ChannelConfigurePayload {
   nanobot_features?: NanobotFeaturesPayload;
 }
 
-export interface ModelConfigurationCreate {
-  name: string;
-  provider: string;
-  model: string;
+export interface ModelGenerationSettings {
   maxTokens?: number;
   contextWindowTokens?: number;
   temperature?: number;
@@ -1480,21 +1436,17 @@ export interface ModelConfigurationCreate {
   extraBody?: string;
 }
 
-export interface ModelConfigurationUpdate {
+export interface ModelConfigurationCreate extends ModelGenerationSettings {
+  name: string;
+  provider: string;
+  model: string;
+}
+
+export interface ModelConfigurationUpdate extends ModelGenerationSettings {
   name: string;
   newName?: string;
   provider?: string;
   model?: string;
-  maxTokens?: number;
-  contextWindowTokens?: number;
-  temperature?: number;
-  reasoningEffort?: string | null;
-  codexFastMode?: CodexFastMode | null;
-  supportsImages?: boolean;
-  api?: ModelAPIConfig | null;
-  extraHeaders?: string;
-  extraQuery?: string;
-  extraBody?: string;
 }
 
 export interface ProviderSettingsUpdate {
@@ -1839,25 +1791,8 @@ export type ThreadProjectionEvent = Extract<
  */
 export type OutboundMedia = import("../../../packages/client-events/attachments").DraftAttachment;
 
-export interface OutboundCliAppMention {
-  name: string;
-  display_name?: string;
-  category?: string;
-  entry_point?: string;
-  logo_url?: string | null;
-  brand_color?: string | null;
-}
-
-export interface OutboundMcpPresetMention {
-  name: string;
-  display_name?: string;
-  category?: string;
-  transport?: string;
-  status?: string;
-  configured?: boolean;
-  logo_url?: string | null;
-  brand_color?: string | null;
-}
+export type OutboundCliAppMention = UICliAppAttachment;
+export type OutboundMcpPresetMention = UIMcpPresetAttachment;
 
 export interface WebuiThreadRecordRange {
   turn: number;

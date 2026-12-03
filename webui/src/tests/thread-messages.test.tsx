@@ -1450,6 +1450,28 @@ describe("ThreadMessages", () => {
     expect(screen.queryByText("Thinking for 3m 35s")).not.toBeInTheDocument();
   });
 
+  it("replays CLI and MCP outcomes in trace order rather than completion order", () => {
+    const cliArgs = { name: "github", args: ["repo", "view"] };
+    const mcpArgs = { url: "https://example.com/" };
+    const traces = [`mcp_browser_navigate(${JSON.stringify(mcpArgs)})`, `run_cli_app(${JSON.stringify(cliArgs)})`];
+    render(<ThreadMessages messages={[
+      {
+        id: "tools", role: "tool", kind: "trace", content: traces[1], traces, createdAt: 1,
+        toolEvents: [
+          { call_id: "cli", name: "run_cli_app", arguments: cliArgs, phase: "error" },
+          { call_id: "page", name: "mcp_browser_navigate", arguments: mcpArgs, phase: "end" },
+        ],
+      },
+      { id: "answer", role: "assistant", content: "Finished checking", latencyMs: 2_000, createdAt: 2 },
+    ]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Worked for 2s" }));
+    const lines = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
+    expect(lines.map(line => line.getAttribute("aria-label"))).toEqual([
+      "Opened example.com, Browser", "Could not use GitHub, repo view",
+    ]);
+  });
+
   it("folds final answer reasoning into the preceding activity timeline", () => {
     const messages: UIMessage[] = [
       {

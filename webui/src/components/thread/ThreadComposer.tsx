@@ -28,8 +28,7 @@ import {
 
 import {
   CapabilityMentionToken,
-  cliAppInitials,
-  mcpPresetInitials,
+  capabilityInitials,
   splitCapabilityMentionSegments,
 } from "@/components/CliAppMentionText";
 import {
@@ -1150,7 +1149,7 @@ export function ThreadComposer({
         displayName: app.display_name,
         brandColor: app.brand_color ?? null,
         logoUrl: app.logo_url ?? null,
-        initials: cliAppInitials(app),
+        initials: capabilityInitials(app),
       }));
     const mcpCandidates: MentionCandidate[] = mcpPresets
       .filter((preset) => preset.installed && preset.configured)
@@ -1171,7 +1170,7 @@ export function ThreadComposer({
         displayName: preset.display_name,
         brandColor: preset.brand_color ?? null,
         logoUrl: preset.logo_url ?? null,
-        initials: mcpPresetInitials(preset),
+        initials: capabilityInitials(preset),
       }));
     const groups = [
       { candidates: sessionCandidates, reserved: 4 },
@@ -1665,75 +1664,26 @@ export function ThreadComposer({
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     mentionInput.onKeyDown(e);
     if (e.defaultPrevented || e.nativeEvent.isComposing || mentionInput.isComposing) return;
-    if (showCliAppMenu) {
-      if (e.key === "ArrowDown") {
+    if (showAnyPalette) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedCliAppIndex((idx) => (idx + 1) % filteredMentionCandidates.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelectedCliAppIndex(
-          (idx) => (idx - 1 + filteredMentionCandidates.length) % filteredMentionCandidates.length,
-        );
+        const count = showCliAppMenu ? filteredMentionCandidates.length : activeCommandCount;
+        const setIndex = showCliAppMenu ? setSelectedCliAppIndex : setSelectedCommandIndex;
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        setIndex((idx) => (idx + delta + count) % count);
         return;
       }
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
         e.preventDefault();
-        chooseMentionCandidate(filteredMentionCandidates[selectedCliAppIndex]);
+        if (showCliAppMenu) chooseMentionCandidate(filteredMentionCandidates[selectedCliAppIndex]);
+        else if (showSkillMenu) chooseSkill(filteredSkills[selectedCommandIndex]);
+        else chooseSlashCommand(filteredSlashCommands[selectedCommandIndex]);
         return;
       }
       if (e.key === "Escape") {
         e.preventDefault();
-        setCliAppMenuDismissed(true);
-        return;
-      }
-    }
-    if (showSkillMenu) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelectedCommandIndex((idx) => (idx + 1) % filteredSkills.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelectedCommandIndex(
-          (idx) => (idx - 1 + filteredSkills.length) % filteredSkills.length,
-        );
-        return;
-      }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-        e.preventDefault();
-        chooseSkill(filteredSkills[selectedCommandIndex]);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSlashMenuDismissed(true);
-        return;
-      }
-    }
-    if (showSlashMenu) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelectedCommandIndex((idx) => (idx + 1) % filteredSlashCommands.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelectedCommandIndex(
-          (idx) => (idx - 1 + filteredSlashCommands.length) % filteredSlashCommands.length,
-        );
-        return;
-      }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-        e.preventDefault();
-        chooseSlashCommand(filteredSlashCommands[selectedCommandIndex]);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSlashMenuDismissed(true);
+        if (showCliAppMenu) setCliAppMenuDismissed(true);
+        else setSlashMenuDismissed(true);
         return;
       }
     }
@@ -1745,12 +1695,11 @@ export function ThreadComposer({
       && !e.altKey
       && !e.ctrlKey
       && !e.metaKey
-      && !e.nativeEvent.isComposing
       && hasCoarsePointer
     ) {
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (canQueueGuidance) {
         if (!e.repeat) queueGuidancePrompt();

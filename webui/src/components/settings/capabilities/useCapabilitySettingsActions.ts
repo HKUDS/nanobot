@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import {
   webSearchProviderAcceptsApiKey,
   webSearchDraftState,
+  webSearchFormFromPayload,
 } from "@/components/settings/capabilities/WebSettings";
 import type { CapabilitySettingsState } from "@/components/settings/capabilities/useCapabilitySettingsState";
 import type { ApplySettingsPayload } from "@/components/settings/contracts";
@@ -152,12 +153,8 @@ export function useCapabilitySettingsActions({
       const payload = await updateWebSearchSettings(client, update);
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
       setWebSearchForm((prev) => prev !== webSearchForm ? prev : ({
-        provider: payload.web_search.provider,
-        apiKey: "",
+        ...webSearchFormFromPayload(payload),
         baseUrl: payload.web_search.base_url ?? prev.baseUrl ?? "",
-        maxResults: payload.web_search.max_results,
-        timeout: payload.web_search.timeout,
-        useJinaReader: payload.web.fetch.use_jina_reader,
       }));
       if (latestWebSearchForm.current === webSearchForm) {
         setWebSearchKeyVisible(false);
@@ -175,14 +172,7 @@ export function useCapabilitySettingsActions({
 
   const resetWebSearchDraft = useCallback(() => {
     if (!settings) return;
-    setWebSearchForm({
-      provider: settings.web_search.provider,
-      apiKey: "",
-      baseUrl: settings.web_search.base_url ?? "",
-      maxResults: settings.web_search.max_results,
-      timeout: settings.web_search.timeout,
-      useJinaReader: settings.web.fetch.use_jina_reader,
-    });
+    setWebSearchForm(webSearchFormFromPayload(settings));
     setWebSearchKeyVisible(false);
     setWebSearchKeyEditing(false);
   }, [settings]);
