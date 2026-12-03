@@ -36,13 +36,14 @@ from nanobot.config.paths import get_runtime_subdir
 from nanobot.config.schema import MCPServerConfig
 from nanobot.utils.helpers import ensure_dir
 from nanobot.webui.mcp_presets import MCP_PRESETS, McpPreset, McpPresetField
+from nanobot.webui.mentions import MENTION_NAME, mention_rows
 from nanobot.webui.settings_contracts import QueryParams, parameter_value
 from nanobot.webui.settings_contracts import query_first as _query_first
 
 if TYPE_CHECKING:
     from nanobot.webui.settings_services import WebUISettingsConfig
 
-_MCP_PRESET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$", re.IGNORECASE)
+_MCP_PRESET_NAME_RE = MENTION_NAME
 _SECRET_QUERY_RE = re.compile(
     r"([?&](?:[^=&]*(?:api[_-]?key|token|secret|password|bearer)[^=&]*)=)[^&#\s]+",
     re.IGNORECASE,
@@ -52,7 +53,6 @@ _SECRET_ASSIGNMENT_RE = re.compile(
     re.IGNORECASE,
 )
 _MCP_ATTACHMENT_KEYS = (
-    "name",
     "display_name",
     "category",
     "transport",
@@ -121,15 +121,6 @@ def _known_mcp_names(config_path: Path | None = None) -> set[str]:
     return names
 
 
-def _clip_ws_string(value: Any, limit: int = 240) -> str | None:
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not text:
-        return None
-    return text[:limit]
-
-
 def normalize_mcp_preset_mentions(
     raw: Any,
     *,
@@ -139,31 +130,7 @@ def normalize_mcp_preset_mentions(
     if not isinstance(raw, list):
         return []
     known = _known_mcp_names(config_path)
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item_value in cast(list[object], raw)[:8]:
-        if not isinstance(item_value, dict):
-            continue
-        item = cast(dict[str, Any], item_value)
-        name = _clip_ws_string(item.get("name"), 64)
-        if not name or _MCP_PRESET_NAME_RE.match(name) is None:
-            continue
-        key = name.lower()
-        if key in seen or key not in known:
-            continue
-        seen.add(key)
-        row: dict[str, Any] = {"name": key}
-        for field_name in _MCP_ATTACHMENT_KEYS[1:]:
-            value = item.get(field_name)
-            if isinstance(value, bool):
-                row[field_name] = value
-                continue
-            limit = 512 if field_name == "logo_url" else 160
-            text = _clip_ws_string(value, limit)
-            if text:
-                row[field_name] = text
-        out.append(row)
-    return out
+    return mention_rows(cast(list[object], raw), _MCP_ATTACHMENT_KEYS, known=known, allow_bools=True)
 
 
 def _clone_server(server: MCPServerConfig) -> MCPServerConfig:
