@@ -40,6 +40,12 @@
   --pele-series-8: #b7c1db;
 }
 
-.mermaid-canvas {
+.mermaid-canvas,
+.liquid-glass-modal.mermaid-viewer {
   background-color: var(--pele-bg);
+}
+
+.liquid-glass-modal.mermaid-viewer {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

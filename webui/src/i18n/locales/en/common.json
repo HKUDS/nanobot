@@ -2592,7 +2592,6 @@
     "source": "Source",
     "copy": "Copy source",
     "enlarge": "Enlarge diagram",
-    "originalSize": "Original size",
     "title": "Mermaid diagram",
     "errors": {
       "syntax": "Check the diagram syntax in the source.",

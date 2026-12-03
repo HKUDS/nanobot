@@ -2592,7 +2592,6 @@
     "source": "原始碼",
     "copy": "複製原始碼",
     "enlarge": "放大檢視",
-    "originalSize": "原始大小",
     "title": "Mermaid 圖表",
     "errors": {
       "syntax": "圖表語法有誤，請檢查原始碼。",

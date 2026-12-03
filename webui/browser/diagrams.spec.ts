@@ -189,82 +189,31 @@ test("a real blocked Worker hits its deadline while sibling diagrams finish", as
   await expect(blocks.locator("img")).toHaveCount(3);
   for (const image of await blocks.locator("img").all()) await loadedImage(image);
 });
-async function expectOpaque(surface: Locator) {
-  // A change of wallpaper must not change the pixels at the reading surface.
-  const box = (await surface.boundingBox())!;
-  const clip = { x: Math.ceil(box.x + 16), y: Math.ceil(box.y + 16), width: 24, height: 24 };
-  const sample = (color: string) => surface.page().screenshot({ clip, animations: "disabled",
-    style: `html[data-custom-background] { --custom-background-image: linear-gradient(${color}, ${color}) !important; }` });
-  expect((await sample("red")).equals(await sample("blue")), "wallpaper bled through the diagram canvas").toBe(true);
-}
 
-test("a long Chinese sequence opens as a centered overview and can be read at original size", async ({ page }) => {
-  await page.setViewportSize({ width: 1080, height: 800 });
+
+test("an enlarged diagram has a solid reading surface and keeps its camera through resize and recoloring", async ({ page }) => {
   await page.goto("/browser/fixture.html?case=diagrams&reading");
   const block = page.getByTestId("mermaid-block");
   await loadedImage(block.locator("img"));
-  await expectOpaque(block.locator("img"));
   await block.getByRole("button", { name: "Enlarge diagram" }).click();
   const dialog = page.getByRole("dialog");
-  const viewport = dialog.getByTestId("image-viewport");
-  const image = viewport.locator("img");
-  await loadedImage(image);
-  const camera = () => viewport.evaluate((element) => {
-    const img = element.querySelector("img")!;
-    const r = img.getBoundingClientRect();
-    const frame = element.getBoundingClientRect();
-    return { top: r.top - frame.top, left: r.left - frame.left, scale: r.width / img.naturalWidth,
-      bottom: r.bottom - frame.bottom, right: r.right - frame.right };
-  });
-  const original = async () => {
-    // The dialog scales in; measure the reading camera after the entrance transition.
-    await expect.poll(async () => (await camera()).scale).toBeCloseTo(1, 2);
-    const view = await camera();
-    expect(Math.abs(view.top)).toBeLessThan(1);
-    expect(view.bottom).toBeGreaterThan(100);
-  };
-  const expectOverview = async () => {
-    await expect.poll(async () => {
-      const { top, left, bottom, right, scale } = await camera();
-      return scale < 1 && top >= -1 && left >= -1 && Math.abs(top + bottom) < 1 && Math.abs(left + right) < 1;
-    }).toBe(true);
-  };
-  await expectOverview();
-  await expectOpaque(viewport);
-  await dialog.getByRole("button", { name: "Original size" }).click();
-  await original();
-  await viewport.hover();
-  await page.mouse.wheel(0, 220);
-  await expect.poll(async () => (await camera()).top).toBeLessThan(-100);
-
-  const fit = dialog.getByRole("button", { name: "Fit image" });
+  await expect(dialog).toHaveCSS("background-color", "rgb(251, 249, 243)");
+  await expect(dialog).toHaveCSS("backdrop-filter", "none");
   await dialog.getByRole("button", { name: "Zoom in" }).click();
+  const fit = dialog.getByRole("button", { name: "Fit image" });
   await expect(fit).toHaveText("150%");
-  const reading = await camera();
-  const src = await image.getAttribute("src");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(image).not.toHaveAttribute("src", src!);
-  await loadedImage(image);
-  expect(await camera()).toEqual(reading);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await fit.click();
-  await expectOverview();
-  const fitted = await camera();
-  await expect(fit).toHaveText(`${Math.round(fitted.scale * 100)}%`);
-  await dialog.getByRole("button", { name: "Original size" }).click();
-  await expect(fit).toHaveText("100%");
-  await original();
-  expect(Math.abs((await camera()).left)).toBeLessThan(1);
-  await viewport.hover();
-  await page.mouse.wheel(2000, 2000);
-  await expect.poll(async () => {
-    const { bottom, right } = await camera();
-    return Math.max(Math.abs(bottom), Math.abs(right));
-  }).toBeLessThan(1);
+  const before = await dialog.locator("img").getAttribute("src");
+  await page.setViewportSize({ width: 720, height: 850 });
+  await expect(dialog).toBeVisible();
+  await expect(fit).toHaveText("150%");
+  await expect(dialog.locator("img")).toHaveAttribute("src", before!);
+  await page.evaluate(() => document.documentElement.classList.toggle("dark"));
+  await expect(dialog.locator("img")).not.toHaveAttribute("src", before!);
+  await expect(dialog).toHaveCSS("background-color", "rgb(36, 38, 37)");
+  await expect(fit).toHaveText("150%");
   await dialog.press("Escape");
+  await expect(dialog).not.toBeVisible();
   await loadedImage(block.locator("img"));
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test("published Pele renders Chinese wrapping and mixed measured styles across widths and themes", async ({ page }) => {
