@@ -154,6 +154,7 @@ interface ThreadComposerProps {
     options?: SendOptions,
   ) => boolean | void | Promise<boolean | void>;
   disabled?: boolean;
+  autoFocus?: boolean;
   placeholder?: string;
   inputAriaLabel?: string;
   expandable?: boolean;
@@ -438,6 +439,7 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
 export function ThreadComposer({
   onSend,
   disabled,
+  autoFocus = true,
   placeholder,
   inputAriaLabel,
   expandable = true,
@@ -773,7 +775,7 @@ export function ThreadComposer({
   } = useClipboardAndDrop(addFiles);
 
   useEffect(() => {
-    if (compactWhenIdle || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
+    if (!autoFocus || compactWhenIdle || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
       return;
     }
     const el = textareaRef.current;
@@ -782,7 +784,7 @@ export function ThreadComposer({
       if (el.ownerDocument.activeElement === el.ownerDocument.body) el.focus();
     });
     return () => cancelAnimationFrame(id);
-  }, [compactWhenIdle, hasTouchPrimaryPointer, interactionDisabled, showProjectPicker, workspaceError]);
+  }, [autoFocus, compactWhenIdle, hasTouchPrimaryPointer, interactionDisabled, showProjectPicker, workspaceError]);
 
   useEffect(() => () => {
     if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);

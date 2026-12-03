@@ -203,6 +203,7 @@ const EMPTY_TITLE_OVERRIDES: Record<string, string> = {};
 
 interface ThreadShellProps {
   session: ChatSummary | null;
+  openingHistoryKey?: string | null;
   sessions?: ChatSummary[];
   titleOverrides?: Record<string, string>;
   title: string;
@@ -349,11 +350,12 @@ function useInstalledSettingItems<Payload, Item>({
 }
 
 export function ThreadShell(props: ThreadShellProps) {
-  return <ToastProvider scopeKey={props.session?.key ?? null}><ThreadShellContent {...props} /></ToastProvider>;
+  return <ToastProvider scopeKey={props.session?.key ?? props.openingHistoryKey ?? null}><ThreadShellContent {...props} /></ToastProvider>;
 }
 
 function ThreadShellContent({
   session,
+  openingHistoryKey = null,
   sessions = [],
   titleOverrides = EMPTY_TITLE_OVERRIDES,
   title,
@@ -405,7 +407,9 @@ function ThreadShellContent({
   const { t } = useTranslation();
   const showToast = useToast();
   const chatId = session?.chatId ?? null;
-  const historyKey = temporary ? null : session?.key ?? null;
+  const historyKey = temporary ? null : session?.key ?? openingHistoryKey;
+  // Keep the transcript owner across catalog hydration. Actions still require the session's chatId.
+  const streamChatId = chatId ?? openingHistoryKey?.slice("websocket:".length) ?? null;
   const [visibleWindow, setVisibleWindow] = useState<{ key: string | null; turnIds: string[]; hasMessages: boolean } | null>(null);
   const reportVisibleMessages = useCallback((messages: UIMessage[]) => {
     // Saved results attach to turns, so only the rendered user turns matter here.
@@ -607,11 +611,12 @@ function ThreadShellContent({
     streamError,
     dismissStreamError,
   } = useNanobotStream(
-    chatId, undefined, false, handleTurnEnd, undefined, undefined,
+    streamChatId, undefined, false, handleTurnEnd, undefined, undefined,
     { key: historyKey, cache: messageCacheRef.current, temporary },
   );
   const displayMessages = useMemo(() => projectWebuiThreadMessages(messages), [messages]);
-  const initialHistoryLoading = loading;
+  const waitingForSession = !!openingHistoryKey && !session;
+  const initialHistoryLoading = loading || (waitingForSession && !historyError && !displayMessages.length);
   const showTemporaryChatControl =
     !hideHeader && !session && !loading && !!onTemporaryChatEnabledChange;
   const promptNavigation = usePromptHistory(historyKey, historyVersion, displayMessages, historyGeneration);
@@ -696,7 +701,7 @@ function ThreadShellContent({
   const contextGraphSnapshots = useMemo(
     () => messagesReady ? composerContextSnapshots(messages, modelRequests) : [], [messages, modelRequests, messagesReady],
   );
-  const currentGoalState = messagesReady ? goalState : undefined;
+  const currentGoalState = session && messagesReady ? goalState : undefined;
   // Recovery decisions gate queued input, not the ledger-owned run state.
   const recoveryNeedsDecision = recoveryState?.status === "awaiting_user"
     || recoveryState?.status === "failed";
@@ -1262,6 +1267,7 @@ function ThreadShellContent({
           draftStore={draftStore}
           persistDraft={persistDraft}
           onSend={handleThreadSend}
+          autoFocus={!openingHistoryKey}
           imageInputBlocked={imageInputBlocked}
           onInspectImagePreset={inspectImagePreset}
           disabled={!chatId || !!pendingWorkspaceScope}
@@ -1407,11 +1413,11 @@ function ThreadShellContent({
       ) : null}
     </>
   );
-  const sessionInfoAction = historyKey ? (
+  const sessionInfoAction = session && historyKey ? (
     <SessionInfoPopover client={client} sessionKey={historyKey} token={token} />
   ) : undefined;
   const touchPromptSearch = useMediaQuery("(any-pointer: coarse)");
-  const promptNavigatorAction = historyKey ? (
+  const promptNavigatorAction = session && historyKey ? (
     <PromptNavigator
       hideTrigger={!touchPromptSearch}
       shortcutEnabled={composerActive}
@@ -1500,13 +1506,13 @@ function ThreadShellContent({
           <McpCatalogContext.Provider value={toolsCatalog}>
           <MessageEditingProvider chatId={chatId} busy={turnActive}
             onBegin={anchorMessageEdit}
-            enabled={!temporary && messagesReady && historyKey === `websocket:${chatId}`}>
+            enabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}>
           <ExecSessionCommandsContext.Provider value={sessionCommands}>
           <LinkPreviewProvider token={webuiCapabilities.includes("webui.link-preview.v1") ? token : undefined}>
           <ThreadViewport
             ref={viewportRef}
             toastViewport={<ThreadToastViewport>
-              {messagesReady && (recoveryNeedsDecision && recoveryState ? (
+              {session && messagesReady && (recoveryNeedsDecision && recoveryState ? (
                 <RecoveryNotice key={chatId} state={recoveryState} onContinue={continueRecovery} onDismiss={dismissRecovery}
                   onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked} />
               ) : emptyFinalKey ? (
@@ -1545,7 +1551,7 @@ function ThreadShellContent({
             traceDetailScope={historyKey}
             onLoadTraceDetails={messagesReady ? loadTraceDetails : undefined}
             onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
-            onForkFromMessage={onForkChat ? handleForkFromMessage : undefined}
+            onForkFromMessage={session && onForkChat ? handleForkFromMessage : undefined}
             onQuoteSelection={session ? handleQuoteSelection : undefined}
           />
           </LinkPreviewProvider>
@@ -1582,7 +1588,7 @@ function ThreadShellContent({
             data-testid={composerActive ? "active-pane-composer" : undefined}
             data-active-composer={composerActive || undefined}
           >
-            {composer(renderContextUsage)}
+            {waitingForSession ? null : composer(renderContextUsage)}
           </div>,
           composerMount,
         )}

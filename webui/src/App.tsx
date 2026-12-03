@@ -763,6 +763,12 @@ function Shell({
   );
   const activeChatId = activePaneSession?.chatId ?? null;
   const chatVisible = renderChat && localActive && !managingConnections;
+  const [openingHistoryKey, setOpeningHistoryKey] = useState(() =>
+    chatVisible && !remoteConnections?.embeddedManagement && !initialRouteRef.current?.temporary
+      && !activeSession && activeKey?.startsWith("websocket:") ? activeKey : null);
+  // A cold deep link can turn out to be a secondary pane. Keep its React identity even after tab discovery.
+  const openingPaneKey = useRef(openingHistoryKey).current;
+  if (openingHistoryKey && (activeKey !== openingHistoryKey || !chatVisible)) setOpeningHistoryKey(null);
   const sessionsByKey = useMemo(() => new Map(topicSessions.map(session => [session.key, session])), [topicSessions]);
   const visibleSessionKeys = useMemo(() => new Set(!chatVisible || !activeSession ? []
     : !mobileWorkbench && activeTabState ? activeTabState.paneKeys.filter(key => sessionsByKey.has(key))
@@ -1716,7 +1722,7 @@ function Shell({
     if (paneChromeEnabled) {
       return workbenchPaneSessions.map((session) => ({
         key: session.key,
-        reactKey: session.key === activeTabState?.paneKeys[0]
+        reactKey: session.key !== openingPaneKey && session.key === activeTabState?.paneKeys[0]
           ? "tab-root"
           : `pane:${session.key}`,
         title: titleForSession(session),
@@ -1724,12 +1730,13 @@ function Shell({
     }
     return [{
       key: activeKey ?? "new-topic",
-      reactKey: "tab-root",
+      reactKey: activeKey && activeKey === openingPaneKey ? `pane:${activeKey}` : "tab-root",
       title: headerTitle,
     }];
   }, [
     activeKey,
     activeTabState?.paneKeys,
+    openingPaneKey,
     headerTitle,
     paneChromeEnabled,
     titleForSession,
@@ -2076,6 +2083,7 @@ function Shell({
                           return (
                             <ThreadShell
                               session={activeSession}
+                              openingHistoryKey={openingHistoryKey}
                               sessions={topicSessions}
                               titleOverrides={sidebarState.title_overrides}
                               title={headerTitle}
@@ -2134,6 +2142,7 @@ function Shell({
                         return (
                           <ThreadShell
                             session={paneSession}
+                            openingHistoryKey={pane.key === openingHistoryKey ? openingHistoryKey : null}
                             sessions={topicSessions}
                             titleOverrides={sidebarState.title_overrides}
                             title={pane.title}
