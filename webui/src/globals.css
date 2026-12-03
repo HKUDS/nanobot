@@ -79,6 +79,16 @@
     font-family: "Open Sans", sans-serif;
   }
 
+  :where(button, select, label, legend, summary, nav, [role="button"], [role="menu"],
+    [role="listbox"], [role="option"], [role="tablist"], [role="switch"]) {
+    @apply select-none;
+  }
+
+  /* Labels and menus can contain fields whose values still need native selection. */
+  :where(:read-write, input[readonly], textarea[readonly]) {
+    @apply select-text;
+  }
+
   /* Keep source text and editable values visually literal. */
   pre,
   code,
