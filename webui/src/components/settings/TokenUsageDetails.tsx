@@ -30,7 +30,7 @@ export function TokenUsageDetails({ days, models, modelDays, onOpenChange, loadi
             {t("settings.usage.viewDetails")}<ChevronRight className="size-3.5" aria-hidden />
           </button>
         </DialogTrigger>
-        <DialogContent className="w-[min(1100px,calc(100vw-32px))] max-w-none gap-5 p-5 pt-10 sm:p-7 sm:pt-10" aria-describedby={undefined}>
+        <DialogContent className="w-[min(1100px,calc(100vw-32px))] max-w-none select-none gap-5 p-5 pt-10 sm:p-7 sm:pt-10" aria-describedby={undefined}>
           <div className="flex items-baseline justify-between gap-4 pr-8">
             <DialogTitle className="text-sm font-medium">{t("settings.usage.shortTitle")}</DialogTitle>
             <span className="text-[11px] text-muted-foreground">{t("settings.usage.last30Days", { defaultValue: "Last 30 days" })}</span>

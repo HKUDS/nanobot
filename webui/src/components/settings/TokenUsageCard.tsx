@@ -109,7 +109,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
   const breakdown = [...sources].filter(([, tokens]) => tokens > 0).sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 select-none space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="flex items-baseline gap-2 text-sm font-medium">
@@ -154,7 +154,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
                               </span>
                             </span>
                           </TooltipTrigger>
-                          <TooltipContent className="min-w-56 p-3">
+                          <TooltipContent className="min-w-56 select-none p-3">
                             <div className="mb-2 flex justify-between gap-6 font-medium tabular-nums"><span>{day.date}</span><span title={exact(tokens)}>{display(tokens)}</span></div>
                             <dl className="space-y-1.5">
                               {segments.map((value, index) => (index < 5 || value > 0) && <div key={index} className="flex items-center justify-between gap-6">
