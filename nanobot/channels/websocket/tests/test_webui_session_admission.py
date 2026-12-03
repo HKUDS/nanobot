@@ -207,3 +207,93 @@ async def test_temporary_chat_retains_its_own_generation(history, runtime: _Runt
     assert {row["key"] for row in await state.list_sessions()} == {retired.key}
     saved = runtime.sessions.read_session_snapshot(retired.key)
     assert saved is not None and saved.messages == retired.messages
+
+
+async def test_active_dialogues_share_order_and_deny_untrusted_or_transient_keys(runtime: _Runtime) -> None:
+    channel, first, second, generic = runtime.channel, runtime.connection, _Connection(), _Connection()
+    channel._webui_connections.add(second)
+    key = 'websocket:shared'
+    await runtime.sessions.state.update_metadata(key, {'title': 'Shared'}, create_if_missing=True)
+
+    async def command(client: _Connection, kind: str, **fields: object) -> None:
+        await channel._dispatch_envelope(client, 'client', {'type': kind, **fields})
+
+    async def take(client: _Connection, event: str) -> dict[str, Any]:
+        async with asyncio.timeout(3):
+            while True:
+                for i, frame in enumerate(client.sent):
+                    if frame.get('event') == event:
+                        return client.sent.pop(i)
+                await asyncio.sleep(0)
+
+    try:
+        for client in [first, second]:
+            await command(client, 'get_active_dialogues')
+            assert (await take(client, 'active_dialogues'))['rows'] == []
+        await command(generic, 'get_active_dialogues')
+        assert (await take(generic, 'error'))['detail'] == 'access_denied'
+        await command(generic, 'update_active_dialogue', key=key, unread=True)
+        assert (await take(generic, 'error'))['detail'] == 'access_denied'
+        await command(first, 'update_active_dialogue', key=key, viewed=True)
+        admission = await take(first, 'active_dialogues')
+        assert admission == await take(second, 'active_dialogues')
+        assert admission['rows'][0]['key'] == key
+        await command(second, 'update_active_dialogue', key=key, queued=True)
+        changed = await take(first, 'active_dialogues')
+        assert changed == await take(second, 'active_dialogues')
+        assert changed['rows'][0]['sequence'] == admission['rows'][0]['sequence']
+        assert changed['rows'][0]['queued']
+        await command(second, 'update_active_dialogue', key=key, queued=True)
+        await command(second, 'get_active_dialogues')
+        assert await take(second, 'active_dialogues') == changed
+        await command(first, 'new_temporary_chat')
+        temporary = await take(first, 'attached')
+        await runtime.sessions.state.update_metadata('websocket:private', {'session_type': 'subagent'}, create_if_missing=True)
+        for foreign in ['websocket:missing', 'websocket:private', f"websocket:{temporary['chat_id']}"]:
+            await command(second, 'update_active_dialogue', key=foreign, viewed=True)
+            assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
+        await command(first, 'webui_request', request_id='archive', action='sessions.archive',
+                      payload={'keys': [key], 'archived': True})
+        assert (await take(first, 'webui_response'))['ok']
+        assert (await take(second, 'active_dialogues'))['rows'] == []
+        await command(second, 'update_active_dialogue', key=key, viewed=True)
+        assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
+        assert not generic.sent
+    finally:
+        await channel._cleanup_connection(second)
+        await channel._cleanup_connection(generic)
+
+
+async def test_panel_restart_expiry_and_readmission(runtime: _Runtime, tmp_path: Path, monkeypatch) -> None:
+    from nanobot.webui import active_dialogue_feed as panel
+
+    now = 2_000_000_000_000
+    monkeypatch.setattr(panel.time, 'time_ns', lambda: now * 1_000_000)
+    client = runtime.connection
+    events = []
+
+    async def send(_, event, **fields):
+        assert event == 'active_dialogues'
+        events.append(fields['rows'])
+
+    path = tmp_path / 'webui' / 'active-dialogues.json'
+    def restart():
+        return panel.ActiveDialogueFeed(runtime.sessions, path, {client}, send)
+
+    a, b = 'websocket:first', 'websocket:second'
+    for key in [a, b]:
+        await runtime.sessions.state.update_metadata(key, {}, create_if_missing=True)
+    feed = restart()
+    await feed.command(client, {'type': 'get_active_dialogues'})
+    await asyncio.gather(*(feed.command(client, {'type': 'update_active_dialogue', 'key': key, 'viewed': True})
+                           for key in [a, b]))
+    now += 60_000
+    await feed.command(client, {'type': 'update_active_dialogue', 'key': b, 'viewed': True})
+    before = events[-1]
+    assert [row['key'] for row in before] == [a, b]
+    feed = restart()
+    await feed.command(client, {'type': 'get_active_dialogues'})
+    assert events[-1] == before
+    now += panel.VIEW_MS - 60_000
+    await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'viewed': True})
+    assert [row['key'] for row in events[-1]] == [b, a]

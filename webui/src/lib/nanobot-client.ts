@@ -4,6 +4,8 @@ import { uploadAttachments, uploadCapability, type AttachmentReference, type Upl
 import { DeliveryReceipts } from "../../../packages/client-events/delivery";
 import { decodeNotification } from "../../../packages/client-events/notifications";
 import type {
+  ActiveDialogueIntent,
+  ActiveDialogueRow,
   ConnectionStatus,
   InboundEvent,
   Outbound,
@@ -83,6 +85,15 @@ function summarizeInboundWsPayload(ev: InboundEvent): unknown {
     row.text = `${text.slice(0, max)}… (${text.length} chars)`;
   }
   return row;
+}
+
+function validDialogueRow(row: ActiveDialogueRow): boolean {
+  return !!row && typeof row.key === "string"
+    && Number.isSafeInteger(row.sequence) && row.sequence >= 0
+    && Number.isSafeInteger(row.viewed_until_ms) && row.viewed_until_ms >= 0
+    && Number.isSafeInteger(row.active_until_ms) && row.active_until_ms >= 0
+    && typeof row.queued === "boolean" && typeof row.unread === "boolean"
+    && typeof row.running === "boolean" && typeof row.recovery === "boolean";
 }
 
 type SystemCommandReply = Extract<InboundEvent, { event: "message" }> | undefined;
@@ -255,6 +266,7 @@ export class NanobotClient {
   private sessionsChangedHandlers = new Set<() => void>();
   private sessionUpdateHandlers = new Set<SessionUpdateHandler>();
   private sidebarStateUpdateHandlers = new Set<SidebarStateUpdateHandler>();
+  private activeDialogueHandlers = new Set<(rows: ActiveDialogueRow[]) => void>();
   private runStatusHandlers = new Set<RunStatusHandler>();
   private runCompletionHandlers = new Set<RunCompletionHandler>();
   private errorHandlers = new Set<ErrorHandler>();
@@ -358,6 +370,20 @@ export class NanobotClient {
   onReady(handler: () => void): Unsubscribe {
     this.readyHandlers.add(handler);
     return () => { this.readyHandlers.delete(handler); };
+  }
+
+  onActiveDialogues(handler: (rows: ActiveDialogueRow[]) => void): Unsubscribe {
+    this.activeDialogueHandlers.add(handler);
+    return () => { this.activeDialogueHandlers.delete(handler); };
+  }
+
+  requestActiveDialogues(): void {
+    if (this.status_ === "open") this.rawSend({ type: "get_active_dialogues" });
+  }
+
+  updateActiveDialogue(key: string, intent: ActiveDialogueIntent): void {
+    if (this.status_ !== "open" || (key.startsWith("websocket:") && this.temporaryChatIds.has(key.slice(10)))) return;
+    this.rawSend({ type: "update_active_dialogue", key, ...intent });
   }
 
   onSidebarStateUpdate(handler: SidebarStateUpdateHandler): Unsubscribe {
@@ -975,6 +1001,13 @@ export class NanobotClient {
 
     if (wsInboundDebugEnabled()) {
       console.log("[nanobot ws inbound]", summarizeInboundWsPayload(parsed));
+    }
+
+    if (parsed.event === "active_dialogues") {
+      if (Array.isArray(parsed.rows) && parsed.rows.every(validDialogueRow)) {
+        for (const handler of this.activeDialogueHandlers) handler(parsed.rows);
+      }
+      return;
     }
 
     if (parsed.event === "webui_response") {

@@ -511,6 +511,23 @@ export interface ModelOptionsCapability {
   codex_fast_mode?: { default: CodexFastMode; ultrafast_supported?: boolean };
 }
 
+export interface ActiveDialogueRow {
+  key: string;
+  sequence: number;
+  viewed_until_ms: number;
+  active_until_ms: number;
+  queued: boolean;
+  unread: boolean;
+  running: boolean;
+  recovery: boolean;
+}
+
+export interface ActiveDialogueIntent {
+  viewed?: true;
+  queued?: boolean;
+  unread?: boolean;
+}
+
 export interface ChatSummary {
   archived?: boolean;
   /** Server-side session key, e.g. ``websocket:abcd-...``. */
@@ -1755,6 +1772,7 @@ export type InboundEvent =
       workspace_scope?: WorkspaceScopePayload;
     }
   | { event: "sessions_changed" }
+  | { event: "active_dialogues"; rows: ActiveDialogueRow[] }
   | {
       event: "sidebar_state_updated";
       state: SidebarStatePayload;
@@ -1928,6 +1946,8 @@ export type Outbound =
   | { type: "fork_chat"; source_chat_id: string; before_user_index: number; title?: string; request_id?: string }
   | { type: "attach"; chat_id: string }
   | { type: "set_sidebar_state"; state: SidebarStatePayload }
+  | { type: "get_active_dialogues" }
+  | ({ type: "update_active_dialogue"; key: string } & ActiveDialogueIntent)
   | { type: "discard_temporary_chat"; chat_id: string }
   | { type: "set_workspace_scope"; chat_id: string; workspace_scope: WorkspaceScopePayload }
   | { type: "transcribe_audio"; request_id: string; data_url: string; duration_ms?: number }

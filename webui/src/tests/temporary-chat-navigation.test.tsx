@@ -491,6 +491,9 @@ describe("temporary chat navigation", () => {
     await selectTopic("Count from one to three");
     await waitFor(() => expect(window.location.hash).toBe(`#/temporary/${chatId}`));
 
+    expect(TestSocket.current.sent.filter(frame => frame.type === "update_active_dialogue")).toEqual([
+      { type: "update_active_dialogue", key: "websocket:regular", viewed: true, unread: false },
+    ]);
     expect(within(screen.getByTestId("thread-message-region")).getByText(
       "Count from one to three",
     )).toBeInTheDocument();

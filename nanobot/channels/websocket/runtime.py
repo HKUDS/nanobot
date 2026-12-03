@@ -29,6 +29,7 @@ from nanobot.channels.websocket.binary_http import BinaryHTTPBridge
 from nanobot.config_base import Base
 from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.session.display_history import MAX_HISTORY_FACT_BYTES
+from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
 from nanobot.webui.gateway_services import GatewayServices
 from nanobot.webui.http_utils import (
     normalize_config_path as _normalize_config_path,
@@ -369,14 +370,19 @@ class WebSocketChannel(BaseChannel):
 
         self.gateway = gateway
         self._uploads = gateway.uploads
+        dialogues = ActiveDialogueFeed(
+            gateway.session_manager, gateway.settings.config.path.parent / "webui" / "active-dialogues.json",
+            self._webui_connections, self.webui_send_event,
+        )
         self._outbound = WebUIOutboundDelivery(
             self,
             media=gateway.media,
             transcripts=gateway.transcripts,
             temporary_chats=gateway.temporary_chats,
             session_projection=gateway.session_projection,
+            dialogues=dialogues,
         )
-        self._commands = WebUICommandRouter(self, gateway, outbound=self._outbound)
+        self._commands = WebUICommandRouter(self, gateway, outbound=self._outbound, dialogues=dialogues)
 
 
     def webui_subscribers(self, chat_id: str) -> tuple[ServerConnection, ...]:

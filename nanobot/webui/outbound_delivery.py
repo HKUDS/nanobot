@@ -85,6 +85,8 @@ from nanobot.webui.transcript import (
 if TYPE_CHECKING:
     from websockets.asyncio.server import ServerConnection
 
+    from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
+
 
 @dataclass(frozen=True)
 class ChatAudience:
@@ -137,7 +139,9 @@ class WebUIOutboundDelivery:
         transcripts: WebUITranscriptRecorder,
         temporary_chats: WebUITemporaryChats,
         session_projection: WebUISessionProjection,
+        dialogues: ActiveDialogueFeed | None = None,
     ) -> None:
+        self._dialogues = dialogues
         self._transport = transport
         self._history_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._media = media
@@ -333,6 +337,10 @@ class WebUIOutboundDelivery:
                         and delivery.session_generation and HISTORY_GENERATION_METADATA_KEY not in msg.metadata):
                     msg = replace(msg, metadata={**msg.metadata, HISTORY_GENERATION_METADATA_KEY: delivery.session_generation})
                 await self._send_event(msg)
+                if self._dialogues is not None and (msg.event is None or isinstance(
+                    msg.event, (GoalStatusEvent, UserInputEvent, TurnEndEvent, SessionUpdatedEvent, SideChannelReplyEvent),
+                )) and self._temporary_chats.should_persist_transcript(msg.chat_id):
+                    await self._dialogues.changed([webui_session_key(msg.chat_id)])
             else:
                 await self._send_batch(messages)
 

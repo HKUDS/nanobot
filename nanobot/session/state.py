@@ -935,6 +935,7 @@ class SessionState:
 
     async def query_metadata(
         self, project: Callable[[list[dict[str, Any]]], _T], *, archived: bool | None = None,
+        keys: Sequence[str] | None = None,
     ) -> _T:
         """Read one committed display snapshot without waiting for active turns.
 
@@ -945,7 +946,7 @@ class SessionState:
         context = copy_context()
 
         def read() -> _T:
-            return context.run(project, self._store.list_metadata(archived=archived))
+            return context.run(project, self._store.list_metadata(archived=archived, keys=keys))
 
         async def query() -> _T:
             return await self._run_operation(read, write=False)

@@ -915,16 +915,19 @@ class SqliteSessionStore:
             (_encode(keys), parent_key),
         )
 
-    def list_metadata(self, *, archived: bool | None = None) -> list[dict[str, Any]]:
+    def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         archive_join = "JOIN" if archived is True else "LEFT JOIN"
-        archive_filter = "WHERE session_archives.key IS NULL" if archived is False else ""
+        filters = ["session_archives.key IS NULL"] if archived is False else []
+        if keys is not None:
+            filters.append("sessions.key IN (SELECT value FROM json_each(?))")
+        where = "WHERE " + " AND ".join(filters) if filters else ""
         with self.transaction(write=False) as db:
             # Fetch one value so a large list does not cross the Python/SQLite
             # iterator boundary for every session while other workers are busy.
             encoded = db.execute(f"""
                 SELECT json_group_array(json_object(
                     'key', key, 'created_at', created_at, 'updated_at', updated_at,
-                    'archived', archived, 'title', title, 'preview', preview, 'visible_updated_at', visible_updated_at,
+                    'archived', archived, 'generation', generation, 'title', title, 'preview', preview, 'visible_updated_at', visible_updated_at,
                     'metadata', metadata, 'history_updated_at_ms', history_updated_at_ms,
                     'history_preview', history_preview
                 )) FROM (
@@ -933,10 +936,10 @@ class SqliteSessionStore:
                            coalesce(nullif(history_heads.user_preview, ''), history_heads.preview, '') AS history_preview
                     FROM sessions {archive_join} session_archives ON session_archives.key=sessions.key
                     LEFT JOIN history_heads ON history_heads.session_key=sessions.key
-                    {archive_filter}
+                    {where}
                     ORDER BY sessions.updated_at DESC
                 )
-            """).fetchone()[0]
+            """, (_encode(keys),) if keys is not None else ()).fetchone()[0]
             rows = cast(list[dict[str, Any]], json.loads(encoded))
             for row in rows:
                 row["path"] = str(self.path)

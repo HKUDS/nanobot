@@ -16,7 +16,10 @@ const THREAD_HISTORY = canonicalThreadPayload({
 
 test("custom background clears the top bar, reveals overview, and frosts the overview header on scroll", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+  await page.addInitScript(() => {
+    localStorage.setItem("nanobot.locale", "en");
+    localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
+  });
   const sessions = Array.from({ length: 24 }, (_, index) => ({
     key: `websocket:topic-${index}`,
     title: `Background surface topic ${index + 1}`,
