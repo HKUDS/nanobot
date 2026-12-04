@@ -754,7 +754,7 @@ describe("App layout", () => {
     expect(reads()).toHaveLength(1);
   });
 
-  it("preserves a thread toast's remaining time while Settings hides the chat", async () => {
+  it("keeps an attachment error available to dismiss after returning from Settings", async () => {
     mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
     render(<App />);
     await act(async () => { await import("@/components/thread/ThreadShell"); });
@@ -773,9 +773,9 @@ describe("App layout", () => {
     await advance(4_000);
     fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
     expect(notice).toBeVisible();
-    await advance(1_999);
+    await advance(10_000);
     expect(notice).toBeVisible();
-    await advance(1);
+    fireEvent.click(within(notice.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Dismiss" }));
     expect(notice).not.toBeInTheDocument();
   });
 

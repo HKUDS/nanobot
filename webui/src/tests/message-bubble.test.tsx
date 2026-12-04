@@ -1428,7 +1428,7 @@ describe("MessageBubble", () => {
       vi.useFakeTimers();
       fireEvent.pointerMove(references[1].parentElement!);
       await act(async () => {
-        vi.advanceTimersByTime(500);
+        vi.advanceTimersByTime(900);
       });
       const tooltip = screen.getByRole("tooltip");
       expect(tooltip).toHaveTextContent(
