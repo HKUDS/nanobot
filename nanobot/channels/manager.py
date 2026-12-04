@@ -182,7 +182,8 @@ class ChannelManager:
         self._stopping_channels: set[str] = set()
         self._started = False
         self._origin_reply_fingerprints: OrderedDict[tuple[str, str, str], str] = OrderedDict()
-        self._outbox = DeliveryOutbox(self._config_path.parent / "delivery" / "outbox.sqlite3")
+        self._data_dir = config.runtime_data_dir or self._config_path.parent
+        self._outbox = DeliveryOutbox(self._data_dir / "delivery" / "outbox.sqlite3")
         self._scheduled_deliveries: set[str] = set()
         self.bus.prepare_outbound = self._prepare_outbound
 
@@ -896,7 +897,7 @@ class ChannelManager:
                             resolve_allowed_path(
                                 path, workspace=scope.project_path,
                                 allowed_root=scope.project_path if scope.restrict_to_workspace else None,
-                                extra_allowed_roots=[self._config_path.parent / "media"],
+                                extra_allowed_roots=[self._data_dir / "media"],
                             )
                 except (OSError, ValueError):
                     self._outbox.finish(msg, "failed", "attachment_access_denied")
