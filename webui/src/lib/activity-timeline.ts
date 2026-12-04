@@ -274,7 +274,7 @@ function projectOrderedTurn(
       absorbDisplayNoop();
       continue;
     }
-    if (message.kind === "compaction" || message.renderAs === "text" || message.sideChannel) {
+    if (message.kind === "compaction" || message.renderAs === "text" || message.sideChannel || message.commandResult?.command === "/trigger") {
       flushActivity();
       flushAnswers();
       units.push({
@@ -368,6 +368,7 @@ function isDisplayNoop(message: UIMessage): boolean {
     && message.kind !== "trace"
     && message.kind !== "compaction"
     && message.renderAs !== "text"
+    && !message.commandResult
     && message.activityKind !== "model"
     && !message.reasoningStreaming
     && message.content.trim().length === 0

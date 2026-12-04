@@ -482,18 +482,53 @@ function AutomationDetailPanel({
   onRequestDelete: (job: SessionAutomationJob) => void;
 }) {
   const { t } = useTranslation();
+  const showToast = useToast();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
   const originHref = job.origin?.channel === "websocket" && job.origin.session_key
     ? `#/chat/${encodeURIComponent(job.origin.session_key)}` : null;
   const localTrigger = isLocalTriggerAutomation(job);
   const command = automationTriggerCommand(job);
-  const message = localTrigger ? command : job.payload.message || "";
+  const message = typeof job.payload.message === "string" ? job.payload.message : "";
+  const hasMessage = message.trim().length > 0;
   const timezone = job.schedule.kind === "cron" ? job.schedule.tz?.trim() || null : null;
   const [messageExpanded, setMessageExpanded] = useState(false);
   const messageId = useId();
   const [commandCopied, setCommandCopied] = useState(false);
-  const messageNeedsExpansion = automationMessageNeedsExpansion(message);
+  const copyResetRef = useRef<number | null>(null);
+  const messageNeedsExpansion = hasMessage && automationMessageNeedsExpansion(message);
+
+  useEffect(() => {
+    setCommandCopied(false);
+    if (copyResetRef.current !== null) {
+      window.clearTimeout(copyResetRef.current);
+      copyResetRef.current = null;
+    }
+    return () => {
+      if (copyResetRef.current !== null) {
+        window.clearTimeout(copyResetRef.current);
+        copyResetRef.current = null;
+      }
+    };
+  }, [command]);
+
+  const handleCopyCommand = () => {
+    if (!command) return;
+    void copyTextToClipboard(command).then((ok) => {
+      if (!ok) {
+        showToast?.({ message: t("fileActions.failed"), tone: "error", dedupeKey: "copy-failed" });
+        return;
+      }
+      setCommandCopied(true);
+      if (copyResetRef.current !== null) {
+        window.clearTimeout(copyResetRef.current);
+      }
+      copyResetRef.current = window.setTimeout(() => {
+        setCommandCopied(false);
+        copyResetRef.current = null;
+      }, 1_500);
+    });
+  };
   const busy = Boolean(actionKey);
   const canManage = !job.protected;
   const canToggle = canManage && (job.enabled || Boolean(job.origin));
@@ -559,20 +594,74 @@ function AutomationDetailPanel({
         {(actionKey === `enable:${job.id}` || actionKey === `disable:${job.id}`) && <p role="status" className="text-xs text-muted-foreground">{t("settings.actions.saving")}</p>}
       </DialogHeader>
       <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-3">
-        {canManage && message.trim() ? <section className="pb-4">
-          {localTrigger && command ? (
-            <div className="mb-2 flex items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span>{tx("settings.automations.fields.command", "Command")}</span>
-              <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" onClick={() => {
-                void copyTextToClipboard(command).then((ok) => { if (ok) setCommandCopied(true); });
-              }}>
-                {commandCopied ? <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden /> : <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden />}
-                {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
-              </Button>
-            </div>
-          ) : null}
+        {canManage && localTrigger ? (
+          <>
+            <section data-trigger-latest-message className="pb-4">
+              <div className="mb-1.5 select-none text-ui-label text-muted-foreground">
+                {tx("settings.automations.trigger.latestMessage", "Latest message")}
+              </div>
+              {hasMessage ? (
+                <div
+                  data-trigger-message-preview
+                  className="rounded-control border border-border/60 bg-secondary/45 px-3.5 py-3"
+                >
+                  <ExpandableText
+                    id={messageId}
+                    expanded={messageExpanded || !messageNeedsExpansion}
+                    lines={6}
+                    className="select-text whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]"
+                  >
+                    {message}
+                  </ExpandableText>
+                  {messageNeedsExpansion ? (
+                    <button
+                      type="button"
+                      aria-expanded={messageExpanded}
+                      aria-controls={messageId}
+                      onClick={() => setMessageExpanded((value) => !value)}
+                      className="mt-2 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {messageExpanded ? tx("settings.automations.message.showLess", "Show less") : tx("settings.automations.message.showMore", "Show full message")}
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <p
+                  data-trigger-message-empty
+                  className="rounded-control border border-dashed border-border/70 bg-muted/25 px-3.5 py-3 text-sm leading-normal text-muted-foreground"
+                >
+                  {tx("settings.automations.trigger.noMessageYet", "No message received yet")}
+                </p>
+              )}
+            </section>
+            {command.trim() ? (
+              <section data-trigger-command className="pb-4">
+                <div className="mb-1.5 flex items-center justify-between gap-3">
+                  <span className="select-none text-ui-label text-muted-foreground">
+                    {tx("settings.automations.fields.command", "Command")}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 shrink-0 gap-1.5 px-2.5 text-ui-label font-normal text-muted-foreground hover:text-foreground"
+                    onClick={handleCopyCommand}
+                  >
+                    {commandCopied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Clipboard className="h-3.5 w-3.5" aria-hidden />}
+                    {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
+                  </Button>
+                </div>
+                <pre className="m-0 overflow-x-auto rounded-control border border-border/50 bg-muted/35 px-3 py-2 font-mono text-xs leading-relaxed text-foreground/90">
+                  <code className="select-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                    {command}
+                  </code>
+                </pre>
+              </section>
+            ) : null}
+          </>
+        ) : canManage && hasMessage ? <section className="pb-4">
           <div>
-            <ExpandableText id={messageId} expanded={messageExpanded || !messageNeedsExpansion} lines={6} className={cn("whitespace-pre-wrap break-words text-sm leading-normal text-foreground [overflow-wrap:anywhere]", localTrigger && "font-mono")}>
+            <ExpandableText id={messageId} expanded={messageExpanded || !messageNeedsExpansion} lines={6} className="whitespace-pre-wrap break-words text-sm leading-normal text-foreground [overflow-wrap:anywhere]">
               {message}
             </ExpandableText>
           </div>
@@ -1023,7 +1112,7 @@ function isLocalTriggerAutomation(job: SessionAutomationJob | null): boolean {
 }
 
 function automationTriggerCommand(job: SessionAutomationJob): string {
-  return job.trigger?.command || job.payload.command || job.payload.message || "";
+  return job.trigger?.command || job.payload.command || "";
 }
 
 

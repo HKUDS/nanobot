@@ -202,6 +202,99 @@ describe("MessageBubble", () => {
     expect(answer).toHaveTextContent("Raw {preset}");
   });
 
+  it.each(["live", "history"] as const)("renders a localized trigger receipt with copyable command from %s command_result without parsing fallback text", async (source) => {
+    const command = `nanobot trigger trg_release --workspace "/tmp/team's workspace" "message"`;
+    const events: ThreadProjectionEvent[] = [
+      { event: "user_message", chat_id: "triggers", text: "/trigger Release monitor", starts_turn: false, turn_id: "trg-turn", turn_seq: 1 },
+      {
+        event: "message",
+        chat_id: "triggers",
+        text: "Fallback plain text with decoy command: echo decoy",
+        render_as: "text",
+        side_channel: true,
+        turn_id: "trg-turn",
+        turn_seq: 2,
+        command_result: {
+          command: "/trigger",
+          trigger: { id: "trg_release", name: "Release monitor", command },
+        },
+      },
+      {
+        event: "message",
+        chat_id: "triggers",
+        text: "Switched model preset to `fast`.",
+        side_channel: true,
+        turn_id: "model-turn",
+        turn_seq: 1,
+        command_result: { command: "/model", switched_preset: "fast" },
+      },
+      {
+        event: "message",
+        chat_id: "triggers",
+        text: "Usage: /trigger <name>",
+        render_as: "text",
+        side_channel: true,
+        turn_id: "usage-turn",
+        turn_seq: 1,
+      },
+    ];
+    const transcript = new ThreadTranscript();
+    if (source === "history") {
+      expect(transcript.accept(
+        parseWebuiThreadPayload({ schemaVersion: 3, projection: "events", events }),
+        transcript.begin("initial"),
+      )).toBe(true);
+    } else {
+      const { client, receive } = createStreamClient();
+      const off = client.onTranscript("triggers", (message) => {
+        if (message.event === "user_message" || message.event === "message") {
+          transcript.project(message, { createId: () => crypto.randomUUID(), now: 42 });
+        }
+      });
+      try {
+        events.forEach(receive);
+      } finally {
+        off();
+        client.close();
+      }
+    }
+
+    const writeText = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValue(true);
+    try {
+      await act(() => setAppLanguage("en"));
+      const { container } = render(
+        <ToastProvider>
+          <ThreadMessages messages={projectWebuiThreadMessages(transcript.messages)} />
+        </ToastProvider>,
+      );
+
+      const receipts = container.querySelectorAll("[data-trigger-receipt]");
+      expect(receipts).toHaveLength(1);
+      const receipt = receipts[0] as HTMLElement;
+      expect(within(receipt).getByText("Trigger created")).toBeVisible();
+      expect(within(receipt).getByText("Release monitor")).toBeVisible();
+      expect(within(receipt).getByText(command)).toBeVisible();
+      expect(within(receipt).queryByText(/decoy/)).not.toBeInTheDocument();
+
+      // Keeps /model and fallback text-only /trigger replies unaffected.
+      expect(screen.getByText(/Switched model preset to/)).toBeVisible();
+      expect(screen.getByText("Usage: /trigger <name>")).toBeVisible();
+
+      const copyButton = within(receipt).getByRole("button", { name: "Copy command" });
+      fireEvent.click(copyButton);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(command));
+      await waitFor(() => expect(within(receipt).getByRole("button", { name: "Copied" })).toBeVisible());
+
+      await act(() => setAppLanguage("zh-CN"));
+      expect(within(receipt).getByText("已创建触发器")).toBeVisible();
+      expect(within(receipt).getByText("Release monitor")).toBeVisible();
+      expect(within(receipt).getByText(command)).toBeVisible();
+    } finally {
+      writeText.mockRestore();
+      await act(() => setAppLanguage("en"));
+    }
+  });
+
   it.each([undefined, "TEXT"])("keeps Markdown after bang input unless render_as is literally text (%s)", async (render_as) => {
     const payload = parseWebuiThreadPayload({
       schemaVersion: 3, projection: "events", events: [

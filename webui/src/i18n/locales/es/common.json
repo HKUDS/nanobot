@@ -1740,6 +1740,10 @@
         "showMore": "Mostrar mensaje completo",
         "showLess": "Mostrar menos"
       },
+      "trigger": {
+        "latestMessage": "Último mensaje",
+        "noMessageYet": "Aún no se ha recibido ningún mensaje"
+      },
       "fields": {
         "name": "Nombre",
         "message": "Mensaje",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "Acciones del mensaje",
+    "triggerReceipt": {
+      "created": "Activador creado",
+      "copyCommand": "Copiar comando",
+      "copied": "Copiado"
+    },
     "streaming": "transmitiendo",
     "delivery": {
       "waiting": "Pendiente de procesar",

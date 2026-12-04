@@ -1740,6 +1740,10 @@
         "showMore": "Tampilkan pesan lengkap",
         "showLess": "Tampilkan lebih sedikit"
       },
+      "trigger": {
+        "latestMessage": "Pesan terbaru",
+        "noMessageYet": "Belum ada pesan yang diterima"
+      },
       "fields": {
         "name": "Nama",
         "message": "Pesan",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "Tindakan pesan",
+    "triggerReceipt": {
+      "created": "Pemicu dibuat",
+      "copyCommand": "Salin perintah",
+      "copied": "Disalin"
+    },
     "streaming": "sedang mengalir",
     "delivery": {
       "waiting": "Menunggu diproses",

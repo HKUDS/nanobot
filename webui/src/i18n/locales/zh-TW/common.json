@@ -1740,6 +1740,10 @@
         "showMore": "檢視完整訊息",
         "showLess": "收起訊息"
       },
+      "trigger": {
+        "latestMessage": "最近收到的訊息",
+        "noMessageYet": "尚未收到訊息"
+      },
       "fields": {
         "name": "名稱",
         "message": "訊息",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "訊息操作",
+    "triggerReceipt": {
+      "created": "已建立觸發器",
+      "copyCommand": "複製指令",
+      "copied": "已複製"
+    },
     "streaming": "串流輸出中",
     "delivery": {
       "waiting": "等待處理",

@@ -1740,6 +1740,10 @@
         "showMore": "メッセージ全文を表示",
         "showLess": "折りたたむ"
       },
+      "trigger": {
+        "latestMessage": "最新の受信メッセージ",
+        "noMessageYet": "まだメッセージを受信していません"
+      },
       "fields": {
         "name": "名前",
         "message": "メッセージ",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "メッセージ操作",
+    "triggerReceipt": {
+      "created": "トリガーを作成しました",
+      "copyCommand": "コマンドをコピー",
+      "copied": "コピーしました"
+    },
     "streaming": "生成中",
     "delivery": {
       "waiting": "処理待ち",

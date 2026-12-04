@@ -1742,6 +1742,10 @@
         "showMore": "הצגת ההודעה המלאה",
         "showLess": "הצגה מצומצמת"
       },
+      "trigger": {
+        "latestMessage": "ההודעה האחרונה",
+        "noMessageYet": "עדיין לא התקבלה הודעה"
+      },
       "fields": {
         "name": "שם",
         "message": "הודעה",
@@ -2318,6 +2322,11 @@
   },
   "message": {
     "actions": "פעולות להודעה",
+    "triggerReceipt": {
+      "created": "הטריגר נוצר",
+      "copyCommand": "העתקת הפקודה",
+      "copied": "הועתק"
+    },
     "streaming": "התשובה מתקבלת בהדרגה",
     "delivery": {
       "waiting": "בהמתנה לעיבוד",

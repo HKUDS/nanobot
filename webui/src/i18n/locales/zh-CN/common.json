@@ -1740,6 +1740,10 @@
         "showMore": "查看完整消息",
         "showLess": "收起消息"
       },
+      "trigger": {
+        "latestMessage": "最近收到的消息",
+        "noMessageYet": "尚未收到消息"
+      },
       "fields": {
         "name": "名称",
         "message": "消息",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "消息操作",
+    "triggerReceipt": {
+      "created": "已创建触发器",
+      "copyCommand": "复制命令",
+      "copied": "已复制"
+    },
     "streaming": "流式输出中",
     "delivery": {
       "waiting": "等待处理",

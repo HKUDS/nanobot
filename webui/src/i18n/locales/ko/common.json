@@ -1740,6 +1740,10 @@
         "showMore": "전체 메시지 보기",
         "showLess": "접기"
       },
+      "trigger": {
+        "latestMessage": "최근 수신 메시지",
+        "noMessageYet": "아직 수신된 메시지가 없습니다"
+      },
       "fields": {
         "name": "이름",
         "message": "메시지",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "메시지 작업",
+    "triggerReceipt": {
+      "created": "트리거를 만들었습니다",
+      "copyCommand": "명령 복사",
+      "copied": "복사됨"
+    },
     "streaming": "생성 중",
     "delivery": {
       "waiting": "처리 대기 중",

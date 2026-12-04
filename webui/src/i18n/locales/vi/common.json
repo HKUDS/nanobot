@@ -1740,6 +1740,10 @@
         "showMore": "Hiển thị toàn bộ tin nhắn",
         "showLess": "Thu gọn"
       },
+      "trigger": {
+        "latestMessage": "Tin nhắn gần nhất",
+        "noMessageYet": "Chưa nhận được tin nhắn nào"
+      },
       "fields": {
         "name": "Tên",
         "message": "Tin nhắn",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "Thao tác tin nhắn",
+    "triggerReceipt": {
+      "created": "Đã tạo trình kích hoạt",
+      "copyCommand": "Sao chép lệnh",
+      "copied": "Đã sao chép"
+    },
     "streaming": "đang truyền",
     "delivery": {
       "waiting": "Đang chờ xử lý",

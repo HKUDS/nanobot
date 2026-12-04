@@ -1,3 +1,4 @@
+import { normalizeCommandResult } from "@/lib/command-result";
 import { toMediaAttachment } from "@/lib/media";
 import { ThreadProjectionIndex } from "./thread-projection-index";
 import {
@@ -1154,10 +1155,12 @@ function reduceThreadEvent(
       ? Math.round(event.latency_ms)
       : undefined;
     const sideChannel = event.side_channel === true || options.sideChannel;
+    const commandResult = normalizeCommandResult(event.command_result);
     const projected = {
       content: event.text,
       ...(event.render_as === "text" ? { renderAs: event.render_as } : {}),
       ...(event.side_channel === true ? { sideChannel: true as const } : {}),
+      ...(commandResult ? { commandResult } : {}),
       ...(media?.length ? { media } : {}),
       ...(latencyMs !== undefined ? { latencyMs } : {}),
       ...(event.source ? { source: event.source } : {}),

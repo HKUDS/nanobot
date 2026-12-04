@@ -1740,6 +1740,10 @@
         "showMore": "Mostrar mensagem completa",
         "showLess": "Mostrar menos"
       },
+      "trigger": {
+        "latestMessage": "Última mensagem",
+        "noMessageYet": "Nenhuma mensagem recebida ainda"
+      },
       "fields": {
         "name": "Nome",
         "message": "Mensagem",
@@ -2315,6 +2319,11 @@
   },
   "message": {
     "actions": "Ações da mensagem",
+    "triggerReceipt": {
+      "created": "Gatilho criado",
+      "copyCommand": "Copiar comando",
+      "copied": "Copiado"
+    },
     "streaming": "transmitindo",
     "delivery": {
       "waiting": "Aguardando processamento",
