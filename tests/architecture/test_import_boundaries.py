@@ -169,6 +169,8 @@ def test_configuration_imports_the_six_tool_owned_config_contracts() -> None:
     ("module", "source"),
     [
         ("nanobot.agent.loop", "from nanobot.session.recovery import RecoveryAdmission"),
+        ("nanobot.agent.tools.filesystem", "from nanobot.execution import files"),
+        ("nanobot.execution.files", "from os import scandir"),
         ("nanobot.session.manager", "from nanobot.providers.base import ProviderConversationState"),
         ("nanobot.session.webui_turns", "from nanobot.webui import transcript"),
         ("nanobot.cli.gateway_runtime", "from nanobot.agent.loop import AgentLoop"),
@@ -189,6 +191,10 @@ def test_existing_runtime_and_composition_dependencies_remain_allowed(
 @pytest.mark.parametrize(
     ("relative", "source", "rule", "target", "line"),
     [
+        (
+            "nanobot/agent/tools/search.py", "from os import scandir as entries",
+            "file-tool-execution", "os.scandir", 1,
+        ),
         (
             "nanobot/agent/runner.py", "import nanobot.webui.metadata",
             "core-execution", "nanobot.webui.metadata", 1,
