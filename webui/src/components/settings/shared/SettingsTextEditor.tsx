@@ -30,6 +30,8 @@ export function SettingsTextEditor({ id, title, description, value, placeholder,
     if (error && !saving) editor.current?.focus();
   }, [error, saving]);
   const save = async () => {
+    if (saving || disabled) return;
+    if (draft === value) { setOpen(false); return; }
     setSaving(true);
     setError("");
     try {

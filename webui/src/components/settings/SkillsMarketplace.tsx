@@ -152,7 +152,7 @@ export function SkillsMarketplace({
         .finally(() => {
           if (!cancelled) setLoading(false);
         });
-    }, 300);
+    }, 250);
 
     return () => {
       cancelled = true;

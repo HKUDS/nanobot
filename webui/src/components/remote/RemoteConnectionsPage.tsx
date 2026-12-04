@@ -470,7 +470,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
             <Button variant="ghost" onClick={closeEditor}>{t("common.cancel")}</Button>
             <Button className="col-span-2 h-auto min-h-10 whitespace-normal" disabled={!!busy} aria-busy={!!busy} onClick={() => { void trustHost(); }}>{busy && <LoadingRing className="mr-2 h-4 w-4 shrink-0" />}{t("remote.verifyConnect")}</Button>
           </div>
-        </> : <form onSubmit={(event) => { event.preventDefault(); if (!busy && form.host.trim() && (!locationStep || form.config_path.trim())) void save(); }} className="flex min-h-0 flex-col gap-4">
+        </> : <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex min-h-0 flex-col gap-4">
           <div className="-mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1">
           {!editing && <ol aria-label={t("remote.setup.progress")} className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <li aria-current={!locationStep ? "step" : undefined} className={cn("flex items-center gap-1.5", !locationStep && "text-foreground")}>

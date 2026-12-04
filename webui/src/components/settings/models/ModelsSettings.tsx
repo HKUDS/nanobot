@@ -774,9 +774,10 @@ export function ModelsSettings({
             variant="outline"
             className="rounded-full"
             disabled={saving || orderSaving || creatingSaving}
-            reason={!creating && !dirty ? t("common.noChanges", "No changes to save.")
+            key={presetNameError ?? "save"}
+            reason={presetNameError || (!creating && !dirty ? t("common.noChanges", "No changes to save.")
               : !selectedProviderConfigured ? t("settings.models.providerSetupRequired")
-              : modelFieldsMissing && t("settings.models.checkPresetFields", "Check the preset name, provider, model, token limits, and temperature.")}
+              : modelFieldsMissing && t("settings.models.checkPresetFields", "Check the preset name, provider, model, token limits, and temperature."))}
             onSave={onSave}
           >
             {saving || creatingSaving

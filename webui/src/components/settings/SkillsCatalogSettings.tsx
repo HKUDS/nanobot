@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { SearchMark, SearchSummary } from "@/components/ui/search";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { CatalogControls, CatalogFilter, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -141,6 +142,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
       </CatalogToolbar>
       {view === "installed" ? (
         <section className="overflow-hidden rounded-panel bg-settings-surface pt-3">
+          <SearchSummary query={normalizedQuery} count={filteredSkills.length} pending={loading || error} />
           {loading ? (
             <CatalogSkeleton label={t("settings.skills.loading")} layout="skills" />
           ) : error ? (
@@ -167,6 +169,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
                       <SkillCatalogRow
                         key={`${skill.source}:${skill.name}`}
                         skill={skill}
+                        query={normalizedQuery}
                         onSelect={setSelectedSkill}
                       />
                     ))}
@@ -208,9 +211,11 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
 
 function SkillCatalogRow({
   skill,
+  query,
   onSelect,
 }: {
   skill: SkillSummary;
+  query: string;
   onSelect: (skill: SkillSummary) => void;
 }) {
   const { t } = useTranslation();
@@ -247,10 +252,10 @@ function SkillCatalogRow({
       />
       <div className="min-w-0 flex-1">
         <h3 className="truncate text-[14px] font-semibold leading-5 text-foreground">
-          {skill.name}
+          <SearchMark text={skill.name} query={query} />
         </h3>
         <p className="mt-0.5 line-clamp-1 text-[12px] leading-5 text-muted-foreground transition-colors duration-150 group-hover:text-foreground/65">
-          {skill.description}
+          <SearchMark text={skill.description} query={query} />
         </p>
       </div>
       <span

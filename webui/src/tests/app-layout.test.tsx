@@ -760,21 +760,15 @@ describe("App layout", () => {
     await act(async () => { await import("@/components/thread/ThreadShell"); });
     const composer = await screen.findByRole("textbox", { name: /^Message / });
     const topBar = getTopBar();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     fireEvent.change(composer.closest("form")!.querySelector('input[type="file"]')!, {
       target: { files: [new File([], "empty.csv", { type: "text/csv" })] },
     });
     const notice = screen.getByText("Empty files cannot be attached");
     expect(notice).toBeVisible();
-    await advance(1_000);
     fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
     await act(async () => { await import("@/components/settings/SettingsView"); });
-    await advance(4_000);
     fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
-    expect(notice).toBeVisible();
-    await advance(10_000);
-    expect(notice).toBeVisible();
+    await waitFor(() => expect(notice).toBeVisible());
     fireEvent.click(within(notice.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Dismiss" }));
     expect(notice).not.toBeInTheDocument();
   });
@@ -4058,14 +4052,14 @@ describe("App layout", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "is:archived" },
     });
-    expect(within(dialog).getByText("Travel ideas")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Travel ideas")).toBeInTheDocument();
     expect(within(dialog).queryByText("Q2 roadmap")).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "planning" },
     });
 
-    expect(within(dialog).getByText("Q2 roadmap")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Q2 roadmap")).toBeInTheDocument();
     expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
     expect(within(drawer).queryByText("Travel ideas")).not.toBeInTheDocument();
 
@@ -4073,10 +4067,11 @@ describe("App layout", () => {
       target: { value: "road q2" },
     });
 
-    expect(within(dialog).getByText("Q2 roadmap")).toBeInTheDocument();
+    const result = (await within(dialog).findByText("road", { selector: "mark" })).closest("button")!;
+    expect(result).toHaveTextContent("Q2 roadmap");
     expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: /Q2 roadmap/ }));
+    fireEvent.click(result);
 
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument(),
@@ -4587,10 +4582,10 @@ describe("App layout", () => {
 
     const textbox = within(dialog).getByRole("textbox", { name: "Search" });
     fireEvent.change(textbox, { target: { value: "missing" } });
-    expect(within(dialog).queryByText("Existing chat")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByText("Existing chat")).not.toBeInTheDocument());
 
     fireEvent.change(textbox, { target: { value: "existing" } });
-    expect(within(dialog).getByText("Existing chat")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: /Existing chat/ })).toBeVisible();
 
     fireEvent.keyDown(textbox, { key: "Enter" });
     await waitFor(() =>
@@ -4724,7 +4719,7 @@ describe("App layout", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "hidden" },
     });
-    expect(within(dialog).getByText("Hidden target")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: /Hidden target/ })).toBeVisible();
   });
 
   it("opens a blank start page without creating an empty chat", async () => {

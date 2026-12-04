@@ -659,6 +659,9 @@ export function ProvidersSettings({
   };
   const renderProviderForm = (provider: SettingsPayload["providers"][number]) => {
     const form = providerForms[provider.name] ?? providerFormFromRow(provider);
+    const savedForm = providerFormFromRow(provider);
+    const unchanged = provider.configured && (Object.keys(savedForm) as Array<keyof ProviderForm>).every(key =>
+      key === "api" ? JSON.stringify(form.api) === JSON.stringify(savedForm.api) : form[key] === savedForm[key]);
     const saving = providerSaving === provider.name;
     const isOauthProvider = provider.auth_type === "oauth";
     const oauthAuthenticated = provider.configured;
@@ -888,7 +891,7 @@ export function ProvidersSettings({
                     size="sm"
                     variant="outline"
                     onSave={() => saveProvider(provider.name)} disabled={saving}
-                    reason={missingRequiredApiKey ? t("settings.providers.enterApiKey", "Enter an API key.")
+                    reason={unchanged ? t("common.noChanges", "No changes to save.") : missingRequiredApiKey ? t("settings.providers.enterApiKey", "Enter an API key.")
                       : missingOptionalCredential ? t("settings.providers.enterConfiguration", "Enter a credential or configure a provider setting.")
                       : provider.is_custom && !form.displayName.trim() && t("common.nameRequired", "Enter a name.")}
                     className="rounded-full"

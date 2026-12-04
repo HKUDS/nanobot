@@ -216,6 +216,7 @@ describe("Settings system domains", () => {
     expect(screen.getByRole("heading", { name: "Separate plugin" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Managed plugin" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "separate" } });
+    expect(await screen.findByText("Separate", { selector: "mark" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Separate plugin" })).toBeVisible();
     await selectToolType("CLI Apps");
     expect(screen.queryByRole("heading", { name: "AnyGen" })).not.toBeInTheDocument();

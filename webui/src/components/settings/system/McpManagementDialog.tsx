@@ -89,9 +89,8 @@ export function McpManagementDialog({
   const selectedTools = new Set(allowAllTools ? toolNames : draftEnabledTools);
   const knownToolCount = preset.tool_count ?? toolNames.length;
   const selectedToolCount = allowAllTools ? knownToolCount : selectedTools.size;
-  const requiredFieldsComplete = preset.required_fields
-    .filter((field) => field.required && !field.configured)
-    .every((field) => Boolean(values[field.name]?.trim()));
+  const missingFields = preset.required_fields
+    .filter((field) => field.required && !field.configured && !values[field.name]?.trim());
   const initialTools = normalizeTools(preset.enabled_tools ?? ["*"]);
   const draftTools = normalizeTools(draftEnabledTools);
   const description = tx(
@@ -121,7 +120,7 @@ export function McpManagementDialog({
   };
 
   const connect = () => {
-    if (busy || !preset.install_supported || (!configuredInstalled && !requiredFieldsComplete)) return;
+    if (busy || !preset.install_supported || (!configuredInstalled && missingFields.length > 0)) return;
     const { use_proxy: draftProxy, ...fields } = values;
     const savedProxy = String(preset.use_proxy ?? false);
     const connectionValues = preset.transport === "stdio" ? fields : {
@@ -243,7 +242,7 @@ export function McpManagementDialog({
               onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
               connectBusy={reconnectBusy || enableBusy || oauthBusy}
               removeBusy={removeBusy}
-              requiredFieldsComplete={requiredFieldsComplete}
+              missingFields={missingFields.map(field => field.label)}
               onFieldChange={onFieldChange}
               onConnect={connect}
               onRemove={() => {
@@ -537,7 +536,7 @@ function ConnectionPanel({
   busy,
   connectBusy,
   removeBusy,
-  requiredFieldsComplete,
+  missingFields,
   onFieldChange,
   onConnect,
   onRemove,
@@ -547,7 +546,7 @@ function ConnectionPanel({
   busy: boolean;
   connectBusy: boolean;
   removeBusy: boolean;
-  requiredFieldsComplete: boolean;
+  missingFields: string[];
   proxyBusy: boolean;
   onApplyProxy: (checked: boolean) => void;
   onConfigureProxy?: () => void;
@@ -688,8 +687,8 @@ function ConnectionPanel({
           <SettingsSaveButton
             type="button"
             disabled={busy} onSave={onConnect}
-            reason={!requiredFieldsComplete && t("common.enterField", {
-              field: preset.required_fields.filter(field => field.required && !field.configured && !values[field.name]?.trim()).map(field => field.label).join(", "),
+            reason={missingFields.length > 0 && t("common.enterField", {
+              field: missingFields.join(", "),
               defaultValue: "Enter {{field}}.",
             })}
             className="h-9 rounded-full px-4 text-[13px] font-semibold"
