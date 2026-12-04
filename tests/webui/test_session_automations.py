@@ -42,7 +42,9 @@ def test_linked_chat_title_reads_current_session_metadata(
     )
 
     for expected in (title, "Updated title"):
-        rows = serialize_automation_jobs([cron, trigger], include_details=True, session_manager=manager)
+        rows = serialize_automation_jobs(
+            [cron, trigger], trigger_workspace=tmp_path, include_details=True, session_manager=manager,
+        )
         for row in rows:
             assert row["origin"] == {
                 "session_key": key,

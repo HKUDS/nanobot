@@ -6,10 +6,11 @@ import pytest
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel
-from nanobot.command.builtin import cmd_dream_log, cmd_model, cmd_skill, cmd_stop
+from nanobot.command.builtin import cmd_dream_log, cmd_model, cmd_skill, cmd_stop, cmd_trigger
 from nanobot.command.results import command_reply, line, message_text
 from nanobot.command.router import CommandContext
 from nanobot.session.display_history import MAX_HISTORY_FACT_BYTES, HistoryFact, HistoryKind
+from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.utils.gitstore import CommitInfo
 
 from .test_websocket_channel import _basic_handler, _sent_ws_payloads
@@ -88,6 +89,25 @@ async def test_model_switch_confirms_canonical_preset_to_requester(history, chat
     await channel.send_command_result(await cmd_model(ctx))
     reply, = _sent_ws_payloads(connection)
     assert reply["command_result"] == {"command": "/model", "switched_preset": "Fast"}
+
+
+async def test_trigger_created_receipt_survives_history_reload(history, chat, tmp_path):
+    channel, connection = chat
+    ctx = await _command(history, "/trigger update webui")
+    ctx.args = "update webui"
+    store = LocalTriggerStore(tmp_path / "team's workspace")
+    ctx.loop.local_trigger_store = store
+    reply = await cmd_trigger(ctx)
+    await channel.send_command_result(reply)
+
+    trigger, = store.list_triggers()
+    live, = _sent_ws_payloads(connection)
+    replay, = history.build(ctx.key)["events"]
+    for body in (live, replay):
+        assert body["text"] == message_text(reply)
+        assert body["command_result"] == {"command": "/trigger", "trigger": {
+            "id": trigger.id, "name": "update webui", "command": body["text"].splitlines()[-1],
+        }}
 
 
 async def test_large_dream_log_delivers_and_replays_the_full_diff(history, chat):

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import shlex
 import signal
 import sys
 import urllib.error
@@ -4309,14 +4310,14 @@ def test_trigger_cli_queues_message_in_workspace(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    from nanobot.config import home, loader
+    from nanobot.triggers.invocation import trigger_command
     from nanobot.triggers.local_store import LocalTriggerStore
 
-    config_file = _write_instance_config(tmp_path)
-    config = Config()
-    config.agents.defaults.workspace = str(tmp_path / "workspace")
-    _patch_cli_command_runtime(monkeypatch, config)
-
-    store = LocalTriggerStore(config.workspace_path)
+    instance_home = tmp_path / "team home"
+    config_file = _write_instance_config(tmp_path / "team config")
+    workspace = tmp_path / "team workspace"
+    store = LocalTriggerStore(workspace)
     trigger = store.create(
         name="Review hook",
         channel="websocket",
@@ -4324,12 +4325,16 @@ def test_trigger_cli_queues_message_in_workspace(
         session_key="websocket:chat-1",
     )
 
-    result = runner.invoke(
-        app,
-        ["trigger", "--config", str(config_file), trigger.id, "Review PR #4502"],
-    )
+    with monkeypatch.context() as running_instance:
+        running_instance.setattr(home, "_home_path", instance_home)
+        running_instance.setattr(loader, "_current_config_path", config_file)
+        command = shlex.split(trigger_command(trigger.id, workspace))
+    assert command == ["nanobot", "--home", str(instance_home), "trigger", "--config", str(config_file),
+                       "--workspace", str(workspace), trigger.id, "message"]
+    monkeypatch.setattr(loader, "_current_config_path", None)
+    result = runner.invoke(app, [*command[1:-1], "Review PR #4502"])
 
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
     assert f"Queued {trigger.id}" in result.stdout
     deliveries = store.claim_deliveries()
     assert len(deliveries) == 1

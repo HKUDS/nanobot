@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
+from pathlib import Path
 from typing import Any, Protocol, cast
 
 from nanobot.cron.binding import binding_revision
@@ -11,6 +12,7 @@ from nanobot.session.manager import (
     message_preview_text,
     metadata_title,
 )
+from nanobot.triggers.invocation import trigger_command
 from nanobot.triggers.local_types import LocalTrigger
 from nanobot.webui.session_identity import is_webui_session_key
 
@@ -29,6 +31,8 @@ class _CronServiceLike(Protocol):
 
 
 class _LocalTriggerStoreLike(Protocol):
+    workspace_path: Path
+
     def list_triggers(self, *, include_disabled: bool = False) -> list[LocalTrigger]: ...
 
     def list_for_session(
@@ -84,6 +88,7 @@ def session_automations_payload(
                 session_key,
                 local_trigger_store=local_trigger_store,
             ),
+            trigger_workspace=local_trigger_store.workspace_path if local_trigger_store else None,
             pending_job_ids=pending_job_ids,
             include_details=True,
             session_manager=session_manager,
@@ -125,6 +130,7 @@ def all_automations_payload(
     return {
         "jobs": serialize_automation_jobs(
             jobs,
+            trigger_workspace=local_trigger_store.workspace_path if local_trigger_store else None,
             pending_job_ids=pending_job_ids,
             include_details=True,
             session_manager=session_manager,
@@ -135,6 +141,7 @@ def all_automations_payload(
 def serialize_automation_jobs(
     jobs: list[AutomationJob],
     *,
+    trigger_workspace: Path | None = None,
     pending_job_ids: Collection[str] | None = None,
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
@@ -142,6 +149,7 @@ def serialize_automation_jobs(
     return [
         _serialize_job(
             job,
+            trigger_workspace=trigger_workspace,
             pending=job.id in (pending_job_ids or ()),
             include_details=include_details,
             session_manager=session_manager,
@@ -153,13 +161,16 @@ def serialize_automation_jobs(
 def _serialize_job(
     job: AutomationJob,
     *,
+    trigger_workspace: Path | None,
     pending: bool = False,
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
 ) -> dict[str, Any]:
     if isinstance(job, LocalTrigger):
+        if trigger_workspace is None:
+            raise ValueError("Local trigger commands require their store's workspace")
         return _serialize_trigger(
-            job,
+            job, trigger_workspace,
             pending=pending,
             include_details=include_details,
             session_manager=session_manager,
@@ -218,12 +229,13 @@ def _serialize_job(
 
 def _serialize_trigger(
     trigger: LocalTrigger,
+    workspace: Path,
     *,
     pending: bool = False,
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
 ) -> dict[str, Any]:
-    command = f'nanobot trigger {trigger.id} "message"'
+    command = trigger_command(trigger.id, workspace)
     payload: dict[str, Any] = {
         "id": trigger.id,
         "name": trigger.name,
@@ -238,7 +250,7 @@ def _serialize_trigger(
         },
         "payload": {
             "kind": "local_trigger",
-            "message": trigger.last_message or command,
+            "message": trigger.last_message,
             "command": command,
         },
         "state": {

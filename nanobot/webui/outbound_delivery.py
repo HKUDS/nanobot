@@ -570,6 +570,8 @@ class WebUIOutboundDelivery:
             payload["render_as"] = "text"
         if isinstance(msg.event, SideChannelReplyEvent):
             payload["side_channel"] = True
+        if isinstance(msg.event, CommandResultEvent) and msg.event.created_trigger is not None:
+            payload["command_result"] = {"command": msg.event.command, "trigger": msg.event.created_trigger}
         turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
         if isinstance(turn_id, str) and turn_id:
             payload["turn_id"] = turn_id

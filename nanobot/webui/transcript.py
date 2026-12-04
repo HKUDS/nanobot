@@ -1141,6 +1141,13 @@ def _client_projection_event(
         projected = {"event": "message", **common, "text": content}
         if record.get("side_channel") is True:
             projected["side_channel"] = True
+            result = record.get("command_result")
+            if isinstance(result, dict) and result.get("command") == "/trigger":
+                trigger = result.get("trigger")
+                if isinstance(trigger, dict) and all(isinstance(trigger.get(k), str) for k in ("id", "name", "command")):
+                    projected["command_result"] = {"command": "/trigger", "trigger": {
+                        k: trigger[k] for k in ("id", "name", "command")
+                    }}
         if render_as_text:
             projected["render_as"] = "text"
         kind = record.get("kind")

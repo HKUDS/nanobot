@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,7 +44,10 @@ async def test_trigger_command_creates_session_bound_local_trigger(tmp_path: Pat
     assert trigger.channel == "websocket"
     assert trigger.chat_id == "chat-1"
     assert trigger.session_key == "websocket:chat-1"
-    assert f"nanobot trigger {trigger.id} \"message\"" in message_text(response)
+    invocation = shlex.split(message_text(response).splitlines()[-1])
+    assert invocation[:2] == ["nanobot", "trigger"]
+    assert invocation[invocation.index("--workspace") + 1] == str(tmp_path)
+    assert invocation[-2:] == [trigger.id, "message"]
 
 
 @pytest.mark.asyncio

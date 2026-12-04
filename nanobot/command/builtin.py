@@ -454,6 +454,7 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     if not name:
         return command_reply(ctx.msg, "/trigger", line("trigger.usage"), "", line("palette.trigger.description"))
 
+    from nanobot.triggers.invocation import trigger_command
     from nanobot.triggers.local_store import LocalTriggerStore
 
     loop = ctx.loop
@@ -469,9 +470,10 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
         sender_id="trigger",
         origin_metadata=dict(ctx.msg.metadata or {}),
     )
+    command = trigger_command(trigger.id, store.workspace_path)
     return command_reply(ctx.msg, "/trigger", line("trigger.created", name=trigger.name),
-                         line("trigger.id", id=trigger.id), "", line("trigger.command"),
-                         f'nanobot trigger {trigger.id} "message"')
+                         line("trigger.id", id=trigger.id), "", line("trigger.command"), command,
+                         created_trigger={"id": trigger.id, "name": trigger.name, "command": command})
 
 
 def _help_parts(specs: tuple[BuiltinCommandSpec, ...]) -> list[CommandLine | str]:
