@@ -1995,7 +1995,6 @@
         "cancelled": "Annulée",
         "interrupted": "Interrompue"
       },
-      "interruptedHelp": "Le serveur a redémarré avant la fin de cette tâche. Elle n’a pas été relancée automatiquement.",
       "workTitle": "Sous-tâches",
       "progress": "{{completed}} sur {{total}} terminées",
       "running": "En cours : {{count}}",

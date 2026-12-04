@@ -1995,7 +1995,6 @@
         "cancelled": "Cancelled",
         "interrupted": "Interrupted"
       },
-      "interruptedHelp": "The host restarted before this task finished. It has not been restarted automatically.",
       "workTitle": "Subtasks",
       "progress": "{{completed}} of {{total}} completed",
       "running": "Running: {{count}}",

@@ -1995,7 +1995,6 @@
         "cancelled": "已取消",
         "interrupted": "已中断"
       },
-      "interruptedHelp": "后端重启时此任务尚未结束，任务没有自动恢复或重新执行。",
       "workTitle": "子任务",
       "progress": "已完成 {{completed}} / {{total}} 项",
       "running": "{{count}} 项进行中",

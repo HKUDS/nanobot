@@ -1995,7 +1995,6 @@
         "cancelled": "Cancelada",
         "interrupted": "Interrompida"
       },
-      "interruptedHelp": "O servidor reiniciou antes de concluir esta tarefa. Ela não foi executada novamente automaticamente.",
       "workTitle": "Subtarefas",
       "progress": "{{completed}} de {{total}} concluídas",
       "running": "Em andamento: {{count}}",
