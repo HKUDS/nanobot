@@ -45,6 +45,15 @@ test("switches split panes with a click and renames directly from the current ti
   await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();
   startReview();
   await expect(page.getByText("Check the release", { exact: true }).first()).toBeVisible();
+
+  // The two panes share a visible divider, but no line runs below the floating top bar.
+  const pane = (await page.getByTestId(`workbench-pane-${key}`).boundingBox())!;
+  const x = Math.round(pane.x + pane.width);
+  const y = Math.round(pane.y);
+  const pixel = (x: number, y: number) => page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+  expect(await pixel(x - 12, y - 1)).toEqual(await pixel(x - 12, y - 2));
+  expect(await pixel(x, y + 24)).not.toEqual(await pixel(x - 1, y + 24));
+
   await review.hover();
   await expect(review.getByRole("img")).toHaveCount(0);
   await expect(breadcrumb.getByRole("button", { name: "Rename", exact: true })).toHaveCount(0);

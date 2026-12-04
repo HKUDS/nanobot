@@ -693,7 +693,7 @@ export function PaneWorkbench({
                   onFocusCapture={(event) => activatePane(pane.key, event.target)}
                   className={cn(
                     "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background",
-                    chrome && displayedPanes.length > 1 && "shadow-[0_0_0_1px_hsl(var(--border)/0.55)]",
+                    chrome && displayedPanes.length > 1 && "shadow-[1px_0,0_1px] shadow-border/[0.55]",
                   )}
                   style={{
                     ...layoutGeometry.paneStyles[index],
