@@ -91,7 +91,6 @@ export function PromptNavigator({
   };
 
   const jump = (promptId: string) => {
-    if (search.pending) return;
     setOpen(false);
     onJumpToPrompt(promptId);
   };
