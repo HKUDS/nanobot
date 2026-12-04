@@ -228,7 +228,7 @@ export function SessionSearchDialog({
         if (!directMatch) {
           matchPreview = messageCache
             ? findLoadedMessagePreview(
-                messageCache.readLoadedMessages(entry.session.chatId),
+                messageCache.readLoadedMessages(entry.session.key),
                 parsed.textQuery,
               )
             : undefined;

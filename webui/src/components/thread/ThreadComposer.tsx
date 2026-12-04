@@ -187,6 +187,8 @@ interface ThreadComposerProps {
   skills?: SkillSummary[];
   onStop?: () => void;
   stopPending?: boolean;
+  stopHint?: string;
+  userShellEnabled?: boolean;
   surfaceRef?: Ref<HTMLDivElement>;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
   onInspectAttachment?: (path: string) => Promise<LocalAttachment>;
@@ -473,6 +475,8 @@ export function ThreadComposer({
   skills = [],
   onStop,
   stopPending = false,
+  stopHint,
+  userShellEnabled = true,
   surfaceRef,
   onTranscribeAudio,
   onInspectAttachment,
@@ -810,7 +814,7 @@ export function ThreadComposer({
   );
   const hasErrors = images.some((img) => img.status === "error");
 
-  const isUserShell = value.trimStart().startsWith("!");
+  const isUserShell = userShellEnabled && value.trimStart().startsWith("!");
   const requiresModelSetup = modelNeedsSetup && !isUserShell;
   const hasComposerContent = value.trim().length > 0 || readyImages.length > 0;
   const canSend =
@@ -2277,6 +2281,8 @@ export function ThreadComposer({
                       </kbd>
                     ) : null}
                   </TooltipContent>
+                ) : showStopButton && stopHint ? (
+                  <TooltipContent>{stopHint}</TooltipContent>
                 ) : isUserShell ? (
                   <TooltipContent>{t("thread.composer.shell.run")}</TooltipContent>
                 ) : null}
