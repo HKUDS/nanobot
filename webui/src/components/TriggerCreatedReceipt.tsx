@@ -55,7 +55,7 @@ export function TriggerCreatedReceipt({ trigger }: TriggerCreatedReceiptProps) {
       data-trigger-receipt
       data-theme-surface
       aria-label={t("message.triggerReceipt.created")}
-      className="w-full max-w-[36rem] min-w-0 rounded-floating border border-border/60 bg-secondary/50 px-3.5 py-3 text-foreground"
+      className="w-full max-w-[36rem] min-w-0 rounded-floating border border-border/60 bg-secondary/50 px-3.5 py-2.5 text-foreground"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -86,14 +86,6 @@ export function TriggerCreatedReceipt({ trigger }: TriggerCreatedReceiptProps) {
           {copied ? t("message.triggerReceipt.copied") : t("message.triggerReceipt.copyCommand")}
         </Button>
       </div>
-      <pre className="m-0 mt-2.5 overflow-x-auto rounded-control border border-border/55 bg-background/75 px-3 py-2 font-mono text-code leading-relaxed text-foreground dark:bg-background/45">
-        <code
-          data-trigger-receipt-command
-          className="select-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
-        >
-          {trigger.command}
-        </code>
-      </pre>
     </section>
   );
 }

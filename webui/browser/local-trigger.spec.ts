@@ -16,7 +16,8 @@ for (const theme of ["light", "dark"] as const) {
       await expect(receipt).toBeVisible();
       await expect(receipt.getByText("Trigger created")).toBeVisible();
       await expect(receipt.getByText("Release monitor")).toBeVisible();
-      await expect(receipt.locator("[data-trigger-receipt-command]")).toHaveText(TRIGGER_COMMAND);
+      await expect(receipt.getByText(/nanobot trigger/)).toHaveCount(0);
+      await expect(receipt.locator("pre, code")).toHaveCount(0);
       await expect(receipt.getByText(/decoy-command/)).toHaveCount(0);
 
       // /model and ordinary assistant Markdown messages keep their normal rendering.
@@ -75,7 +76,8 @@ test("local trigger surfaces localize chrome while keeping names, messages, and 
   await expect(receipt.getByText("已创建触发器")).toBeVisible();
   await expect(receipt.getByText("Release monitor")).toBeVisible();
   await expect(receipt.getByRole("button", { name: "复制命令" })).toBeVisible();
-  await expect(receipt.locator("[data-trigger-receipt-command]")).toHaveText(TRIGGER_COMMAND);
+  await expect(receipt.getByText(/nanobot trigger/)).toHaveCount(0);
+  await expect(receipt.locator("pre, code")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Open empty trigger" }).click();
   const dialog = page.getByRole("dialog", { name: "Release monitor" });

@@ -273,7 +273,8 @@ describe("MessageBubble", () => {
       const receipt = receipts[0] as HTMLElement;
       expect(within(receipt).getByText("Trigger created")).toBeVisible();
       expect(within(receipt).getByText("Release monitor")).toBeVisible();
-      expect(within(receipt).getByText(command)).toBeVisible();
+      expect(within(receipt).queryByText(/nanobot trigger/)).not.toBeInTheDocument();
+      expect(receipt.querySelector("pre, code")).toBeNull();
       expect(within(receipt).queryByText(/decoy/)).not.toBeInTheDocument();
 
       // Keeps /model and fallback text-only /trigger replies unaffected.
@@ -288,7 +289,7 @@ describe("MessageBubble", () => {
       await act(() => setAppLanguage("zh-CN"));
       expect(within(receipt).getByText("已创建触发器")).toBeVisible();
       expect(within(receipt).getByText("Release monitor")).toBeVisible();
-      expect(within(receipt).getByText(command)).toBeVisible();
+      expect(within(receipt).queryByText(/nanobot trigger/)).not.toBeInTheDocument();
     } finally {
       writeText.mockRestore();
       await act(() => setAppLanguage("en"));
