@@ -51,6 +51,10 @@
       "selected": "B"
     }
   },
+  "judge_marked_missing_artifact_usable": [
+    "ae4b43f8ec8045cb9db8bdd270af5c85",
+    "9376c75029014958910b58746d2a6a4b"
+  ],
   "never_opened": [
     ".agent/copywriting.md",
     ".agent/gotchas.md",
