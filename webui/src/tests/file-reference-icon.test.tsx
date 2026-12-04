@@ -49,16 +49,16 @@ describe("shared file icons", () => {
   });
 
   it.each([
-    ["chart.png", "PNG"],
-    ["index.html", "HTML"],
-    ["data.json", "JSON"],
-    ["script.py", "PY"],
-    ["notes.md", "MD"],
-    ["archive.zip", "ZIP"],
-    ["report.pdf", "PDF"],
-    ["budget.xlsx", "XLSX"],
-    ["slides.pptx", "PPTX"],
-    ["song.mp3", "MP3"],
+    ["chart.png", "png"],
+    ["index.html", "html"],
+    ["DATA.JSON", "json"],
+    ["script.py", "py"],
+    ["notes.md", "md"],
+    ["archive.zip", "zip"],
+    ["report.pdf", "pdf"],
+    ["budget.xlsx", "xlsx"],
+    ["slides.pptx", "pptx"],
+    ["song.mp3", "mp3"],
   ])(
     "shares reply and tab glyphs for %s while keeping attachment type cards and actions distinct", (path, type) => {
       const open = vi.fn();
