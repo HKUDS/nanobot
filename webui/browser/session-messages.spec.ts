@@ -163,3 +163,29 @@ test("triggered replies keep the ordinary reply column with and without side act
   await side.locator("[data-automation-trigger]").focus();
   await expect(page.getByRole("tooltip")).toHaveText("Release monitor");
 });
+
+test("wrapped reply selection keeps the native range for copy and follow-up", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/browser/fixture.html?case=session-messages");
+  const reply = page.locator(".markdown-content p").filter({ hasText: "Thanks, I will keep those details." });
+  await reply.scrollIntoViewIfNeeded();
+  const text = await reply.evaluate(p => {
+    p.style.maxWidth = "12ch";
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection.toString();
+  });
+  const ink = reply.locator(".selection-ink");
+  await expect(ink.locator("rect").nth(1)).toHaveAttribute("rx", "4");
+  await expect.poll(() => reply.evaluate(p => getComputedStyle(p, "::selection").backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(ink).toBeHidden();
+  await page.getByRole("button", { name: "Ask about selection" }).click();
+  await expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
+  await expect(ink).toHaveCount(0);
+});

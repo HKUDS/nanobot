@@ -99,3 +99,14 @@
   --message-block-control-size: 2.75rem;
   --message-block-action-width: 2.75rem;
 }
+
+/* The browser still owns the range, clipboard and selection handles. */
+@media (forced-colors: none) {
+  :has(> .selection-ink) { position: relative; }
+  :has(> .selection-ink)::selection,
+  :has(> .selection-ink) *::selection { background-color: transparent; }
+}
+
+@media (forced-colors: active) {
+  .selection-ink { display: none; }
+}
