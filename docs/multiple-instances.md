@@ -40,7 +40,15 @@ Verify which paths an instance will use at any time with:
 nanobot --home ~/.nanobot-work status
 ```
 
-With `--home`, `--workspace` selects where the agent works (including an existing Git worktree); `--config` selects which settings it reads. Neither creates another gateway. To switch a running home to different launch settings, stop it first. To run both settings at once, give them separate homes and separate writable data.
+With `--home`, `--workspace` chooses where the agent works (including an existing Git worktree); `--config` chooses which settings it reads. Neither creates another gateway. Specify these paths once:
+
+```bash
+nanobot --home work webui --config ./settings/work.json --workspace ./my-project
+nanobot --home work gateway stop
+nanobot --home work webui
+```
+
+The last command uses the same settings and project, even after a full stop. To change just one path, stop the gateway and pass the new `--config` or `--workspace` on the next launch. The other path stays as it was. If a remembered config has moved, pass its new location instead of setting up a new bot. To forget both overrides, stop the gateway and remove `<home>/gateway-selectors.json`; this does not delete the config or workspace. To run both configurations at once, give them separate homes and separate writable data.
 
 ### Upgrading a home with custom paths
 

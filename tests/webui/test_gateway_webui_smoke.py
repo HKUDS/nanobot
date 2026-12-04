@@ -241,7 +241,8 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path) -> None:
         custom = tmp_path / "settings.json"
         workspace = tmp_path / "worktree"
         _write_smoke_config(homes[0] / "config.json", workspace=homes[0] / "workspace", ws_port=port, gateway_port=port)
-        _write_smoke_config(custom, workspace=workspace, ws_port=port, gateway_port=port)
+        config_workspace = tmp_path / "config-default"
+        _write_smoke_config(custom, workspace=config_workspace, ws_port=port, gateway_port=port)
         try:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 first = pool.submit(cli, homes[0], *launch)
@@ -257,6 +258,15 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path) -> None:
             assert refused.returncode != 0 and "bootstrapSecret" not in refused.stdout
             assert not (homes[1] / "config.json").exists()
             assert cli(homes[1], "gateway", "stop").returncode == 0
+            # A cold launch from the home alone must still use both overrides.
+            marker = workspace / "AGENTS.md"
+            marker.unlink()
+            cold = cli(homes[1], *launch)
+            assert cold.returncode == 0, cold.stderr
+            assert marker.is_file()
+            assert pages[1] in cold.stdout
+            assert json.loads(custom.read_text(encoding="utf-8"))["agents"]["defaults"]["workspace"] == str(config_workspace)
+            assert not (homes[1] / "config.json").exists()
             assert httpx.get(pages[0] + "/webui/bootstrap", headers={"X-Nanobot-Auth": _BOOTSTRAP_SECRET},
                              trust_env=False).status_code == 200
         finally:

@@ -20,6 +20,7 @@ __all__ = [
     "_print_runtime_config_validation_error",
     "_provider_setup_error",
     "_validate_session_storage",
+    "resolve_launch_selectors",
 ]
 
 console = Console()
@@ -108,6 +109,19 @@ def _load_config_for_cli(
         raise typer.Exit(1) from exc
 
 
+def resolve_launch_selectors(
+    config: str | None, workspace: str | None, *, live: tuple[str, str | None] | None = None,
+) -> tuple[str | None, str | None]:
+    from nanobot.config.home import get_selected_home_path
+    from nanobot.config.selectors import resolve_home_selectors
+
+    try:
+        return resolve_home_selectors(get_selected_home_path(), config, workspace, live=live)
+    except ValueError as exc:
+        _print_config_error(exc)
+        raise typer.Exit(1) from exc
+
+
 def _load_runtime_config(config: str | None = None, workspace: str | None = None) -> Config:
     from nanobot.config.loader import set_config_path
     from nanobot.providers import langfuse
@@ -160,6 +174,7 @@ def _load_inspection_config(
     from nanobot.config.errors import ConfigLoadError
     from nanobot.config.loader import get_config_path, load_config, set_config_path
 
+    config, workspace = resolve_launch_selectors(config, workspace)
     config_path = None
     if config:
         config_path = Path(config).expanduser().resolve(strict=False)

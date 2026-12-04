@@ -21,10 +21,11 @@ def _as_config_object(value: object) -> dict[str, Any] | None:
     return cast(dict[str, Any], value) if isinstance(value, dict) else None
 
 
-def set_config_path(path: Path) -> None:
-    """Set the current config path (used to derive data directory)."""
+def set_config_path(path: Path | None) -> Path | None:
+    """Set the current config path and return the previous override, if any."""
     global _current_config_path
-    _current_config_path = path
+    previous, _current_config_path = _current_config_path, path
+    return previous
 
 
 def get_config_path() -> Path:

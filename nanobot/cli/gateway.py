@@ -10,6 +10,7 @@ import typer
 from loguru import logger
 from rich.console import Console
 
+from nanobot.cli.runtime_config import resolve_launch_selectors
 from nanobot.config.schema import Config
 from nanobot.gateway import (
     GatewayAlreadyRunningError,
@@ -166,6 +167,7 @@ def create_gateway_app(
         if foreground and background:
             console.print("[red]Error: --foreground and --background cannot be used together.[/red]")
             raise typer.Exit(1)
+        config, workspace = resolve_launch_selectors(config, workspace)
         if background:
             cfg = load_runtime_config(config, workspace)
             if validate_startup_config is not None:
@@ -324,6 +326,7 @@ def create_gateway_app(
                 pin_webui_port = "--pin-webui-port" in current.command
                 if port is None and "--auto-gateway-port" not in current.command:
                     port = current.port
+        config, workspace = resolve_launch_selectors(config, workspace)
         cfg = load_runtime_config(config, workspace)
         if validate_startup_config is not None:
             validate_startup_config(cfg)
@@ -379,6 +382,7 @@ def create_gateway_app(
         dry_run: bool = typer.Option(False, "--dry-run", help="Print generated service without installing"),
     ) -> None:
         """Install a systemd user service or macOS LaunchAgent for the gateway."""
+        config, workspace = resolve_launch_selectors(config, workspace)
         options = GatewayServiceOptions(
             start=start_options(port=port, verbose=verbose, workspace=workspace, config=config),
             name=name,

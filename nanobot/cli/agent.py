@@ -4,7 +4,7 @@ import signal
 import sys
 from collections.abc import Awaitable, Callable
 from types import FrameType
-from typing import Any
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
@@ -16,6 +16,7 @@ from nanobot.cli.runtime_config import (
     _migrate_cron_store,
     _model_display,
     _print_agent_start_error,
+    resolve_launch_selectors,
 )
 from nanobot.config.schema import Config
 
@@ -53,8 +54,8 @@ def _classic_dependency(name: str) -> Any:
 def agent(
     message: str | None = typer.Option(None, "--message", "-m", help="Message to send to the agent"),
     session_id: str | None = typer.Option(None, "--session", "-s", help="Session ID"),
-    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
-    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    workspace: Annotated[str | None, typer.Option("--workspace", "-w", help="Workspace directory")] = None,
+    config: Annotated[str | None, typer.Option("--config", "-c", help="Path to config file")] = None,
     markdown: bool = typer.Option(
         True,
         "--markdown/--no-markdown",
@@ -78,6 +79,7 @@ def agent(
     ),
 ):
     """Chat in the terminal or send one message non-interactively."""
+    config, workspace = resolve_launch_selectors(config, workspace)
     runtime_config = _load_runtime_config(config, workspace)
     theme = theme.strip().lower()
     if theme not in {"auto", "dark", "light"}:

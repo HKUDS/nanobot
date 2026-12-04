@@ -13,6 +13,7 @@ from nanobot.cli.runtime_config import (
     _print_runtime_config_validation_error,
     _provider_setup_error,
     _validate_session_storage,
+    resolve_launch_selectors,
 )
 from nanobot.cli.tty import ensure_interactive_tty_mode
 from nanobot.cli.webui_support import (
@@ -157,9 +158,11 @@ def webui(
             if ((config and live_config != config_path)
                     or (workspace and instance.workspace != status.workspace)):
                 raise typer.BadParameter("This home is running with different settings. Stop its gateway first.")
-            config_path = _resolve_webui_config_path(str(live_config))
-            workspace = status.workspace
-            instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
+            config, workspace = resolve_launch_selectors(config, workspace, live=(str(live_config), status.workspace))
+        else:
+            config, workspace = resolve_launch_selectors(config, workspace)
+        config_path = _resolve_webui_config_path(config)
+        instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
     if not config_path.exists():
         _confirm_webui_action("Set up nanobot and open WebUI on this device?", yes=yes)
     try:
@@ -167,14 +170,18 @@ def webui(
     except ConfigLoadError as exc:
         _print_config_error(exc)
         raise typer.Exit(1) from exc
-    if workspace:
+    persist_workspace = workspace is not None and instance.home is None
+    if workspace and persist_workspace:
         setup_config.agents.defaults.workspace = workspace
 
+    def resolve_for_launch():
+        launch_config = setup_config.model_copy(deep=True)
+        if workspace:
+            launch_config.agents.defaults.workspace = workspace
+        return resolve_config_env_vars(launch_config, config_path=config_path)
+
     try:
-        resolved_setup_config = resolve_config_env_vars(
-            setup_config.model_copy(deep=True),
-            config_path=config_path,
-        )
+        resolved_setup_config = resolve_for_launch()
     except ValueError as exc:
         _print_config_error(exc)
         raise typer.Exit(1) from exc
@@ -188,9 +195,7 @@ def webui(
             port=port if not active else None,
             yes=yes or created_config,
         )
-        resolved_webui_config = resolve_config_env_vars(
-            setup_config.model_copy(deep=True), config_path=config_path,
-        )
+        resolved_webui_config = resolve_for_launch()
         _warn_webui_bind_scope(resolved_webui_config)
         webui_url = _webui_browser_url(resolved_webui_config)
     except ValidationError as exc:
@@ -207,10 +212,10 @@ def webui(
         console.print(f"[red]Error: invalid WebUI channel config: {exc}[/red]")
         raise typer.Exit(1) from exc
 
-    if created_config or provider_error or changed_webui or workspace:
+    if created_config or provider_error or changed_webui or persist_workspace:
         save_config(setup_config, config_path)
 
-    workspace_path = get_workspace_path(setup_config.workspace_path)
+    workspace_path = get_workspace_path(workspace or setup_config.workspace_path)
     workspace_path.mkdir(parents=True, exist_ok=True)
     sync_workspace_templates(workspace_path, silent=True)
 

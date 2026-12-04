@@ -841,6 +841,7 @@ def _run_claimed_gateway(
         import json as _json
 
         connection_slots = asyncio.Semaphore(_GATEWAY_HEALTH_MAX_CONNECTIONS)
+        binding_home = gateway_instance.home if update_startup is None else None
 
         async def handle(
             reader: asyncio.StreamReader,
@@ -866,6 +867,9 @@ def _run_claimed_gateway(
 
                     if method == "GET" and path == "/health":
                         ready, payload = _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)
+                        if binding_home is not None:
+                            ready = False
+                            payload.update(ready=False, status="degraded")
                         payload["runtime"] = asdict(health_identity)
                         payload["maintenance"] = bus.admission.paused
                         body = _json.dumps(payload)
@@ -894,6 +898,15 @@ def _run_claimed_gateway(
                   else await asyncio.start_server(handle, host, health_port))
         _print_gateway_health_endpoint(host, health_port)
         async with server:
+            # A PID claim (or even a reserved port) isn't a successful launch.
+            # Publish before reporting ready, even when nobody polls /health.
+            if binding_home is not None:
+                from nanobot.config.selectors import remember_home_selectors
+
+                while not _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)[0]:
+                    await asyncio.sleep(0.1)
+                remember_home_selectors(binding_home, gateway_instance.config_path, gateway_instance.workspace)
+                binding_home = None
             await server.serve_forever()
     from nanobot.cron.types import CronJob, CronPayload, CronSchedule
     dream_cfg = config.agents.defaults.dream

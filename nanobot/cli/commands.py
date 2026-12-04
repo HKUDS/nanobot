@@ -45,6 +45,7 @@ from nanobot.cli.runtime_config import (  # noqa: E402
     _print_config_error,
     _print_model_setup_steps,
     _provider_setup_error,
+    resolve_launch_selectors,
 )
 from nanobot.cli.update import update  # noqa: E402
 from nanobot.cli.webui import webui  # noqa: E402
@@ -120,10 +121,13 @@ def main(
     """nanobot - Personal AI Assistant."""
     if home is not None:
         from nanobot.config.home import get_selected_home_path, set_home_path
+        from nanobot.config.loader import set_config_path
 
         previous_home = get_selected_home_path()
+        previous_config = set_config_path(None)
         set_home_path(home)
         ctx.call_on_close(lambda: set_home_path(previous_home))
+        ctx.call_on_close(lambda: set_config_path(previous_config))
     # Editable/source installs can retain an older generated console script that
     # imports this Typer app directly instead of ``nanobot.cli.entry``. Keep the
     # role identity correct until that launcher is regenerated.
@@ -324,6 +328,7 @@ def trigger(
         TriggerStoreError,
     )
 
+    config, workspace = resolve_launch_selectors(config, workspace)
     runtime_config = _load_runtime_config(config, workspace)
     content = _read_trigger_cli_message(message)
     store = LocalTriggerStore(runtime_config.workspace_path)
