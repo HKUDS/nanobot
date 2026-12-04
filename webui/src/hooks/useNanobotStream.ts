@@ -75,6 +75,7 @@ export interface SendOptions {
   quotedContext?: string;
   workspaceScope?: WorkspaceScopePayload | null;
   sideChannel?: boolean;
+  suppressOptimisticUserMessage?: boolean;
   userShell?: boolean;
   finalizeActiveTurn?: boolean;
   /** Append guidance to the running turn without detaching its active answer segment. */
@@ -1064,6 +1065,7 @@ export function useNanobotStream(
 
       setStreamError(null);
       const sideChannel = options?.sideChannel === true;
+      const suppressOptimisticUserMessage = options?.suppressOptimisticUserMessage === true;
       const finalizeActiveTurn = options?.finalizeActiveTurn === true;
       const continueActiveTurn = options?.continueActiveTurn === true;
       const outboundContent = options?.quotedContext
@@ -1083,42 +1085,44 @@ export function useNanobotStream(
           ? { kind: preview.kind, name: preview.name }
           : preview
       )) : undefined;
-      setMessages((prev) => {
-        let projection = { ...transcriptRef.current.projection, messages: prev };
-        if ((!sideChannel && !continueActiveTurn) || finalizeActiveTurn) {
-          projection = resetThreadProjectionCursor(projection, prev);
-        } else if (continueActiveTurn) {
-          // Guidance belongs to the active backend turn. Preserve the answer
-          // cursor so its resuming stream_end can finalize the text already
-          // shown before the new user row, while starting fresh activity after it.
-          projection = clearThreadProjectionActivity(projection);
-        }
-        const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
-        sendingTurnIdsRef.current.add(turnId);
-        const next: UIMessage[] = [
-          ...base,
-          {
-            id: userMessageId,
-            inputId: `user:${turnId}`,
-            role: "user" as const,
-            content: outboundContent,
-            turnId,
-            turnPhase: "user",
-            turnSeq: 0,
-            deliveryStatus: "sending" as const,
-            createdAt: Date.now(),
-            ...(previews ? { media: previews } : {}),
-            ...(options?.cliApps?.length ? { cliApps: options.cliApps } : {}),
-            ...(options?.mcpPresets?.length ? { mcpPresets: options.mcpPresets } : {}),
-            ...(options?.sessionMentions?.length
-              ? { sessionMentions: options.sessionMentions }
-              : {}),
-            },
-        ];
-        transcriptRef.current.projection = { ...projection, messages: next };
-        transcriptRef.current.registerInput(next[next.length - 1]);
-        return next;
-      });
+      if (!suppressOptimisticUserMessage) {
+        setMessages((prev) => {
+          let projection = { ...transcriptRef.current.projection, messages: prev };
+          if ((!sideChannel && !continueActiveTurn) || finalizeActiveTurn) {
+            projection = resetThreadProjectionCursor(projection, prev);
+          } else if (continueActiveTurn) {
+            // Guidance belongs to the active backend turn. Preserve the answer
+            // cursor so its resuming stream_end can finalize the text already
+            // shown before the new user row, while starting fresh activity after it.
+            projection = clearThreadProjectionActivity(projection);
+          }
+          const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
+          sendingTurnIdsRef.current.add(turnId);
+          const next: UIMessage[] = [
+            ...base,
+            {
+              id: userMessageId,
+              inputId: `user:${turnId}`,
+              role: "user" as const,
+              content: outboundContent,
+              turnId,
+              turnPhase: "user",
+              turnSeq: 0,
+              deliveryStatus: "sending" as const,
+              createdAt: Date.now(),
+              ...(previews ? { media: previews } : {}),
+              ...(options?.cliApps?.length ? { cliApps: options.cliApps } : {}),
+              ...(options?.mcpPresets?.length ? { mcpPresets: options.mcpPresets } : {}),
+              ...(options?.sessionMentions?.length
+                ? { sessionMentions: options.sessionMentions }
+                : {}),
+              },
+          ];
+          transcriptRef.current.projection = { ...projection, messages: next };
+          transcriptRef.current.registerInput(next[next.length - 1]);
+          return next;
+        });
+      }
       const wireMedia = hasAttachments ? images!.map((i) => i.media) : undefined;
       const clientOptions = {
         ...options,
@@ -1127,6 +1131,7 @@ export function useNanobotStream(
       };
       delete clientOptions.quotedContext;
       delete clientOptions.sideChannel;
+      delete clientOptions.suppressOptimisticUserMessage;
       delete clientOptions.finalizeActiveTurn;
       delete clientOptions.continueActiveTurn;
       const delivery = options?.userShell

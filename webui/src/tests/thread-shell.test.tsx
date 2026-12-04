@@ -6554,4 +6554,85 @@ describe("ThreadShell", () => {
     expect(screen.getByRole("button", { name: "Stop response" })).toBeInTheDocument();
   });
 
+  it("submits named /trigger without flashing or persisting a user bubble in new and existing chats while showing the creation toast", async () => {
+    const client = makeClient();
+    const command = `nanobot trigger trg_new --workspace "/tmp/project" "message"`;
+    let resolveCreate!: (id: string) => void;
+    const onCreateChat = vi.fn(() => new Promise<string>((resolve) => { resolveCreate = resolve; }));
+
+    const { rerender } = render(wrap(
+      client,
+      <ThreadShell
+        session={null}
+        title="New chat"
+        onToggleSidebar={() => {}}
+        onCreateChat={onCreateChat}
+      />,
+    ));
+
+    // New chat (/new): while session creation is pending, /trigger <name> must not flash as an opening bubble.
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/trigger Release monitor" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(onCreateChat).toHaveBeenCalledOnce());
+    expect(within(screen.getByRole("status")).queryByText("/trigger Release monitor")).not.toBeInTheDocument();
+
+    // Complete session creation and navigate ThreadShell to the newly bound chat.
+    await act(async () => {
+      resolveCreate("chat-trigger-new");
+    });
+    rerender(wrap(
+      client,
+      <ThreadShell
+        session={session("chat-trigger-new")}
+        title="New chat"
+        onToggleSidebar={() => {}}
+        onCreateChat={onCreateChat}
+      />,
+    ));
+
+    await waitFor(() => expect(client.sendMessage).toHaveBeenCalledTimes(1));
+    const newChatTurnId = client.sendMessage.mock.calls[0][3]?.turnId;
+    expect(screen.queryByText("/trigger Release monitor")).not.toBeInTheDocument();
+
+    act(() => {
+      client._emitChat("chat-trigger-new", {
+        event: "message",
+        chat_id: "chat-trigger-new",
+        turn_id: newChatTurnId,
+        turn_seq: 1,
+        side_channel: true,
+        render_as: "text",
+        text: `Created Release monitor\n${command}`,
+        command_result: {
+          command: "/trigger",
+          trigger: { id: "trg_new", name: "Release monitor", command },
+        },
+      });
+    });
+
+    expect(await screen.findByText("Trigger created: Release monitor")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy command" })).toBeVisible();
+    expect(screen.queryByText("/trigger Release monitor")).not.toBeInTheDocument();
+
+    // Existing chat: a second named /trigger also avoids flashing a user bubble, while errors stay visible.
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/trigger Deploy check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(client.sendMessage).toHaveBeenCalledTimes(2));
+    const existingTurnId = client.sendMessage.mock.calls[1][3]?.turnId;
+    expect(screen.queryByText("/trigger Deploy check")).not.toBeInTheDocument();
+
+    act(() => {
+      client._emitChat("chat-trigger-new", {
+        event: "message",
+        chat_id: "chat-trigger-new",
+        turn_id: existingTurnId,
+        turn_seq: 1,
+        side_channel: true,
+        render_as: "text",
+        text: "Trigger name already exists.",
+      });
+    });
+    expect(await screen.findByText("Trigger name already exists.")).toBeVisible();
+  });
+
 });

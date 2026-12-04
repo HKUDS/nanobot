@@ -93,15 +93,26 @@ async def test_model_switch_confirms_canonical_preset_to_requester(history, chat
 
 async def test_trigger_created_receipt_survives_history_reload(history, chat, tmp_path):
     channel, connection = chat
-    ctx = await _command(history, "/trigger update webui")
-    ctx.args = "update webui"
+    connection.remote_address = None
+    channel._webui_connections.add(connection)
+    raw = "/trigger update webui"
+    await channel._dispatch_envelope(connection, "user", {
+        "type": "message", "chat_id": "chat", "content": raw, "webui": True, "turn_id": "create-hook",
+    })
+    assert channel.bus.inbound_size == 1
+    msg = await channel.bus.consume_inbound()
+    ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw=raw, args="update webui", loop=MagicMock())
     store = LocalTriggerStore(tmp_path / "team's workspace")
     ctx.loop.local_trigger_store = store
     reply = await cmd_trigger(ctx)
+    assert not ctx.record_exchange  # Do not recover the silent input from the agent session on reload.
     await channel.send_command_result(reply)
 
     trigger, = store.list_triggers()
-    live, = _sent_ws_payloads(connection)
+    events = _sent_ws_payloads(connection)
+    assert any(e["event"] == "message_accepted" and e["turn_id"] == "create-hook" for e in events)
+    assert not any(e["event"] == "user_message" for e in events)
+    live, = (e for e in events if e["event"] == "message")
     replay, = history.build(ctx.key)["events"]
     for body in (live, replay):
         assert body["text"] == message_text(reply)

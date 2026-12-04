@@ -27,25 +27,25 @@ const THREAD_MESSAGES = projectWebuiThreadMessages(
       projection: "events",
       events: [
         {
-          event: "user_message",
-          chat_id: "local-trigger-chat",
-          text: "/trigger Release monitor",
-          starts_turn: false,
-          turn_id: "trg-1",
-          turn_seq: 1,
-        },
-        {
           event: "message",
           chat_id: "local-trigger-chat",
           text: "Fallback text that should not render: decoy-command",
           render_as: "text",
           side_channel: true,
           turn_id: "trg-1",
-          turn_seq: 2,
+          turn_seq: 1,
           command_result: {
             command: "/trigger",
             trigger: TRIGGER_INFO,
           },
+        },
+        {
+          event: "user_message",
+          chat_id: "local-trigger-chat",
+          text: "/trigger",
+          starts_turn: false,
+          turn_id: "usage-1",
+          turn_seq: 1,
         },
         {
           event: "message",
@@ -54,7 +54,7 @@ const THREAD_MESSAGES = projectWebuiThreadMessages(
           render_as: "text",
           side_channel: true,
           turn_id: "usage-1",
-          turn_seq: 1,
+          turn_seq: 2,
         },
         {
           event: "message",

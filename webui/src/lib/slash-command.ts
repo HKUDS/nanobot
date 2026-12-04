@@ -56,3 +56,17 @@ export function isSideChannelLifecycle(
     || lifecycle === "stop_active_turn"
   );
 }
+
+export function isNamedLocalTriggerCommand(
+  content: string,
+  slashCommands: SlashCommand[],
+): boolean {
+  const trimmed = content.trim();
+  const command = matchingSlashCommand(trimmed, slashCommands);
+  if (command) {
+    return command.command === "/trigger" && slashCommandArgs(trimmed, command.command).length > 0;
+  }
+  return slashCommands.length === 0
+    && trimmed.startsWith("/trigger ")
+    && trimmed.slice("/trigger ".length).trim().length > 0;
+}

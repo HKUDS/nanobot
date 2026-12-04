@@ -1370,13 +1370,21 @@ function ThreadShellContent({
   );
 
   const emptyState = !session && openingMessage?.draftKey === draftKey ? (
-    <div role="status" className="mx-4 flex max-h-full w-full max-w-2xl flex-col items-end gap-2 overflow-y-auto">
-      <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {openingMessage.content}
-        {openingMessage.images?.map(({ preview }, index) => (
-          <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
-        ))}
-      </div>
+    <div
+      role="status"
+      className={cn(
+        "mx-4 flex max-h-full w-full max-w-2xl flex-col gap-2 overflow-y-auto",
+        openingMessage.options?.suppressOptimisticUserMessage ? "items-center" : "items-end",
+      )}
+    >
+      {!openingMessage.options?.suppressOptimisticUserMessage ? (
+        <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {openingMessage.content}
+          {openingMessage.images?.map(({ preview }, index) => (
+            <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
+          ))}
+        </div>
+      ) : null}
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <LoadingRing className="size-3.5" />{t("thread.composer.placeholderOpening")}
       </span>

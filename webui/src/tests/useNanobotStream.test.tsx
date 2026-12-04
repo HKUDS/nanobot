@@ -4088,7 +4088,7 @@ describe("local trigger creation toast", () => {
       );
     };
 
-  it("toasts once for a live originating trigger creation, copies exact command with success/failure feedback, and hides the structured reply", async () => {
+  it("toasts once for a live originating trigger creation, suppresses optimistic user row, copies exact command with success/failure feedback, and preserves CLI trigger replies", async () => {
     const fake = fakeClient();
     const chatId = "chat-trigger-live";
     const command = `nanobot trigger trg_1 --workspace "/tmp/team's workspace" "message"`;
@@ -4100,10 +4100,17 @@ describe("local trigger creation toast", () => {
       });
 
       act(() => {
-        result.current.send("/trigger Release monitor", undefined, { sideChannel: true });
+        result.current.send("/trigger Release monitor", undefined, {
+          sideChannel: true,
+          suppressOptimisticUserMessage: true,
+        });
       });
-      const turnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
+      const call = fake.client.sendMessage.mock.calls.at(-1)!;
+      const turnId = call[3]?.turnId;
       expect(turnId).toBeTruthy();
+      expect(call[3]).not.toHaveProperty("suppressOptimisticUserMessage");
+      // No optimistic user bubble flashes in chat for plain named /trigger.
+      expect(result.current.messages).toHaveLength(0);
 
       const receiptEvent: InboundEvent = {
         event: "message",
@@ -4129,9 +4136,23 @@ describe("local trigger creation toast", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Trigger created: Release monitor");
       expect(screen.queryByText(/nanobot trigger/)).not.toBeInTheDocument();
 
-      // Visible projection keeps the user command and hides the structured creation reply.
-      const visible = projectWebuiThreadMessages(result.current.messages);
-      expect(visible.map((m) => [m.role, m.content])).toEqual([["user", "/trigger Release monitor"]]);
+      // Visible projection has neither the submitted /trigger command nor a receipt row.
+      expect(projectWebuiThreadMessages(result.current.messages)).toEqual([]);
+
+      // Actual incoming CLI trigger messages remain visible.
+      act(() => {
+        fake.emit(chatId, {
+          event: "message",
+          chat_id: chatId,
+          turn_id: "cli-trigger-turn",
+          turn_seq: 1,
+          text: "Build #42 finished.",
+          source: { kind: "local_trigger", label: "Release monitor" },
+        });
+      });
+      expect(projectWebuiThreadMessages(result.current.messages).map((m) => [m.role, m.content])).toEqual([
+        ["assistant", "Build #42 finished."],
+      ]);
 
       // Action copies exact backend command and shows existing Copied feedback.
       fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
@@ -4141,7 +4162,10 @@ describe("local trigger creation toast", () => {
       // Second trigger tests localized zh-CN message and clipboard failure error feedback.
       await act(() => setAppLanguage("zh-CN"));
       act(() => {
-        result.current.send("/trigger Release monitor", undefined, { sideChannel: true });
+        result.current.send("/trigger Release monitor", undefined, {
+          sideChannel: true,
+          suppressOptimisticUserMessage: true,
+        });
       });
       const secondTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
       act(() => {
@@ -4160,17 +4184,16 @@ describe("local trigger creation toast", () => {
     }
   });
 
-  it("does not toast on foreign turns or history replay while still hiding the structured creation reply and retaining errors", async () => {
+  it("does not toast on foreign turns or history replay while hiding the structured creation reply and retaining missing-name usage", async () => {
     const { client, receive } = createStreamClient();
     const chatId = "chat-trigger-replay";
     const command = `nanobot trigger trg_replay "message"`;
     const historyEvents = [
-      { event: "user_message", chat_id: chatId, turn_id: "hist-1", turn_seq: 1, starts_turn: false, text: "/trigger Old watcher" },
       {
         event: "message",
         chat_id: chatId,
         turn_id: "hist-1",
-        turn_seq: 2,
+        turn_seq: 1,
         side_channel: true,
         render_as: "text",
         text: `Created Old watcher\n${command}`,
@@ -4223,7 +4246,6 @@ describe("local trigger creation toast", () => {
 
       const visible = projectWebuiThreadMessages(result.current.messages);
       expect(visible.map((m) => [m.role, m.content])).toEqual([
-        ["user", "/trigger Old watcher"],
         ["user", "/trigger"],
         ["assistant", "Usage: /trigger <name>"],
       ]);

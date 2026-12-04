@@ -11,12 +11,13 @@ for (const theme of ["light", "dark"] as const) {
       await page.addInitScript((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
       await page.goto("/browser/fixture.html?case=local-trigger");
 
-      // History replay must not show a toast or persistent receipt/blank assistant row.
+      // History replay must not show a toast, submitted named /trigger input, or persistent receipt/blank assistant row.
       await expect(page.locator(".toast-card")).toHaveCount(0);
-      await expect(page.getByText("/trigger Release monitor")).toBeVisible();
+      await expect(page.getByText("/trigger Release monitor")).toHaveCount(0);
       await expect(page.getByText(/decoy-command/)).toHaveCount(0);
       await expect(page.getByText(/nanobot trigger/)).toHaveCount(0);
       await expect(page.locator("[data-assistant-message]")).toHaveCount(3);
+      await expect(page.getByText("/trigger", { exact: true })).toBeVisible();
       await expect(page.getByText("Usage: /trigger <name>")).toBeVisible();
       await expect(page.getByText(/Switched model preset to/)).toBeVisible();
       await expect(page.locator("strong", { hasText: "Normal reply" })).toBeVisible();

@@ -15,7 +15,11 @@ from loguru import logger
 
 from nanobot import __version__
 from nanobot.agent.model_presets import UnknownModelPresetError
-from nanobot.bus.events import INBOUND_META_MODEL_CONTROL, OutboundMessage
+from nanobot.bus.events import (
+    INBOUND_META_MODEL_CONTROL,
+    INBOUND_META_TRIGGER_CONTROL,
+    OutboundMessage,
+)
 from nanobot.bus.outbound_events import CommandLine
 from nanobot.command.results import command_reply, line, render
 from nanobot.command.router import CommandContext, CommandRouter, Handler
@@ -470,6 +474,8 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
         sender_id="trigger",
         origin_metadata=dict(ctx.msg.metadata or {}),
     )
+    if ctx.msg.metadata.get(INBOUND_META_TRIGGER_CONTROL) is True:
+        ctx.record_exchange = False
     command = trigger_command(trigger.id, store.workspace_path)
     return command_reply(ctx.msg, "/trigger", line("trigger.created", name=trigger.name),
                          line("trigger.id", id=trigger.id), "", line("trigger.command"), command,
