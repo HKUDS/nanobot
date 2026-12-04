@@ -100,6 +100,7 @@ function fakeClient() {
       onTranscript: lifecycle.onTranscript.bind(lifecycle),
       onTaskNotice: lifecycle.onTaskNotice.bind(lifecycle),
       readTurnReply: lifecycle.readTurnReply.bind(lifecycle),
+      readTurnPrompt: lifecycle.readTurnPrompt.bind(lifecycle),
       onError(handler: (error: StreamError) => void) {
         errorHandlers.add(handler);
         return () => errorHandlers.delete(handler);
@@ -4078,13 +4079,20 @@ it("projects active model usage without ending the turn and ignores late usage a
 
 it("reads mounted streamed replies at turn_end while guarding missing starts, disconnects, and side-channel turns", () => {
   const fake = fakeClient();
-  const observed: Array<{ turnId?: string; reply?: string }> = [];
+  const observed: Array<{ turnId?: string; prompt?: string; reply?: string }> = [];
   const unsubNotice = fake.client.onTaskNotice(({ event }) => {
     if (event.event === "turn_end") {
-      observed.push({ turnId: event.turn_id, reply: event.turn_id ? fake.client.readTurnReply(event.chat_id, event.turn_id) : undefined });
+      observed.push({
+        turnId: event.turn_id,
+        prompt: event.turn_id ? fake.client.readTurnPrompt(event.chat_id, event.turn_id) : undefined,
+        reply: event.turn_id ? fake.client.readTurnReply(event.chat_id, event.turn_id) : undefined,
+      });
     }
   });
-  const { result } = renderHook(() => useNanobotStream("chat-preview", EMPTY_MESSAGES), {
+  const initialHistory: UIMessage[] = [{
+    id: "history-user-1", role: "user", content: "Restored question", turnId: "turn-main", createdAt: 1,
+  }];
+  const { result } = renderHook(() => useNanobotStream("chat-preview", initialHistory), {
     wrapper: wrap(fake.client),
   });
 
@@ -4102,7 +4110,7 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
     fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-main", outcome: "completed" });
   });
   expect(observed).toEqual([
-    { turnId: "turn-main", reply: "Mounted reply." },
+    { turnId: "turn-main", prompt: "Restored question", reply: "Mounted reply." },
   ]);
   expect(fake.client.readTurnReply("chat-preview", "turn-main")).toBeUndefined();
 
@@ -4124,7 +4132,7 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
     fake.emit("chat-preview", { ...partial, event: "stream_end", text_from_seq: 2, turn_seq: 5 });
     fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-partial", outcome: "completed" });
   });
-  expect(observed.at(-1)).toEqual({ turnId: "turn-partial", reply: undefined });
+  expect(observed.at(-1)).toEqual({ turnId: "turn-partial", prompt: undefined, reply: undefined });
 
   // 3. Mounted stream spanning a disconnect falls back unless stream_end carries authoritative text.
   const disconnected = { chat_id: "chat-preview", turn_id: "turn-dc", stream_id: "answer-dc" };
@@ -4136,7 +4144,7 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
     fake.emit("chat-preview", { ...disconnected, event: "stream_end", text_from_seq: 1, turn_seq: 4 });
     fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-dc", outcome: "completed" });
   });
-  expect(observed.at(-1)).toEqual({ turnId: "turn-dc", reply: undefined });
+  expect(observed.at(-1)).toEqual({ turnId: "turn-dc", prompt: undefined, reply: undefined });
 
   const recovered = { chat_id: "chat-preview", turn_id: "turn-dc-text", stream_id: "answer-dc-text" };
   act(() => {
@@ -4146,7 +4154,7 @@ it("reads mounted streamed replies at turn_end while guarding missing starts, di
     fake.emit("chat-preview", { ...recovered, event: "stream_end", text: "Do not delete.", text_from_seq: 1, turn_seq: 4 });
     fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-dc-text", outcome: "completed" });
   });
-  expect(observed.at(-1)).toEqual({ turnId: "turn-dc-text", reply: "Do not delete." });
+  expect(observed.at(-1)).toEqual({ turnId: "turn-dc-text", prompt: undefined, reply: "Do not delete." });
 
   unsubNotice();
 });

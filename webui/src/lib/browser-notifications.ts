@@ -88,11 +88,16 @@ export function notificationChatUrl(chatId: string, temporary: boolean): string 
   return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : `websocket:${chatId}`)}`;
 }
 
+export interface NotificationPreview {
+  title?: string;
+  body?: string;
+}
+
 interface ShowNotificationOptions {
   key: string;
   url: string;
   test?: boolean;
-  readPreview?: () => string | undefined;
+  readPreview?: () => NotificationPreview | undefined;
 }
 
 export async function showBrowserNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {
@@ -119,8 +124,14 @@ async function submitNotification(body: string, options: ShowNotificationOptions
   if (!eligible()) return "skipped";
   try {
     const { key, url, test } = options;
-    const data = await workerRequest(worker, { type: "nanobot:notify", key, url, test,
-      body: preview && readLocalPreferences().notificationReplyPreview ? preview : body,
+    const allowPreview = readLocalPreferences().notificationReplyPreview;
+    const data = await workerRequest(worker, {
+      type: "nanobot:notify",
+      key,
+      url,
+      test,
+      ...(allowPreview && preview?.title ? { title: preview.title } : {}),
+      body: allowPreview && preview?.body ? preview.body : body,
     });
     return data === "submitted" || data === "skipped" ? data : "displayFailed";
   } catch { return "workerUnavailable"; }

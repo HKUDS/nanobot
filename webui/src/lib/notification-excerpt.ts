@@ -1,5 +1,8 @@
+import { parseQuotedUserMessage } from "./user-message-quote";
+
 const MAX_SOURCE = 4096;
 const MAX_CHARS = 120;
+const MAX_TITLE_CHARS = 60;
 const FENCED_CODE = /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)|$)/g;
 const CODE_OR_LINK = /((?:^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)|$)|`[^`\n]+`)|(!?)\[([^[\]\n]*)\]\([^()\s\\"']*\)|\[(?:image|file|video|attachment)(?: #\d+)?(?:: [^[\]\n]*)?\](?![:(])/gi;
 
@@ -8,8 +11,13 @@ function stripCodeForMarkupCheck(text: string): string {
 }
 
 /** Prefer a generic notification to guessing what an unfinished tag or link would display. */
-export function notificationExcerpt(raw: string | undefined): string | undefined {
+export function notificationExcerpt(
+  raw: string | undefined,
+  options: { maxLines?: number; maxChars?: number } = {},
+): string | undefined {
   if (!raw) return undefined;
+  const maxLines = options.maxLines ?? 2;
+  const maxChars = options.maxChars ?? MAX_CHARS;
   const source = raw.slice(0, MAX_SOURCE).replace(/[\uD800-\uDBFF]$/, "")
     .replace(/<(think(?:ing)?|thought)(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi, "");
   if (/<\/?(?:think(?:ing)?|thought)(?:\b|$)|<!|<\/?[a-z]*$/i.test(source)) return undefined;
@@ -36,8 +44,13 @@ export function notificationExcerpt(raw: string | undefined): string | undefined
     ).replace(/\s+/g, " ").trim(),
   ).filter(Boolean);
   if (!lines.length) return undefined;
-  const chars = Array.from(lines.slice(0, 2).join(" "));
-  return chars.length > MAX_CHARS || lines.length > 2 || raw.length > MAX_SOURCE
-    ? chars.slice(0, MAX_CHARS - 1).join("").trimEnd() + "…"
+  const chars = Array.from(lines.slice(0, maxLines).join(" "));
+  return chars.length > maxChars || lines.length > maxLines || raw.length > MAX_SOURCE
+    ? chars.slice(0, maxChars - 1).join("").trimEnd() + "…"
     : chars.join("");
+}
+
+export function notificationTitleExcerpt(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  return notificationExcerpt(parseQuotedUserMessage(raw).content, { maxLines: 1, maxChars: MAX_TITLE_CHARS });
 }

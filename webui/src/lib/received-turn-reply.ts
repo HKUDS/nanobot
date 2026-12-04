@@ -30,6 +30,15 @@ export function mountedStreamText(rows: UIMessage[], end: Extract<InboundEvent, 
   }
 }
 
+export function mountedTurnPrompt(rows: UIMessage[], turnId: string): string | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row.role === "user" && row.turnId === turnId && !row.sessionMessage && row.content.trim()) {
+      return row.content;
+    }
+  }
+}
+
 /** Read, but never consume, the transcript tail while its chat is unmounted. */
 export function pendingTurnReply(
   events: InboundEvent[],

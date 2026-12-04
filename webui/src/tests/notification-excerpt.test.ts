@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { notificationExcerpt } from "@/lib/notification-excerpt";
+import { notificationExcerpt, notificationTitleExcerpt } from "@/lib/notification-excerpt";
 
 describe("notificationExcerpt", () => {
   it("joins two visible lines without exposing reasoning or link targets", () => {
@@ -25,6 +25,16 @@ describe("notificationExcerpt", () => {
     const exact = "🚀".repeat(120);
     expect(notificationExcerpt(exact)).toBe(exact);
     expect(notificationExcerpt(exact + "!")).toBe("🚀".repeat(119) + "…");
+  });
+
+  it("formats single-line prompt titles without quoted context", () => {
+    expect(notificationTitleExcerpt("南京今天天气怎么样")).toBe("南京今天天气怎么样");
+    expect(notificationTitleExcerpt("南京今天天气怎么样\n顺便看明天")).toBe("南京今天天气怎么样…");
+    expect(notificationTitleExcerpt("> [!QUOTE]\n> Previous reply\n\nExplain this part.")).toBe("Explain this part.");
+    expect(notificationTitleExcerpt("> [!QUOTE]\n> Previous reply only")).toBeUndefined();
+    const exactTitle = "🚀".repeat(60);
+    expect(notificationTitleExcerpt(exactTitle)).toBe(exactTitle);
+    expect(notificationTitleExcerpt(exactTitle + "!")).toBe("🚀".repeat(59) + "…");
   });
 
   it.each([undefined, " \n ", "![report](/api/media/report.pdf)", "[Image #1: local.png]"])(

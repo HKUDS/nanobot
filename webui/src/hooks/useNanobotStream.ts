@@ -13,7 +13,7 @@ import { emptyFinalMessageKey, resolveModelRequestFailureCopy, isImageRequestFai
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { historyContentSnapshot, sameHistoryContent } from "@/lib/thread-display-projection";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
-import { isReplyBoundary, mountedStreamText, receivedTurnReply, replyStreamKey, type ReplyBoundary } from "@/lib/received-turn-reply";
+import { isReplyBoundary, mountedStreamText, mountedTurnPrompt, receivedTurnReply, replyStreamKey, type ReplyBoundary } from "@/lib/received-turn-reply";
 import { ThreadTranscript, type ThreadPaging, type ThreadRead, type ThreadTranscriptSnapshot } from "@/lib/thread-transcript";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { StreamError } from "@/lib/nanobot-client";
@@ -1000,7 +1000,7 @@ export function useNanobotStream(
       const key = replyStreamKey(end.turn_id, end.stream_id);
       if (key && (taintedStreams.has(key) || disconnected?.has(key))) return;
       return mountedStreamText(transcriptRef.current.messages, end);
-    }));
+    }), (turnId) => mountedTurnPrompt(transcriptRef.current.messages, turnId));
     return () => {
       unsubStatus();
       unsub();

@@ -411,6 +411,37 @@ describe("NanobotClient", () => {
     expect(client.readTurnReply("away", "turn-3")).toBe("Fresh.");
     client.close();
   });
+  it("tracks the latest user prompt per active turn across unmounted chats and clears it on turn_end", () => {
+    const client = new NanobotClient({ url: "ws://test", reconnect: false,
+      socketFactory: (url) => new FakeSocket(url) as unknown as WebSocket });
+    client.connect();
+    const socket = lastSocket();
+    socket.fakeOpen();
+    client.attach("away");
+    const observed: Array<string | undefined> = [];
+    client.onTaskNotice(({ event }) => {
+      if (event.event === "turn_end" && event.turn_id) {
+        observed.push(client.readTurnPrompt(event.chat_id, event.turn_id));
+      }
+    });
+    client.sendMessage("away", "What is the weather in Nanjing?", undefined, { turnId: "turn-1" });
+    expect(client.readTurnPrompt("away", "turn-1")).toBe("What is the weather in Nanjing?");
+    // Cross-session messages do not overwrite the user's prompt.
+    socket.fakeMessage({
+      event: "user_message", chat_id: "away", turn_id: "turn-1", text: "Remote session note",
+      provenance: { session_message: { message_id: "m1", source_key: "other", source_label: "Other" } },
+    });
+    expect(client.readTurnPrompt("away", "turn-1")).toBe("What is the weather in Nanjing?");
+    // Injected follow-up guidance updates the prompt for the active turn.
+    socket.fakeMessage({
+      event: "user_message", chat_id: "away", turn_id: "follow-up", active_turn_id: "turn-1", text: "Include wind speed too",
+    });
+    expect(client.readTurnPrompt("away", "turn-1")).toBe("Include wind speed too");
+    socket.fakeMessage({ event: "turn_end", chat_id: "away", turn_id: "turn-1", outcome: "completed" });
+    expect(observed).toEqual(["Include wind speed too"]);
+    expect(client.readTurnPrompt("away", "turn-1")).toBeUndefined();
+    client.close();
+  });
   it("ignores in-flight task notices after a Temporary Chat is discarded", async () => {
     const client = new NanobotClient({ url: "ws://test", reconnect: false,
       socketFactory: (url) => new FakeSocket(url) as unknown as WebSocket });
