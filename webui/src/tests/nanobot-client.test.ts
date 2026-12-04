@@ -367,6 +367,50 @@ describe("NanobotClient", () => {
     expect(client.readTurnReply("away", "turn")).toBe("Final response");
     client.close();
   });
+  it("falls back when an unmounted stream spans a transport disconnect without a final snapshot", () => {
+    const client = new NanobotClient({ url: "ws://test", reconnect: true,
+      socketFactory: (url) => new FakeSocket(url) as unknown as WebSocket });
+    client.connect();
+    lastSocket().fakeOpen();
+    client.attach("away");
+    const first = { chat_id: "away", turn_id: "turn-1", stream_id: "answer-1" };
+    lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 3, text: "Do " });
+    // A re-attach on a healthy socket does not break the stream.
+    lastSocket().fakeMessage({ event: "attached", chat_id: "away" });
+    lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 4, text: "keep." });
+    lastSocket().fakeMessage({ ...first, event: "stream_end", text_from_seq: 3, turn_seq: 5 });
+    expect(client.readTurnReply("away", "turn-1")).toBe("Do keep.");
+    lastSocket().fakeMessage({ event: "turn_end", chat_id: "away", turn_id: "turn-1", outcome: "completed" });
+
+    const broken = { chat_id: "away", turn_id: "turn-2", stream_id: "answer-2" };
+    lastSocket().fakeMessage({ ...broken, event: "delta", turn_seq: 3, text: "Do " });
+    lastSocket().close();
+    vi.advanceTimersByTime(600);
+    lastSocket().fakeOpen();
+    lastSocket().fakeMessage({ event: "attached", chat_id: "away" });
+    // Middle chunk (turn_seq 4: "not ") was lost during disconnect.
+    lastSocket().fakeMessage({ ...broken, event: "delta", turn_seq: 5, text: "delete." });
+    lastSocket().fakeMessage({ ...broken, event: "stream_end", text_from_seq: 3, turn_seq: 6 });
+    expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
+    // Mounting the chat before turn_end still receives the disconnected-stream marker.
+    const readMounted = vi.fn((_turnId: string, disconnected?: ReadonlySet<string>) =>
+      disconnected?.has("turn-2\0answer-2") ? undefined : "spliced");
+    const unsub = client.onTranscript("away", () => {}, readMounted);
+    expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
+    expect(readMounted).toHaveBeenCalledOnce();
+    unsub();
+    // An authoritative snapshot on stream_end is still trusted.
+    lastSocket().fakeMessage({ ...broken, event: "stream_end", text: "Do not delete.", text_from_seq: 3, turn_seq: 7 });
+    expect(client.readTurnReply("away", "turn-2")).toBe("Do not delete.");
+    lastSocket().fakeMessage({ event: "turn_end", chat_id: "away", turn_id: "turn-2", outcome: "completed" });
+
+    // A new stream started after reconnect previews normally.
+    const fresh = { chat_id: "away", turn_id: "turn-3", stream_id: "answer-3" };
+    lastSocket().fakeMessage({ ...fresh, event: "delta", turn_seq: 1, text: "Fresh." });
+    lastSocket().fakeMessage({ ...fresh, event: "stream_end", text_from_seq: 1, turn_seq: 2 });
+    expect(client.readTurnReply("away", "turn-3")).toBe("Fresh.");
+    client.close();
+  });
   it("ignores in-flight task notices after a Temporary Chat is discarded", async () => {
     const client = new NanobotClient({ url: "ws://test", reconnect: false,
       socketFactory: (url) => new FakeSocket(url) as unknown as WebSocket });

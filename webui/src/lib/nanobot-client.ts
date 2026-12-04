@@ -19,7 +19,7 @@ import type {
   WorkspaceScopePayload,
 } from "./types";
 import { webuiThreadCache } from "./webui-thread-cache";
-import { pendingTurnReply } from "./received-turn-reply";
+import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
 import { ClientRunLedger } from "./client-run-ledger";
 import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
@@ -275,9 +275,14 @@ export class NanobotClient {
   private pairingChangeHandlers = new Set<PairingChangeHandler>();
   private readyHandlers = new Set<() => void>();
   private chatHandlers = new Map<string, Set<EventHandler>>();
-  private transcriptHandlers = new Map<string, { handler: EventHandler; readReply?: (turnId: string) => string | undefined }>();
+  private transcriptHandlers = new Map<string, {
+    handler: EventHandler;
+    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined;
+  }>();
   /** Inbound frames received while the transcript owner is absent, regardless of observers. */
   private pendingInboundByChat = new Map<string, InboundEvent[]>();
+  /** Unmounted streams that saw a transport disconnect before completion and may have missed middle deltas. */
+  private disconnectedStreamsByChat = new Map<string, Set<string>>();
   private static readonly PENDING_INBOUND_MAX = 2000;
   private static readonly PENDING_TEMP_INBOUND_MAX = 20_000;
   private knownChats = new Set<string>();
@@ -556,6 +561,9 @@ export class NanobotClient {
           ));
           if (remaining.length > 0) this.pendingInboundByChat.set(effect.chatId, remaining);
           else this.pendingInboundByChat.delete(effect.chatId);
+          if (effect.kind === "prune-inbound") {
+            for (const turnId of turnIds) this.clearDisconnectedStreams(effect.chatId, turnId);
+          }
           break;
         }
         default: {
@@ -594,12 +602,19 @@ export class NanobotClient {
   }
 
   readTurnReply(chatId: string, turnId: string): string | undefined {
+    const disconnected = this.disconnectedStreamsByChat.get(chatId);
     const mounted = this.transcriptHandlers.get(chatId);
-    return mounted ? mounted.readReply?.(turnId) : pendingTurnReply(this.pendingInboundByChat.get(chatId) ?? [], turnId);
+    return mounted
+      ? mounted.readReply?.(turnId, disconnected)
+      : pendingTurnReply(this.pendingInboundByChat.get(chatId) ?? [], turnId, disconnected);
   }
 
   /** Own transcript delivery: consume the pending tail once, then receive live events. */
-  onTranscript(chatId: string, handler: EventHandler, readReply?: (turnId: string) => string | undefined): Unsubscribe {
+  onTranscript(
+    chatId: string,
+    handler: EventHandler,
+    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined,
+  ): Unsubscribe {
     if (this.transcriptHandlers.has(chatId)) {
       throw new Error(`Transcript already subscribed: ${chatId}`);
     }
@@ -1037,6 +1052,7 @@ export class NanobotClient {
       const chatId = parsed.chat_id;
       webuiThreadCache.delete(`websocket:${chatId}`);
       this.pendingInboundByChat.delete(chatId);
+      this.disconnectedStreamsByChat.delete(chatId);
       this.goalStateByChatId.delete(chatId);
       this.applyRunEffects(this.runs.transition({ kind: "forget", chatId }));
       this.dispatch(chatId, parsed);
@@ -1213,6 +1229,9 @@ export class NanobotClient {
         }
       }
       this.dispatch(correlatedChatId, parsed);
+      if (parsed.event === "turn_end" && parsed.turn_id) {
+        this.clearDisconnectedStreams(correlatedChatId, parsed.turn_id);
+      }
     }
   }
 
@@ -1272,6 +1291,7 @@ export class NanobotClient {
     this.receipts.close();
     this.socket = null;
     this.clearTemporaryChats();
+    this.taintPendingDisconnectedStreams();
     const willReconnect = !this.intentionallyClosed && this.shouldReconnect;
     this.rejectPendingChat("socket closed");
     this.rejectAllTranscriptions("socket closed");
@@ -1416,12 +1436,37 @@ export class NanobotClient {
     }
   }
 
+  private taintPendingDisconnectedStreams(): void {
+    for (const [chatId, pending] of this.pendingInboundByChat) {
+      let tainted = this.disconnectedStreamsByChat.get(chatId);
+      for (const ev of pending) {
+        if (ev.event !== "delta") continue;
+        const key = replyStreamKey(ev.turn_id, ev.stream_id);
+        if (!key) continue;
+        if (!tainted) {
+          tainted = new Set();
+          this.disconnectedStreamsByChat.set(chatId, tainted);
+        }
+        tainted.add(key);
+      }
+    }
+  }
+
+  private clearDisconnectedStreams(chatId: string, turnId: string): void {
+    const tainted = this.disconnectedStreamsByChat.get(chatId);
+    if (!tainted) return;
+    const prefix = `${turnId}\0`;
+    for (const key of tainted) if (key.startsWith(prefix)) tainted.delete(key);
+    if (tainted.size === 0) this.disconnectedStreamsByChat.delete(chatId);
+  }
+
   private forgetTemporaryChat(chatId: string): void {
     this.temporaryChatIds.delete(chatId);
     this.knownChats.delete(chatId);
     this.chatHandlers.delete(chatId);
     this.transcriptHandlers.delete(chatId);
     this.pendingInboundByChat.delete(chatId);
+    this.disconnectedStreamsByChat.delete(chatId);
     const effects = this.runs.transition({ kind: "forget", chatId });
     this.goalStateByChatId.delete(chatId);
     this.sendQueue = this.sendQueue.filter((frame) => (

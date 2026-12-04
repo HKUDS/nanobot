@@ -88,14 +88,14 @@ export function notificationChatUrl(chatId: string, temporary: boolean): string 
   return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : `websocket:${chatId}`)}`;
 }
 
-interface NotificationOptions {
+interface ShowNotificationOptions {
   key: string;
   url: string;
   test?: boolean;
   readPreview?: () => string | undefined;
 }
 
-export async function showBrowserNotification(body: string, options: NotificationOptions): Promise<NotificationResult> {
+export async function showBrowserNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {
   const result = await submitNotification(body, options).catch(() => "displayFailed" as const);
   if (result !== "skipped") {
     lastProblem = result === "submitted" ? null : result;
@@ -104,7 +104,7 @@ export async function showBrowserNotification(body: string, options: Notificatio
   return result;
 }
 
-async function submitNotification(body: string, options: NotificationOptions): Promise<NotificationResult> {
+async function submitNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {
   reconcileNotificationPermission();
   const eligible = () => options.test || (readLocalPreferences().browserNotifications && document.visibilityState !== "visible");
   if (!eligible()) return "skipped";

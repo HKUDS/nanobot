@@ -10,6 +10,17 @@ describe("notificationExcerpt", () => {
     expect(notificationExcerpt("Updated `items[0]` when x < 3.")).toBe("Updated items[0] when x < 3.");
   });
 
+  it("previews technical replies with code generics, comparisons, and underscored identifiers", () => {
+    expect(notificationExcerpt("<think>check a < b</think>\nFixed `Promise<string>` and `<Button />`."))
+      .toBe("Fixed Promise<string> and <Button />.");
+    expect(notificationExcerpt("Checked `matrix[i][j]` and `handlers[0](event)` when x<y && a>b."))
+      .toBe("Checked matrix[i][j] and handlers[0](event) when x<y && a>b.");
+    expect(notificationExcerpt("Set _private_var and `__init__` for 2 * 3 * 4 with _italic_ and ***both***."))
+      .toBe("Set _private_var and __init__ for 2 * 3 * 4 with italic and both.");
+    expect(notificationExcerpt("All tests passed.\n\n```tsx\nconst m = new Map<string, number>();\nreturn <App />;\n```"))
+      .toBe("All tests passed. const m = new Map<string, number>();…");
+  });
+
   it("counts Unicode code points including the ellipsis", () => {
     const exact = "🚀".repeat(120);
     expect(notificationExcerpt(exact)).toBe(exact);
@@ -23,8 +34,18 @@ describe("notificationExcerpt", () => {
   );
 
   it("prefers a generic notification to leaking private or incomplete markup", () => {
-    for (const raw of ["answer <thi", "<think>private", "[Report](https://secret",
-      "![](data:image/png;base64," + "x".repeat(8_000) + ")"]) {
+    for (const raw of [
+      "answer <thi",
+      "<think>private",
+      "<think>outer <think>inner</think> secret</think>Public",
+      "<!-- hidden -->Done",
+      "See <https://host/?token=secret> now",
+      "See <a href=\"https://host/?token=secret\">Report</a>",
+      "See <a href=\"https://host/?token=secret",
+      "<details><summary>Info</summary>secret</details>",
+      "[Report](https://secret",
+      "![](data:image/png;base64," + "x".repeat(8_000) + ")",
+    ]) {
       expect(notificationExcerpt(raw)).toBeUndefined();
     }
   });

@@ -197,6 +197,25 @@ describe("notification settings", () => {
     expect(screen.queryByRole("button", { name: "Test notification" })).not.toBeInTheDocument();
   });
 
+  it("shows reply preview toggle only when notifications are enabled and keeps it opt-in", async () => {
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission });
+    render(<Harness />);
+    expect(screen.queryByRole("switch", { name: "Show reply preview" })).not.toBeInTheDocument();
+
+    const notificationsToggle = screen.getByRole("switch", { name: "Browser notifications" });
+    fireEvent.click(notificationsToggle);
+    const previewToggle = await screen.findByRole("switch", { name: "Show reply preview" });
+    expect(previewToggle).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(previewToggle);
+    expect(previewToggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(previewToggle);
+    expect(previewToggle).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(notificationsToggle);
+    expect(screen.queryByRole("switch", { name: "Show reply preview" })).not.toBeInTheDocument();
+  });
+
   it("reconciles revocation outside settings and requires opt-in after regranting permission", async () => {
     vi.stubGlobal("Notification", { permission: "granted" });
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true, notificationSound: true });

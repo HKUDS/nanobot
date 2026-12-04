@@ -2,6 +2,10 @@ import type { InboundEvent, UIMessage } from "./types";
 
 export type ReplyBoundary = Extract<InboundEvent, { event: "message" | "stream_end" | "model_request" | "delta" }>;
 
+export function replyStreamKey(turnId?: string, streamId?: string): string | undefined {
+  return turnId && streamId ? `${turnId}\0${streamId}` : undefined;
+}
+
 export function isReplyBoundary(event: InboundEvent): event is ReplyBoundary {
   return event.event === "delta" || event.event === "stream_end" || (event.event === "message" && !event.side_channel)
     || (event.event === "model_request" && event.phase === "started");
@@ -27,12 +31,17 @@ export function mountedStreamText(rows: UIMessage[], end: Extract<InboundEvent, 
 }
 
 /** Read, but never consume, the transcript tail while its chat is unmounted. */
-export function pendingTurnReply(events: InboundEvent[], turnId: string): string | undefined {
+export function pendingTurnReply(
+  events: InboundEvent[],
+  turnId: string,
+  disconnectedStreams?: ReadonlySet<string>,
+): string | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (!isReplyBoundary(event) || event.turn_id !== turnId) continue;
     return receivedTurnReply(turnId, event, (end) => {
-      if (!end.stream_id || end.text_from_seq === undefined) return;
+      const key = replyStreamKey(turnId, end.stream_id);
+      if (!key || end.text_from_seq === undefined || disconnectedStreams?.has(key)) return;
       const chunks = events.slice(0, i).filter((e): e is Extract<InboundEvent, { event: "delta" }> =>
         e.event === "delta" && e.turn_id === turnId && e.stream_id === end.stream_id);
       if (chunks[0]?.turn_seq === end.text_from_seq) return chunks.map((e) => e.text).join("");
