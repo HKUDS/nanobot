@@ -199,13 +199,27 @@ export function WorkspaceTopBar({
         }} />
     </div>
   );
-  const renameAction = <HoverHint content={t("chat.rename")} side="bottom">
-    <button ref={renameButton} type="button" aria-label={t("chat.rename")}
-      onClick={() => setEditingKey(activeKey)}
-      className="icon-action host-no-drag relative inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 hover:text-foreground">
-      <Pencil className="h-3 w-3" aria-hidden />
-    </button>
-  </HoverHint>;
+  function sessionTitle(pane: EnrichedSession) {
+    const key = pane.session.key;
+    const current = key === activeKey;
+    return <HoverHint key={key} content={t("chat.doubleClickRename")} side="bottom" enabled={current}>
+      <button type="button" ref={current ? renameButton : undefined}
+        aria-current={isSplitChat && current ? "page" : undefined}
+        aria-keyshortcuts={current ? "F2" : undefined}
+        aria-label={current ? `${t("chat.rename")}: ${pane.title}` : undefined}
+        className={cn("host-no-drag h-7 min-w-0 select-none truncate text-start",
+          isSplitChat ? "max-w-[9rem] rounded-md px-2 transition-colors xl:max-w-[12rem]" : "rounded-sm",
+          current ? "cursor-text font-medium text-foreground/90" : "text-muted-foreground/70 hover:text-foreground",
+          isSplitChat && current && "bg-foreground/[0.055] dark:bg-white/[0.08]")}
+        onClick={event => {
+          if (!current) onSelectSession(key);
+          else if (event.detail === 0) setEditingKey(key);
+        }}
+        onDoubleClick={() => { if (current) setEditingKey(key); }}
+        onKeyDown={event => { if (current && event.key === "F2") { event.preventDefault(); setEditingKey(key); } }}
+      >{pane.title}</button>
+    </HoverHint>;
+  }
 
   const archiveActive = inChat && activeSession && (activeSession.archived
     || (activeSession.attention !== "running" && activeSession.attention !== "recovery"))
@@ -495,38 +509,12 @@ export function WorkspaceTopBar({
 
                 {isSplitChat && !mobile && editor ? editor : isSplitChat ? (
                   <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-0.5">
-                    {visiblePanes.map((pane) => {
-                      const paneActive = pane.session.key === activeSession.session.key;
-                      return (
-                        <span key={pane.session.key} className="group/title inline-flex min-w-0 shrink items-center">
-                          <button
-                            type="button"
-                            aria-current={paneActive ? "page" : undefined}
-                            onClick={() => onSelectSession(pane.session.key)}
-                            className={cn(
-                              "host-no-drag inline-flex h-7 min-w-0 max-w-[9rem] shrink items-center gap-1.5 overflow-hidden rounded-md px-2 transition-colors xl:max-w-[12rem]",
-                              paneActive
-                                ? "bg-foreground/[0.055] font-medium text-foreground dark:bg-white/[0.08]"
-                                : "text-muted-foreground/70 hover:text-foreground",
-                            )}
-                          >
-                            {pane.attention !== "idle" ? (
-                              <SessionStatusDot state={pane.attention} size="sm" />
-                            ) : null}
-                            <span className="truncate">{pane.title}</span>
-                          </button>
-                          {paneActive && renameAction}
-                        </span>
-                      );
-                    })}
+                    {visiblePanes.map(sessionTitle)}
                   </div>
                 ) : !showHoverSessionDetail ? (
                   <div className="flex min-w-0 flex-1 items-center gap-2 pl-0.5">
                     <MutedHandleBadge handle={activeSession.session.handle} />
-                    {!mobile && editor ? editor : <span className="group/title inline-flex min-w-0 items-center gap-0.5">
-                      <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
-                      {renameAction}
-                    </span>}
+                    <span className="truncate font-medium text-foreground/90">{activeSession.title}</span>
                   </div>
                 ) : null}
                 {isSplitChat && switcher}
@@ -557,15 +545,7 @@ export function WorkspaceTopBar({
           >
             <MutedHandleBadge handle={activeSession.session.handle} />
             {editor || <span className="inline-flex min-w-0 items-center gap-0.5">
-              <HoverHint content={t("chat.doubleClickRename")} side="bottom">
-                <button ref={renameButton} type="button" aria-keyshortcuts="F2"
-                  aria-label={`${t("chat.rename")}: ${activeSession.title}`}
-                  className="host-no-drag h-7 min-w-0 cursor-text select-none truncate rounded-sm text-start font-medium text-foreground/90"
-                  onDoubleClick={() => setEditingKey(activeKey)}
-                  onClick={event => { if (event.detail === 0) setEditingKey(activeKey); }}
-                  onKeyDown={event => { if (event.key === "F2") { event.preventDefault(); setEditingKey(activeKey); } }}
-                >{activeSession.title}</button>
-              </HoverHint>
+              {sessionTitle(activeSession)}
               {switcher}
             </span>}
           </div>
