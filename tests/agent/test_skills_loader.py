@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-from loguru import logger
 
 from nanobot.agent import skills as agent_skills
 from nanobot.agent.context import ContextBuilder
@@ -121,30 +120,6 @@ def test_shared_skill_discovery_and_invocation(tmp_path: Path) -> None:
     loader.disabled_skills.add(name)
     with loader.snapshot(project):
         assert loader.build_explicit_skill_runtime_context("Use $weather") is None
-
-
-def test_redirected_shared_skills_warn_once_but_recheck_directory(tmp_path: Path, create_symlink) -> None:
-    shared = paths.get_shared_skills_dir()
-    shared.parent.mkdir(parents=True)
-    target = tmp_path / "target"
-    skill_file = target / "weather" / "SKILL.md"
-    skill_file.parent.mkdir(parents=True)
-    skill_file.write_text("---\nname: weather\ndescription: Forecast\n---\n", encoding="utf-8")
-    create_symlink(shared, target, target_is_directory=True)
-
-    warnings = []
-    sink = logger.add(lambda msg: warnings.append(msg.record["message"]), level="WARNING")
-    try:
-        for _ in range(2):
-            loader = SkillsLoader(tmp_path / "ws", builtin_skills_dir=tmp_path / "builtin")
-            assert loader.list_skills() == []
-    finally:
-        logger.remove(sink)
-    assert warnings.count(f"Ignoring redirected user skills directory: {shared}") == 1
-
-    shared.unlink()
-    target.rename(shared)
-    assert [skill["name"] for skill in loader.list_skills()] == ["weather"]
 
 
 def test_discovery_skips_reading_disabled_and_shadowed_shared_files(tmp_path: Path, monkeypatch) -> None:

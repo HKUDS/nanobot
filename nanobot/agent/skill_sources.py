@@ -3,24 +3,12 @@
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Lock
 from typing import Literal, NamedTuple
 
 from loguru import logger
 
 from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
 from nanobot.security.workspace_policy import is_path_within
-
-_warned_redirects: set[Path] = set()
-_warned_redirects_lock = Lock()
-
-
-def _warn_redirected_root_once(root: Path) -> None:
-    with _warned_redirects_lock:
-        if root in _warned_redirects:
-            return
-        _warned_redirects.add(root)
-    logger.warning("Ignoring redirected user skills directory: {}", root)
 
 
 class SkillCandidate(NamedTuple):
@@ -47,9 +35,6 @@ class SkillSource:
 
         standard = self.key in {"project", "shared"}
         try:
-            if self.key == "shared" and self.root.resolve() != self.root:
-                _warn_redirected_root_once(self.root)
-                return
             children = sorted(self.root.iterdir())
         except (FileNotFoundError, NotADirectoryError):
             return
