@@ -142,8 +142,8 @@ def webui(
             "[red]`nanobot webui --background` no longer owns gateway lifecycle.[/red]"
         )
         console.print("Start the persistent gateway explicitly, then open the WebUI:")
-        console.print("  [cyan]" + shlex.join(command) + "[/cyan]")
-        console.print("  [cyan]" + shlex.join(open_command) + "[/cyan]")
+        console.print("  [cyan]" + shlex.join(command) + "[/cyan]", soft_wrap=True)
+        console.print("  [cyan]" + shlex.join(open_command) + "[/cyan]", soft_wrap=True)
         raise typer.Exit(1)
     from filelock import FileLock
 

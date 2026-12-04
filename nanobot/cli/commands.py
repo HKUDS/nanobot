@@ -583,7 +583,7 @@ def status(
                 import shlex
 
                 next_cmd = shlex.join(["nanobot", "--home", str(selected_home), "agent", "-m", "Hello!"])
-                console.print(f"Next: [cyan]{escape(next_cmd)}[/cyan]")
+                console.print(f"Next: [cyan]{escape(next_cmd)}[/cyan]", soft_wrap=True)
             else:
                 console.print('Next: [cyan]nanobot agent -m "Hello!"[/cyan]')
             console.print(

@@ -90,12 +90,14 @@ def _status_command(config_path: Path) -> str:
 def _print_model_setup_steps(config_path: Path) -> None:
     console.print(
         f"  WebUI: run [cyan]{escape(_command_for_config(['webui'], config_path))}[/cyan], "
-        "then open Settings → Models"
+        "then open Settings → Models",
+        soft_wrap=True,
     )
     console.print(
-        f"  CLI:   run [cyan]{escape(_command_for_config(['onboard', '--wizard'], config_path))}[/cyan]"
+        f"  CLI:   run [cyan]{escape(_command_for_config(['onboard', '--wizard'], config_path))}[/cyan]",
+        soft_wrap=True,
     )
-    console.print(f"  Check: [cyan]{escape(_status_command(config_path))}[/cyan]")
+    console.print(f"  Check: [cyan]{escape(_status_command(config_path))}[/cyan]", soft_wrap=True)
 
 
 def _print_agent_start_error(error: ValueError) -> None:
