@@ -94,7 +94,9 @@ Use **Chats** to return to a recent conversation or one that needs attention, ev
 
 Opening a saved conversation on your computer also adds it to the list on your phone if both are connected to the same gateway. Refreshing or switching devices preserves the order. Opening an existing entry keeps its place and renews its 8-hour **Recently viewed** window; a page refresh or an open background tab does not. Messaging has a separate 30-minute **Recently active** window. Temporary conversations stay on the device where you started them.
 
-On desktop, the panel appears automatically when there are active conversations and disappears when the list is empty. Choose **Unpin panel** to use the count in the top bar instead. Hover over the count, then move into the list and select a conversation. Click the count to keep the list open when you move the pointer away. If you choose **Pin panel** yourself, the panel stays open even when empty. Drag its header or use the arrow keys on the six-dot handle to move it. The browser remembers your choice and the panel position. On mobile, tap the count to open the list.
+On desktop, the panel appears automatically when there are active conversations and disappears when the list is empty. Choose **Unpin panel** to use the count in the top bar instead. Hover over the count to preview the list without leaving your draft, then move down to select a conversation. Click the count or press Enter on it to keep the list open. Use Tab to move through its controls and Escape to return to the count.
+
+If you choose **Pin panel** yourself, the panel stays open even when empty. Drag its header or use the arrow keys on the six-dot handle to move it. The browser remembers your choice and the panel position. On mobile, tap the count to open the list.
 
 ### Model options for a topic
 

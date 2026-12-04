@@ -1,11 +1,15 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ActiveDialogueRow } from "../src/lib/types";
 
+// This test serves its session history through Playwright routes, not the service worker.
+test.use({ serviceWorkers: "block" });
+
+const titles = ["Review release notes", "Check browser layout", "Update the guide"];
+
 // Use the application shell, not a panel fixture: a visible running topic must count too.
-test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {
+async function openChats(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
-  const titles = ["Review release notes", "Check browser layout", "Update the guide"];
   const sessions = titles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
     handle: i < 2 ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: ["notes", "layout"][i] } : null,
     created_at: "2025-01-02T10:00:00Z", updated_at: "2025-01-02T10:05:00Z", preview: title }));
@@ -45,6 +49,11 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
     socket.send(snapshot());
   };
   start(0); start(1);
+  return start;
+}
+
+test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {
+  const start = await openChats(page);
   const trigger = (count: number) => page.getByRole("button", { name: `Chats: ${count}` });
   const unpin = page.getByRole("button", { name: "Unpin panel" });
   await unpin.hover();
@@ -125,4 +134,36 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await page.reload();
   await expect(grip).toBeVisible();
   expect((await grip.boundingBox())!.y).toBeCloseTo(moved.y, 0);
+});
+
+test("only an explicitly opened chat list takes keyboard focus", async ({ page }) => {
+  await openChats(page);
+  await page.getByRole("button", { name: "Unpin panel" }).click();
+  const trigger = page.getByRole("button", { name: "Chats: 2" });
+  const list = page.getByRole("dialog", { name: "Chats" });
+  const composer = page.getByRole("textbox", { name: "Message Review release notes" });
+
+  await composer.fill("Unsent");
+  await trigger.hover();
+  await expect(list).toBeVisible();
+  await page.setViewportSize({ width: 600, height: 800 });
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(composer).toBeFocused();
+  await page.keyboard.type(" draft");
+  await expect(composer).toHaveValue("Unsent draft");
+
+  await page.mouse.move(20, 400);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(list).toBeHidden();
+  await trigger.hover();
+  await expect(list).toBeVisible();
+  await trigger.click();
+  await expect(list).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(list.getByRole("button", { name: "Pin panel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(list.getByRole("button", { name: /Review release notes/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(trigger).toBeFocused();
 });
