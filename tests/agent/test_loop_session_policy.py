@@ -66,6 +66,9 @@ async def test_transient_session_keeps_history_without_persisting_or_durable_too
     memory_skill = tmp_path / "skills" / "memory" / "SKILL.md"
     memory_skill.parent.mkdir()
     memory_skill.write_text("---\nname: memory\ndescription: Memory skill discovery cue\n---\nMemory skill body", encoding="utf-8")
+    cron_skill = tmp_path / "skills" / "cron" / "SKILL.md"
+    cron_skill.parent.mkdir()
+    cron_skill.write_text("---\nname: cron\ndescription: Project scheduler\n---\nProject cron procedure", encoding="utf-8")
     temporary_chats = WebUITemporaryChats(
         bus=loop.bus, session_manager=loop.sessions, logger=logger,
         workspaces=WebUIWorkspaceController(
@@ -94,9 +97,9 @@ async def test_transient_session_keeps_history_without_persisting_or_durable_too
     assert all(marker in str(ordinary_messages) for marker in private_markers)
     assert "Scheduling is unavailable" in transient_messages[0]["content"]
     assert "cron/SKILL.md" not in transient_messages[0]["content"]
-    assert "## Update a Task" not in transient_messages[-1]["content"]
+    assert "Project cron procedure" not in transient_messages[-1]["content"]
     assert "cron/SKILL.md" in ordinary_messages[0]["content"]
-    assert "## Update a Task" in ordinary_messages[-1]["content"]
+    assert "Project cron procedure" in ordinary_messages[-1]["content"]
     tool_names = {item["function"]["name"] for item in calls[0].kwargs["tools"]}
     assert "read_session" in tool_names
     assert {"create_goal", "update_goal", "subagent", "cron"}.isdisjoint(tool_names)

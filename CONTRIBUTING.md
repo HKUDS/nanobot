@@ -84,7 +84,7 @@ ruff check nanobot/
 # Format code — optional. The existing tree predates `ruff format`,
 # so running it broadly produces large unrelated diffs.
 # Do not mix mechanical formatting churn into a functional PR.
-# Use formatting only for the exact code your change intentionally touches.
+# For human contributors only: limit formatting to intentionally changed code.
 ruff format <files-you-changed>
 ```
 

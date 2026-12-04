@@ -62,6 +62,7 @@ def selected(result):
         ("tests/test_install_scripts.py", {"python", "native"}),
         ("tests/providers/test_cached_tokens.py", {"python"}),
         ("scripts/pytest_timing.py", {"python"}),
+        ("scripts/tool-http-ruff.toml", {"python"}),
         ("tests/scripts/test_pytest_timing.py", {"python"}),
         ("scripts/verify_packaged_update.py", {"python", "native"}),
         ("scripts/check_client_import_boundaries.mjs", {"webui", "tui"}),

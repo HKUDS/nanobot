@@ -31,7 +31,9 @@ def test_independently_released_hosts_share_a_protocol(version):
     assert compatibility_error(report) == ""
 
 
-@pytest.mark.parametrize("value", [None, {}, "1", {"min_protocol": True, "max_protocol": 1},
+@pytest.mark.parametrize("value", [None, {}, "1",
+    {"min_protocol": True, "max_protocol": 1, "capabilities": ["webui.core.v1"]},
+    {"min_protocol": 1, "max_protocol": True, "capabilities": ["webui.core.v1"]},
     {"min_protocol": 2, "max_protocol": 1, "capabilities": []},
     {"min_protocol": 1, "max_protocol": 1, "capabilities": "webui.core.v1"},
     {"min_protocol": 1, "max_protocol": 1, "capabilities": [123]},

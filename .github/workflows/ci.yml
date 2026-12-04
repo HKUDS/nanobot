@@ -141,6 +141,10 @@ jobs:
         if: matrix.coverage
         run: uv run --no-sync ruff check nanobot tests conftest.py scripts/check_import_boundaries.py scripts/pytest_timing.py scripts/ci_scope.py scripts/ci_gate.py scripts/native_acceptance_input.py scripts/verify_packaged_update.py
 
+      - name: Check direct HTTP shortcuts in agent tools
+        if: matrix.coverage
+        run: uv run --no-sync ruff check --config scripts/tool-http-ruff.toml nanobot/agent/tools
+
       - name: Type check with BasedPyright (strict)
         if: matrix.coverage
         run: uv run --no-sync basedpyright

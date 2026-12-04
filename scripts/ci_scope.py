@@ -102,7 +102,7 @@ RULES = (
       "tests/utils/test_atomic*", "tests/utils/test_file_io*", "tests/test_process*",
       "tests/test_runtime*", "scripts/verify_*", "scripts/release_*",
       ".github/release-signing-requirements.*"), PYTHON | NATIVE, "lifecycle or installed-release verification"),
-    (("tests/*.py", "conftest.py", "scripts/*.py"), PYTHON, "Python tests or tooling"),
+    (("tests/*.py", "conftest.py", "scripts/*.py", "scripts/tool-http-ruff.toml"), PYTHON, "Python tests or tooling"),
 )
 
 
