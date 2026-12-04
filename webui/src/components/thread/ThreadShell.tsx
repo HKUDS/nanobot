@@ -1312,7 +1312,7 @@ function ThreadShellContent({
         workspaceDefaultScope={workspaceDefaultScope}
         workspaceControls={workspaceControls}
         workspaceScopeDisabled={workspaceScopeDisabled}
-        workspaceProjectLocked={projectLocked}
+        workspaceProjectLocked={multiplePanes || projectLocked}
         workspaceError={workspaceError}
         onWorkspaceScopeChange={onWorkspaceScopeChange}
         transcriptionProvider={settingsSnapshot?.transcription?.provider}
