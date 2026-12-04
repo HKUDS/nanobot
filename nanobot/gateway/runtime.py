@@ -159,14 +159,9 @@ def build_gateway_command(python_executable: str, options: GatewayStartOptions) 
     ]
     if options.home is not None:
         command.extend(["--home", options.home])
-    command.extend([
-        "gateway",
-        "--foreground",
-        "--port",
-        str(options.port),
-    ])
-    if options.auto_gateway_port:
-        command.append("--auto-gateway-port")
+    command.extend(["gateway", "--foreground"])
+    if not options.auto_gateway_port:
+        command.extend(["--port", str(options.port)])
     if options.pin_webui_port:
         command.append("--pin-webui-port")
     if options.verbose:
@@ -391,22 +386,18 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             workspace=state.get("workspace") if state else None,
         )
 
-    def publish_health_host(self, host: str) -> None:
-        """Record the management bind host for out-of-process readiness diagnostics."""
+    def publish_health_host(self, host: str, *, webui: tuple[str, int, GatewayHealthIdentity] | None = None) -> None:
+        """Publish the health address and its associated browser endpoint in one owner claim."""
         with self._lifecycle_lock():
             state = self._read_state()
             if not state or not self._record_matches_process(state, os.getpid()):
+                if webui is not None:
+                    raise RuntimeError("Gateway lost its local instance claim")
                 return
             state["health_host"] = host
-            self._write_state(state)
-
-    def publish_endpoints(self, *, webui_host: str, webui_port: int, health_identity: GatewayHealthIdentity) -> None:
-        """Only the gateway holding the sockets can advertise a browser endpoint."""
-        with self._lifecycle_lock():
-            state = self._read_state()
-            if not state or not self._record_matches_process(state, os.getpid()):
-                raise RuntimeError("Gateway lost its local instance claim")
-            state.update(webui_host=webui_host, webui_port=webui_port, health_identity=asdict(health_identity))
+            if webui is not None:
+                webui_host, webui_port, identity = webui
+                state.update(webui_host=webui_host, webui_port=webui_port, health_identity=asdict(identity))
             self._write_state(state)
 
     def wait_for_home_webui(self, *, timeout_s: float = 20) -> GatewayWebUI | None:
@@ -416,12 +407,9 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             if not state or not self._is_pid_running(state["pid"]):
                 return None
             identity = state.get("health_identity")
-            if identity and self.verify_ready(GatewayHealthIdentity(**identity)):
-                # A restart between reading the advertised port and verifying health
-                # must not hand a login link to the previous listener.
-                if self._read_state() == state:
-                    return GatewayWebUI(state["webui_host"], state["webui_port"], state["health_host"],
-                                        state["port"], state.get("config_path"), state.get("workspace"))
+            if identity and self._verify_snapshot(state, GatewayHealthIdentity(**identity)):
+                return GatewayWebUI(state["webui_host"], state["webui_port"], state["health_host"],
+                                    state["port"], state.get("config_path"), state.get("workspace"))
             if time.monotonic() >= deadline:
                 return None
             self._sleep(0.1)
@@ -433,8 +421,10 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         identity metadata on an older host cannot confirm an update restart.
         """
         state = self._read_state()
-        if not state:
-            return False
+        return state is not None and self._verify_snapshot(state, expected, maintenance=maintenance)
+
+    def _verify_snapshot(self, state: dict[str, Any], expected: GatewayHealthIdentity,
+                         *, maintenance: bool | None = None) -> bool:
         pid, host, port = state.get("pid"), state.get("health_host"), state.get("port")
         if (type(pid) is not int or type(port) is not int or not 0 < port < 65536
                 or not isinstance(host, str) or not self._is_pid_running(pid)

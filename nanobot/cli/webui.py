@@ -26,6 +26,7 @@ from nanobot.cli.webui_support import (
     _prepare_webui_bundle_for_gateway,
     _print_foreground_port_conflict,
     _print_webui_ready,
+    _ready_home_webui,
     _resolve_webui_config_path,
     _start_gateway_log_cursor,
     _tcp_endpoint_reachable,
@@ -152,15 +153,10 @@ def webui(
         status = runtime.status()
         if status.running:
             active = status
-            live_config = Path(status.config_path) if status.config_path else instance.home / "config.json"
             if status.webui_port is not None:
                 check_requested_ports(status.webui_port, status.port)
-            if ((config and live_config != config_path)
-                    or (workspace and instance.workspace != status.workspace)):
-                raise typer.BadParameter("This home is running with different settings. Stop its gateway first.")
-            config, workspace = resolve_launch_selectors(config, workspace, live=(str(live_config), status.workspace))
-        else:
-            config, workspace = resolve_launch_selectors(config, workspace)
+        live = (active.config_path, active.workspace) if active else None
+        config, workspace = resolve_launch_selectors(config, workspace, live=live)
         config_path = _resolve_webui_config_path(config)
         instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
     if not config_path.exists():
@@ -233,11 +229,11 @@ def webui(
     def wait_until_ready() -> None:
         nonlocal webui_url, effective_gateway_port
         if instance.home is not None:
-            endpoint = runtime.wait_for_home_webui()
+            try:
+                endpoint = _ready_home_webui(runtime, instance)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
             if endpoint is not None:
-                if (Path(endpoint.config_path or instance.home / "config.json") != config_path
-                        or endpoint.workspace != instance.workspace):
-                    raise typer.BadParameter("This home is running with different settings. Stop its gateway first.")
                 check_requested_ports(endpoint.port, endpoint.health_port)
                 webui_url = _webui_browser_url(runtime_config, host=endpoint.host, port=endpoint.port)
                 effective_gateway_port = endpoint.health_port

@@ -9,8 +9,20 @@ from nanobot.utils.atomic_file import atomic_write_text, read_atomic_bytes
 _BINDING = "gateway-selectors.json"
 
 
+class HomeSelectorMismatchError(ValueError):
+    """Another launch owns the selected home."""
+
+
+def require_home_selectors(
+    home: Path, config: Path | str, workspace: str | None, live: tuple[str | None, str | None],
+) -> None:
+    live_config, live_workspace = live
+    if Path(config) != Path(live_config or home / "config.json") or workspace != live_workspace:
+        raise HomeSelectorMismatchError("This home is running with different settings. Stop its gateway first.")
+
+
 def resolve_home_selectors(
-    home: Path | None, config: str | None, workspace: str | None, *, live: tuple[str, str | None] | None = None,
+    home: Path | None, config: str | None, workspace: str | None, *, live: tuple[str | None, str | None] | None = None,
 ) -> tuple[str | None, str | None]:
     """Overlay each launch flag on this home's last ready gateway; leave legacy selectors alone."""
     if home is None:
@@ -18,16 +30,16 @@ def resolve_home_selectors(
 
     path = home / _BINDING
     reset = f"To reset this home's selectors, stop its gateway and remove {path}."
-    if live is None:
-        saved_config, saved_workspace = _read_binding(path, reset)
-    else:
-        saved_config, saved_workspace = live
-
+    saved_config, saved_workspace = live if live is not None else _read_binding(path, reset)
     config = str(Path(config).expanduser().resolve()) if config else saved_config
     workspace = str(Path(workspace).expanduser().resolve()) if workspace else saved_workspace
-    if (config and saved_config and Path(config) == Path(saved_config) and Path(config) != home / "config.json"
-            and not Path(config).is_file()):
-        raise ValueError(f"Config file not found: {config}. Restore it or supply --config. {reset}")
+    if live is not None:
+        config = config or str(home / "config.json")
+        require_home_selectors(home, config, workspace, live)
+    if saved_config and config and Path(config) == Path(saved_config):
+        retained = Path(saved_config)
+        if retained != home / "config.json" and not retained.is_file():
+            raise ValueError(f"Config file not found: {retained}. Restore it or supply --config. {reset}")
     return config, workspace
 
 

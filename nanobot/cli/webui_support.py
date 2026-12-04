@@ -21,6 +21,7 @@ from nanobot.cli.runtime_config import (
     _provider_setup_error,
 )
 from nanobot.config.schema import Config
+from nanobot.config.selectors import require_home_selectors
 from nanobot.security.network import is_loopback_host
 from nanobot.webui.build import (
     BuildMode,
@@ -30,7 +31,7 @@ from nanobot.webui.build import (
 )
 
 if TYPE_CHECKING:
-    from nanobot.gateway.runtime import GatewayRuntime
+    from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime, GatewayWebUI
 
 __all__ = [
     "_attach_to_background_gateway",
@@ -42,10 +43,12 @@ __all__ = [
     "_gateway_instance_command",
     "_host_for_local_browser",
     "_launch_browser",
+    "_local_http_url",
     "_open_webui_browser",
     "_prepare_webui_bundle_for_gateway",
     "_print_foreground_port_conflict",
     "_print_webui_ready",
+    "_ready_home_webui",
     "_resolve_webui_config_path",
     "_start_gateway_log_cursor",
     "_tcp_endpoint_reachable",
@@ -334,8 +337,22 @@ def _host_for_local_browser(host: str) -> str:
     return host
 
 
+def _ready_home_webui(runtime: "GatewayRuntime", instance: "GatewayInstance") -> "GatewayWebUI | None":
+    """Check the verified owner's selectors again; the gateway may have changed during startup."""
+    assert instance.home is not None
+    endpoint = runtime.wait_for_home_webui()
+    if endpoint is not None:
+        require_home_selectors(instance.home, instance.config_path, instance.workspace,
+                               (endpoint.config_path, endpoint.workspace))
+    return endpoint
+
+
+def _local_http_url(host: str, port: int) -> str:
+    return f"http://{_host_for_local_browser(host)}:{port}"
+
+
 def _gateway_health_url(host: str, port: int) -> str:
-    return f"http://{_host_for_local_browser(host)}:{port}/health"
+    return f"{_local_http_url(host, port)}/health"
 
 
 def _gateway_health_bind_note(host: str) -> str:
@@ -352,9 +369,9 @@ def _webui_browser_url(config: Config, *, host: str | None = None, port: int | N
     from urllib.parse import quote
 
     ws_cfg = _webui_config_dict(config)
-    host = _host_for_local_browser(host or str(ws_cfg.get("host") or "127.0.0.1"))
+    host = host or str(ws_cfg.get("host") or "127.0.0.1")
     port = port or int(ws_cfg.get("port") or 8765)
-    base_url = f"http://{host}:{port}"
+    base_url = _local_http_url(host, port)
     secret = webui_bootstrap_secret(config)
     if not secret:
         return base_url

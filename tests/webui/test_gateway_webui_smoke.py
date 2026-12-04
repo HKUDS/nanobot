@@ -219,30 +219,35 @@ def _write_smoke_config(path: Path, *, workspace: Path, ws_port: int, gateway_po
     path.write_text(json.dumps(config), encoding="utf-8")
 
 
-def test_two_home_webuis_open_and_stop_independently(tmp_path: Path) -> None:
+def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from concurrent.futures import ThreadPoolExecutor
+
+    from nanobot.gateway.runtime import GatewayRuntime
+    from nanobot.update_profiles import inspect_profiles
+
+    # Both children publish receipts to this installation inventory, not the user's.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
     def cli(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, "-m", "nanobot", "--home", str(home), *args],
             cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, encoding="utf-8", timeout=60,
-            env={**os.environ, "USERPROFILE": str(tmp_path), "HOME": str(tmp_path), "NO_COLOR": "1",
+            env={**os.environ, "NO_COLOR": "1",
                  "NANOBOT_SKIP_WEBUI_BUILD": "1", "PYTHONIOENCODING": "utf-8"},
         )
 
     homes = [tmp_path / "one", tmp_path / "two"]
     launch = ["webui", "--yes", "--detach", "--no-open", "--no-dock"]
-    with socket.socket() as busy:
-        busy.bind(("127.0.0.1", 0))
-        busy.listen()
-        port = busy.getsockname()[1]
+    with socket.create_server(("127.0.0.1", 0)) as health, socket.create_server(("127.0.0.1", 0)) as webui:
+        ports = {"gateway_port": health.getsockname()[1], "ws_port": webui.getsockname()[1]}
         for home in homes:
             home.mkdir()
         custom = tmp_path / "settings.json"
         workspace = tmp_path / "worktree"
-        _write_smoke_config(homes[0] / "config.json", workspace=homes[0] / "workspace", ws_port=port, gateway_port=port)
-        config_workspace = tmp_path / "config-default"
-        _write_smoke_config(custom, workspace=config_workspace, ws_port=port, gateway_port=port)
+        _write_smoke_config(homes[0] / "config.json", workspace=homes[0] / "workspace", **ports)
+        _write_smoke_config(custom, workspace=tmp_path / "config-default", **ports)
+        original_config = custom.read_bytes()
         try:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 first = pool.submit(cli, homes[0], *launch)
@@ -251,24 +256,50 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path) -> None:
             for result in opened:
                 assert result.returncode == 0, result.stdout + result.stderr
             pages = [re.search(r"Page: (http://\S+)", result.stdout)[1] for result in opened]
-            assert pages[0] != pages[1]
+            receipts = {Path(p.receipt.home): p.receipt for p in inspect_profiles(sys.prefix)}
+            assert set(receipts) == set(homes)
+            actual_ports = set()
+            for home, page in zip(homes, pages, strict=True):
+                receipt = receipts[home]
+                status = GatewayRuntime(paths=receipt.runtime_paths).status()
+                url = httpx.URL(page)
+                assert url.host == "127.0.0.1"
+                assert status.ready and status.port == receipt.port and status.webui_port == url.port
+                actual_ports.update((receipt.port, url.port))
+                bootstrap = _get_bootstrap(page + "/webui/bootstrap")
+                assert httpx.URL(bootstrap["ws_url"]).port == url.port
+            assert len(actual_ports) == 4 and actual_ports.isdisjoint(ports.values())
             reopened = cli(homes[1], *launch)
             assert reopened.returncode == 0 and pages[1] in reopened.stdout
-            refused = cli(homes[1], *launch, "--port", str(port))
-            assert refused.returncode != 0 and "bootstrapSecret" not in refused.stdout
+            refused = cli(homes[1], *launch, "--port", str(ports["ws_port"]))
+            assert refused.returncode == 2 and "bootstrapSecret" not in refused.stdout
+            assert cli(homes[1], *launch, "--workspace", str(tmp_path / "other")).returncode == 2
             assert not (homes[1] / "config.json").exists()
+            second_runtime = GatewayRuntime(paths=receipts[homes[1]].runtime_paths)
             assert cli(homes[1], "gateway", "stop").returncode == 0
+            assert not second_runtime.status().running
+            # A failed launch with different selectors must not replace the last working ones.
+            rejected = cli(homes[1], "gateway", "--foreground", "--port", str(ports["gateway_port"]),
+                           "--config", str(homes[0] / "config.json"))
+            assert rejected.returncode == 1 and "bind failed" in rejected.stdout
+            inspected = cli(homes[1], "status")
+            assert inspected.returncode == 0 and str(custom) in inspected.stdout and str(workspace) in inspected.stdout
             # A cold launch from the home alone must still use both overrides.
             marker = workspace / "AGENTS.md"
             marker.unlink()
             cold = cli(homes[1], *launch)
             assert cold.returncode == 0, cold.stderr
+            status = second_runtime.status()
+            assert status.ready and (status.config_path, status.workspace) == (str(custom), str(workspace))
             assert marker.is_file()
             assert pages[1] in cold.stdout
-            assert json.loads(custom.read_text(encoding="utf-8"))["agents"]["defaults"]["workspace"] == str(config_workspace)
+            assert custom.read_bytes() == original_config
             assert not (homes[1] / "config.json").exists()
-            assert httpx.get(pages[0] + "/webui/bootstrap", headers={"X-Nanobot-Auth": _BOOTSTRAP_SECRET},
-                             trust_env=False).status_code == 200
+            assert _get_bootstrap(pages[0] + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
+            for foreign in (health, webui):
+                foreign.setblocking(False)
+                with pytest.raises(BlockingIOError):
+                    foreign.accept()  # Not even a readiness probe reached either configured listener.
         finally:
             for home in homes:
                 cli(home, "gateway", "stop")

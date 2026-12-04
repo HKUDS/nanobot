@@ -110,13 +110,15 @@ def _load_config_for_cli(
 
 
 def resolve_launch_selectors(
-    config: str | None, workspace: str | None, *, live: tuple[str, str | None] | None = None,
+    config: str | None, workspace: str | None, *, live: tuple[str | None, str | None] | None = None,
 ) -> tuple[str | None, str | None]:
     from nanobot.config.home import get_selected_home_path
-    from nanobot.config.selectors import resolve_home_selectors
+    from nanobot.config.selectors import HomeSelectorMismatchError, resolve_home_selectors
 
     try:
         return resolve_home_selectors(get_selected_home_path(), config, workspace, live=live)
+    except HomeSelectorMismatchError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     except ValueError as exc:
         _print_config_error(exc)
         raise typer.Exit(1) from exc

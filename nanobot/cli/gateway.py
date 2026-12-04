@@ -98,7 +98,6 @@ def create_gateway_app(
         workspace: str | None,
         config: str | None,
         loaded_config: Config | None = None,
-        auto_gateway_port: bool = False,
         pin_webui_port: bool = False,
     ) -> GatewayStartOptions:
         cfg = loaded_config or load_runtime_config(config, workspace)
@@ -108,7 +107,7 @@ def create_gateway_app(
         ).start_options(
             port=port if port is not None else cfg.gateway.port,
             verbose=verbose,
-            auto_gateway_port=port is None or auto_gateway_port,
+            auto_gateway_port=port is None,
             pin_webui_port=pin_webui_port,
         )
 
@@ -152,7 +151,6 @@ def create_gateway_app(
         config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
         foreground: bool = typer.Option(False, "--foreground", help="Run in the foreground"),
         background: bool = typer.Option(False, "--background", help="Start as a background process"),
-        auto_gateway_port: bool = typer.Option(False, "--auto-gateway-port", hidden=True),
         pin_webui_port: bool = typer.Option(False, "--pin-webui-port", hidden=True),
     ) -> None:
         """Start the nanobot gateway."""
@@ -182,7 +180,6 @@ def create_gateway_app(
                     workspace=workspace,
                     config=config,
                     loaded_config=cfg,
-                    auto_gateway_port=auto_gateway_port,
                     pin_webui_port=pin_webui_port,
                 )
             )
@@ -254,8 +251,7 @@ def create_gateway_app(
                 webui_bundle_mode=interactive_build_mode(),
                 unconfigured_provider_error=unconfigured_provider_error,
                 gateway_instance=instance,
-                **({"auto_gateway_port": auto_gateway_port, "pin_webui_port": pin_webui_port}
-                   if instance.home is not None else {}),
+                **({"pin_webui_port": True} if pin_webui_port else {}),
             )
         except GatewayAlreadyRunningError as exc:
             console.print("[yellow]Gateway is already running.[/yellow]")
@@ -324,7 +320,7 @@ def create_gateway_app(
                 config = config or current.config_path
                 workspace = workspace or current.workspace
                 pin_webui_port = "--pin-webui-port" in current.command
-                if port is None and "--auto-gateway-port" not in current.command:
+                if port is None and "--port" in current.command:
                     port = current.port
         config, workspace = resolve_launch_selectors(config, workspace)
         cfg = load_runtime_config(config, workspace)

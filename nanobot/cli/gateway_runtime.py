@@ -384,7 +384,6 @@ def _run_gateway(
     config: Config,
     *,
     port: int | None = None,
-    auto_gateway_port: bool = False,
     pin_webui_port: bool = False,
     verbose: bool = False,
     open_browser_url: str | None = None,
@@ -402,7 +401,7 @@ def _run_gateway(
     from nanobot.config.loader import get_config_path
     from nanobot.update_profiles import record_gateway_profile
 
-    auto_gateway_port = auto_gateway_port or port is None
+    auto_gateway_port = port is None
     port = port if port is not None else config.gateway.port
     instance = gateway_instance or GatewayInstance.resolve(config_path=get_config_path())
     gateway_runtime = GatewayRuntime(paths=instance.paths)
@@ -510,8 +509,10 @@ def _run_claimed_gateway(
     health_socket = endpoints.health if endpoints else None
     webui_socket = endpoints.webui if endpoints else None
     health_host = health_socket.getsockname()[0] if health_socket else config.gateway.host
+    advertised_webui = None
     if webui_socket is not None:
         ws_host, ws_port = webui_socket.getsockname()[:2]
+        advertised_webui = (ws_host, ws_port, health_identity)
         webui_url = _webui_browser_url(config, host=ws_host, port=ws_port)
         console.print(f"WebUI: {_webui_display_url(webui_url)}", style="cyan", markup=False)
         if open_browser_url:
@@ -1151,9 +1152,5 @@ def _run_claimed_gateway(
 
     with webui_turn_coordinator.connected():
         if health_server_enabled:
-            gateway_runtime.publish_health_host(health_host)
-        if webui_socket is not None:
-            webui_host, webui_port = webui_socket.getsockname()[:2]
-            gateway_runtime.publish_endpoints(webui_host=webui_host, webui_port=webui_port,
-                                              health_identity=health_identity)
+            gateway_runtime.publish_health_host(health_host, webui=advertised_webui)
         asyncio.run(run())

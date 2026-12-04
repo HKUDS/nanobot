@@ -145,12 +145,15 @@ def test_selected_home_binds_data_root_independently_of_config(tmp_path):
     assert get_data_dir() == external.parent
 
 
-def test_home_identity_ignores_selectors_but_child_keeps_exact_config(tmp_path, monkeypatch):
+def test_home_identity_ignores_selectors_but_child_keeps_them(tmp_path, monkeypatch):
+    import shlex
+
+    from nanobot.cli.webui_support import _gateway_instance_command
     from nanobot.gateway import GatewayInstance
 
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
-    home = tmp_path / "instance"
+    home = tmp_path / "home with spaces"
     instance_home.set_home_path(home)
     plain = GatewayInstance.resolve(config_path=home / "config.json")
     external = Path.home() / ".nanobot" / "config.json"
@@ -162,18 +165,7 @@ def test_home_identity_ignores_selectors_but_child_keeps_exact_config(tmp_path, 
     opts = overridden.start_options(port=1234)
     assert opts.config_path == str(external)
     assert opts.workspace == str(project)
-
-
-def test_lifecycle_hint_targets_home_not_selector_hash(tmp_path):
-    import shlex
-
-    from nanobot.cli.webui_support import _gateway_instance_command
-
-    home = tmp_path / "home with spaces"
-    config = tmp_path / "outside" / "config.json"
-    project = tmp_path / "workspace"
-    instance_home.set_home_path(home)
-    cmd = _gateway_instance_command("stop", config_path=config, workspace=str(project))
+    cmd = _gateway_instance_command("stop", config_path=external, workspace=str(project))
     assert shlex.split(cmd) == ["nanobot", "--home", str(home), "gateway", "stop"]
 
 

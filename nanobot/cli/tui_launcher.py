@@ -20,7 +20,8 @@ from nanobot.cli.runtime_config import _model_display
 from nanobot.cli.webui_support import (
     _gateway_health_url,
     _gateway_instance_command,
-    _host_for_local_browser,
+    _local_http_url,
+    _ready_home_webui,
     _webui_endpoint_reachable,
 )
 from nanobot.config.paths import get_data_dir
@@ -416,7 +417,6 @@ def _ensure_gateway(
         GatewayRuntime,
     )
 
-    base_url, _bootstrap_secret = _tui_gateway_connection(config)
     instance = GatewayInstance.resolve(
         config_path=config_path,
         workspace=workspace_override,
@@ -429,13 +429,16 @@ def _ensure_gateway(
             result = lease.ensure_on_demand_gateway(instance.start_options(port=config.gateway.port, auto_gateway_port=True))
             if not result.ok and result.message != "gateway_already_running":
                 raise TuiUnavailableError(f"could not start this home's gateway: {result.message}")
-            endpoint = runtime.wait_for_home_webui()
+            try:
+                endpoint = _ready_home_webui(runtime, instance)
+            except ValueError as exc:
+                raise TuiUnavailableError(str(exc)) from exc
             if endpoint is None:
                 raise TuiUnavailableError(f"this home's gateway did not become ready; logs: {runtime.paths.log_path}")
-            if Path(endpoint.config_path or instance.home / "config.json") != config_path.resolve():
-                raise TuiUnavailableError("this home's gateway uses a different config; use its --config path")
-            return _GatewayHandle(f"http://{_host_for_local_browser(endpoint.host)}:{endpoint.port}", lease,
+            return _GatewayHandle(_local_http_url(endpoint.host, endpoint.port), lease,
                                   _gateway_health_url(endpoint.health_host, endpoint.health_port))
+
+        base_url, _ = _tui_gateway_connection(config)
         status = runtime.status()
         if status.running:
             if status.port not in {None, config.gateway.port}:
@@ -476,7 +479,7 @@ def _ensure_gateway(
 def _tui_gateway_connection(config: Config) -> tuple[str, str]:
     raw: object = getattr(config.channels, "websocket", None)
     settings = cast(dict[str, Any], raw) if isinstance(raw, dict) else {}
-    host = _host_for_local_browser(str(settings.get("host") or "127.0.0.1"))
+    host = str(settings.get("host") or "127.0.0.1")
     try:
         port = int(settings.get("port") or 8765)
     except (TypeError, ValueError):
@@ -487,7 +490,7 @@ def _tui_gateway_connection(config: Config) -> tuple[str, str]:
         or settings.get("token")
         or ""
     ).strip()
-    return f"http://{host}:{port}", secret
+    return _local_http_url(host, port), secret
 
 
 def _websocket_chat_id(session_id: str) -> str | None:
