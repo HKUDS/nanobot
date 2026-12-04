@@ -40,13 +40,13 @@ A fast, self-hosted workspace for getting real work done with AI models—from y
 <a id="-webui"></a>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/chengyongru/nanobot/preview/readme-demo-video/images/nanobot-demo-v10.mp4">
-    <img src="./images/nanobot-workbench.png" alt="Watch the nanobot WebUI demo (36s, 1080p 60fps): four live panes side by side with eight concurrent sessions" width="960">
+  <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v10.mp4">
+    <img src="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v10.webp" alt="nanobot WebUI demo: four live panes side by side with eight concurrent sessions" width="960">
   </a>
 </p>
 
 <p align="center">
-  <em><a href="https://raw.githubusercontent.com/chengyongru/nanobot/preview/readme-demo-video/images/nanobot-demo-v10.mp4">Watch the 36s demo (1080p · 60fps)</a> — 8 concurrent live sessions across a 4-pane workbench on a single Python gateway (~149 MiB), live split resizing, native BSP layouts, mid-stream queueing, and cross-session <code>@mentions</code>.</em>
+  <em>8 concurrent live sessions across a 4-pane workbench on a single Python gateway (~149 MiB), live split resizing, native BSP layouts, mid-stream queueing, and cross-session <code>@mentions</code> · <a href="https://raw.githubusercontent.com/HKUDS/nanobot/preview/images/nanobot-demo-v10.mp4">1080p 60fps MP4</a></em>
 </p>
 
 ## Install
