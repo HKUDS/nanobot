@@ -65,7 +65,7 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   );
 }
 
-function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Actions) {
+function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview, tabIndex }: Actions & { tabIndex?: 0 }) {
   const { t } = useTranslation();
   return <>
     <ul className={floatingPanelListClassName}>
@@ -75,6 +75,7 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Acti
         return <li key={key}>
           <button
             type="button"
+            tabIndex={tabIndex}
             aria-current={isVisible ? "page" : undefined}
             className={cn(
               panelRow,
@@ -106,7 +107,7 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview }: Acti
     {!items.length && <p className={floatingPanelEmptyClassName}>{t("chat.activePanel.empty")}</p>}
     {onOpenOverview && (
       <div className={floatingPanelFooterClassName}>
-        <button type="button" className={floatingPanelRowClassName} onClick={onOpenOverview}>{t("common.viewAll")}</button>
+        <button type="button" tabIndex={tabIndex} className={floatingPanelRowClassName} onClick={onOpenOverview}>{t("common.viewAll")}</button>
       </div>
     )}
   </>;
@@ -155,13 +156,16 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
 export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
-  const [open, setOpen] = useState(false);
+  const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
   const pinned = !mobile && (prefs.pinned ?? items.length > 0);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const changingMode = useRef(false);
-  const hoverOpened = useRef(false);
+  function setOpen(open: boolean) {
+    // Radix restores focus after closing; remember if this was only a preview.
+    setPanel(last => open ? { open, preview: false } : { ...last, open });
+  }
   function save(value: PanelPreferences) { setPrefs(value); writePanelPreferences(value); }
   function togglePin() {
     changingMode.current = true;
@@ -170,12 +174,12 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
     save({ pinned: !pinned, position: prefs.position ?? (rect ? { x: rect.left, y: rect.top } : null) });
   }
   useLayoutEffect(() => {
-    if (pinned) setOpen(false);
+    if (pinned || (mobile && preview)) setOpen(false);
     if (changingMode.current) {
       (pinned ? gripRef : triggerRef).current?.focus({ preventScroll: true });
       changingMode.current = false;
     }
-  }, [pinned]);
+  }, [mobile, pinned, preview]);
 
   const triggerVisible = !pinned && (items.length > 0 || open);
   useLiquidGlass(triggerRef, { rim: "along", refract: true, enabled: triggerVisible });
@@ -195,9 +199,14 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
     {!mobile && <span className="hidden max-w-[14rem] truncate tabular-nums lg:inline">{count}</span>}
   </button>;
 
+  // Explicit tab stops keep the desktop popover's actions reachable in WebKit.
+  const list = <PanelList items={items} visibleKeys={visibleKeys} tabIndex={mobile ? undefined : 0}
+    onSelectSession={key => { setOpen(false); onSelectSession(key); }}
+    onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />;
+
   if (mobile) {
     return (
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open && !preview} onOpenChange={setOpen}>
         <DialogTrigger asChild>{trigger}</DialogTrigger>
         <DialogContent
           placement="bottom"
@@ -208,65 +217,47 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
           <DialogTitle className="px-2 pb-1 text-sm font-medium text-muted-foreground">
             {t("chat.activePanel.title")}
           </DialogTitle>
-          <PanelList
-            items={items}
-            visibleKeys={visibleKeys}
-            onSelectSession={(key) => {
-              setOpen(false);
-              onSelectSession(key);
-            }}
-            onOpenOverview={
-              onOpenOverview
-                ? () => {
-                    setOpen(false);
-                    onOpenOverview();
-                  }
-                : undefined
-            }
-          />
+          {list}
         </DialogContent>
       </Dialog>
     );
   }
 
-  return <Popover modal={false} open={open} onOpenChange={next => {
-    if (next) hoverOpened.current = false;
-    setOpen(next);
-  }}>
+  return <Popover modal={false} open={open} onOpenChange={setOpen}>
     <div className="contents" onPointerLeave={event => {
-      if (event.pointerType === "mouse" && hoverOpened.current) setOpen(false);
+      if (event.pointerType === "mouse" && preview) setOpen(false);
     }}>
       <PopoverTrigger asChild onPointerEnter={event => {
-        if (event.pointerType === "mouse" && !open) {
-          hoverOpened.current = true;
-          setOpen(true);
-        }
+        if (event.pointerType === "mouse" && !open) setPanel({ open: true, preview: true });
       }} onClick={event => {
-        if (!open || !hoverOpened.current) return;
+        if (!open || !preview) return;
         event.preventDefault(); // A click keeps an already previewed panel open.
-        hoverOpened.current = false;
-        if (event.detail === 0) popoverRef.current?.focus();
+        setOpen(true);
+        popoverRef.current?.focus({ preventScroll: true });
       }}>{trigger}</PopoverTrigger>
       <PopoverContent ref={popoverRef} align="start" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
         onOpenAutoFocus={event => {
           event.preventDefault();
-          if (!hoverOpened.current) popoverRef.current?.focus({ preventScroll: true });
+          if (!preview) popoverRef.current?.focus({ preventScroll: true });
         }}
-        onCloseAutoFocus={event => { if (hoverOpened.current) event.preventDefault(); }}
-        onFocusCapture={() => { hoverOpened.current = false; }}
+        onCloseAutoFocus={event => { if (preview) event.preventDefault(); }}
+        onInteractOutside={event => {
+          // Clicking the trigger adopts the preview; it is not an outside interaction.
+          if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault();
+        }}
+        onFocusCapture={() => { if (open && preview) setOpen(true); }}
         className={cn(floatingPanelClassName, "liquid-glass-panel group/panel relative max-h-[var(--radix-popover-content-available-height)] overflow-visible data-[state=closed]:pointer-events-none",
           // Keep the visual gap traversable even if the pointer stops halfway.
           "before:absolute before:inset-x-0 before:h-[8px] data-[side=bottom]:before:bottom-full data-[side=top]:before:top-full")}>
         <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
           <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
           <HoverHint content={t("chat.activePanel.pin")}>
-            <button type="button" className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
+            <button type="button" tabIndex={0} className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
               <Pin size={13.5} aria-hidden />
             </button>
           </HoverHint>
         </header>
-        <PanelList items={items} visibleKeys={visibleKeys} onSelectSession={key => { setOpen(false); onSelectSession(key); }}
-          onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />
+        {list}
       </PopoverContent>
     </div>
   </Popover>;
