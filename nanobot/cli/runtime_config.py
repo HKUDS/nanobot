@@ -36,7 +36,7 @@ def _model_display(config: Config) -> tuple[str, str]:
 def _print_config_error(error: Exception) -> None:
     from nanobot.config.errors import ConfigLoadError
 
-    console.print(Text(str(error), style="red"))
+    console.print(Text(str(error), style="red"), soft_wrap=True)
     if isinstance(error, ConfigLoadError):
         command = _status_command(error.path)
         console.print(f"[dim]Check again after editing: {escape(command)}[/dim]")

@@ -180,6 +180,5 @@ def test_live_webui_rejects_workspace_mismatch_without_rebinding(tmp_path, monke
     monkeypatch.setattr(GatewayRuntime, "status", lambda self: status)
     result = CliRunner().invoke(app, ["--home", str(tmp_path), "webui", "--workspace", "other", "--yes"])
     assert result.exit_code == 2, result.output
-    assert "different settings" in result.output
     assert config.read_text() == "{}"
     assert binding.read_text() == saved

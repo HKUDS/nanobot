@@ -508,11 +508,11 @@ def status(
 
     console.print(f"{__logo__} nanobot Status\n")
 
-    console.print(f"Config: {config_path} {'[green]✓[/green]' if config_path.exists() else '[red]✗[/red]'}")
-    console.print(
-        f"Workspace: {workspace_path} "
-        f"{'[green]✓[/green]' if workspace_path.exists() else '[red]✗[/red]'}"
-    )
+    for label, path in (("Config", config_path), ("Workspace", workspace_path)):
+        line = Text(f"{label}: {path} ")
+        exists = path.exists()
+        line.append("✓" if exists else "✗", style="green" if exists else "red")
+        console.print(line, soft_wrap=True)
 
     if config_path.exists():
         from nanobot.config.errors import ConfigLoadError
