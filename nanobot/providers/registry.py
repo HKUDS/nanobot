@@ -728,6 +728,16 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         thinking_style="reasoning_split",
         builtin_models=(
             ProviderModelSpec(
+                id="MiniMax-M4",
+                label="MiniMax-M4",
+                aliases=("minimax-m4",),
+                context_window=1_000_000,
+                max_output_tokens=131_072,
+                reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
+                default_reasoning_effort="max",
+                input_modalities=("text", "image"),
+            ),
+            ProviderModelSpec(
                 id="MiniMax-M3.1-Flash",
                 label="MiniMax-M3.1-Flash",
                 aliases=("minimax-m3.1-flash",),
