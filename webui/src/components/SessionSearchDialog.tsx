@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ClearSearch, DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -370,7 +370,7 @@ export function SessionSearchDialog({
         {/* Search Input */}
         <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
-          onClear={() => clearSearch(!isCoarsePointer())} />
+          hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
         <SearchSummary query={searchQuery} pending={searchPending || loading} count={itemCount} />
 
         {/* Virtualized Results */}
@@ -390,12 +390,7 @@ export function SessionSearchDialog({
                 {t("chat.loading")}
               </div>
             ) : sessionResults.length === 0 ? (
-              <div className="px-2 py-7 text-ui text-muted-foreground">
-                <p>{emptyLabel}</p>
-                {normalizedQuery && (
-                  <ClearSearch onClick={() => clearSearch(true)} />
-                )}
-              </div>
+              <p className="px-2 py-7 text-center text-ui text-muted-foreground">{emptyLabel}</p>
             ) : (
               <ul className={cn(itemCount > 6 && "pb-3")}>
                 <li aria-hidden style={{ height: windowStart * rowHeight }} />

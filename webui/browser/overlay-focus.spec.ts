@@ -192,7 +192,8 @@ test("prompt search button Escape returns to its keyboard trigger", async () => 
   await expect(row.getByRole("button", { name: "Clear search" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
   await input.press("Tab");
-  await expect(dialog.getByRole("button", { name: "Clear search", exact: true }).last()).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Clear search", exact: true })).toHaveCount(1);
+  await expect(row.getByRole("button", { name: "Clear search" })).toBeFocused();
   await dialog.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
   await settleClose(() => page.keyboard.press("Escape"));
   await expect(trigger).toBeFocused();

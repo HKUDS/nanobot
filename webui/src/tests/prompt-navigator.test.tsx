@@ -129,7 +129,9 @@ it("waits for committed IME text, marks matches, and offers a focused recovery",
   expect(screen.getByRole("button", { name: /Jump to message:/ })).toBeVisible();
   fireEvent.compositionEnd(input);
   expect(await screen.findByText("No matching messages.")).toBeVisible();
-  await user.click(screen.getByText("Clear search"));
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Clear search" })).toHaveFocus();
+  await user.keyboard("{Enter}");
   expect(input).toHaveValue("");
   expect(input).toHaveFocus();
   await user.type(input, "BETA");

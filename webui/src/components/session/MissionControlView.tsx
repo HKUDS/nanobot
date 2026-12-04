@@ -812,7 +812,6 @@ export function MissionControlView({
                 {archiveSearch.query.trim()
                   ? t("common.noMatches")
                   : t("missionControl.noArchivedSessions")}
-                {doneFilter && <div><ClearSearch onClick={clearArchiveSearch} /></div>}
               </div>
             ) : (
               <ul className="space-y-0.5">

@@ -1,4 +1,4 @@
-import { ClearSearch, DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { PromptNavigationIcon } from "@/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -142,7 +142,7 @@ export function PromptNavigator({
               {t("thread.promptNavigator.title")}
             </DialogTitle>
             <DialogSearchRow inputRef={inputRef} value={query} {...search.inputProps}
-                label={t("thread.promptNavigator.search")} onClear={() => changeQuery("")}
+                label={t("thread.promptNavigator.search")} hasResults={filteredPrompts.length > 0} onClear={() => changeQuery("")}
                 onChange={event => changeQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || search.pending) return;
@@ -195,10 +195,7 @@ export function PromptNavigator({
                 ))}
               </div>
             ) : (
-              <div className="px-2 py-10 text-center text-ui text-muted-foreground">
-                <p>{t("thread.promptNavigator.noResults")}</p>
-                <ClearSearch onClick={() => changeQuery("")} />
-              </div>
+              <p className="px-2 py-7 text-center text-ui text-muted-foreground">{t("thread.promptNavigator.noResults")}</p>
             )}
           </div>
         </DialogContent>
