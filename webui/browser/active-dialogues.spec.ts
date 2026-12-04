@@ -166,4 +166,14 @@ test("only an explicitly opened chat list takes keyboard focus", async ({ page }
   await page.keyboard.press("Escape");
   await expect(list).toBeHidden();
   await expect(trigger).toBeFocused();
+
+  // Hold only the exit animation so Enter reopens a still-mounted preview.
+  await page.addStyleTag({ content: '[role="dialog"][data-state="closed"] { animation-play-state: paused; }' });
+  await page.mouse.move(20, 400);
+  await trigger.hover();
+  await expect(list).toHaveAttribute("data-state", "open");
+  await page.mouse.move(20, 400);
+  await expect(list).toHaveAttribute("data-state", "closed");
+  await page.keyboard.press("Enter");
+  await expect(list).toBeFocused();
 });

@@ -162,9 +162,14 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const changingMode = useRef(false);
+  function focusPopover() {
+    const panel = popoverRef.current;
+    if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+  }
   function setOpen(open: boolean) {
     // Radix restores focus after closing; remember if this was only a preview.
     setPanel(last => open ? { open, preview: false } : { ...last, open });
+    if (open) focusPopover(); // A preview can still be mounted during its exit animation.
   }
   function save(value: PanelPreferences) { setPrefs(value); writePanelPreferences(value); }
   function togglePin() {
@@ -233,12 +238,11 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
         if (!open || !preview) return;
         event.preventDefault(); // A click keeps an already previewed panel open.
         setOpen(true);
-        popoverRef.current?.focus({ preventScroll: true });
       }}>{trigger}</PopoverTrigger>
       <PopoverContent ref={popoverRef} align="start" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
         onOpenAutoFocus={event => {
           event.preventDefault();
-          if (!preview) popoverRef.current?.focus({ preventScroll: true });
+          if (!preview) focusPopover();
         }}
         onCloseAutoFocus={event => { if (preview) event.preventDefault(); }}
         onInteractOutside={event => {
