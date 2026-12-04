@@ -40,11 +40,13 @@ A fast, self-hosted workspace for getting real work done with AI models—from y
 <a id="-webui"></a>
 
 <p align="center">
-  <img src="./images/nanobot-workbench.png" alt="nanobot WebUI running four live panes side by side with eight active sessions" width="960">
+  <a href="https://raw.githubusercontent.com/chengyongru/nanobot/preview/readme-demo-video/images/nanobot-demo-v10.mp4">
+    <img src="./images/nanobot-workbench.png" alt="Watch the nanobot WebUI demo (36s, 1080p 60fps): four live panes side by side with eight concurrent sessions" width="960">
+  </a>
 </p>
 
 <p align="center">
-  <em>Four live panes side by side while more sessions run in the background—single Python gateway, resizable BSP/grid layouts, mid-stream queueing, and cross-session <code>@mentions</code>.</em>
+  <em><a href="https://raw.githubusercontent.com/chengyongru/nanobot/preview/readme-demo-video/images/nanobot-demo-v10.mp4">Watch the 36s demo (1080p · 60fps)</a> — 8 concurrent live sessions across a 4-pane workbench on a single Python gateway (~149 MiB), live split resizing, native BSP layouts, mid-stream queueing, and cross-session <code>@mentions</code>.</em>
 </p>
 
 ## Install
