@@ -19,8 +19,18 @@ from a2a.server.context import ServerCallContext
 from a2a.server.events import EventQueue
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.tasks import InMemoryTaskStore, TaskUpdater
-from a2a.types import AgentCapabilities, AgentCard, AgentSkill, Part, Task, TaskState, TextPart
+from a2a.types import (
+    AgentCapabilities,
+    AgentCard,
+    AgentSkill,
+    Part,
+    Task,
+    TaskNotCancelableError,
+    TaskState,
+    TextPart,
+)
 from a2a.utils import new_agent_text_message, new_task
+from a2a.utils.errors import ServerError
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
@@ -28,7 +38,12 @@ from starlette.types import Receive, Scope, Send
 
 from nanobot.bus.delivery import DeliveryRejectedError
 from nanobot.bus.events import InboundMessage, OutboundMessage
-from nanobot.bus.outbound_events import ProgressEvent, StreamedResponseEvent, TurnFailureNotice
+from nanobot.bus.outbound_events import (
+    CommandResultEvent,
+    ProgressEvent,
+    StreamedResponseEvent,
+    TurnFailureNotice,
+)
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.config_base import Base
@@ -104,14 +119,20 @@ class _Executor(AgentExecutor):
             await self.channel.bus.publish_inbound(InboundMessage(
                 channel=self.channel.name, chat_id=task.id, sender_id=sender,
                 content=context.get_user_input(), session_key_override=f"{self.channel.name}:{session}",
+                requires_independent_turn=True,
             ))
             await done
         finally:
             self.pending.pop(task.id, None)
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
-        if context.task_id and context.context_id:
-            await TaskUpdater(event_queue, context.task_id, context.context_id).cancel()
+        pending = self.pending.get(context.task_id or "")
+        if pending is None or pending[1].done():
+            raise ServerError(error=TaskNotCancelableError())
+        # The SDK passes a tap to this RPC. Publishing to the parent wakes
+        # both the original request and the tap, including resubscribers.
+        await pending[0].cancel()
+        pending[1].set_result(None)
 
 
 class _GatewayServer(uvicorn.Server):
@@ -124,6 +145,7 @@ class _GatewayServer(uvicorn.Server):
 class A2AChannel(BaseChannel):
     name = "a2a"
     display_name = "Agent-to-Agent (A2A)"
+    preserve_turn_failure_event = True
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:
@@ -143,9 +165,13 @@ class A2AChannel(BaseChannel):
             card, DefaultRequestHandler(self.executor, self.store),
         ).build()
         self._server: _GatewayServer | None = None
+        self._stopped = asyncio.Event()
 
     async def app(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["method"] == "POST":
+            if self._server and self._server.should_exit:
+                await PlainTextResponse("Channel stopping", status_code=503)(scope, receive, send)
+                return
             caller = Request(scope).headers.get("x-user-id")
             allowed = self.config.allow_from
             if not caller or (caller not in allowed and "*" not in allowed):
@@ -154,8 +180,11 @@ class A2AChannel(BaseChannel):
         await self._sdk_app(scope, receive, send)
 
     async def start(self) -> None:
-        server = _GatewayServer(uvicorn.Config(self.app, lifespan="off", log_config=None))
+        server = _GatewayServer(uvicorn.Config(
+            self.app, interface="asgi3", lifespan="off", log_config=None, timeout_graceful_shutdown=3,
+        ))
         self._server = server
+        self._stopped.clear()
         self._running = True
         maintenance = asyncio.create_task(self.store.maintain())
         try:
@@ -167,12 +196,18 @@ class A2AChannel(BaseChannel):
                 await maintenance
             self._running = False
             self._server = None
+            self._stopped.set()
 
     async def stop(self) -> None:
         if self._server:
             self._server.should_exit = True
-        for _, done in list(self.executor.pending.values()):
-            done.cancel()
+        async with asyncio.timeout(5):
+            for updater, done in list(self.executor.pending.values()):
+                if not done.done():
+                    await updater.cancel()
+                    done.set_result(None)
+            if self._server:
+                await self._stopped.wait()
 
     async def send(self, msg: OutboundMessage) -> None:
         pending = self.executor.pending.get(msg.chat_id)
@@ -184,7 +219,7 @@ class A2AChannel(BaseChannel):
         elif isinstance(msg.event, TurnFailureNotice):
             await updater.failed(new_agent_text_message(msg.content))
             done.set_result(None)
-        elif msg.event is None or isinstance(msg.event, StreamedResponseEvent):
+        elif msg.event is None or isinstance(msg.event, CommandResultEvent | StreamedResponseEvent):
             await updater.add_artifact([Part(root=TextPart(text=msg.content))])
             await updater.complete()
             done.set_result(None)
