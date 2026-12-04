@@ -3361,23 +3361,24 @@ async def test_turn_end_keeps_unclosed_text_out_of_the_next_stream_segment(histo
 
 
 @pytest.mark.asyncio
-async def test_send_turn_end_emits_turn_end_event() -> None:
+async def test_send_turn_end_emits_turn_end_event(history) -> None:
     bus = MagicMock()
-    channel = WebSocketChannel({"enabled": True, "allowFrom": ["*"]}, bus, gateway=_basic_handler(bus))
+    channel = WebSocketChannel({"enabled": True, "allowFrom": ["*"]}, bus,
+                               gateway=_basic_handler(bus, session_manager=history.sessions))
     mock_ws = AsyncMock()
     channel._attach(mock_ws, "chat-1")
 
-    await channel.send(OutboundMessage(
-        channel="websocket",
-        chat_id="chat-1",
-        content="",
-        event=TurnEndEvent(),
+    await channel.send(await history.message(
+        channel="websocket", chat_id="chat-1", content="",
+        event=TurnEndEvent(reply_preview="Ready for review."),
     ))
 
     assert _sent_ws_payloads(mock_ws) == [
-        {"event": "turn_end", "chat_id": "chat-1"},
+        {"event": "turn_end", "chat_id": "chat-1", "reply_preview": "Ready for review."},
         {"event": "session_updated", "chat_id": "chat-1", "scope": "thread"},
     ]
+    [stored] = history.read("websocket:chat-1")
+    assert stored["event"] == "turn_end" and "reply_preview" not in stored
 
 
 @pytest.mark.asyncio

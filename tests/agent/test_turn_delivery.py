@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
-from nanobot.bus.events import InboundMessage
-from nanobot.bus.outbound_events import ContextCompactionEvent
+from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.outbound_events import ContextCompactionEvent, StreamedResponseEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.events import RetryStatusEvent
@@ -167,9 +167,28 @@ async def test_delivery_maps_model_error_to_failed_turn_completion() -> None:
 
     assert len(seen) == 1
     assert seen[0].outcome == "failed"
+    assert seen[0].final_reply is None
     assert seen[0].failure_kind == "model"
     assert seen[0].failure_error_kind == "billing"
     assert bus.outbound_size == 0
+
+
+async def test_completion_carries_its_own_delivered_reply_even_when_turns_overlap() -> None:
+    bus = MessageBus()
+    seen: list[TurnCompleted] = []
+    bus.subscribe(seen.append, TurnCompleted)
+    factory = TurnDeliveryFactory(bus)
+    turns = [factory.create(InboundMessage(
+        channel="websocket", sender_id="user", chat_id="chat", content="work",
+        metadata={WEBUI_TURN_METADATA_KEY: turn},
+    ), "websocket:chat") for turn in ("first", "second", "empty")]
+    for index, response in ((1, OutboundMessage("websocket", "chat", "B")),
+                            (0, OutboundMessage("websocket", "chat", "A", event=StreamedResponseEvent())),
+                            (2, None)):
+        await turns[index].complete(response, publish_completion=True)
+    assert [(e.context.metadata[WEBUI_TURN_METADATA_KEY], e.final_reply) for e in seen] == [
+        ("second", "B"), ("first", "A"), ("empty", None),
+    ]
 
 
 @pytest.mark.parametrize("channel", ["telegram", "cli", "websocket"])

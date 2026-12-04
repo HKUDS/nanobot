@@ -12,9 +12,9 @@ export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "
     const outcome = event.event === "turn_end"
       ? event.outcome === "failed" ? "failed" : event.outcome === "interrupted" ? "interrupted" : "completed"
       : event.status === "failed" ? "failed" : "interrupted";
-    // Never expose conversation text, titles, model errors, or paths on a lock screen.
     void showBrowserNotification(t(`settings.notifications.${outcome}`), {
       key, url: notificationChatUrl(event.chat_id, notice.temporary),
+      replyPreview: event.event === "turn_end" && outcome === "completed" ? event.reply_preview : undefined,
     });
   }), [client, t]);
   return null;

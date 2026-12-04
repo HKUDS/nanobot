@@ -116,5 +116,16 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
         className="-ms-2 mt-1 h-8 rounded-full px-2 text-[12px] text-muted-foreground"
         onClick={() => { setFeedback(null); refreshRef.current(); }}>{t("settings.notifications.retry")}</Button>}
     </div>
+    {enabled && <>
+      <div className="settings-list-inset" aria-hidden="true">
+        <div className="border-t border-border/40" />
+      </div>
+      <SettingsRow title={t("settings.rows.notificationReplyPreview")} description={t("settings.help.notificationReplyPreview")}>
+        <ToggleButton checked={localPrefs.notificationReplyPreview}
+          onChange={(notificationReplyPreview) => onChangeLocalPrefs((previous) => ({ ...previous, notificationReplyPreview }))}
+          ariaLabel={t("settings.rows.notificationReplyPreview")}
+          label={t(localPrefs.notificationReplyPreview ? "settings.values.on" : "settings.values.off")} />
+      </SettingsRow>
+    </>}
   </div>;
 }

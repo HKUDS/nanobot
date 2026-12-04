@@ -57,6 +57,7 @@ from nanobot.webui.metadata import (
     WEBUI_TURN_METADATA_KEY,
 )
 from nanobot.webui.recovery import RecoveryCoordinator
+from nanobot.webui.reply_preview import reply_preview
 from nanobot.webui.session_identity import is_webui_session_key, webui_session_key
 from nanobot.webui.star_prompt import update_star_prompt
 from nanobot.webui.transcript import WebUITranscriptRecorder
@@ -674,6 +675,7 @@ class WebuiTurnCoordinator:
                 event.runtime.context_window_tokens if event.runtime is not None else None
             ),
             outcome=event.outcome,
+            preview=reply_preview(event.final_reply) if event.outcome == "completed" else None,
             failure_kind=event.failure_kind,
             failure_error_kind=event.failure_error_kind,
             failure_attempts=event.failure_attempts,
@@ -738,6 +740,7 @@ class WebuiTurnCoordinator:
         round_usages: tuple[LLMUsage, ...] = (),
         context_window_tokens: int | None = None,
         outcome: str = "completed",
+        preview: str | None = None,
         failure_kind: str | None = None,
         failure_error_kind: str | None = None,
         failure_attempts: int | None = None,
@@ -757,6 +760,7 @@ class WebuiTurnCoordinator:
                     round_usages=round_usages,
                     context_window_tokens=context_window_tokens,
                     outcome=outcome,
+                    reply_preview=preview,
                     failure_kind=failure_kind,
                     failure_error_kind=failure_error_kind,
                     failure_attempts=failure_attempts,

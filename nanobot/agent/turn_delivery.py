@@ -399,6 +399,9 @@ class TurnDelivery:
                 channel=completed_channel,
                 chat_id=completed_chat_id,
                 outcome="failed" if failure else "completed",
+                final_reply=response.content if response and not failure and (
+                    response.event is None or isinstance(response.event, StreamedResponseEvent)
+                ) else None,
                 failure_kind=failure.failure_kind if failure else None,
                 failure_error_kind=failure.failure_error_kind if failure else None,
                 failure_attempts=(
@@ -417,7 +420,7 @@ class TurnDelivery:
     async def _publish_completion(
         self, *, outcome: str, channel: str | None = None, chat_id: str | None = None,
         failure_kind: str | None = None, failure_error_kind: str | None = None,
-        failure_attempts: int | None = None,
+        failure_attempts: int | None = None, final_reply: str | None = None,
     ) -> None:
         if self.completed:
             return
@@ -429,6 +432,7 @@ class TurnDelivery:
                 session_key=self.session_key,
                 metadata=self.lifecycle_message.metadata,
                 outcome=outcome,
+                final_reply=final_reply,
                 failure_kind=failure_kind,
                 failure_error_kind=failure_error_kind,
                 failure_attempts=failure_attempts,
