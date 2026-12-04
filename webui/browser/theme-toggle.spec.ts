@@ -343,7 +343,7 @@ test("a browser-skipped transition still applies the theme and releases the togg
   await expect(page.locator("html")).not.toHaveClass(/dark/);
 });
 
-test("the settings selection highlight keeps geometry easing and only fades paint with reduced motion", async ({ page }) => {
+test("the settings selection highlight eases its position without resizing and only fades paint with reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 844 });
   await page.addInitScript(() => {
     localStorage.setItem("nanobot.locale", "en");
@@ -357,9 +357,9 @@ test("the settings selection highlight keeps geometry easing and only fades pain
   await page.goto("/#/settings?section=appearance");
   const highlight = page.getByTestId("settings-selection-highlight");
   await expect(highlight).toHaveAttribute("data-active-id", "appearance");
-  await expect(highlight).toHaveCSS("transition-property", "transform, width, height, background-color");
-  await expect(highlight).toHaveCSS("transition-duration", "0.3s, 0.3s, 0.3s, 0s");
-  await expect(highlight).toHaveCSS("transition-timing-function", "ease-out, ease-out, ease-out, ease");
+  await expect(highlight).toHaveCSS("transition-property", "transform, background-color");
+  await expect(highlight).toHaveCSS("transition-duration", "0.3s, 0s");
+  await expect(highlight).toHaveCSS("transition-timing-function", "ease-out, ease");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(highlight).toHaveCSS("transition-property", "none");

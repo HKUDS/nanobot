@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { HoverHint } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
-export function SettingsTextEditor({ id, title, description, value, placeholder, disabled, trigger, onSave, saveLabel }: {
+export function SettingsTextEditor({ id, title, description, value, placeholder, disabled, trigger, onSave, saveLabel, saveUnchanged = false }: {
   id?: string;
   title: string;
   description?: string;
@@ -16,6 +16,7 @@ export function SettingsTextEditor({ id, title, description, value, placeholder,
   trigger?: ReactElement;
   onSave: (value: string) => void | Promise<void>;
   saveLabel?: string;
+  saveUnchanged?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -31,7 +32,7 @@ export function SettingsTextEditor({ id, title, description, value, placeholder,
   }, [error, saving]);
   const save = async () => {
     if (saving || disabled) return;
-    if (draft === value) { setOpen(false); return; }
+    if (!saveUnchanged && draft === value) { setOpen(false); return; }
     setSaving(true);
     setError("");
     try {

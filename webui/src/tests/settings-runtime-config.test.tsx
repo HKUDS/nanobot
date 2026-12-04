@@ -340,13 +340,14 @@ describe("Runtime configuration settings", () => {
     expect(group.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://proxy:8080");
   });
 
-  it("keeps an existing timezone alias selectable and accepts only listed search results", () => {
+  it("keeps an existing timezone alias selectable and accepts only listed search results", async () => {
     const onChange = vi.fn();
     render(<TimezonePicker value="Asia/Calcutta" aria-label="Timezone" onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Timezone" }));
     const search = screen.getByRole("combobox", { name: "Search" });
     fireEvent.change(search, { target: { value: "invalid timezone" } });
-    expect(screen.getByRole("status")).toHaveTextContent("No matching timezones.");
+    expect(await screen.findByText("No matching timezones.")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Results: 0");
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.change(search, { target: { value: "Asia/Calcutta" } });

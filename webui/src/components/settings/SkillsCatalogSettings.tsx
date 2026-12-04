@@ -32,7 +32,7 @@ import { MarketplaceProviderFilter, SkillsMarketplace } from "@/components/setti
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { Input } from "@/components/ui/input";
-import { ToggleButton } from "@/components/ui/toggle-button";
+import { ToggleButton, ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { deleteSkill, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
 import { notifySkillsChanged, requestSkillsRefresh } from "@/lib/skill-events";
 import type { MarketplaceProvider, SkillDetail, SkillSummary } from "@/lib/types";
@@ -467,7 +467,7 @@ function SkillDetailSheet({
               <div className="mt-6">
                 <SkeletonStatus label={t("settings.skills.loadingDetail", { defaultValue: "Loading skill details..." })} className="space-y-5">
                   <div data-skill-toggle-skeleton className="flex min-h-16 items-center justify-between gap-3 border-y border-border/45 px-1 py-3.5">
-                    <div className="h-3 w-28 rounded bg-muted-foreground/20" /><div className="h-5 w-[38px] rounded-full bg-muted-foreground/20" />
+                    <div className="h-3 w-28 rounded bg-muted-foreground/20" /><ToggleButtonSkeleton />
                   </div>
                   {!skill.available && enabled ? <div className="rounded-floating border border-border/45 p-4">
                     <div className="h-4 w-28 rounded bg-muted-foreground/20" /><div className="mt-3 h-3 w-4/5 rounded bg-muted-foreground/15" />

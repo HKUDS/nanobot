@@ -80,6 +80,7 @@ describe("SettingsView Apps catalog", () => {
     expect(screen.getByRole("heading", { name: "Figma CLI" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Figma local" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Figma pending" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Photoshop CLI" })).not.toBeInTheDocument());
 
     await selectToolType("MCP");
     expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
@@ -171,7 +172,10 @@ describe("SettingsView Apps catalog", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Metabase" });
     const connect = within(dialog).getByRole("button", { name: "Connect" });
-    expect(connect).toBeDisabled();
+    fireEvent.click(connect);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Enter MCP server URL.");
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
     fireEvent.change(within(dialog).getByRole("textbox", { name: "MCP server URL" }), {
       target: { value: "https://analytics.example.com/api/metabase-mcp" },
     });
@@ -282,7 +286,7 @@ describe("SettingsView Apps catalog", () => {
       "https://accounts.xmind.test/authorize?state=state-123",
     ));
     expect(popup.opener).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(screen.getByRole("status", { name: "OAuth sign-in" })).toHaveTextContent(
       "Complete sign-in in the browser window.",
     );
     expect(screen.getByRole("button", { name: "Xmind" })).toHaveAccessibleDescription(
@@ -742,7 +746,7 @@ describe("SettingsView Apps catalog", () => {
 
     const callbackInput = await screen.findByRole("textbox", { name: "Callback URL" });
     expect(screen.getByText(/localhost page will not load/i)).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(screen.getByRole("status", { name: "OAuth sign-in" })).toHaveTextContent(
       "Finish signing in, then paste the callback URL into nanobot.",
     );
 
@@ -917,7 +921,7 @@ describe("SettingsView Apps catalog", () => {
     await connectXmind();
 
     const continueButton = await screen.findByRole("button", { name: "Continue sign-in" });
-    expect(screen.getByRole("status")).toHaveTextContent("Open the sign-in page to continue.");
+    expect(screen.getByRole("status", { name: "OAuth sign-in" })).toHaveTextContent("Open the sign-in page to continue.");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     fireEvent.click(continueButton);
     expect(open).toHaveBeenLastCalledWith(
@@ -988,7 +992,7 @@ describe("SettingsView Apps catalog", () => {
     await connectXmind();
 
     await waitFor(() => expect(statusCalls).toBe(1), { timeout: 2000 });
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(screen.getByRole("status", { name: "OAuth sign-in" })).toHaveTextContent(
       "Complete sign-in in the browser window.",
     );
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();

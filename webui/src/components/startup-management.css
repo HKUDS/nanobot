@@ -121,6 +121,9 @@
 .startup-settings-heading .startup-block { width: 96px; height: 12px; }
 .startup-card { overflow: hidden; border-radius: 22px; background: var(--startup-surface); }
 .startup-setting { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 12px var(--settings-inset); }
+@media (pointer: coarse) {
+  .startup-setting[data-control="switch"] .startup-setting-control { margin-block: 14px; margin-inline-end: 6px; }
+}
 .startup-setting-icon { display: none; }
 .startup-setting-label { width: min(128px, 45%); }
 .startup-setting-control { width: 36px; height: 20px; margin-inline-start: auto; border-radius: 999px; }

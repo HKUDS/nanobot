@@ -57,7 +57,7 @@ it("uses the shared hover delay for a named operation marker", () => {
   const marker = screen.getByRole("img", { name: "Created" });
 
   fireEvent.pointerMove(marker, { pointerType: "mouse" });
-  act(() => vi.advanceTimersByTime(499));
+  act(() => vi.advanceTimersByTime(899));
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   act(() => vi.advanceTimersByTime(1));
   expect(screen.getByRole("tooltip")).toHaveTextContent("Created");

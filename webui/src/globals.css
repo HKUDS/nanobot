@@ -115,6 +115,11 @@
     font-size: max(16px, 1rem);
   }
 
+  .touch-target-48 {
+    min-width: 3rem;
+    min-height: 3rem;
+  }
+
   .touch-target {
     min-width: 2.75rem;
     min-height: 2.75rem;

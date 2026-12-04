@@ -309,7 +309,7 @@ export function AppsCatalogSettings({
         </CatalogControls>
       </CatalogToolbar>
       <LocalToastViewport surface="catalog" />
-      <div role="status" className="sr-only">{oauthStatusAnnouncement}</div>
+      <div role="status" aria-label={t("settings.oauth.authentication")} className="sr-only">{oauthStatusAnnouncement}</div>
 
       {statusMessage ? (
         <DismissibleStatusMessage
