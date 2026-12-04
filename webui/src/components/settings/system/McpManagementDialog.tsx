@@ -1,4 +1,4 @@
-import { ClearSearch, IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import {
   AppActionsIcon,
@@ -460,6 +460,7 @@ function ToolsPanel({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <IconSearchField inputRef={input} {...search.inputProps} value={query} onChange={event => onQueryChange(event.target.value)}
+          onClear={() => { onQueryChange(""); input.current?.focus(); }}
           aria-label={tx("settings.mcp.searchTools", "Search tools")} placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
           className="h-10 rounded-full bg-muted/45 text-[12.5px]" />
         <div className="flex items-center justify-between gap-2 sm:justify-end">
@@ -511,10 +512,9 @@ function ToolsPanel({
             </label>
           );
         }) : (
-          <div className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
-            <p>{tx("settings.mcp.noMatchingTools", "No tools match this search")}</p>
-            <ClearSearch onClick={() => { onQueryChange(""); input.current?.focus(); }} />
-          </div>
+          <p className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
+            {tx("settings.mcp.noMatchingTools", "No tools match this search")}
+          </p>
         )}
       </div>
     </div>
@@ -677,7 +677,7 @@ function ConnectionPanel({
       ) : null}
 
       {!configuredInstalled && preset.install_supported ? (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <SettingsSaveButton
             type="button"
             disabled={busy} onSave={onConnect}

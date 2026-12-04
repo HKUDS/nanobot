@@ -213,6 +213,13 @@ describe("Settings providers", () => {
     await user.type(screen.getByRole("combobox"), "does-not-exist");
     expect(await screen.findByText("No providers match this search")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Results: 0"));
+    const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
+    expect(clearButtons).toHaveLength(1);
+    await user.click(clearButtons[0]);
+    expect(screen.getByRole("combobox")).toHaveValue("");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    await user.type(screen.getByRole("combobox"), "does-not-exist");
+    expect(await screen.findByText("No providers match this search")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Custom" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     await user.type(screen.getByPlaceholderText("My model provider"), "Unsaved gateway");

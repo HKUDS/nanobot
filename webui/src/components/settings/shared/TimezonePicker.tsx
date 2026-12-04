@@ -1,11 +1,10 @@
-import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useMemo, useRef, useState, type ComponentProps } from "react";
 import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
-import { SearchInput } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export function TimezonePicker({ value, onChange, ...triggerProps }: {
@@ -51,9 +50,10 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] p-1.5">
-        <SearchInput ref={input} {...navigation.inputProps} {...search.inputProps} value={query} onChange={(event) => setQuery(event.target.value)}
+        <IconSearchField inputRef={input} {...navigation.inputProps} {...search.inputProps} value={query} onChange={(event) => setQuery(event.target.value)}
+          onClear={() => { setQuery(""); input.current?.focus(); }}
           aria-label={t("sidebar.searchAria")} placeholder={t("sidebar.searchPlaceholder")}
-          className="mb-1.5 h-9 rounded-full" />
+          containerClassName="mb-1.5" className="h-9 rounded-full" />
         <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
         <div {...navigation.listProps} aria-label={triggerProps["aria-label"]} className="max-h-64 overflow-y-auto">
           {filtered.map(({ zone, detail, offset }) => (
@@ -65,8 +65,7 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: {
             </ComboboxOption>
           ))}
         </div>
-        {!filtered.length ? <div className="p-2 text-xs text-muted-foreground"><p>{t("settings.timezoneNoMatches")}</p>
-          <ClearSearch onClick={() => { setQuery(""); input.current?.focus(); }} /></div> : null}
+        {!filtered.length ? <p className="px-3 py-6 text-center text-xs text-muted-foreground">{t("settings.timezoneNoMatches")}</p> : null}
       </PopoverContent>
     </Popover>
   );

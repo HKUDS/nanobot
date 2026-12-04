@@ -62,16 +62,18 @@ export function RenameDialog({
             <DialogTitle>{dialogTitle}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <label htmlFor={fieldId}>{placeholder}</label>
-          <Input id={fieldId} ref={input} aria-invalid={attempted && !trimmed}
-            aria-describedby={attempted && !trimmed ? `${fieldId}-error` : undefined}
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            placeholder={placeholder}
-            autoFocus
-            maxLength={160}
-          />
-          {attempted && !trimmed && <p role="alert" id={`${fieldId}-error`}>{t("common.nameRequired", "Enter a name.")}</p>}
+          <div className="space-y-1.5">
+            <label htmlFor={fieldId} className="block text-xs font-medium text-foreground">{placeholder}</label>
+            <Input id={fieldId} ref={input} aria-invalid={attempted && !trimmed}
+              aria-describedby={attempted && !trimmed ? `${fieldId}-error` : undefined}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              placeholder={placeholder}
+              autoFocus
+              maxLength={160}
+            />
+            {attempted && !trimmed && <p role="alert" id={`${fieldId}-error`} className="text-xs leading-5 text-destructive">{t("common.nameRequired", "Enter a name.")}</p>}
+          </div>
           <DialogFooter>
             <Button
               className="min-w-20"

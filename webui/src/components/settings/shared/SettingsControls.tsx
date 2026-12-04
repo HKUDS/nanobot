@@ -313,7 +313,7 @@ export function RestartSettingsFooter({
       <div role={error ? "alert" : "status"} className="min-w-0 text-[13px] leading-5 text-muted-foreground">
         <SettingsStatusMessage tone={statusTone}>{statusMessage}</SettingsStatusMessage>
       </div>
-      <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 sm:w-auto">
+      <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
         {pendingRestart && !dirty && onRestart ? (
           <Button
             type="button"

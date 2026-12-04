@@ -299,6 +299,7 @@ export function AppsCatalogSettings({
         ...localSearch.inputProps, inputRef: input,
         value: query,
         onChange: (event) => onQueryChange(event.target.value),
+        onClear: () => { onQueryChange(""); input.current?.focus(); },
         placeholder: t("settings.apps.searchPlaceholder"),
       } : undefined}>
         <CatalogControls>
@@ -394,9 +395,9 @@ export function AppsCatalogSettings({
         ) : mcpPresets && (filter.kind === "mcp" || cliApps) ? (
           <div className="px-3 py-12 text-center text-sm text-muted-foreground">
             <p>{emptyTitle}</p>
-            {hiddenByReadyFilter ? null : normalizedQuery ? (
-              <ClearSearch onClick={() => { onQueryChange(""); input.current?.focus(); }} />
-            ) : filter.kind === "mcp" || filter.kind === "plugins" ? (
+            {hiddenByReadyFilter ? (
+              <ClearSearch label={t("common.clearFilter")} onClick={() => onFilterChange({ ...filter, status: "all" })} />
+            ) : !normalizedQuery && (filter.kind === "mcp" || filter.kind === "plugins") ? (
               <p className="mx-auto mt-2 max-w-[28rem] text-[12px] leading-5">
                 {filter.kind === "mcp"
                   ? tx("settings.apps.emptyIntegrationsHint", "Add a custom MCP server below")
@@ -1335,7 +1336,7 @@ function McpCustomServerPanel({
             </div>
           ) : null}
 
-          <div className="mt-3 flex justify-end">
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             <SettingsSaveButton
               type="button"
               size="sm"

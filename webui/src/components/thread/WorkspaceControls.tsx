@@ -1,4 +1,4 @@
-import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import "./workspace-controls.css";
 
 import {
@@ -16,7 +16,6 @@ import {
   Laptop,
   Pencil,
   RestrictedAccessIcon,
-  Search,
   HardDrive,
   Star,
   WorkspaceIcon,
@@ -29,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { floatingItemClassName, floatingItemFocusClassName } from "@/components/ui/floating-surface";
 import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input, SearchInput } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTrigger, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { SidebarSelectionHighlight, SIDEBAR_SELECTION_ITEM_CLASS } from "@/components/SidebarSelectionHighlight";
 import { HostConnectionStatus } from "@/components/remote/HostConnectionStatus";
@@ -620,10 +619,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
 
   const filterToolbar = canBrowse && !(compact && editingPath) && (compact || !atComputer) && <div className={cn("flex shrink-0 items-center gap-2", compact ? "bg-muted px-[var(--picker-toolbar-inset)] pb-2.5 pt-0" : "w-56 max-w-[40%]")}>
     {compact && <Button variant="ghost" size="sm" aria-expanded={showLocations} onClick={() => setShowLocations(value => !value)} className={cn("h-10 shrink-0 gap-1.5 rounded-[var(--picker-field-radius)] px-2.5 text-[13px] leading-5", showLocations ? "bg-foreground/[0.08] font-medium text-foreground" : "bg-background/70 text-muted-foreground hover:text-foreground")}><Star className="h-3.5 w-3.5" />{t("workspace.picker.shortcuts")}</Button>}
-    {!atComputer && <div className="relative min-w-0 flex-1">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-      <SearchInput ref={filterInput} {...filter.inputProps} aria-label={t("workspace.picker.filter")} placeholder={t("workspace.picker.filter")} value={filterQuery} disabled={pickingFolder || editingPath || compact && showLocations} onChange={event => { setFilterQuery(event.target.value); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); }} className={cn("rounded-[var(--picker-field-radius)] border-transparent bg-background/80 pl-8 text-[16px] leading-5 shadow-none sm:h-9 sm:text-[13px]", compact && "h-10")} />
-    </div>}
+    {!atComputer && <IconSearchField inputRef={filterInput} {...filter.inputProps} placeholder={t("workspace.picker.filter")} value={filterQuery} disabled={pickingFolder || editingPath || compact && showLocations} onChange={event => { setFilterQuery(event.target.value); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); }} onClear={() => { setFilterQuery(""); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); filterInput.current?.focus(); }} className={cn("rounded-[var(--picker-field-radius)] border-transparent bg-background/80 text-[16px] leading-5 shadow-none sm:h-9 sm:text-[13px]", compact && "h-10")} />}
   </div>;
 
   if (!visible || !defaultScope || !onChange) return null;
@@ -794,7 +790,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-xs leading-4 text-muted-foreground">
                   <FolderSearch className="h-6 w-6 opacity-50" />
                   <p>{t(folderQuery ? "workspace.picker.noMatches" : atComputer ? "workspace.picker.noDrives" : directory?.partial ? "workspace.picker.noMatches" : "workspace.picker.empty")}</p>
-                  {filterQuery ? <ClearSearch onClick={() => { setFilterQuery(""); filterInput.current?.focus(); }} /> : directory?.parent ? (
+                  {!filterQuery && directory?.parent ? (
                     <button type="button" className="min-h-12 underline" onClick={() => navigate(directory.parent!)}>{directory.parent}</button>
                   ) : null}
                 </div>

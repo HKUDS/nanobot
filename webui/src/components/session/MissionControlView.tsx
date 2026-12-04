@@ -1,4 +1,4 @@
-import { ClearSearch, IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
@@ -785,12 +785,12 @@ export function MissionControlView({
                 <div className="flex min-w-0 max-w-xs flex-1 items-center">
                   <IconSearchField inputRef={archiveInput} value={doneFilter} {...archiveSearch.inputProps} placeholder={t("missionControl.filterArchived")}
                     onChange={event => setDoneFilter(event.target.value)}
+                    onClear={clearArchiveSearch} clearLabel={t("common.clearFilter")}
                     onKeyDown={event => {
                       if (!event.nativeEvent.isComposing && event.key === "Escape" && doneFilter) {
                         event.preventDefault(); clearArchiveSearch();
                       }
                     }} className="h-8 rounded-lg text-ui-label" />
-                  {doneFilter && <ClearSearch icon label={t("common.clearFilter")} onClick={clearArchiveSearch} />}
                   <SearchSummary query={archiveSearch.query} pending={archiveSearch.pending} count={filteredArchived.length} />
                 </div>
               </div>

@@ -333,7 +333,7 @@ export function SessionSearchDialog({
     }
   };
 
-  const emptyLabel = normalizedQuery
+  const emptyLabel = searchQuery
     ? t("sidebar.noSearchResults")
     : t("chat.noSessions");
 
@@ -386,7 +386,7 @@ export function SessionSearchDialog({
         >
           <section>
             {loading && sessions.length === 0 ? (
-              <div className="px-2 py-7 text-ui text-muted-foreground">
+              <div className="px-2 py-7 text-center text-ui text-muted-foreground">
                 {t("chat.loading")}
               </div>
             ) : sessionResults.length === 0 ? (

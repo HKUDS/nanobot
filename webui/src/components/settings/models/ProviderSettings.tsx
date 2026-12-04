@@ -295,7 +295,7 @@ export function ProviderOAuthLoginDialog({
               />
             )}
           </div>}
-          {missingResponse && <p id={`${inputId}-error`} role="alert">{t("common.enterField", { field: inputLabel, defaultValue: "Enter {{field}}." })}</p>}
+          {missingResponse && <p id={`${inputId}-error`} role="alert" className="text-xs leading-5 text-destructive">{t("common.enterField", { field: inputLabel, defaultValue: "Enter {{field}}." })}</p>}
           {error ? (
             <p
               role="alert"

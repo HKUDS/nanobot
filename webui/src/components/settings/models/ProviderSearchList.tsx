@@ -1,10 +1,9 @@
 import { useEffect, useId, useMemo, useRef } from "react";
-import { PlusLargeIcon, Search } from "@/icons";
+import { PlusLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
-import { SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
-import { SearchInput } from "@/components/ui/input";
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SettingsPayload } from "@/lib/types";
@@ -75,12 +74,10 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   const searchLabel = t("settings.providers.searchPlaceholder", { defaultValue: "Search providers" });
   return <>
     <div className="mb-3 shrink-0 overflow-y-auto px-5 scrollbar-thin scrollbar-track-transparent">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <SearchInput {...inputProps} {...search.inputProps} ref={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)}
-          aria-label={searchLabel} placeholder={searchLabel}
-          className="rounded-xl border-transparent bg-muted/60 pl-9" />
-      </div>
+      <IconSearchField {...inputProps} {...search.inputProps} inputRef={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)}
+        onClear={() => { onQueryChange(""); inputRef.current?.focus(); }}
+        placeholder={searchLabel}
+        className="rounded-xl border-transparent bg-muted/60" />
     </div>
     <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
     <div {...listProps} aria-label={searchLabel}

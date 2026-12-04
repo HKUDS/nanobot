@@ -346,10 +346,17 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Timezone" }));
     const search = screen.getByRole("combobox", { name: "Search" });
     fireEvent.change(search, { target: { value: "invalid timezone" } });
-    expect(await screen.findByText("No matching timezones")).toBeVisible();
+    const empty = await screen.findByText("No matching timezones");
+    expect(empty).toBeVisible();
+    expect(empty).toHaveClass("text-center");
     expect(screen.getByRole("status")).toHaveTextContent("Results: 0");
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
+    const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
+    expect(clearButtons).toHaveLength(1);
+    fireEvent.click(clearButtons[0]);
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
     fireEvent.change(search, { target: { value: "Asia/Calcutta" } });
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith("Asia/Calcutta");

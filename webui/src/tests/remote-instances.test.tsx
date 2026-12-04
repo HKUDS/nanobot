@@ -210,6 +210,11 @@ describe("remote instance UX", () => {
     expect(input).toHaveFocus();
     expect(input).toHaveAttribute("maxlength", "64");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    expect(input.closest("form")).toHaveAttribute("novalidate");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a name.");
+    expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: "  腾讯云 nanobot  " } });
     fireEvent.submit(input.closest("form")!);
     expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);

@@ -768,13 +768,12 @@ export function ModelsSettings({
             ) : null}
           </div>
         ) : null}
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <SettingsSaveButton
             size="sm"
             variant="outline"
             className="rounded-full"
             disabled={saving || orderSaving || creatingSaving}
-            key={presetNameError ?? "save"}
             reason={presetNameError || (!creating && !dirty ? t("common.noChanges", "No changes to save.")
               : !selectedProviderConfigured ? t("settings.models.providerSetupRequired")
               : modelFieldsMissing && t("settings.models.checkPresetFields", "Check the preset name, provider, model, token limits, and temperature."))}

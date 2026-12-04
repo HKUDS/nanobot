@@ -184,6 +184,7 @@ describe("host switcher", () => {
     await openMenu(value);
     await userEvent.type(screen.getByRole("textbox"), "missing");
     expect(await screen.findByText("No matching hosts")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Clear search" })).toHaveLength(1);
     await userEvent.keyboard("{Enter}");
     expect(value.select).not.toHaveBeenCalled();
     expect(value.manage).not.toHaveBeenCalled();

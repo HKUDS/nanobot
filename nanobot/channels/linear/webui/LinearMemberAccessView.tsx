@@ -1,4 +1,4 @@
-import { ClearSearch, IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Info, RefreshCw } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -83,6 +83,7 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
         </p> : null}
         <div className="settings-list-inset flex items-center gap-2">
           <IconSearchField inputRef={input} value={search} {...memberSearch.inputProps} onChange={event => setSearch(event.target.value)}
+            onClear={() => { setSearch(""); input.current?.focus(); }}
             placeholder={tx("members.search", "Search members")} className={cn(SETTINGS_SEARCH_INPUT_CLASS, "text-[13px]")} />
           <Button type="button" variant="ghost" size="icon" disabled={disabled || loading || saving}
             onClick={() => onLoad(true)} aria-label={tx("members.refresh", "Refresh members")}
@@ -100,9 +101,8 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
           {error} {tx("members.retry", "Refresh members to check the current state and try again.")}
         </p> : null}
         <SearchSummary query={memberSearch.query} pending={!expanded || loading || !!error || memberSearch.pending} count={visible.length} />
-        {payload && !error && visible.length === 0 ? <p className="settings-list-inset py-3 text-[12px] text-muted-foreground">
+        {payload && !error && visible.length === 0 ? <p className="settings-list-inset py-6 text-center text-[12px] text-muted-foreground">
           {tx("members.empty", "No matching active members")}
-          {search && <ClearSearch onClick={() => { setSearch(""); input.current?.focus(); }} />}
         </p> : null}
         {expanded && loading && !payload ? <SkeletonStatus label={tx("members.loading", "Finding members…")} className={memberListClass}>
           {[0, 1, 2].map((index) => <div key={index}>

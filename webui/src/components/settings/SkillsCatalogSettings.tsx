@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
   Check,
@@ -44,7 +44,8 @@ export function useSkillsCatalogSearch() {
   const [view, setView] = useState<"installed" | "discover">("installed");
   const [installedQuery, setInstalledQuery] = useState("");
   const [marketplaceQuery, setMarketplaceQuery] = useState("");
-  return { view, setView, search: {
+  const clear = () => (view === "installed" ? setInstalledQuery : setMarketplaceQuery)("");
+  return { view, setView, clear, search: {
     value: view === "installed" ? installedQuery : marketplaceQuery,
     onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
       (view === "installed" ? setInstalledQuery : setMarketplaceQuery)(event.target.value),
@@ -60,11 +61,20 @@ type SkillsCatalogProps = {
 
 export function SkillsCatalogSettings(props: SkillsCatalogProps) {
   const searchState = useSkillsCatalogSearch();
-  return <SkillsCatalogPage {...props} searchState={searchState} showSearch />;
+  const inputRef = useRef<HTMLInputElement>(null);
+  return <SkillsCatalogPage {...props}
+    searchState={searchState}
+    toolbarSearch={{
+      ...searchState.search,
+      inputRef,
+      onClear: () => { searchState.clear(); inputRef.current?.focus(); },
+    }} />;
 }
 
-export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, error = false, searchState, showSearch }: SkillsCatalogProps & {
+export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, error = false, searchState, searchPending = false, toolbarSearch, showSearch }: SkillsCatalogProps & {
   searchState: ReturnType<typeof useSkillsCatalogSearch>;
+  searchPending?: boolean;
+  toolbarSearch?: ComponentProps<typeof CatalogToolbar>["search"];
   showSearch?: boolean;
 }) {
   const { t } = useTranslation();
@@ -120,7 +130,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
 
   return (
     <div className="catalog-section">
-      <CatalogToolbar search={showSearch ? search : undefined}>
+      <CatalogToolbar search={toolbarSearch ?? (showSearch ? { ...search, onClear: searchState.clear } : undefined)}>
         <CatalogControls>
           <CatalogFilter label={t("settings.skills.views")} value={view} onChange={setView}
             options={[
@@ -142,7 +152,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
       </CatalogToolbar>
       {view === "installed" ? (
         <section className="overflow-hidden rounded-panel bg-settings-surface pt-3">
-          <SearchSummary query={normalizedQuery} count={filteredSkills.length} pending={loading || error} />
+          <SearchSummary query={normalizedQuery} count={filteredSkills.length} pending={loading || error || searchPending} />
           {loading ? (
             <CatalogSkeleton label={t("settings.skills.loading")} layout="skills" />
           ) : error ? (
@@ -180,8 +190,10 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
           ) : (
             <div className="px-3 py-12 text-center text-sm text-muted-foreground">
               <p>{t(skills.length ? "settings.skills.noMatching" : "settings.skills.empty")}</p>
-              {installedFilter !== "all" && <Button variant="ghost" onClick={() => setInstalledFilter("all")}>{t("common.clearFilter")}</Button>}
-              <Button variant="ghost" onClick={() => setView("discover")}>{t("settings.skills.discoverTab")}</Button>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                {installedFilter !== "all" && <Button variant="ghost" onClick={() => setInstalledFilter("all")}>{t("common.clearFilter")}</Button>}
+                <Button variant="ghost" onClick={() => setView("discover")}>{t("settings.skills.discoverTab")}</Button>
+              </div>
             </div>
           )}
         </section>

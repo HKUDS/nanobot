@@ -399,13 +399,15 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
           <DialogTitle>{t("remote.rename.title")}</DialogTitle>
           <DialogDescription>{t("remote.rename.hint")}</DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
-          <label htmlFor={nameId}>{t("remote.rename.name")}</label>
-          <Input ref={nameInput} id={nameId} value={name} maxLength={64} required disabled={!!busy}
-            aria-label={t("remote.rename.name")}
-            aria-invalid={!!renameError} aria-describedby={renameError ? `${nameId}-error` : undefined}
-            onChange={(event) => { setName(event.target.value); setRenameError(""); }} />
-          {renameError && <p id={`${nameId}-error`} role="alert" className="text-[13px] leading-5 text-foreground">{renameError}</p>}
+        <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
+          <div className="space-y-1.5">
+            <label htmlFor={nameId} className="block text-xs font-medium text-foreground">{t("remote.rename.name")}</label>
+            <Input ref={nameInput} id={nameId} value={name} maxLength={64} required disabled={!!busy}
+              aria-label={t("remote.rename.name")}
+              aria-invalid={!!renameError} aria-describedby={renameError ? `${nameId}-error` : undefined}
+              onChange={(event) => { setName(event.target.value); setRenameError(""); }} />
+            {renameError && <p id={`${nameId}-error`} role="alert" className="text-xs leading-5 text-destructive">{renameError}</p>}
+          </div>
           <div className="remote-dialog-actions">
             <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setRenaming(null)}>{t("common.cancel")}</Button>
             <Button type="submit" disabled={!!busy} aria-busy={!!busy}>

@@ -55,7 +55,7 @@ export function SidebarTopicRename({ title, onSave, onClose }: SidebarTopicRenam
         }
       }}
     >
-      <label htmlFor={fieldId} className="text-sidebar-muted-foreground">{t("chat.renamePlaceholder")}</label>
+      <label htmlFor={fieldId} className="sr-only">{t("chat.renamePlaceholder")}</label>
       <div className="flex min-w-0 items-center gap-0.5">
         <Input
           ref={inputRef}
@@ -86,7 +86,7 @@ export function SidebarTopicRename({ title, onSave, onClose }: SidebarTopicRenam
           <X className="h-3.5 w-3.5" aria-hidden />
         </button>
       </div>
-      {attempted && !value.trim() && <p id={`${fieldId}-error`} role="alert">{t("common.nameRequired", "Enter a name.")}</p>}
+      {attempted && !value.trim() && <p id={`${fieldId}-error`} role="alert" className="mt-1 px-1.5 py-0.5 text-[11px] leading-4 text-destructive shadow-sm">{t("common.nameRequired", "Enter a name.")}</p>}
     </form>
   );
 }

@@ -512,7 +512,6 @@ export function SettingsPage({
         return (
           <ChannelsSettings
             query={channelSearch.query} searchPending={channelSearch.pending}
-            onClearSearch={() => { setChannelsQuery(""); catalogSearchRef.current?.focus(); }}
             onBeforeCloseChange={registerChannelCompletion}
             onConfigureMcp={(name) => {
               setMcpSetupName(name);
@@ -633,7 +632,9 @@ export function SettingsPage({
           </div>
         );
       case "skills":
-        return <SkillsCatalogPage skills={skills} loading={skillsLoading} error={skillsError} searchState={skillsSearch.view === "installed" ? { ...skillsSearch, search: { ...skillsSearch.search, value: installedSearch.query } } : skillsSearch} />;
+        return <SkillsCatalogPage skills={skills} loading={skillsLoading} error={skillsError}
+          searchPending={skillsSearch.view === "installed" ? installedSearch.pending : false}
+          searchState={skillsSearch.view === "installed" ? { ...skillsSearch, search: { ...skillsSearch.search, value: installedSearch.query } } : skillsSearch} />;
       default:
         return renderSettingsSection(section, embedded);
     }
@@ -641,15 +642,21 @@ export function SettingsPage({
   // Appearance reads only browser-local preferences, not the gateway settings snapshot.
   const appsSection = isAppsSection(activeSection);
   const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
-  const catalogSearch = activeSection === "skills" ? { ...skillsSearch.search, ...(skillsSearch.view === "installed" ? installedSearch.inputProps : {}) }
+  const catalogSearch = activeSection === "skills" ? {
+      ...skillsSearch.search,
+      ...(skillsSearch.view === "installed" ? installedSearch.inputProps : {}),
+      onClear: () => { skillsSearch.clear(); catalogSearchRef.current?.focus(); },
+    }
     : activeSection === "channels" ? {
       type: "search", ...channelSearch.inputProps,
       value: channelsQuery,
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => setChannelsQuery(event.target.value),
+      onClear: () => { setChannelsQuery(""); catalogSearchRef.current?.focus(); },
       placeholder: t("settings.channels.search"),
     } : activeSection === "apps" ? {
       ...appsSearch.inputProps, value: systemState.appsQuery,
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => systemState.setAppsQuery(event.target.value),
+      onClear: () => { systemState.setAppsQuery(""); catalogSearchRef.current?.focus(); },
       placeholder: t("settings.apps.searchPlaceholder"),
     } : null;
   const localSection = activeSection === "appearance";

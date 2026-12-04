@@ -6,12 +6,26 @@ import { Search, X } from "@/icons";
 import { SearchInput } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-export function IconSearchField({ inputRef, containerClassName, className, placeholder, ...props }: Omit<ComponentPropsWithRef<typeof SearchInput>, "ref"> & {
+export function IconSearchField({ inputRef, containerClassName, className, placeholder, onClear, clearLabel, ...props }: Omit<ComponentPropsWithRef<typeof SearchInput>, "ref"> & {
   placeholder: string; inputRef?: ComponentPropsWithRef<typeof SearchInput>["ref"]; containerClassName?: string;
+  onClear?: MouseEventHandler<HTMLButtonElement>; clearLabel?: string;
 }) {
+  const { t } = useTranslation();
+  const clearName = clearLabel ?? t("common.clearSearch");
+  const showClear = Boolean(onClear && props.value);
   return <div className={cn("relative min-w-0 flex-1", containerClassName)}>
     <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-    <SearchInput ref={inputRef} aria-label={placeholder} placeholder={placeholder} {...props} className={cn("ps-9", className)} />
+    <SearchInput ref={inputRef} aria-label={placeholder} placeholder={placeholder} {...props} className={cn("ps-9", onClear && "pe-9", className)} />
+    {showClear ? (
+      <button
+        type="button"
+        aria-label={clearName}
+        onClick={onClear}
+        className="absolute end-0.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:size-12 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']"
+      >
+        <X aria-hidden className="h-3.5 w-3.5" />
+      </button>
+    ) : null}
   </div>;
 }
 

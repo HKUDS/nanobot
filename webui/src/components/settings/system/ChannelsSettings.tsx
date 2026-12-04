@@ -17,7 +17,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui
 type ChannelFilter = "all" | "enabled";
 
 export function ChannelsSettings({
-  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos, query, searchPending, onClearSearch,
+  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos, query, searchPending,
   error, restartReasons, onAction, onFeaturesUpdate, onDismissStatus,
   onRestart, isRestarting, onConfigureMcp, onBeforeCloseChange,
 }: {
@@ -29,7 +29,6 @@ export function ChannelsSettings({
   showBrandLogos: boolean;
   query: string;
   searchPending?: boolean;
-  onClearSearch?: () => void;
   error: string | null;
   restartReasons: string[];
   onAction: ChannelFeatureAction;
@@ -151,7 +150,7 @@ export function ChannelsSettings({
       ) : !error ? (
         <div className="px-3 py-12 text-center text-sm text-muted-foreground">
           <p>{t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}</p>
-          {query && onClearSearch ? <ClearSearch onClick={onClearSearch} /> : filter === "enabled" && channels.length > 0 ? (
+          {!query && filter === "enabled" && channels.length > 0 ? (
             <ClearSearch label={t("common.clearFilter")} onClick={() => setFilter("all")} />
           ) : null}
         </div>
