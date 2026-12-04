@@ -9,22 +9,22 @@ Run separate nanobot instances whenever you want completely independent settings
 
 ## Quick Start
 
-Choose a home for each independent bot. A home is an instance directory, not a Git worktree. Put `--home` before the command:
+Choose a home directory for each independent bot. A home is an instance directory, not a Git worktree. Because `--home` takes a filesystem path (relative paths depend on your current working directory), use a stable path such as `~/.nanobot-work` and place `--home` before the command:
 
 ```bash
-nanobot --home personal webui
-nanobot --home work webui
+nanobot --home ~/.nanobot-personal webui
+nanobot --home ~/.nanobot-work webui
 ```
 
 The first launch offers to set up that home. Run the same command again to open its running WebUI. Each gateway chooses its own available addresses, so you can start the second command in another terminal without changing the first bot. Use the same home for management:
 
 ```bash
-nanobot --home work gateway status
-nanobot --home work gateway logs
-nanobot --home work gateway stop
+nanobot --home ~/.nanobot-work gateway status
+nanobot --home ~/.nanobot-work gateway logs
+nanobot --home ~/.nanobot-work gateway stop
 ```
 
-For a fixed address, add `webui --port 8766` or `webui --gateway-port 18791`. Each flag fixes only its listener. If that port is busy the command fails rather than opening another bot. Without these flags, the gateway tries the configured ports first. If one is busy, its address can change after a restart; run the same `--home` command to open it again. Other chat channels still need their own credentials and, where applicable, ports.
+For a fixed address, add `webui --port 8766` or `webui --gateway-port 18791`. Each flag pins only its listener for that launch without rewriting `config.json`. If that port is busy the command fails rather than opening another bot. Without these flags, the gateway tries the configured ports first. If one is busy, its address can change after a restart; run the same `--home` command to open it again. Other chat channels still need their own credentials and, where applicable, ports.
 
 ## Where Each Instance Stores Data
 
@@ -43,9 +43,9 @@ nanobot --home ~/.nanobot-work status
 With `--home`, `--workspace` chooses where the agent works (including an existing Git worktree); `--config` chooses which settings it reads. Neither creates another gateway. Specify these paths once:
 
 ```bash
-nanobot --home work webui --config ./settings/work.json --workspace ./my-project
-nanobot --home work gateway stop
-nanobot --home work webui
+nanobot --home ~/.nanobot-work webui --config ./settings/work.json --workspace ./my-project
+nanobot --home ~/.nanobot-work gateway stop
+nanobot --home ~/.nanobot-work webui
 ```
 
 The last command uses the same settings and project, even after a full stop. To change just one path, stop the gateway and pass the new `--config` or `--workspace` on the next launch. The other path stays as it was. If a remembered config has moved, pass its new location instead of setting up a new bot. To forget both overrides, stop the gateway and remove `<home>/gateway-selectors.json`; this does not delete the config or workspace. To run both configurations at once, give them separate homes and separate writable data.
@@ -58,7 +58,7 @@ A home that used its own `config.json` and default workspace keeps its data in p
 
 ### Existing scripts without `--home`
 
-Commands that select an instance using `--config` and `--workspace` without `--home` keep the previous behavior. Repeat those selectors for management commands and assign distinct ports yourself:
+Commands that select an instance using `--config` and `--workspace` without `--home` (or the default `~/.nanobot` without `--home`) keep the previous behavior: repeat those selectors for management commands and assign distinct ports yourself. If you run the default `~/.nanobot` instance alongside other homes and want automatic port selection for it too, pass `--home ~/.nanobot`:
 
 ```bash
 nanobot onboard --config ~/bots/work/config.json --workspace ~/work-agent
