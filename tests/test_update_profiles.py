@@ -350,7 +350,8 @@ with installation_access():
         assert len(observed) == 1 and observed[0].state == "running"
         assert observed[0].receipt.home == str(profile)
         assert observed[0].receipt.config == str(profile / "config data/config.json")
-        assert observed[0].receipt.data_dir == str(profile / "config data")
+        assert observed[0].receipt.data_dir == str(profile)
+        assert observed[0].receipt.state_path == str(profile / "run" / "gateway.json")
         assert observed[0].receipt.workspace == str(profile / "workspace")
         assert observed[0].receipt.pid == process.pid
         process.send_signal(signal.SIGTERM)
