@@ -1,4 +1,5 @@
-import { useMemo, useState, type ComponentProps } from "react";
+import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -14,6 +15,8 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const search = useSettledSearch(query);
+  const input = useRef<HTMLInputElement>(null);
   const options = useMemo(() => {
     const now = new Date();
     return [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), value].filter(Boolean))]
@@ -32,7 +35,7 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: {
   }, [i18n.language, value]);
   const filtered = options.filter(({ zone, detail, offset }) =>
     `${zone.replaceAll("_", " ")} ${zone} ${detail} ${offset}`.toLocaleLowerCase(i18n.language)
-      .includes(query.trim().toLocaleLowerCase(i18n.language)));
+      .includes(search.query.trim().toLocaleLowerCase(i18n.language)));
   const select = (zone: string) => { onChange(zone); setOpen(false); };
   const navigation = useComboboxNavigation({
     open, values: filtered.map(({ zone }) => zone), selectedValue: value,
@@ -48,20 +51,22 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] p-1.5">
-        <SearchInput {...navigation.inputProps} value={query} onChange={(event) => setQuery(event.target.value)}
+        <SearchInput ref={input} {...navigation.inputProps} {...search.inputProps} value={query} onChange={(event) => setQuery(event.target.value)}
           aria-label={t("sidebar.searchAria")} placeholder={t("sidebar.searchPlaceholder")}
           className="mb-1.5 h-9 rounded-full" />
+        <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
         <div {...navigation.listProps} aria-label={triggerProps["aria-label"]} className="max-h-64 overflow-y-auto">
           {filtered.map(({ zone, detail, offset }) => (
             <ComboboxOption key={zone} {...navigation.getOptionProps(zone)} className="block">
-              <span className="block">{zone}</span>
+              <span className="block"><SearchMark text={zone} query={search.query} /></span>
               <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                <span>{detail}</span>{" "}<span className="tabular-nums">{offset}</span>
+                <span><SearchMark text={detail} query={search.query} /></span>{" "}<span className="tabular-nums"><SearchMark text={offset} query={search.query} /></span>
               </span>
             </ComboboxOption>
           ))}
         </div>
-        {!filtered.length ? <p role="status" className="p-2 text-xs text-muted-foreground">{t("settings.timezoneNoMatches")}</p> : null}
+        {!filtered.length ? <div className="p-2 text-xs text-muted-foreground"><p>{t("settings.timezoneNoMatches")}</p>
+          <ClearSearch onClick={() => { setQuery(""); input.current?.focus(); }} /></div> : null}
       </PopoverContent>
     </Popover>
   );

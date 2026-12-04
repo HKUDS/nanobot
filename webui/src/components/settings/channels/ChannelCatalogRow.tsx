@@ -1,3 +1,4 @@
+import { SearchMark } from "@/components/ui/search";
 import { useEffect, useId, useRef, useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Download, RotateCcw } from "@/icons";
@@ -20,6 +21,7 @@ const CHANNEL_ACTION_CLASS = "relative h-7 w-[38px] min-w-0 shrink-0 rounded-ful
 
 export function ChannelCatalogRow({
   feature,
+  searchQuery = "",
   showBrandLogos,
   onSelect,
   actionKey,
@@ -30,6 +32,7 @@ export function ChannelCatalogRow({
   isRestarting = false,
 }: {
   feature: NanobotFeatureInfo;
+  searchQuery?: string;
   showBrandLogos: boolean;
   onSelect: (trigger: HTMLButtonElement | null, connect?: boolean) => void;
   actionKey: string | null;
@@ -69,7 +72,7 @@ export function ChannelCatalogRow({
       <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
       <div className="min-w-0 flex-1">
         <h3 className="text-[14px] font-semibold leading-5 text-foreground [overflow-wrap:anywhere]">
-          {displayName}
+          <SearchMark text={displayName} query={searchQuery} />
         </h3>
         {failed ? (
           <div id={statusId} className="mt-0.5">

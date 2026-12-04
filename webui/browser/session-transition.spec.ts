@@ -412,7 +412,12 @@ for (const width of [390, 1440]) {
     await expect(panel).toHaveAttribute("data-state", "closed");
     await expect.poll(() => panel.evaluate(el => el.getAnimations().some(animation => animation.playState === "paused"))).toBe(true);
     await panel.evaluate(el => { for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = 120; });
-    const middle = await panel.locator(":scope > .goal-island-surface").boundingBox();
+    const surface = panel.locator(":scope > .goal-island-surface");
+    const middle = await surface.boundingBox();
+    // The visual notch shrinks, not the laid-out surface under its scrollable document.
+    const layout = await surface.evaluate(el => ({ width: el.clientWidth, height: el.clientHeight }));
+    expect(Math.abs(layout.width - expanded!.width)).toBeLessThan(1);
+    expect(Math.abs(layout.height - expanded!.height)).toBeLessThan(1);
     expect(middle!.height).toBeGreaterThan(compact!.height);
     expect(middle!.height).toBeLessThan(expanded!.height);
     expect(middle!.width).toBeGreaterThan(compact!.width);

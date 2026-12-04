@@ -1,10 +1,11 @@
+import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { SearchInput } from "@/components/ui/input";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronUp,
   CircleAlert,
   Laptop,
-  Search,
   Server,
   Settings2,
   X,
@@ -45,7 +46,9 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
   const [order] = useState(() => [picker.currentId, ...picker.recentIds]);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const needle = query.trim().toLocaleLowerCase();
+  const filter = useSettledSearch(query);
+  const clear = () => { setQuery(""); search.current?.focus(); };
+  const needle = filter.query.trim().toLocaleLowerCase();
   const matches = (...values: string[]) => values.some((value) => value.toLocaleLowerCase().includes(needle));
   const showLocal = matches(t("remote.local"), picker.localName);
   const profiles = picker.profiles.filter(({ name, host }) => matches(name, host));
@@ -88,7 +91,7 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
   return <div className="flex min-h-0 flex-col"
     onPointerMoveCapture={(event) => { if (!isSheet && document.activeElement === search.current) event.preventDefault(); }}
     onPointerOutCapture={(event) => { if (!isSheet && document.activeElement === search.current) event.preventDefault(); }}
-    onKeyDownCapture={(event) => {
+    onKeyDown={(event) => {
     if (!searchable || isSheet) return;
     if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
@@ -100,29 +103,30 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
         (event.key === "ArrowUp" || event.shiftKey ? items.at(-1) : items[0])?.focus();
       } else if (event.key === "Enter") {
         event.preventDefault();
-        if (needle) list.current?.querySelector<HTMLElement>('[role="menuitem"]')?.click();
+        if (!filter.pending && needle && (showLocal || profiles.length)) list.current?.querySelector<HTMLElement>('[role="menuitem"]')?.click();
       }
     } else if (event.key === "Tab" || (event.key === "ArrowUp" && event.target === items[0])) {
       event.preventDefault(); event.stopPropagation(); search.current?.focus();
     }
   }}>
-    {searchable ? <div className="flex shrink-0 items-center gap-2 px-2.5 pb-2 pt-1.5">
-      <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <input ref={search} aria-label={t("remote.searchHosts")} placeholder={t("remote.searchHosts")}
+    {searchable ? <label className="block shrink-0 px-2.5 py-1.5 text-xs text-muted-foreground">
+      {t("remote.searchHosts")}
+      <SearchInput ref={search} aria-label={t("remote.searchHosts")} {...filter.inputProps}
         value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false}
-        className="touch-text-input h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground" />
-    </div> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
+        className="mt-1 h-8 rounded-md" />
+      <SearchSummary query={filter.query} pending={filter.pending} count={profiles.length + Number(showLocal)} />
+    </label> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
     <div ref={list} role="group" aria-label={t("remote.switchHost")}
       className="min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-track-transparent">
     {showLocal && renderEntry("local", () => picker.select(null), <>
       <Laptop className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1"><span className="block">{t("remote.local")}</span><span className="block truncate text-xs text-muted-foreground">{picker.localName}</span></span>
+      <span className="min-w-0 flex-1"><span className="block"><SearchMark text={t("remote.local")} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={picker.localName} query={needle} /></span></span>
       {!picker.currentId && <Check className="h-4 w-4 shrink-0" />}
     </>, { "aria-current": !picker.currentId ? "true" : undefined })}
     {showLocal && !!profiles.length && divider}
     {profiles.map((profile) => renderEntry(profile.id, () => picker.select(profile.id), <>
       <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1"><span className="block truncate">{profile.name}</span><span className="block truncate text-xs text-muted-foreground">{profile.host}</span></span>
+      <span className="min-w-0 flex-1"><span className="block truncate"><SearchMark text={profile.name} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={profile.host} query={needle} /></span></span>
       <span id={`host-state-${profile.id}`}><HostConnectionStatus state={profile.state} compact /></span>
       {picker.currentId === profile.id && <Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0" />}
     </>, {
@@ -131,7 +135,9 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       title: `${profile.name}\n${profile.host}`,
       "aria-current": picker.currentId === profile.id ? "true" : undefined,
     }))}
-    {!showLocal && !profiles.length && <p role="status" className="px-2.5 py-6 text-center text-xs text-muted-foreground">{t("remote.noMatchingHosts")}</p>}
+    {!showLocal && !profiles.length && <div className="px-2.5 py-6 text-center text-xs text-muted-foreground"><p>{t("remote.noMatchingHosts")}</p>
+      {isSheet ? <ClearSearch onClick={clear} /> : <DropdownMenuItem className="min-h-12 justify-center underline" onSelect={event => { event.preventDefault(); clear(); }}>{t("common.clearSearch")}</DropdownMenuItem>}
+    </div>}
     </div>
     <div className="shrink-0">
     {picker.pending && <>{divider}{renderEntry("cancel", picker.cancel, <><X className="h-4 w-4" /><span>{t("remote.cancelSwitch")}</span></>, {})}</>}

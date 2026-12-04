@@ -1,4 +1,4 @@
-import { useId, type ComponentPropsWithRef, type ReactNode } from "react";
+import { useId, type ComponentPropsWithRef, type Ref, type ReactNode } from "react";
 import { Search } from "@/icons";
 
 import { SearchInput } from "@/components/ui/input";
@@ -6,15 +6,18 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { SETTINGS_SEARCH_INPUT_CLASS } from "@/components/settings/shared/SettingsControls";
 import { cn } from "@/lib/utils";
 
-type CatalogSearchProps = Omit<ComponentPropsWithRef<typeof SearchInput>, "className">;
+type CatalogSearchProps = Omit<ComponentPropsWithRef<typeof SearchInput>, "className" | "ref"> & { inputRef?: Ref<HTMLInputElement> };
 
-export function CatalogSearch(props: CatalogSearchProps) {
+export function CatalogSearch({ inputRef, ...props }: CatalogSearchProps) {
   return (
-    <div className="catalog-search">
+    <label className="catalog-search">
+      <span className="text-caption text-muted-foreground">{props["aria-label"] ?? props.placeholder}</span>
+      <span className="relative block">
       <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-      <SearchInput aria-label={props.placeholder} {...props}
+      <SearchInput ref={inputRef} aria-label={props.placeholder} {...props}
         className={cn("h-9 rounded-control ps-9 text-ui-label", SETTINGS_SEARCH_INPUT_CLASS)} />
-    </div>
+      </span>
+    </label>
   );
 }
 

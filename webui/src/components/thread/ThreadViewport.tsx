@@ -1502,8 +1502,8 @@ function ScrollToBottomGlassButton({
         onClick={onClick}
         className={cn(
           "liquid-glass-capsule h-9 w-9 rounded-full text-foreground/80",
-          "transition-transform duration-150 hover:scale-[1.04] hover:text-foreground active:scale-[0.96]",
-          "animate-in fade-in-0 zoom-in-95 motion-reduce:transition-none",
+          "transition-colors duration-150 hover:text-foreground",
+          "motion-safe:animate-in fade-in-0 zoom-in-95 motion-reduce:transition-none",
         )}
         aria-label={label}
       >

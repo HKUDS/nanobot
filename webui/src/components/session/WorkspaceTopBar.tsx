@@ -56,7 +56,7 @@ function isApplePlatform(): boolean {
 }
 
 function BreadcrumbMenuChevron() {
-  return <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-data-[state=open]/crumb:rotate-90" />;
+  return <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ease-out group-data-[state=open]/crumb:rotate-90" />;
 }
 
 function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children }: {
@@ -440,7 +440,7 @@ export function WorkspaceTopBar({
             aria-keyshortcuts={sidebarShortcutAria("overview")}
             aria-current={view === "overview" ? "page" : undefined}
             onClick={() => onOpenOverview(null)}
-            className="host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-none"
+            className="host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.96] focus-visible:outline-none"
           >
             <img
               src="/brand/nanobot_mark.svg"

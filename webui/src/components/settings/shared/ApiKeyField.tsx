@@ -14,7 +14,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
   onToggle: () => void;
   onEdit?: () => void;
   className?: string;
-} & Pick<InputHTMLAttributes<HTMLInputElement>, "autoComplete" | "autoCapitalize" | "autoCorrect" | "spellCheck">) {
+} & Pick<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "autoComplete" | "autoCapitalize" | "autoCorrect" | "spellCheck">) {
   const { t } = useTranslation();
   const Icon = onEdit ? Pencil : visible ? EyeOff : Eye;
   return (

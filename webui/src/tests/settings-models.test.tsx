@@ -129,6 +129,15 @@ function presetSaveButton() {
   return within(screen.getByTestId("model-preset-editor")).getByRole("button", { name: "Save", hidden: true });
 }
 
+function expectGuardedPresetSave() {
+  const calls = requestMutationMock.mock.calls.length;
+  const save = presetSaveButton();
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  expect(save).toHaveAccessibleDescription();
+  expect(requestMutationMock).toHaveBeenCalledTimes(calls);
+}
+
 async function openPresetAdvancedOptions() {
   await togglePresetEditor();
   fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
@@ -203,7 +212,7 @@ describe("Settings models", () => {
       { include_usage: false, name: "primary", api: { supported_apis: ["responses"], preferred_api: "responses" } },
       20_000,
     ));
-    await waitFor(() => expect(presetSaveButton()).toBeDisabled());
+    await waitFor(() => expectGuardedPresetSave());
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await openPresetAdvancedOptions();
     expect(screen.getByLabelText("API connection")).toHaveTextContent("Responses");
@@ -215,14 +224,14 @@ describe("Settings models", () => {
       { include_usage: false, name: "primary", api: { supported_apis: ["responses", "chat_completions"], preferred_api: "responses" } },
       20_000,
     ));
-    await waitFor(() => expect(presetSaveButton()).toBeDisabled());
+    await waitFor(() => expectGuardedPresetSave());
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await openPresetAdvancedOptions();
     expect(screen.getByRole("switch", { name: "Try Chat Completions if Responses is unsupported" })).toBeChecked();
     await openPopover(screen.getByLabelText("API connection"));
     fireEvent.click(screen.getByRole("option", { name: "Responses" }));
     expect(screen.getByRole("switch", { name: "Try Chat Completions if Responses is unsupported" })).toBeChecked();
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
     await openPopover(screen.getByLabelText("API connection"));
     fireEvent.click(screen.getByRole("option", { name: "Auto" }));
     expect(screen.queryByRole("switch", { name: "Try Chat Completions if Responses is unsupported" })).not.toBeInTheDocument();
@@ -264,11 +273,11 @@ describe("Settings models", () => {
       { include_usage: false, name: "primary", api: { supported_apis: ["anthropic_messages"], preferred_api: "anthropic_messages" } },
       20_000,
     ));
-    await waitFor(() => expect(presetSaveButton()).toBeDisabled());
+    await waitFor(() => expectGuardedPresetSave());
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await openPresetAdvancedOptions();
     expect(screen.getByLabelText("API connection")).toHaveTextContent("Anthropic Messages");
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
     await openPopover(screen.getByLabelText("API connection"));
     fireEvent.click(screen.getByRole("option", { name: "Responses" }));
     expect(screen.getByRole("switch", { name: "Try Chat Completions if Responses is unsupported" })).not.toBeChecked();
@@ -369,7 +378,7 @@ describe("Settings models", () => {
     renderSettingsView({ initialSection: "models" });
     await openPresetAdvancedOptions();
     await waitFor(() => expect(screen.getByLabelText("API connection")).toHaveTextContent("Auto (Chat Completions)"));
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
     await openPopover(screen.getByLabelText("API connection"));
     expect(screen.getByRole("option", { name: "Auto (Chat Completions)" })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("option", { name: "Auto (Chat Completions)" }));
@@ -433,7 +442,7 @@ describe("Settings models", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/model-api?"))).toBe(true));
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByLabelText("API connection")).toHaveTextContent(/^Auto$/);
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
   });
 
   it.each([undefined, ["future_api"], ["future_api", "future_api_v2"], "responses"])("hides API controls when host support is unconfirmed (%s)", async (requestAPIs) => {
@@ -462,7 +471,7 @@ describe("Settings models", () => {
     await togglePresetEditor();
     expect(screen.queryByRole("combobox", { name: "API connection" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Advanced options/ })).toHaveAttribute("aria-expanded", "false");
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
     fireEvent.change(screen.getByLabelText("Preset name"), { target: { value: "Renamed" } });
     await returnToPresetEditor();
     fireEvent.click(presetSaveButton());
@@ -486,7 +495,7 @@ describe("Settings models", () => {
     expect(screen.getByText(apiLabel, { exact: true })).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "API connection" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
   });
 
   it.each(["manual", "poll", "direct"])("reauthenticates from the catalog and preserves the preset draft (%s)", async (mode) => {
@@ -739,7 +748,7 @@ describe("Settings models", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await act(async () => {});
     expect(screen.getByRole("dialog", { name: "Advanced options" })).toContainElement(input);
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
   });
 
   it("saves abbreviated output budgets as integers and keeps an incomplete input unsaved", async () => {
@@ -761,7 +770,7 @@ describe("Settings models", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
       "settings.model_configuration.update", expect.objectContaining({ max_tokens: 32000 }), expect.any(Number),
     ));
-    await waitFor(() => expect(presetSaveButton()).toBeDisabled());
+    await waitFor(() => expectGuardedPresetSave());
     fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
     input = screen.getByRole("textbox", { name: "Max output tokens" });
     expect(input).toHaveValue("32k");
@@ -769,7 +778,7 @@ describe("Settings models", () => {
     vi.useFakeTimers();
     fireEvent.change(input, { target: { value: "" } });
     expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
     await act(() => vi.advanceTimersByTimeAsync(750));
     vi.useRealTimers();
     expect(requestMutationMock).not.toHaveBeenCalled();
@@ -1018,7 +1027,7 @@ describe("Settings models", () => {
     fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getByRole("button", { name: "Configure" }));
     fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
     expect(screen.getByLabelText("Temperature")).toHaveValue(0.4);
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
   });
 
   it("allows the next switch click when a drag ends without a click event", async () => {
@@ -1296,7 +1305,7 @@ describe("Settings models", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "New preset" }));
     expect(screen.getByRole("dialog", { name: "New preset" })).toBeInTheDocument();
-    expect(presetSaveButton()).toBeDisabled();
+    expectGuardedPresetSave();
     fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), {
       target: { value: "Writer" },
     });

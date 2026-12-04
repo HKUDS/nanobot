@@ -1,10 +1,11 @@
-import { useEffect, useId, useState } from "react";
-import { Check, ChevronDown, Info, RefreshCw, Search } from "@/icons";
+import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, Info, RefreshCw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { SETTINGS_SEARCH_INPUT_CLASS, SettingsGroup, SettingsRow } from "@/components/settings/shared/SettingsControls";
+import { SETTINGS_SEARCH_INPUT_CLASS, SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,9 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
   }, [onLoad, expanded, disabled]);
 
   const prefetch = () => { if (!disabled) onLoad(); };
-  const needle = search.trim().toLocaleLowerCase();
+  const memberSearch = useSettledSearch(search);
+  const input = useRef<HTMLInputElement>(null);
+  const needle = memberSearch.query.trim().toLocaleLowerCase();
   const visible = members.filter((member) => [member.name, member.id]
     .some((value) => value.toLocaleLowerCase().includes(needle)));
   const names = new Set<string>();
@@ -78,13 +81,10 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
           {tx("members.allowAll", "Advanced settings currently allow all members (*), including new members. Individual off switches still take precedence. Remove * to require approval for new members.")}
         </p> : null}
         <div className="settings-list-inset flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <SearchInput value={search} onChange={(event) => setSearch(event.target.value)}
-              aria-label={tx("members.search", "Search members")}
-              placeholder={tx("members.search", "Search members")}
-              className={cn(SETTINGS_SEARCH_INPUT_CLASS, "pl-9 text-[13px]")} />
-          </div>
+          <label className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("members.search", "Search members")}
+            <SearchInput ref={input} value={search} {...memberSearch.inputProps} onChange={event => setSearch(event.target.value)}
+              className={cn(SETTINGS_SEARCH_INPUT_CLASS, "text-[13px]")} />
+          </label>
           <Button type="button" variant="ghost" size="icon" disabled={disabled || loading || saving}
             onClick={() => onLoad(true)} aria-label={tx("members.refresh", "Refresh members")}
             title={tx("members.refresh", "Refresh members")}>
@@ -100,8 +100,10 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
         {error ? <p role="alert" className="settings-list-inset break-words text-[12px] leading-5 text-destructive">
           {error} {tx("members.retry", "Refresh members to check the current state and try again.")}
         </p> : null}
+        <SearchSummary query={memberSearch.query} pending={!expanded || loading || !!error || memberSearch.pending} count={visible.length} />
         {payload && !error && visible.length === 0 ? <p className="settings-list-inset py-3 text-[12px] text-muted-foreground">
           {tx("members.empty", "No matching active members.")}
+          {search && <ClearSearch onClick={() => { setSearch(""); input.current?.focus(); }} />}
         </p> : null}
         {expanded && loading && !payload ? <SkeletonStatus label={tx("members.loading", "Finding members…")} className="space-y-0">
           {[0, 1, 2].map((index) => <div key={index} data-member-skeleton-row className="settings-disclosure-row">
@@ -111,8 +113,8 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
             </div>
             <div className="h-5 w-[38px] rounded-full bg-muted-foreground/20" />
           </div>)}
-        </SkeletonStatus> : <SettingsGroup>
-          <ul className="max-h-80 overflow-y-auto" aria-label={tx("members.title", "Member access")}>
+        </SkeletonStatus> :
+          <ul className="max-h-80 divide-y divide-border/50 overflow-y-auto" aria-label={tx("members.title", "Member access")}>
             {visible.map((member) => {
               const save = saves[member.id];
               const statusId = `${panelId}-${member.id}-status`;
@@ -120,15 +122,15 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
                 <SettingsRow title={<div className="flex min-w-0 items-center gap-3">
                   <LinearAvatar name={member.name} url={member.avatar_url} />
                   <div className="min-w-0">
-                    <p className="truncate" title={member.id}>{member.name}</p>
+                    <p className="truncate" title={member.id}><SearchMark text={member.name} query={needle} /></p>
                     <div className="flex flex-wrap items-center gap-x-2 text-[12px] font-normal leading-4 text-muted-foreground">
                       <span id={save?.status === "error" ? undefined : statusId} role="status" aria-live="polite" className="inline-flex items-center gap-1">
                         {save?.status === "saving" ? tx("members.working", "Saving…") : null}
                         {save?.status === "saved" ? <><Check className="h-3 w-3" aria-hidden />{tx("members.saved", "Saved")}</> : null}
                       </span>
                     </div>
-                    {duplicateNames.has(member.name) ?
-                      <p className="break-all text-[11px] font-normal text-muted-foreground">{member.id}</p> : null}
+                    {duplicateNames.has(member.name) || needle && member.id.toLocaleLowerCase().includes(needle) ?
+                      <p className="break-all text-[11px] font-normal text-muted-foreground"><SearchMark text={member.id} query={needle} /></p> : null}
                   </div>
                 </div>}>
                   <ToggleButton checked={member.allowed}
@@ -143,8 +145,7 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
                 </p> : null}
               </li>;
             })}
-          </ul>
-        </SettingsGroup>}
+          </ul>}
       </DisclosureContent>
     </section>
   );

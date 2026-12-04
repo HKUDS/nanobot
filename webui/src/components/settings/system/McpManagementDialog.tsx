@@ -1,9 +1,10 @@
+import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import {
   AppActionsIcon,
   Check,
   ExternalLink,
   RotateCcw,
-  Search,
   Server,
   Trash2,
   X,
@@ -86,11 +87,6 @@ export function McpManagementDialog({
   const inspectionRequestedRef = useRef(false);
   const allowAllTools = draftEnabledTools.includes("*");
   const selectedTools = new Set(allowAllTools ? toolNames : draftEnabledTools);
-  const normalizedQuery = toolQuery.trim().toLowerCase();
-  const filteredTools = useMemo(
-    () => toolNames.filter((name) => name.toLowerCase().includes(normalizedQuery)),
-    [normalizedQuery, toolNames],
-  );
   const knownToolCount = preset.tool_count ?? toolNames.length;
   const selectedToolCount = allowAllTools ? knownToolCount : selectedTools.size;
   const requiredFieldsComplete = preset.required_fields
@@ -125,6 +121,7 @@ export function McpManagementDialog({
   };
 
   const connect = () => {
+    if (busy || !preset.install_supported || (!configuredInstalled && !requiredFieldsComplete)) return;
     const { use_proxy: draftProxy, ...fields } = values;
     const savedProxy = String(preset.use_proxy ?? false);
     const connectionValues = preset.transport === "stdio" ? fields : {
@@ -223,7 +220,6 @@ export function McpManagementDialog({
             <ToolsPanel
               preset={preset}
               toolNames={toolNames}
-              filteredTools={filteredTools}
               query={toolQuery}
               selectedTools={selectedTools}
               selectedToolCount={selectedToolCount}
@@ -355,7 +351,6 @@ function OverviewPanel({
 function ToolsPanel({
   preset,
   toolNames,
-  filteredTools,
   query,
   selectedTools,
   selectedToolCount,
@@ -371,7 +366,6 @@ function ToolsPanel({
 }: {
   preset: McpPresetInfo;
   toolNames: string[];
-  filteredTools: string[];
   query: string;
   selectedTools: Set<string>;
   selectedToolCount: number;
@@ -387,6 +381,13 @@ function ToolsPanel({
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
+  const search = useSettledSearch(query);
+  const input = useRef<HTMLInputElement>(null);
+  const normalizedQuery = search.query.trim().toLowerCase();
+  const filteredTools = useMemo(
+    () => toolNames.filter((name) => name.toLowerCase().includes(normalizedQuery)),
+    [normalizedQuery, toolNames],
+  );
   if (!toolNames.length && testBusy) {
     return (
       <SkeletonStatus label={tx("settings.mcp.loadingTools", "Loading tools…")} className="space-y-4">
@@ -460,13 +461,12 @@ function ToolsPanel({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <label className="relative min-w-0 flex-1">
-          <span className="sr-only">{tx("settings.mcp.searchTools", "Search tools")}</span>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <SearchInput
+          <span className="text-xs text-muted-foreground">{tx("settings.mcp.searchTools", "Search tools")}</span>
+          <SearchInput ref={input} {...search.inputProps}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
-            className="h-10 rounded-full bg-muted/45 pl-9 text-[12.5px]"
+            className="h-10 rounded-full bg-muted/45 text-[12.5px]"
           />
         </label>
         <div className="flex items-center justify-between gap-2 sm:justify-end">
@@ -483,6 +483,7 @@ function ToolsPanel({
       </div>
 
       <div className="overflow-hidden rounded-floating border border-border/55">
+        <SearchSummary query={search.query} pending={search.pending || testBusy} count={filteredTools.length} />
         {filteredTools.length ? filteredTools.map((toolName) => {
           const selected = selectedTools.has(toolName);
           return (
@@ -493,6 +494,7 @@ function ToolsPanel({
               <span className="relative h-5 w-5 shrink-0">
                 <input
                   type="checkbox"
+                  aria-label={displayToolName(toolName, preset.name)}
                   checked={selected}
                   disabled={toolsBusy}
                   onChange={() => onToggleTool(toolName)}
@@ -511,13 +513,14 @@ function ToolsPanel({
                 </span>
               </span>
               <code className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
-                {displayToolName(toolName, preset.name)}
+                <SearchMark text={displayToolName(toolName, preset.name)} query={search.query} />
               </code>
             </label>
           );
         }) : (
           <div className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
-            {tx("settings.mcp.noMatchingTools", "No tools match this search.")}
+            <p>{tx("settings.mcp.noMatchingTools", "No tools match this search.")}</p>
+            <ClearSearch onClick={() => { onQueryChange(""); input.current?.focus(); }} />
           </div>
         )}
       </div>
@@ -682,10 +685,13 @@ function ConnectionPanel({
 
       {!configuredInstalled && preset.install_supported ? (
         <div className="flex justify-end">
-          <Button
+          <SettingsSaveButton
             type="button"
-            disabled={busy || !requiredFieldsComplete}
-            onClick={onConnect}
+            disabled={busy} onSave={onConnect}
+            reason={!requiredFieldsComplete && t("common.enterField", {
+              field: preset.required_fields.filter(field => field.required && !field.configured && !values[field.name]?.trim()).map(field => field.label).join(", "),
+              defaultValue: "Enter {{field}}.",
+            })}
             className="h-9 rounded-full px-4 text-[13px] font-semibold"
           >
             {connectBusy ? (
@@ -694,7 +700,7 @@ function ConnectionPanel({
               <Server className="mr-1.5 h-3.5 w-3.5" aria-hidden />
             )}
             {connectLabel}
-          </Button>
+          </SettingsSaveButton>
         </div>
       ) : null}
 

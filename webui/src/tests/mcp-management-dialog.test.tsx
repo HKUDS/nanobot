@@ -74,7 +74,7 @@ describe("McpManagementDialog", () => {
     expect(onToolsChange).toHaveBeenCalledWith("docs", ["write_note", "list_sources"]);
   });
 
-  it("searches the inventory and exposes connection management in the same modal", () => {
+  it("searches the inventory and exposes connection management in the same modal", async () => {
     const onAction = vi.fn();
     renderDialog({ initialTab: "tools", onAction });
 
@@ -83,7 +83,8 @@ describe("McpManagementDialog", () => {
       target: { value: "write" },
     });
     expect(within(dialog).getByRole("checkbox", { name: /write_note/ })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument());
+    expect(within(dialog).getByText("write", { selector: "mark" })).toBeVisible();
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
     expect(within(dialog).getByText("https://mcp.example.com/mcp")).toBeInTheDocument();

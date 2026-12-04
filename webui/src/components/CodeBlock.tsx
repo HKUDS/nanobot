@@ -1,13 +1,12 @@
 import "./code-content.css";
 
-import { Component, Suspense, lazy, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Copy } from "@/icons";
 import { useTranslation } from "react-i18next";
 
-import { useToast } from "@/components/ui/toast";
 import { useThemeValue } from "@/hooks/useTheme";
 import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { normalizeCodeLanguage } from "@/lib/code-language";
 import { discardCodeHighlight } from "@/lib/code-highlight-cache";
 import { cn } from "@/lib/utils";
@@ -144,9 +143,7 @@ export const CodeBlock = memo(function CodeBlock({
   viewportHighlight = false,
 }: CodeBlockProps) {
   const { t } = useTranslation();
-  const showToast = useToast();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState(false);
   const [highlightedSource, setHighlightedSource] = useState<string | null>(null);
   const renderAnsi = useMemo(() => ansi && shouldRenderAnsi(language, code), [ansi, language, code]);
   const plainCode = useMemo(() => renderAnsi ? stripAnsi(code) : code, [renderAnsi, code]);
@@ -191,20 +188,10 @@ export const CodeBlock = memo(function CodeBlock({
       document.removeEventListener("selectionchange", enhance);
     };
   }, [code, deferHighlight]);
+  const { copied, copy: onCopy } = useCopyFeedback(plainCode);
   const copyLabel = copied ? t("code.copied") : t("code.copyAria");
   const plainBlock = <CodeTextBlock code={code} chrome={chrome} showLineNumbers={showLineNumbers}
     testId="plain-code-fallback" compact={useViewportHighlight} />;
-
-  const onCopy = useCallback(() => {
-    void copyTextToClipboard(plainCode).then((ok) => {
-      if (!ok) {
-        showToast?.({ message: t("fileActions.failed"), tone: "error", dedupeKey: "copy-failed" });
-        return;
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1_500);
-    });
-  }, [plainCode, showToast, t]);
 
   return (
     <div

@@ -6,8 +6,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { ImageViewport } from "@/components/ui/image-viewport";
-import { useToast } from "@/components/ui/toast";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import { DiagramLoadRetry } from "./DiagramLoadRetry";
 import { useDiagramScope } from "./context";
@@ -26,7 +25,6 @@ function readPalette(style: CSSStyleDeclaration): DiagramPalette {
 
 export default function MermaidBlock({ source }: { source: string }) {
   const { t } = useTranslation();
-  const showToast = useToast();
   const scope = useDiagramScope();
   const container = useRef<HTMLDivElement>(null);
   const mono = useRef<HTMLSpanElement>(null);
@@ -38,8 +36,7 @@ export default function MermaidBlock({ source }: { source: string }) {
   const [state, setState] = useState<DiagramState>({ kind: "waiting" });
   const [view, setView] = useState<"diagram" | "source">("diagram");
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const copyTimer = useRef<ReturnType<typeof setTimeout>>();
+  const { copied, copy } = useCopyFeedback(source, 2000);
   const demand = useRef({ view, open });
   demand.current = { view, open };
 
@@ -102,17 +99,6 @@ export default function MermaidBlock({ source }: { source: string }) {
   }, [source, scope, input, updateDemand]);
 
   useEffect(() => { updateDemand(); }, [view, open, updateDemand]);
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
-
-  const copy = async () => {
-    if (!await copyTextToClipboard(source)) {
-      showToast?.({ message: t("fileActions.failed"), tone: "error", dedupeKey: "copy-failed" });
-      return;
-    }
-    setCopied(true);
-    clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopied(false), 2000);
-  };
   const buttonClass = "rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const showSource = view === "source" || state.kind === "failed";
   const image = state.kind === "ready" ? state.image : null;

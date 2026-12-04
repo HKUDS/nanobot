@@ -11,7 +11,7 @@ export function SettingsHint({ children, description }: { children: ReactNode; d
           <button
             type="button"
             onClick={(event) => { event.preventDefault(); setOpen(true); }}
-            className="max-w-full cursor-help rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="[@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:min-w-12 max-w-full cursor-help rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {children}
           </button>

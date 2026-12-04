@@ -70,7 +70,7 @@ export function StarPromptView({ open, saving, error, onOpenChange, onDismissFor
         </div>
         <DialogClose aria-label={t("common.close")}
           className="absolute right-[23px] top-[23px] grid h-11 w-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white max-[480px]:right-[18px] max-[480px]:top-[18px]">
-          <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-black/40 text-white backdrop-blur-sm transition-colors hover:bg-black/60 motion-reduce:transition-none">
+          <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-black/40 text-[color:var(--media-paper)] backdrop-blur-sm transition-colors hover:bg-black/60 motion-reduce:transition-none">
             <X size={18} aria-hidden />
           </span>
         </DialogClose>

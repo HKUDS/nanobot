@@ -1823,6 +1823,7 @@
       "deleteDescription": "Hapus skill ini dari ruang kerja saat ini.",
       "deleteAction": "Hapus",
       "deleteFailed": "Keterampilan ini tidak dapat dihapus.",
+      "deleteConfirmName": "Ketik {{name}} untuk mengonfirmasi penghapusan.",
       "deleteConfirmTitle": "Hapus {{name}}?",
       "deleteConfirmDescription": "Hapus berkas skill dari ruang kerja. Tidak dapat dibatalkan.",
       "deleteConfirmAction": "Hapus keterampilan",
@@ -2255,7 +2256,7 @@
         "magic_mismatch": "File ini tampaknya bukan gambar asli",
         "decode_failed": "Tidak dapat mendekode gambar ini",
         "too_large": "Ukuran file {{size}} melebihi batas unggahan {{max}}",
-        "total_too_large": "Total lampiran terlalu besar — hapus beberapa atau gunakan file yang lebih kecil",
+        "total_too_large": "Total lampiran terlalu besar. Hapus beberapa lampiran atau gunakan file yang lebih kecil.",
         "io": "Tidak dapat membaca file ini"
       },
       "mentions": {
@@ -2712,6 +2713,7 @@
     "moreActions": "Tindakan lainnya",
     "back": "Kembali",
     "clearFilter": "Hapus filter",
+    "searchResultCount": "Hasil: {{count}}",
     "clearSearch": "Hapus pencarian",
     "noMatches": "Tidak ada hasil yang cocok",
     "clear": "Kosongkan",

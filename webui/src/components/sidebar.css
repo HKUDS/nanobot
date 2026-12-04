@@ -1,5 +1,5 @@
 .sidebar-selection-highlight {
-  transition: transform 300ms ease-out, width 300ms ease-out, height 300ms ease-out,
+  transition: transform 300ms ease-out,
     var(--theme-paint-transition, background-color 0s);
 }
 

@@ -1237,7 +1237,7 @@ function CliRunRow({ run, active, app }: {
           data-testid={`activity-cli-logo-${run.name.toLowerCase()}`}
           className={cn(
             "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark text-[6.5px] font-semibold text-white",
-            rowActive && "animate-pulse",
+            rowActive && "motion-safe:animate-pulse",
           )}
           style={{ backgroundColor: logoUrl ? "transparent" : color }}
           aria-hidden

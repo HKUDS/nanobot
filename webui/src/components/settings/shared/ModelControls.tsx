@@ -348,7 +348,7 @@ export function ModelIdPicker({
             {model.label ?? model.id}
           </span>
           {model.description || (model.label && model.label !== model.id) ? (
-            <span className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-[10.5px] text-muted-foreground">
+            <span className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-ui-label text-muted-foreground">
               {model.label && model.label !== model.id ? <span className="truncate font-mono">{model.id}</span> : null}{" "}
               {model.description ? <span className="truncate">{model.description}</span> : null}
             </span>
@@ -509,7 +509,7 @@ export function ModelIdPicker({
                   <div className="flex h-[1.5em] items-center">
                     <div className={cn("h-3 rounded bg-muted-foreground/20", width)} />
                   </div>
-                  {providerHasManagedModels ? <div className="mt-0.5 flex h-[1.5em] items-center text-[10.5px]">
+                  {providerHasManagedModels ? <div className="mt-0.5 flex h-[1.5em] items-center text-ui-label">
                     <div className="h-2.5 w-2/5 rounded bg-muted-foreground/10" />
                   </div> : null}
                 </div>

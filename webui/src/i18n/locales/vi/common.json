@@ -1823,6 +1823,7 @@
       "deleteDescription": "Xóa kỹ năng này khỏi vùng làm việc hiện tại.",
       "deleteAction": "Xóa",
       "deleteFailed": "Không thể xóa kỹ năng này.",
+      "deleteConfirmName": "Nhập {{name}} để xác nhận xóa.",
       "deleteConfirmTitle": "Xóa {{name}}?",
       "deleteConfirmDescription": "Xóa tệp kỹ năng khỏi vùng làm việc. Không thể hoàn tác.",
       "deleteConfirmAction": "Xóa kỹ năng",
@@ -2255,7 +2256,7 @@
         "magic_mismatch": "Tệp này không phải là một ảnh thực",
         "decode_failed": "Không thể giải mã ảnh này",
         "too_large": "Tệp có dung lượng {{size}}, vượt giới hạn tải lên {{max}}",
-        "total_too_large": "Tổng dung lượng tệp đính kèm quá lớn — hãy xóa bớt hoặc dùng tệp nhỏ hơn",
+        "total_too_large": "Tổng dung lượng tệp đính kèm quá lớn. Hãy xóa bớt hoặc dùng tệp nhỏ hơn.",
         "io": "Không thể đọc tệp này"
       },
       "mentions": {
@@ -2712,6 +2713,7 @@
     "moreActions": "Thao tác khác",
     "back": "Quay lại",
     "clearFilter": "Xóa bộ lọc",
+    "searchResultCount": "Kết quả: {{count}}",
     "clearSearch": "Xóa tìm kiếm",
     "noMatches": "Không có kết quả phù hợp",
     "clear": "Xóa",

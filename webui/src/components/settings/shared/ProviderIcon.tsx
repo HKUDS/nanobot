@@ -89,7 +89,7 @@ export function ProviderValueLogo({
       >
         <span
           className={cn(
-            "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-md text-[7.5px] font-semibold text-white",
+            "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-md text-[7.5px] font-semibold text-[color:var(--media-paper)]",
             logoLoaded ? "opacity-0" : "opacity-100",
           )}
           style={{ backgroundColor: brand.color }}
@@ -118,7 +118,7 @@ export function ProviderValueLogo({
   return (
     <span
       data-testid={`${surface}-logo-fallback-${provider}`}
-      className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[7.5px] font-semibold text-white"
+      className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[7.5px] font-semibold text-[color:var(--media-paper)]"
       style={{ backgroundColor: brand.color }}
       aria-hidden
     >

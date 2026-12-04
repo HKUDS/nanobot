@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
   Check,
@@ -30,6 +30,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { MarketplaceProviderFilter, SkillsMarketplace } from "@/components/settings/SkillsMarketplace";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
+import { Input } from "@/components/ui/input";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { deleteSkill, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
 import { notifySkillsChanged, requestSkillsRefresh } from "@/lib/skill-events";
@@ -157,7 +158,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
                     <h2 className="text-[13px] font-medium leading-5 text-muted-foreground">
                       {group.label}
                     </h2>
-                    <span className="text-[12px] leading-5 tabular-nums text-muted-foreground/60">
+                    <span className="text-[12px] leading-5 tabular-nums text-muted-foreground">
                       {group.skills.length}
                     </span>
                   </div>
@@ -175,7 +176,9 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
             </div>
           ) : (
             <div className="px-3 py-12 text-center text-sm text-muted-foreground">
-              {t(skills.length ? "settings.skills.noMatching" : "settings.skills.empty")}
+              <p>{t(skills.length ? "settings.skills.noMatching" : "settings.skills.empty")}</p>
+              {installedFilter !== "all" && <Button variant="ghost" onClick={() => setInstalledFilter("all")}>{t("common.clearFilter")}</Button>}
+              <Button variant="ghost" onClick={() => setView("discover")}>{t("settings.skills.discoverTab")}</Button>
             </div>
           )}
         </section>
@@ -290,6 +293,9 @@ function SkillDetailSheet({
   const actionBusy = submitting || preview !== undefined;
   const [actionError, setActionError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const confirmInput = useRef<HTMLInputElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const descriptionId = useId();
@@ -355,7 +361,9 @@ function SkillDetailSheet({
     }
   };
 
+  const canDelete = deleteOpen && deletable && !loading && !actionBusy && confirmation === activeSkill.name;
   const removeSkill = async () => {
+    if (!canDelete) return;
     setDeleteOpen(false);
     setActionBusy(true);
     setActionError("");
@@ -525,7 +533,8 @@ function SkillDetailSheet({
                       variant="outline"
                       size="sm"
                       disabled={actionBusy || loading}
-                      onClick={() => setDeleteOpen(true)}
+                      ref={deleteButton}
+                      onClick={() => { setConfirmation(""); setDeleteOpen(true); }}
                       className={cn(
                         "h-10 w-full shrink-0 rounded-full border-destructive/20 text-destructive",
                         "hover:bg-destructive/8 hover:text-destructive sm:h-9 sm:w-auto",
@@ -543,7 +552,10 @@ function SkillDetailSheet({
       </Sheet>
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onOpenAutoFocus={(event) => { event.preventDefault(); confirmInput.current?.focus(); }}
+          onCloseAutoFocus={(event) => { event.preventDefault(); deleteButton.current?.focus(); }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t("settings.skills.deleteConfirmTitle", {
@@ -558,11 +570,17 @@ function SkillDetailSheet({
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <label className="grid gap-2 text-sm">
+            {t("settings.skills.deleteConfirmName", { name: activeSkill.name })}
+            <Input ref={confirmInput} value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
+              autoComplete="off" autoCapitalize="none" spellCheck={false} />
+          </label>
           <AlertDialogFooter>
             <AlertDialogCancel>
               {t("common.cancel", { defaultValue: "Cancel" })}
             </AlertDialogCancel>
             <AlertDialogAction
+              disabled={!canDelete}
               onClick={() => void removeSkill()}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
@@ -591,7 +609,7 @@ function RawInstructionsBlock({ markdown }: { markdown: string }) {
         <span>
           {t("settings.skills.instructionsTitle", { defaultValue: "Skill instructions" })}
         </span>
-        <code className="font-mono text-[10px] font-normal text-muted-foreground">
+        <code className="font-mono text-ui-label font-normal text-muted-foreground">
           SKILL.md
         </code>
       </>}
@@ -733,7 +751,7 @@ function SetupRequirement({
       {items.map((item) => (
         <code
           key={item}
-          className="rounded-full bg-background/80 px-2 py-0.5 font-mono text-[10px] text-foreground/70"
+          className="rounded-full bg-background/80 px-2 py-0.5 font-mono text-ui-label text-foreground/70"
         >
           {item}
         </code>

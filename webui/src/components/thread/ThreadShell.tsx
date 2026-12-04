@@ -1,5 +1,6 @@
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useTranslation } from "react-i18next";
@@ -41,7 +42,7 @@ import { ThreadHeader, ThreadHeaderActions } from "@/components/thread/ThreadHea
 import { GoalIsland, useNarrowGoalViewport } from "@/components/thread/GoalIsland";
 import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton";
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
-import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
+import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider } from "@/components/ui/toast";
 import { emptyFinalMessageKey, isImageRequestFailure, resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
@@ -407,7 +408,6 @@ function ThreadShellContent({
   skills = [],
 }: ThreadShellProps) {
   const { t } = useTranslation();
-  const showToast = useToast();
   const chatId = session?.chatId ?? null;
   const historyKey = temporary ? null : session?.key ?? openingHistoryKey;
   // Keep the transcript owner across catalog hydration. Actions still require the session's chatId.
@@ -492,9 +492,7 @@ function ThreadShellContent({
   useLayoutEffect(() => {
     if (multiplePanes || !previewSessionKey) setContextSidebarOpen(false);
   }, [multiplePanes, previewSessionKey]);
-  const [sidebarEnterWidth, setSidebarEnterWidth] = useState(0);
   const [contextSidebarHost, setContextSidebarHost] = useState<HTMLElement | null>(null);
-  const contextSidebarRef = useRef<HTMLElement>(null);
   const setSidebarHost = useCallback((node: HTMLElement | null) => { shellRef.current = node; setContextSidebarHost(node); }, []);
   const [closingPreview, setClosingPreview] = useState<{ key: string; state: FilePreviewState } | null>(null);
   const filePreviewClosing = closingPreview?.key === previewSessionKey;
@@ -852,20 +850,21 @@ function ThreadShellContent({
   const inspectImagePreset = useMemo(() => onInspectImagePreset
     ? () => onInspectImagePreset(activeModelPreset)
     : onOpenModelSettings, [activeModelPreset, onInspectImagePreset, onOpenModelSettings]);
+  const beginPresetError = useToastAttempt(inspectImagePreset);
   const emptyFinalKey = streamError?.kind === "model_request_failed" && emptyFinalMessageKey(streamError.errorKind);
   const imageRequestError = streamError?.kind === "model_request_failed" && isImageRequestFailure(streamError.errorKind)
     ? streamError
     : null;
   useEffect(() => {
     if (!messagesReady || !imageRequestError) return;
-    showToast?.({
+    beginPresetError().show?.({
       message: resolveModelRequestFailureCopy(imageRequestError, t).title,
       tone: "error",
       dedupeKey: `image-request-failed:${imageRequestError.chatId}`,
       action: inspectImagePreset ? { label: t("settings.models.viewPreset"), run: inspectImagePreset } : undefined,
     });
     dismissStreamError();
-  }, [dismissStreamError, imageRequestError, inspectImagePreset, messagesReady, showToast, t]);
+  }, [dismissStreamError, imageRequestError, inspectImagePreset, messagesReady, beginPresetError, t]);
   useEffect(() => {
     setModelFallback(null);
     if (!chatId) return;
@@ -1202,20 +1201,17 @@ function ThreadShellContent({
   }, [cancelPreviewResize]);
 
   const handleOpenFilePreview = useCallback((path: string) => {
-    const outgoingSidebar = previewPanelRef.current ?? contextSidebarRef.current;
-    setSidebarEnterWidth(outgoingSidebar?.getBoundingClientRect().width ?? 0);
     setContextSidebarOpen(false);
     cancelPreviewClose();
     openFile(path);
-  }, [cancelPreviewClose, openFile, previewPanelRef]);
+  }, [cancelPreviewClose, openFile]);
 
   const handleContextSidebarOpenChange = useCallback((open: boolean) => {
     if (open) {
-      setSidebarEnterWidth(previewOpen ? filePreviewWidth : 0);
       cancelPreviewClose(); closePreview();
     }
     setContextSidebarOpen(open);
-  }, [previewOpen, filePreviewWidth, cancelPreviewClose, closePreview]);
+  }, [cancelPreviewClose, closePreview]);
 
   const handleClosePreviewTab = useCallback((id: string) => {
     if (previewState.tabs.length === 1) handleCloseFilePreview();
@@ -1479,7 +1475,7 @@ function ThreadShellContent({
       windowReady={messagesReady && visibleWindow?.key === historyKey && (!initialHistoryLoading || visibleWindow.hasMessages)}
       active={composerActive}
       enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}>
-    <section ref={setSidebarHost} style={{ "--sidebar-enter-width": `${sidebarEnterWidth}px`, "--sidebar-enter-mobile-width": sidebarEnterWidth ? "100%" : "0px" } as CSSProperties} data-preview-open={sidebarOpen || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
+    <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={setConversationElement} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",
@@ -1572,7 +1568,6 @@ function ThreadShellContent({
         rounds={composerRoundUsage}
         snapshots={contextGraphSnapshots}
         sidebarHost={contextSidebarHost}
-        sidebarRef={contextSidebarRef}
         open={contextSidebarOpen}
         onOpenChange={handleContextSidebarOpenChange}
         onOpenFile={handleOpenFilePreview}

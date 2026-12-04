@@ -76,7 +76,7 @@
   .text-reading-small,
   .text-composer,
   .markdown-content {
-    font-family: "Open Sans", sans-serif;
+    font-family: var(--font-reading);
   }
 
   :where(button, select, label, legend, summary, nav, [role="button"], [role="menu"],

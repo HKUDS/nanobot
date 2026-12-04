@@ -217,7 +217,7 @@ function AuthForm({ onSecret }: {
       <div className="flex flex-1 shrink-0 items-center justify-center px-4 pb-14 pt-6 sm:px-6 sm:pb-20">
         <section
           aria-labelledby="webui-auth-title"
-          className="w-full max-w-[27rem] rounded-modal border border-border/70 bg-muted/55 px-6 pb-6 pt-12 [background-image:radial-gradient(ellipse_at_50%_0%,hsl(var(--usage-token)/0.18),transparent_66%)] sm:px-12 sm:pb-8 sm:pt-14"
+          className="w-full max-w-[27rem] rounded-modal border border-border/70 bg-muted/55 px-6 pb-6 pt-12 sm:px-12 sm:pb-8 sm:pt-14"
         >
           <div className="text-center">
             <div className="mx-auto mb-7 grid h-24 w-24 place-items-center rounded-full bg-gradient-to-b from-card to-card/35 shadow-[0_16px_28px_hsl(var(--foreground)/0.10)] dark:shadow-[0_16px_28px_rgba(0,0,0,0.28)]">
@@ -1261,7 +1261,8 @@ function Shell({
       showToast({
         tone: "error", message: t("chat.renameFailed"), detail: title,
         action: { label: t("common.retry"), run: () => { if (isLatest()) void onRequestRename(key, title); } },
-        onExpire: release,
+        dedupeKey: `rename-failed:${key}`,
+        secondaryAction: { label: t("common.dismiss"), run: release },
       });
     }
   }, [saveSessionTitle, showToast, t]);

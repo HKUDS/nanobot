@@ -551,6 +551,7 @@ async def test_mcp_oauth_callback_is_state_authenticated_and_returns_close_page(
     assert response.headers["Cache-Control"] == "no-store"
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
     assert b"window.close" in response.body
+    assert b'<html lang="en">' in response.body
     assert b"Authorization received" in response.body
     assert b"oauth-code" not in response.body
     submit.assert_called_once_with(state="state-123", code="oauth-code", error=None)

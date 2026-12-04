@@ -1,12 +1,12 @@
-@property --goal-island-width {
-  syntax: "<length-percentage>";
+@property --goal-island-scale-x {
+  syntax: "<number>";
   inherits: true;
-  initial-value: 100%;
+  initial-value: 1;
 }
-@property --goal-island-height {
-  syntax: "<length-percentage>";
+@property --goal-island-scale-y {
+  syntax: "<number>";
   inherits: true;
-  initial-value: 100%;
+  initial-value: 1;
 }
 @property --goal-island-radius {
   syntax: "<length>";
@@ -37,13 +37,13 @@
   pointer-events: auto;
 }
 .goal-island[data-animate-enter] {
-  animation: goal-island-enter 340ms cubic-bezier(0.22, 1.06, 0.36, 1) both;
+  animation: goal-island-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .goal-island,
 .goal-island-panel,
 .goal-island-footer-panel {
-  --goal-island-width: 100%;
-  --goal-island-height: 100%;
+  --goal-island-scale-x: 1;
+  --goal-island-scale-y: 1;
   --goal-island-radius: 16px;
   --goal-pad-x: 18px;
   --goal-surface: hsl(40 10% 97.2% / 90%);
@@ -122,11 +122,9 @@
 .goal-island-surface {
   position: absolute;
   z-index: -1;
-  top: 0;
-  left: 50%;
-  width: var(--goal-island-width);
-  height: var(--goal-island-height);
-  transform: translateX(-50%);
+  inset: 0;
+  transform-origin: top center;
+  transform: scale(var(--goal-island-scale-x), var(--goal-island-scale-y));
   pointer-events: none;
 }
 .goal-island-surface::before {
@@ -249,7 +247,7 @@
   margin-top: 2.75px;
 }
 .goal-island-panel[data-state="open"] {
-  animation: goal-island-expand 380ms cubic-bezier(0.22, 1.06, 0.36, 1) backwards;
+  animation: goal-island-expand 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .goal-island-panel[data-state="open"] .goal-island-panel-content {
   animation: goal-island-content-in 200ms cubic-bezier(0.2, 0, 0, 1) 75ms backwards;
@@ -276,25 +274,25 @@
 }
 @keyframes goal-island-expand {
   from {
-    --goal-island-width: var(--goal-from-width, var(--goal-trigger-width, var(--radix-popover-trigger-width)));
-    --goal-island-height: var(--goal-from-height, var(--goal-trigger-height, 32px));
+    --goal-island-scale-x: var(--goal-from-x, var(--goal-trigger-x, 1));
+    --goal-island-scale-y: var(--goal-from-y, var(--goal-trigger-y, 1));
     --goal-island-radius: var(--goal-from-radius, 16px);
   }
   to {
-    --goal-island-width: var(--goal-to-width, 100%);
-    --goal-island-height: var(--goal-to-height, 100%);
+    --goal-island-scale-x: 1;
+    --goal-island-scale-y: 1;
     --goal-island-radius: 20px;
   }
 }
 @keyframes goal-island-collapse {
   from {
-    --goal-island-width: var(--goal-from-width);
-    --goal-island-height: var(--goal-from-height);
+    --goal-island-scale-x: var(--goal-from-x);
+    --goal-island-scale-y: var(--goal-from-y);
     --goal-island-radius: var(--goal-from-radius);
   }
   to {
-    --goal-island-width: var(--goal-trigger-width, var(--radix-popover-trigger-width));
-    --goal-island-height: var(--goal-trigger-height, 32px);
+    --goal-island-scale-x: var(--goal-trigger-x, 1);
+    --goal-island-scale-y: var(--goal-trigger-y, 1);
     --goal-island-radius: 16px;
   }
 }
@@ -308,7 +306,7 @@
 }
 @media (max-width: 767px) {
   .goal-island-panel[data-narrow="true"][data-state="open"] > .goal-island-surface {
-    animation: goal-island-mobile-drop-in 380ms cubic-bezier(0.22, 1.06, 0.36, 1) backwards;
+    animation: goal-island-mobile-drop-in 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
   .goal-island-panel[data-narrow="true"][data-state="closed"] > .goal-island-surface {
     animation: goal-island-mobile-drop-out 220ms cubic-bezier(0.32, 0.72, 0, 1) both;

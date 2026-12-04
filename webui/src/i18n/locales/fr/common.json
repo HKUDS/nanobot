@@ -1823,6 +1823,7 @@
       "deleteDescription": "Supprimez cette compétence de l’espace actuel.",
       "deleteAction": "Supprimer",
       "deleteFailed": "Impossible de supprimer cette compétence.",
+      "deleteConfirmName": "Saisissez {{name}} pour confirmer la suppression.",
       "deleteConfirmTitle": "Supprimer {{name}} ?",
       "deleteConfirmDescription": "Supprimez les fichiers de la compétence de l’espace. Cette action est irréversible.",
       "deleteConfirmAction": "Supprimer la compétence",
@@ -2255,7 +2256,7 @@
         "magic_mismatch": "Ce fichier n'est pas une image",
         "decode_failed": "Impossible de décoder cette image",
         "too_large": "Le fichier ({{size}}) dépasse la limite d’envoi de {{max}}",
-        "total_too_large": "Les pièces jointes sont trop volumineuses ensemble — supprimez-en ou utilisez des fichiers plus petits",
+        "total_too_large": "Les pièces jointes dépassent la taille totale autorisée. Supprimez-en ou utilisez des fichiers plus petits.",
         "io": "Impossible de lire ce fichier"
       },
       "mentions": {
@@ -2712,6 +2713,7 @@
     "moreActions": "Plus d’actions",
     "back": "Retour",
     "clearFilter": "Effacer le filtre",
+    "searchResultCount": "Résultats: {{count}}",
     "clearSearch": "Effacer la recherche",
     "noMatches": "Aucun résultat",
     "clear": "Effacer",

@@ -8,6 +8,16 @@ for (const reduced of [false, true]) {
     await page.goto("/#/overview");
     const row = (i: number) => page.locator(`[data-mission-session-row="websocket:sample-${i}"]`);
     await row(1).focus();
+    await page.keyboard.press("Shift+Tab");
+    const select = page.getByRole("button", { name: "Select: Check the illustrations" });
+    await expect(select).toBeFocused();
+    const marker = select.locator(":scope > span");
+    expect(await marker.evaluate(el => {
+      const style = getComputedStyle(el);
+      return style.boxShadow !== "none" && !/(all|box-shadow)/.test(style.transitionProperty);
+    })).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(row(1)).toBeFocused();
     // Arm the observer before sending the key; [] is a valid sample only after removal.
     const sample = await row(1).evaluateHandle(archived => {
       const result = { moving: null as string[] | null };

@@ -29,7 +29,7 @@ export function StreamErrorNotice({ error, onDismiss, onOpenSettings }: StreamEr
       className={cn(
         "thread-composer-notice mb-2 flex items-start gap-2 rounded-control border border-destructive/30",
         "bg-destructive/10 px-3 py-2 text-[12px] leading-5 text-destructive",
-        "animate-in fade-in-0 slide-in-from-bottom-1",
+        "motion-safe:animate-in fade-in-0 slide-in-from-bottom-1",
       )}
     >
       <AlertTriangle

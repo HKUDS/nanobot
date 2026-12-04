@@ -1,3 +1,4 @@
+import { useSettledSearch } from "@/components/ui/search";
 import { ChevronLeft } from "@/icons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogLayoutContext, DialogTitle } from "@/components/ui/dialog";
@@ -143,6 +144,10 @@ export function SettingsPage({
     token,
     transcriptionDirty,
   } = controller;
+  const channelSearch = useSettledSearch(channelsQuery);
+  const appsSearch = useSettledSearch(systemState.appsQuery);
+  const installedSearch = useSettledSearch(skillsSearch.view === "installed" ? skillsSearch.search.value : "");
+  const catalogSearchRef = useRef<HTMLInputElement>(null);
   const { providerOAuthFlow } = modelState;
   const configureProxy = settings?.runtime_config && !String(settings.runtime_config["network.proxy"] ?? "").trim()
     ? () => setProxySetupOpen(true)
@@ -506,7 +511,8 @@ export function SettingsPage({
       case "channels":
         return (
           <ChannelsSettings
-            query={channelsQuery}
+            query={channelSearch.query} searchPending={channelSearch.pending}
+            onClearSearch={() => { setChannelsQuery(""); catalogSearchRef.current?.focus(); }}
             onBeforeCloseChange={registerChannelCompletion}
             onConfigureMcp={(name) => {
               setMcpSetupName(name);
@@ -540,7 +546,7 @@ export function SettingsPage({
               mcpPresets={systemState.mcpPresets}
               cliAppsLoading={systemState.cliAppsLoading}
               mcpPresetsLoading={systemState.mcpPresetsLoading}
-              query={systemState.appsQuery}
+              query={appsSearch.query} searchPending={appsSearch.pending} searchRef={catalogSearchRef}
               cliActionKey={systemState.cliAppsAction}
               mcpActionKey={systemState.mcpPresetAction}
               mcpOAuthFlow={systemState.mcpOAuthFlow}
@@ -627,7 +633,7 @@ export function SettingsPage({
           </div>
         );
       case "skills":
-        return <SkillsCatalogPage skills={skills} loading={skillsLoading} error={skillsError} searchState={skillsSearch} />;
+        return <SkillsCatalogPage skills={skills} loading={skillsLoading} error={skillsError} searchState={skillsSearch.view === "installed" ? { ...skillsSearch, search: { ...skillsSearch.search, value: installedSearch.query } } : skillsSearch} />;
       default:
         return renderSettingsSection(section, embedded);
     }
@@ -635,14 +641,14 @@ export function SettingsPage({
   // Appearance reads only browser-local preferences, not the gateway settings snapshot.
   const appsSection = isAppsSection(activeSection);
   const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
-  const catalogSearch = activeSection === "skills" ? skillsSearch.search
+  const catalogSearch = activeSection === "skills" ? { ...skillsSearch.search, ...(skillsSearch.view === "installed" ? installedSearch.inputProps : {}) }
     : activeSection === "channels" ? {
-      type: "search",
+      type: "search", ...channelSearch.inputProps,
       value: channelsQuery,
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => setChannelsQuery(event.target.value),
       placeholder: t("settings.channels.search"),
     } : activeSection === "apps" ? {
-      value: systemState.appsQuery,
+      ...appsSearch.inputProps, value: systemState.appsQuery,
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => systemState.setAppsQuery(event.target.value),
       placeholder: t("settings.apps.searchPlaceholder"),
     } : null;
@@ -851,7 +857,7 @@ export function SettingsPage({
                   ]}
                 />
               ) : null}
-              {catalogSearch && <CatalogSearch {...catalogSearch} />}
+              {catalogSearch && <CatalogSearch inputRef={catalogSearchRef} {...catalogSearch} />}
               {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
             </div>
           ) : null}

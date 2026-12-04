@@ -180,7 +180,7 @@ describe("catalog loading", () => {
     expect(screen.getByText("No MCP tools available")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "AnyGen" } });
-    expect(screen.getByText("No tools match your search")).toBeInTheDocument();
+    expect(await screen.findByText("No tools match your search")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     await selectToolType("CLI Apps");
     expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();

@@ -21,7 +21,7 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
   const [value, setValue] = useState("");
   const [visible, setVisible] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const inFlight = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLButtonElement>(null);
@@ -42,16 +42,17 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
     if (inFlight.current) return;
     setValue("");
     setVisible(false);
-    setError(false);
+    setError("");
     restoreFocus.current = configured;
     setEditing(false);
   };
 
   const save = async () => {
-    if (locked || inFlight.current || !value.trim()) return;
+    if (locked || inFlight.current) return;
+    if (!value.trim()) { setError(tx("custom.enterSecret", "Enter secret")); inputRef.current?.focus(); return; }
     inFlight.current = true;
     setSaving(true);
-    setError(false);
+    setError("");
     try {
       await onSave(field.key, value);
       setValue("");
@@ -60,7 +61,7 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
       setEditing(false);
     } catch {
       // Keep the draft and existing configured state; never echo credentials from an error.
-      setError(true);
+      setError(tx("custom.secretSaveFailed", "Could not confirm the save. Try again or cancel."));
     } finally {
       inFlight.current = false;
       setSaving(false);
@@ -84,7 +85,7 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
           <Button ref={replaceRef} type="button" variant="ghost" size="sm" disabled={disabled}
             aria-label={tx("custom.replaceSecretLabel", "Replace {{name}}", { name: field.label })}
             className="h-8 shrink-0 rounded-full px-2.5 text-[12px] text-muted-foreground hover:text-foreground"
-            onClick={() => { setVisible(false); setError(false); setEditing(true); }}>
+            onClick={() => { setVisible(false); setError(""); setEditing(true); }}>
             {tx("custom.replaceSecret", "Replace")}
           </Button>
         </div>
@@ -93,8 +94,8 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
           <Input ref={inputRef} id={inputId} type={visible ? "text" : "password"}
             value={value} autoComplete="off" spellCheck={false} disabled={locked}
             placeholder={tx("custom.enterSecret", "Enter secret")}
-            aria-invalid={error} aria-describedby={error ? `${inputId}-error` : undefined}
-            onChange={event => { setValue(event.target.value); setError(false); }}
+            aria-invalid={!!error} aria-describedby={error ? `${inputId}-error` : undefined}
+            onChange={event => { setValue(event.target.value); setError(""); }}
             onKeyDown={event => {
               if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); void save(); }
               if (event.key === "Escape" && (editing || value)) {
@@ -115,14 +116,14 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
             className="h-8 rounded-full px-3 text-[12px] text-muted-foreground">
             {t("settings.actions.cancel", { defaultValue: "Cancel" })}
           </Button>
-          <Button type="button" variant="secondary" size="sm" disabled={locked || !value.trim()}
+          <Button type="button" variant="secondary" size="sm" disabled={locked}
             onClick={() => void save()} className="h-8 min-w-16 rounded-full px-3 text-[12px]">
             {saving ? t("settings.actions.saving", { defaultValue: "Saving" })
               : t("settings.actions.save", { defaultValue: "Save" })}
           </Button>
         </div> : null}
         {error ? <p id={`${inputId}-error`} role="alert" className="mt-1.5 text-[12px] leading-5 text-destructive">
-          {tx("custom.secretSaveFailed", "Could not confirm the save. Try again or cancel.")}
+          {error}
         </p> : null}
       </>}
     </div>

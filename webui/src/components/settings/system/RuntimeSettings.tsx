@@ -15,7 +15,7 @@ import type { RuntimeConfigController } from "@/components/settings/system/Runti
 import { LANGFUSE_TRACING_FIELD } from "@/components/settings/system/runtime-config-fields";
 import { Button } from "@/components/ui/button";
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { useToast } from "@/components/ui/toast";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { getRuntimeHost, isNativeRuntime } from "@/lib/runtime";
 import type { NanobotFeatureInfo, SettingsPayload } from "@/lib/types";
 
@@ -45,9 +45,9 @@ export function RuntimeSettings({
   onInstallCapability: (name: string) => void;
 }) {
   const { t } = useTranslation();
-  const showToast = useToast();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const runtimeSurface = settings.surface ?? settings.runtime_surface;
+  const beginHostAction = useToastAttempt(`${runtimeSurface}:${settings.runtime_capabilities?.can_open_logs}:${settings.runtime_capabilities?.can_export_diagnostics}`);
   const runtimeHost = getRuntimeHost(runtimeSurface, settings.runtime_capabilities);
   const openLogs = runtimeHost.openLogs;
   const exportDiagnostics = runtimeHost.exportDiagnostics;
@@ -76,6 +76,7 @@ export function RuntimeSettings({
     successMessage: (result: string | void) => string,
     failureMessage: string,
   ) => {
+    const attempt = beginHostAction();
     if (!action) {
       setHostActionMessage({
         target,
@@ -90,10 +91,12 @@ export function RuntimeSettings({
     setHostActionMessage(null);
     try {
       const result = await action();
-      setHostActionMessage({ target, message: successMessage(result) });
+      if (attempt.current()) setHostActionMessage({ target, message: successMessage(result) });
     } catch {
-      if (showToast) {
-        showToast({ tone: "error", message: failureMessage, dedupeKey: `settings:runtime:${target}` });
+      if (!attempt.current()) return;
+      if (attempt.show) {
+        attempt.show({ tone: "error", message: failureMessage, dedupeKey: `settings:runtime:${target}`,
+          action: { label: t("common.retry"), run: () => void runHostAction(target, action, successMessage, failureMessage) } });
       } else {
         setHostActionMessage({ target, message: failureMessage });
       }
@@ -150,16 +153,14 @@ export function RuntimeSettings({
                   onClick={() =>
                     void runHostAction(
                       "diagnostics",
-                      exportDiagnostics ? async () => {
-                        const path = await exportDiagnostics();
-                        setDiagnosticsPath(path);
-                        return path;
-                      } : undefined,
-                      (path) =>
-                        t("settings.status.diagnosticsExported", {
+                      exportDiagnostics,
+                      (path) => {
+                        setDiagnosticsPath(String(path ?? ""));
+                        return t("settings.status.diagnosticsExported", {
                           path: String(path ?? ""),
                           defaultValue: "Diagnostics exported to {{path}}.",
-                        }),
+                        });
+                      },
                       tx("settings.status.diagnosticsExportFailed", "Could not export diagnostics."),
                     )
                   }

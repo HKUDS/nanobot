@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useTranslation } from "react-i18next";
-import { useToast } from "@/components/ui/toast";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { StarLinkView, StarPromptView } from "@/components/StarPromptView";
 import { starPromptAction } from "@/lib/api";
 import { hasAnyDialogMounted } from "@/lib/dom-overlays";
@@ -23,7 +23,7 @@ export function StarLink({ onSaved, fullWidth = false }: {
 export function StarPrompt({ ready }: { ready: boolean }) {
   const { client } = useClient();
   const [open, setOpen] = useState(false);
-  const showToast = useToast();
+  const beginDismiss = useToastAttempt(client);
   const { t } = useTranslation();
   const [error, setError] = useState(false);
   const attempted = useRef(false);
@@ -59,12 +59,14 @@ export function StarPrompt({ ready }: { ready: boolean }) {
   }, [client, ready]);
 
   const dismissForever = async () => {
+    const attempt = beginDismiss();
     setOpen(false);
     setError(false);
     try {
       await starPromptAction(client, "dismiss");
     } catch {
-      if (showToast) showToast({ tone: "error", message: t("starPrompt.saveError"), action: { label: t("common.retry"), run: () => void dismissForever() } });
+      if (!attempt.current()) return;
+      if (attempt.show) attempt.show({ tone: "error", message: t("starPrompt.saveError"), action: { label: t("common.retry"), run: () => void dismissForever() } });
       else { setError(true); setOpen(true); }
     }
   };
