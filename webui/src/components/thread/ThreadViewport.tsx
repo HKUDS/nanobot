@@ -1452,7 +1452,7 @@ function ScrollToBottomGlassButton({
   useLiquidGlass(buttonRef, { rim: "along", refract: true });
   return (
     <div
-      className="absolute left-1/2 z-20 -translate-x-1/2"
+      className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
       style={{ bottom }}
     >
       <Button
