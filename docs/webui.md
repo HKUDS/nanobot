@@ -20,6 +20,8 @@ With the official installer, the gateway stays running in the background after y
 
 To sign in from another browser on the same machine, copy the **complete login link** printed in the terminal (shaped like `http://127.0.0.1:8765/#...`, including everything after `#`)—the bare address without the `#...` token will not sign a new browser in. Keep that link private. Use `nanobot webui --no-open` to print the link without launching a browser.
 
+In the nanobot desktop app, the native window signs in to its own gateway for you, so Settings has no **Sign out** action for that connection. A browser tab connected to the same gateway can still sign out. Remote connections and model-provider accounts have their own controls.
+
 <details>
 <summary>Manual configuration for the local WebUI</summary>
 
