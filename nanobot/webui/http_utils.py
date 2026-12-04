@@ -18,7 +18,7 @@ from websockets.http11 import Response
 QueryParams = dict[str, list[str]]
 
 _JSON_GZIP_MIN_BYTES = 4 * 1024
-_JSON_GZIP_LEVEL = 5
+_JSON_GZIP_LEVEL = 2
 
 
 @dataclass(slots=True)

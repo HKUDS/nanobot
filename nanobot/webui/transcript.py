@@ -831,14 +831,27 @@ def _needs_user_event_backfill(
 ) -> bool:
     # A request start identifies response targets, but is not persisted answer evidence.
     display_lines = [record for record in lines if record.get("event") != "model_request"]
+    present_inputs = {
+        input_id
+        for record in display_lines
+        if record.get("event") == "user"
+        and isinstance(input_id := record.get("input_id"), str)
+        and input_id
+    }
     referenced_inputs = {
         input_id
         for record in display_lines
         if isinstance(references := record.get("response_input_ids"), list)
         for input_id in cast(list[object], references)
-        if isinstance(input_id, str) and input_id
+        if isinstance(input_id, str) and input_id and input_id not in present_inputs
     }
-    return any(not history.has_input(input_id) for input_id in referenced_inputs) or legacy and any(
+    has_all_inputs = getattr(history, "has_all_inputs", None)
+    missing_referenced = (
+        (not has_all_inputs(referenced_inputs))
+        if has_all_inputs is not None
+        else any(not history.has_input(input_id) for input_id in referenced_inputs)
+    )
+    return missing_referenced or legacy and any(
         not any(record.get("event") == "user" or isinstance(record.get("response_input_ids"), list) for record in turn)
         and _transcript_turn_signature(turn)
         for turn in split_transcript_turns(display_lines)
@@ -1783,7 +1796,7 @@ def _prompt_view_snapshot(
         with _PROMPT_SNAPSHOT_LOCK:
             _PROMPT_SNAPSHOTS[cache_key] = view
             _PROMPT_SNAPSHOTS.move_to_end(cache_key)
-            while len(_PROMPT_SNAPSHOTS) > 8:
+            while len(_PROMPT_SNAPSHOTS) > 128:
                 _PROMPT_SNAPSHOTS.popitem(last=False)
     return view, revision
 

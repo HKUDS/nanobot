@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import html
 import re
 from collections.abc import Awaitable, Callable
@@ -25,6 +26,7 @@ from nanobot.webui import settings_system as system_domain
 from nanobot.webui.cli_apps_api import cli_apps_action, cli_apps_payload
 from nanobot.webui.http_utils import (
     case_insensitive_header,
+    combined_list_header,
     etag_matches,
     http_json_response,
 )
@@ -170,6 +172,12 @@ _LOCAL_BROWSER_ACTIONS = frozenset({
 })
 
 
+_CURRENT_ACCEPT_ENCODING: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "_CURRENT_ACCEPT_ENCODING",
+    default=None,
+)
+
+
 class WebUISettingsRouter:
     """Authenticate and dispatch settings requests to transport-neutral domains."""
 
@@ -240,8 +248,13 @@ class WebUISettingsRouter:
             return self._unauthorized()
         if path == "/api/settings/mcp-oauth/status":
             return await self._handle_mcp_oauth_status(request)
+        accept_encoding = combined_list_header(request.headers, "Accept-Encoding")
         if path == "/api/settings":
-            return await asyncio.to_thread(self._handle_settings)
+            token = _CURRENT_ACCEPT_ENCODING.set(accept_encoding)
+            try:
+                return await asyncio.to_thread(self._handle_settings)
+            finally:
+                _CURRENT_ACCEPT_ENCODING.reset(token)
         if path == "/api/settings/usage":
             return await asyncio.to_thread(self._handle_settings_usage, request)
 
@@ -251,7 +264,7 @@ class WebUISettingsRouter:
             local_browser=self._local_browser_for(route.action, connection, request.headers),
         )
         result = await self._dispatch_domain(route, domain_request)
-        response = self._render_result(result)
+        response = self._render_result(result, accept_encoding=accept_encoding)
         if route.action.startswith("update-") or route.action == "version-check":
             # A saved review is immutable, but its local validity and permission are not.
             response.headers["Cache-Control"] = "no-store"
@@ -352,10 +365,17 @@ class WebUISettingsRouter:
             restart_required_sections=sections,
         )
 
-    def _render_result(self, result: SettingsRouteResult) -> Response:
+    def _respond_json(self, payload: dict[str, Any], *, accept_encoding: str | None = None) -> Response:
+        if accept_encoding is not None and self._json_response is http_json_response:
+            return http_json_response(payload, accept_encoding=accept_encoding)
+        return self._json_response(payload)
+
+    def _render_result(
+        self, result: SettingsRouteResult, *, accept_encoding: str | None = None,
+    ) -> Response:
         if result.error is not None:
             return self._error_response(result.status, result.error)
-        return self._json_response(self._result_payload(result))
+        return self._respond_json(self._result_payload(result), accept_encoding=accept_encoding)
 
     def _result_payload(self, result: SettingsRouteResult) -> dict[str, Any]:
         assert result.payload is not None
@@ -378,14 +398,15 @@ class WebUISettingsRouter:
         return payload
 
     def _handle_settings(self) -> Response:
-        return self._json_response(
+        return self._respond_json(
             self._with_restart_state(
                 self.settings.read(
                     settings_payload,
                     surface=self._runtime_surface,
                     runtime_capability_overrides=self._runtime_capabilities,
                 )
-            )
+            ),
+            accept_encoding=_CURRENT_ACCEPT_ENCODING.get(),
         )
 
     def _handle_settings_usage(self, request: WsRequest) -> Response:

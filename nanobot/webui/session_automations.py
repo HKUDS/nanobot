@@ -293,10 +293,20 @@ def _origin_payload(
     title = ""
     preview = ""
     if session_manager is not None:
-        data = session_manager.read_session_file(session_key)
-        if isinstance(data, dict):
-            title = metadata_title(data.get("metadata"))
-            preview = _session_preview(data.get("messages"))
+        state = getattr(session_manager, "state", None)
+        store = getattr(state, "_store", None) if state is not None else None
+        read_summary = getattr(store, "read_origin_summary", None)
+        if callable(read_summary):
+            summary = read_summary(session_key)
+            if isinstance(summary, tuple) and len(summary) == 2:
+                raw_metadata, raw_preview = summary
+                title = metadata_title(raw_metadata)
+                preview = str(raw_preview or "")
+        else:
+            data = session_manager.read_session_file(session_key)
+            if isinstance(data, dict):
+                title = metadata_title(data.get("metadata"))
+                preview = _session_preview(data.get("messages"))
 
     return {
         "session_key": session_key,

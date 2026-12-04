@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { useClient } from "@/providers/ClientProvider";
-import { useNanobotStream } from "@/hooks/useNanobotStream";
 import {
   ApiError,
   deleteSession as apiDeleteSession,
@@ -246,11 +245,4 @@ export function useSessions(includeArchived = false): {
     forgetOptimisticChats,
     getSessionAutomations,
   };
-}
-
-export function useSessionHistory(key: string | null) {
-  const { messages, messagesKey, messagesReady, history, refreshHistory, loadOlder } = useNanobotStream(
-    null, undefined, false, undefined, undefined, undefined, { key },
-  );
-  return { messages, messagesKey, messagesReady, ...history, refresh: refreshHistory, loadOlder };
 }

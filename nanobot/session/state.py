@@ -1179,15 +1179,12 @@ class SessionState:
                     session is None or session.generation != expected_generation
                 ):
                     raise SessionConflictError("delete belongs to a replaced session")
-                rows = self._store.list_metadata()
+                transient_children: dict[str, list[str]] = {}
                 with self._cache_lock:
-                    rows.extend({"key": child.key, "metadata": child.metadata}
-                                for child in self._transients.values())
-                children: dict[str, list[str]] = {}
-                for row in rows:
-                    parent = row["metadata"].get(PARENT_SESSION_KEY)
-                    if isinstance(parent, str):
-                        children.setdefault(parent, []).append(row["key"])
+                    for child in self._transients.values():
+                        parent = child.metadata.get(PARENT_SESSION_KEY)
+                        if isinstance(parent, str):
+                            transient_children.setdefault(parent, []).append(child.key)
                 pending = [key]
                 removed: set[str] = set()
                 deleted = False
@@ -1196,7 +1193,8 @@ class SessionState:
                     if current in removed:
                         continue
                     removed.add(current)
-                    pending.extend(children.get(current, ()))
+                    pending.extend(self._store.child_session_keys(current))
+                    pending.extend(transient_children.get(current, ()))
                     deleted = self._store.delete(current) or deleted
                 return deleted, removed
 

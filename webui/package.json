@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "sideEffects": ["**/*.css"],
   "scripts": {
     "dev": "vite",
     "gallery": "vite --open /gallery.html",

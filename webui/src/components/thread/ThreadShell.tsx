@@ -689,9 +689,51 @@ function ThreadShellContent({
   useEffect(() => {
     if (hasAppMentions) requestMentionCatalogs();
   }, [hasAppMentions, requestMentionCatalogs]);
-  const usageSnapshots = useMemo(
-    () => messagesReady ? composerUsageSnapshots(messages, modelRequests) : [], [messages, modelRequests, messagesReady],
-  );
+  const usageSourceRef = useRef<{
+    messagesReady: boolean;
+    modelRequests: typeof modelRequests;
+    signature: string;
+    usageSnapshots: ReturnType<typeof composerUsageSnapshots>;
+    contextGraphSnapshots: ReturnType<typeof composerContextSnapshots>;
+  } | null>(null);
+  const { usageSnapshots, contextGraphSnapshots } = useMemo(() => {
+    if (!messagesReady) {
+      const empty = { usageSnapshots: [] as ReturnType<typeof composerUsageSnapshots>, contextGraphSnapshots: [] as ReturnType<typeof composerContextSnapshots> };
+      usageSourceRef.current = {
+        messagesReady: false,
+        modelRequests,
+        signature: "",
+        ...empty,
+      };
+      return empty;
+    }
+    // Streaming text deltas never change usage or context-graph snapshots.
+    let signature = "";
+    for (let i = 0; i < messages.length; i += 1) {
+      const m = messages[i];
+      if (m.kind === "compaction" && m.compaction?.phase === "succeeded") {
+        signature += `c:${m.id}:${m.turnId ?? ""}:${m.compaction.turnSeq ?? ""}|`;
+      } else if (m.role === "assistant" && m.kind !== "trace" && !m.isStreaming) {
+        signature += `a:${m.id}:${m.turnId ?? ""}:${m.completedAt ?? ""}:${m.usage ? 1 : 0}:${m.roundUsages?.length ?? 0}|`;
+      } else if (m.turnId && modelRequests.has(m.turnId)) {
+        signature += `t:${m.turnId}:${m.id}|`;
+      }
+    }
+    const prev = usageSourceRef.current;
+    if (prev && prev.messagesReady && prev.modelRequests === modelRequests && prev.signature === signature) {
+      return { usageSnapshots: prev.usageSnapshots, contextGraphSnapshots: prev.contextGraphSnapshots };
+    }
+    const nextUsage = composerUsageSnapshots(messages, modelRequests);
+    const nextContext = composerContextSnapshots(messages, modelRequests);
+    usageSourceRef.current = {
+      messagesReady: true,
+      modelRequests,
+      signature,
+      usageSnapshots: nextUsage,
+      contextGraphSnapshots: nextContext,
+    };
+    return { usageSnapshots: nextUsage, contextGraphSnapshots: nextContext };
+  }, [messages, modelRequests, messagesReady]);
   const composerContextUsage = useMemo(
     () => latestComposerContextUsage(usageSnapshots),
     [usageSnapshots],
@@ -699,9 +741,6 @@ function ThreadShellContent({
   const composerRoundUsage = useMemo(
     () => recentComposerRoundUsage(usageSnapshots),
     [usageSnapshots],
-  );
-  const contextGraphSnapshots = useMemo(
-    () => messagesReady ? composerContextSnapshots(messages, modelRequests) : [], [messages, modelRequests, messagesReady],
   );
   const currentGoalState = session && messagesReady ? goalState : undefined;
   // Recovery decisions gate queued input, not the ledger-owned run state.
@@ -735,13 +774,15 @@ function ThreadShellContent({
     () => new Map<string, FilePreviewAvailabilityCacheEntry>(),
     [previewSessionKey],
   );
-  const filePreviewAvailabilityRevision = displayMessages.length;
+  const filePreviewAvailabilityRevisionRef = useRef(displayMessages.length);
+  filePreviewAvailabilityRevisionRef.current = displayMessages.length;
   const resolveFilePreviewAvailability = useCallback((path: string) => {
     if (!previewSessionKey) return Promise.resolve(false);
+    const currentRevision = filePreviewAvailabilityRevisionRef.current;
     const cached = filePreviewAvailabilityCache.get(path);
     if (
       cached
-      && (cached.available !== false || cached.revision === filePreviewAvailabilityRevision)
+      && (cached.available !== false || cached.revision === currentRevision)
     ) {
       return cached.promise;
     }
@@ -763,7 +804,7 @@ function ThreadShellContent({
     );
     const entry: FilePreviewAvailabilityCacheEntry = {
       promise: pending,
-      revision: filePreviewAvailabilityRevision,
+      revision: currentRevision,
     };
     filePreviewAvailabilityCache.set(path, entry);
     void pending.then((available) => {
@@ -774,7 +815,6 @@ function ThreadShellContent({
     return pending;
   }, [
     filePreviewAvailabilityCache,
-    filePreviewAvailabilityRevision,
     getToken,
     previewSessionKey,
     temporary,
@@ -1421,12 +1461,21 @@ function ThreadShellContent({
     />
   ) : null;
 
+  const inlineComposerHost = useMemo(
+    () => (inlineComposer ? <div ref={setLocalComposerHost} /> : null),
+    [inlineComposer],
+  );
+  const subagentTurnIds = useMemo(
+    () => (visibleWindow?.key === historyKey ? visibleWindow.turnIds : []),
+    [historyKey, visibleWindow],
+  );
+
   return (
     <SubagentTasksProvider client={client} token={token}
       sessionKey={session?.key ?? null}
       liveEvents={webuiCapabilities.includes("webui.subagents.events.v1")}
       historyEnabled={webuiCapabilities.includes("webui.subagents.history.v1")}
-      turnIds={visibleWindow?.key === historyKey ? visibleWindow.turnIds : []}
+      turnIds={subagentTurnIds}
       windowReady={messagesReady && visibleWindow?.key === historyKey && (!initialHistoryLoading || visibleWindow.hasMessages)}
       active={composerActive}
       enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}>
@@ -1478,7 +1527,7 @@ function ThreadShellContent({
             initialLoading={initialHistoryLoading}
             initialError={historyError}
             onRetryInitial={refreshHistory}
-            composer={inlineComposer ? <div ref={setLocalComposerHost} /> : null}
+            composer={inlineComposerHost}
             onComposerLayoutChange={alignSidebar}
             activeTurnId={viewportTurnId}
             submittedPromptTurnId={submittedViewportTurnId}

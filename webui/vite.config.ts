@@ -14,12 +14,16 @@ function startupSkeleton(): Plugin {
     name: "nanobot-startup-skeleton",
     transformIndexHtml: {
       order: "post",
-      handler(html) {
+      async handler(html) {
         if (!html.includes("<!--startup-shell-->")) return html;
-        const css = [
+        const rawCss = [
           "content-column.css", "settings/shared/catalog-layout.css", "startup-skeleton.css",
           "conversation-placeholders.css", "startup-conversation.css", "startup-management.css",
         ].map(file => readFileSync(path.resolve(__dirname, "src/components", file), "utf8")).join("\n");
+        const css = (await transformWithEsbuild(rawCss, "startup-skeleton.css", {
+          loader: "css",
+          minify: true,
+        })).code.trim();
         const initialize = `var shell = document.querySelector('.startup-shell'); var layout = (${readStartupLayout.toString()})(${JSON.stringify(SETTINGS_SECTION_KEYS)});
           shell.dataset.startupSurface = layout.surface; shell.dataset.startupSection = layout.section;
           shell.dataset.existingChat = String(layout.existingChat); shell.dataset.calendarWeeks = String(layout.calendarWeeks);`;

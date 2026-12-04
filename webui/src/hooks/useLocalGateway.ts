@@ -8,6 +8,7 @@ import {
   loadSavedSecret,
   saveSecret,
 } from "@/lib/bootstrap";
+import { takePrefetchedBootstrap } from "@/lib/bootstrap-prefetch";
 import { clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { activateReloadCache, clearReloadCache } from "@/lib/reload-cache";
@@ -93,13 +94,17 @@ export function useLocalGateway(prefetchChat: () => void) {
   }, []);
 
   const secretRef = useRef("");
-  const bootstrapWithSecret = useCallback((secret: string, onAuthRejected?: () => void) => {
+  const bootstrapWithSecret = useCallback((
+    secret: string,
+    onAuthRejected?: () => void,
+    prefetchedPromise?: Promise<BootstrapResponse>,
+  ) => {
     const generation = ++attempt.current;
     prefetchChat();
     if (!onAuthRejected) setState({ status: "loading" });
     void (async () => {
       try {
-        const boot = await fetchBootstrap("", secret);
+        const boot = await (prefetchedPromise ?? fetchBootstrap("", secret));
         if (generation !== attempt.current) return;
         if (secret) saveSecret(secret);
         const url = deriveWsUrl(boot.ws_path, boot.token, boot.ws_url);
@@ -137,7 +142,12 @@ export function useLocalGateway(prefetchChat: () => void) {
   }, [prefetchChat, refreshClient]);
 
   useEffect(() => {
-    bootstrapWithSecret(consumeUrlBootstrapSecret() || loadSavedSecret());
+    const prefetched = takePrefetchedBootstrap();
+    if (prefetched) {
+      bootstrapWithSecret(prefetched.secret, undefined, prefetched.promise);
+    } else {
+      bootstrapWithSecret(consumeUrlBootstrapSecret() || loadSavedSecret());
+    }
     return () => {
       ++attempt.current;
       closeClient();

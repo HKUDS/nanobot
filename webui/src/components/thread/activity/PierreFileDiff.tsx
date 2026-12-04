@@ -15,7 +15,7 @@ import { selectedDiffRows } from "./diff-selection";
 
 const THEME = CODE_THEME_NAME;
 const CACHE_ENTRIES = 16;
-const CACHE_SOURCE_BYTES = 2 * 1024 * 1024;
+const CACHE_SOURCE_BYTES = 4 * 1024 * 1024;
 const metadataCache = new Map<string, FileDiffMetadata>();
 let sourceBytes = 0;
 let revision = 0;

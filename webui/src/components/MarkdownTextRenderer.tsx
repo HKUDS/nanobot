@@ -839,8 +839,13 @@ export default function MarkdownTextRenderer({
     [onOpenFilePreview, documentPath, t],
   );
 
+  const codeContextValue = useMemo(
+    () => ({ streaming, highlight: highlightCode }),
+    [streaming, highlightCode],
+  );
+
   return (
-    <MarkdownCodeContext.Provider value={{ streaming, highlight: highlightCode }}>
+    <MarkdownCodeContext.Provider value={codeContextValue}>
     <Streamdown
       key={needsMath && mathPlugin ? "math" : "text"}
       mode={streaming || preserveStreamingLayout ? "streaming" : "static"}

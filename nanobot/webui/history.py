@@ -36,6 +36,10 @@ _MESSAGE_KINDS = {
     "progress": HistoryKind.PROGRESS,
     "tool_hint": HistoryKind.TOOL_ACTIVITY,
 }
+_FACT_KIND_TO_EVENT: dict[HistoryKind, tuple[str, str | None]] = {
+    **{kind: (event, None) for event, kind in _EVENTS.items()},
+    **{kind: ("message", name) for name, kind in _MESSAGE_KINDS.items()},
+}
 _CONTENT_FIELDS = frozenset({
     "text", "media_paths", "media", "media_urls", "reply_to", "agent_ui", "cli_apps", "mcp_presets", "session_mentions",
     "session_message", "input_id", "response_input_ids", INBOUND_META_LOCAL_MEDIA, "tool_events", "edits", "source", "response_sources", "resuming",
@@ -83,12 +87,7 @@ def fact_from_record(record: Mapping[str, Any]) -> HistoryFact:
 
 
 def record_from_fact(fact: HistoryFact, key: str, *, expand_graphs: bool = True) -> dict[str, Any]:
-    if fact.kind in _MESSAGE_KINDS.values():
-        event = "message"
-        message_kind = next(name for name, kind in _MESSAGE_KINDS.items() if kind is fact.kind)
-    else:
-        event = next(name for name, kind in _EVENTS.items() if kind is fact.kind)
-        message_kind = None
+    event, message_kind = _FACT_KIND_TO_EVENT[fact.kind]
     record = {"event": event, "chat_id": webui_chat_id(key), **(expand_graph_fields(fact.content) if expand_graphs else fact.content),
               "created_at_ms": fact.created_at_ms}
     if message_kind:

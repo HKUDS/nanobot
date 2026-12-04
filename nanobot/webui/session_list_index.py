@@ -83,13 +83,33 @@ def _indexed_workspace_scope_fields(metadata: object) -> dict[str, object]:
             for key in _INDEXED_WORKSPACE_SCOPE_KEYS
             if key in scope_data
         }
-        try:
-            encoded = json.dumps(recognized, ensure_ascii=False)
-        except (TypeError, ValueError):
-            pass
+        # Fast path for the common case (3 primitive strings/bools): avoid JSON round-trip.
+        if all(
+            v is None or isinstance(v, (str, bool, int, float))
+            for v in recognized.values()
+        ):
+            approx_bytes = sum(
+                len(k) + (len(v.encode("utf-8")) if isinstance(v, str) else 8) + 6
+                for k, v in recognized.items()
+            ) + 2
+            if approx_bytes <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
+                indexed_scope = recognized
+            else:
+                try:
+                    encoded = json.dumps(recognized, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    pass
+                else:
+                    if len(encoded.encode("utf-8")) <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
+                        indexed_scope = recognized
         else:
-            if len(encoded.encode("utf-8")) <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
-                indexed_scope = cast(object, json.loads(encoded))
+            try:
+                encoded = json.dumps(recognized, ensure_ascii=False)
+            except (TypeError, ValueError):
+                pass
+            else:
+                if len(encoded.encode("utf-8")) <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
+                    indexed_scope = cast(object, json.loads(encoded))
     return {
         _WORKSPACE_SCOPE_PRESENT_FIELD: True,
         _WORKSPACE_SCOPE_VALUE_FIELD: indexed_scope,

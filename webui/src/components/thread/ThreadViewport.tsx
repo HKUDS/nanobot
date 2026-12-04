@@ -354,15 +354,22 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const [navigatingToBottom, setNavigatingToBottom] = useState(false);
   const lastMessageRowRef = useRef<HTMLElement | null>(null);
   const refreshLastMessageRow = useCallback(() => {
-    const rows = messageContentRef.current?.querySelectorAll<HTMLElement>(".thread-message-row");
+    const container = messageContentRef.current;
     lastMessageRowRef.current = null;
-    if (!rows) return;
-    for (let index = rows.length - 1; index >= 0; index--) {
-      if (rows[index].getBoundingClientRect().height > 0) {
-        lastMessageRowRef.current = rows[index];
-        break;
+    if (!container) return;
+    // Walk backwards through children first to avoid scanning the full DOM subtree on every tick.
+    const walkBack = (parent: Element): HTMLElement | null => {
+      for (let child = parent.lastElementChild; child; child = child.previousElementSibling) {
+        if (child instanceof HTMLElement && child.classList.contains("thread-message-row")) {
+          if (child.getBoundingClientRect().height > 0) return child;
+          continue;
+        }
+        const nested = walkBack(child);
+        if (nested) return nested;
       }
-    }
+      return null;
+    };
+    lastMessageRowRef.current = walkBack(container);
   }, []);
   const updateContentVisibility = useCallback(() => {
     const viewport = messageRegionRef.current;
@@ -1005,27 +1012,67 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
   }, [hasMessages, messagesKey, reconcileHistoryScrollAnchor, refreshLastMessageRow, updateContentVisibility]);
 
+  const scrollEffectDepsRef = useRef({
+    captureHistoryScrollAnchor,
+    clearHistoryTouchTarget,
+    conversationReady,
+    hasMessages,
+    hasMoreBefore,
+    hiddenMessageCount,
+    loadingOlder,
+    loadEarlierMessages,
+    maybeLoadEarlierFromScroll,
+    messageCount: messages.length,
+    olderError,
+    yieldCameraToUser,
+    updateContentVisibility,
+    historySlotKey,
+    historyWindow,
+    navigation,
+    resetHistoryHeader,
+  });
+  scrollEffectDepsRef.current = {
+    captureHistoryScrollAnchor,
+    clearHistoryTouchTarget,
+    conversationReady,
+    hasMessages,
+    hasMoreBefore,
+    hiddenMessageCount,
+    loadingOlder,
+    loadEarlierMessages,
+    maybeLoadEarlierFromScroll,
+    messageCount: messages.length,
+    olderError,
+    yieldCameraToUser,
+    updateContentVisibility,
+    historySlotKey,
+    historyWindow,
+    navigation,
+    resetHistoryHeader,
+  };
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
 
     const onScroll = (allowHistoryLoad = true) => {
-      updateContentVisibility();
+      const deps = scrollEffectDepsRef.current;
+      deps.updateContentVisibility();
       setAtHistoryTop(el.scrollTop <= 1);
       if (el.scrollTop > 1) historySpringRef.current?.leaveBoundary();
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       const near = distance < NEAR_BOTTOM_PX;
       // A detached history page's bottom is not the live tail.
-      const owner = threadMotionRef.current?.observeScroll(near && !historyWindow) ?? "automatic";
+      const owner = threadMotionRef.current?.observeScroll(near && !deps.historyWindow) ?? "automatic";
       if (threadMotionRef.current?.snapshot().mode !== "navigating-latest") setNavigatingToBottom(false);
       if (owner === "user") {
         // Restoring the anchor also emits scroll. Keep that reading position
         // through lazy content resizing instead of selecting a prepended row.
         const anchor = historyScrollAnchorRef.current;
-        if (!anchor || el.scrollTop !== anchor.scrollTop) captureHistoryScrollAnchor();
-        if (allowHistoryLoad) maybeLoadEarlierFromScroll();
+        if (!anchor || el.scrollTop !== anchor.scrollTop) deps.captureHistoryScrollAnchor();
+        if (allowHistoryLoad) deps.maybeLoadEarlierFromScroll();
         if (allowHistoryLoad && distance < HISTORY_PREFETCH_MIN_PX
-          && historyWindow?.hasMoreAfter && !navigation?.loading && !navigation?.error) navigation?.newer();
+          && deps.historyWindow?.hasMoreAfter && !deps.navigation?.loading && !deps.navigation?.error) deps.navigation?.newer();
       } else if (near) {
         historyScrollAnchorRef.current = null;
       }
@@ -1033,46 +1080,54 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
     onScroll(false);
     const handleScroll = () => onScroll(true);
-    const atHistoryBoundary = () => el.scrollTop <= 1 && messages.length > 0 && conversationReady
-      && !pendingConversationScrollRef.current;
-    const canLoadAtTop = () => atHistoryBoundary() && !loadingOlder && !navigation?.loading
-      && (hiddenMessageCount > 0 || hasMoreBefore);
+    const atHistoryBoundary = () => {
+      const deps = scrollEffectDepsRef.current;
+      return el.scrollTop <= 1 && deps.messageCount > 0 && deps.conversationReady
+        && !pendingConversationScrollRef.current;
+    };
+    const canLoadAtTop = () => {
+      const deps = scrollEffectDepsRef.current;
+      return atHistoryBoundary() && !deps.loadingOlder && !deps.navigation?.loading
+        && (deps.hiddenMessageCount > 0 || deps.hasMoreBefore);
+    };
     const handleDirectionalInput = (
       direction: ThreadScrollDirection | null,
     ) => {
       if (!direction) return;
-      if (direction === "backward" && atHistoryBoundary() && hasMoreBefore === null && hiddenMessageCount === 0) {
-        captureHistoryScrollAnchor();
-        yieldCameraToUser();
+      const deps = scrollEffectDepsRef.current;
+      if (direction === "backward" && atHistoryBoundary() && deps.hasMoreBefore === null && deps.hiddenMessageCount === 0) {
+        deps.captureHistoryScrollAnchor();
+        deps.yieldCameraToUser();
         return;
       }
-      if (direction === "forward" && historyWindow?.hasMoreAfter
+      if (direction === "forward" && deps.historyWindow?.hasMoreAfter
         && el.scrollHeight - el.scrollTop - el.clientHeight < HISTORY_PREFETCH_MIN_PX
-        && !navigation?.loading) {
-        captureHistoryScrollAnchor();
-        navigation?.newer();
+        && !deps.navigation?.loading) {
+        deps.captureHistoryScrollAnchor();
+        deps.navigation?.newer();
       }
       // At the top (including a page too short to scroll), backward intent
       // produces no scroll event. It must still be able to reveal history.
       if (direction === "backward" && canLoadAtTop()) {
-        loadEarlierMessages();
+        deps.loadEarlierMessages();
         return;
       }
       threadMotionRef.current?.handleUserScrollIntent(
         canScrollInDirection(el, direction),
-        direction === "forward" && !historyWindow,
+        direction === "forward" && !deps.historyWindow,
       );
       if (threadMotionRef.current?.snapshot().mode !== "navigating-latest") {
         setNavigatingToBottom(false);
-        updateContentVisibility();
+        deps.updateContentVisibility();
       }
     };
     const prepareHistoryPull = () => {
-      if (loadingOlder || navigation?.loading) return;
+      const deps = scrollEffectDepsRef.current;
+      if (deps.loadingOlder || deps.navigation?.loading) return;
       const first = messageContentRef.current?.querySelector<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR);
       // A retained header belongs to the page boundary where it was opened,
       // not to a newer boundary reached by scrolling through prepended history.
-      if (historySlotKey && first?.dataset.threadDisplayUnit !== historySlotKey) resetHistoryHeader();
+      if (deps.historySlotKey && first?.dataset.threadDisplayUnit !== deps.historySlotKey) deps.resetHistoryHeader();
     };
     const handleWheel = (event: WheelEvent) => {
       if (
@@ -1082,16 +1137,17 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       ) {
         return;
       }
+      const deps = scrollEffectDepsRef.current;
       historyInputRef.current = "other";
-      if (atHistoryBoundary() && hasMoreBefore !== null) {
+      if (atHistoryBoundary() && deps.hasMoreBefore !== null) {
         const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
           : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? el.clientHeight : 1;
         if (event.deltaY < 0) {
           prepareHistoryPull();
-          yieldCameraToUser();
+          deps.yieldCameraToUser();
           setAtHistoryTop(true);
           const first = historySpringRef.current?.wheel(-event.deltaY * unit);
-          if ((first || olderError) && canLoadAtTop()) loadEarlierMessages();
+          if ((first || deps.olderError) && canLoadAtTop()) deps.loadEarlierMessages();
           return;
         }
       }
@@ -1102,11 +1158,11 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         event.button === 0
         && (event.target === el || isThreadDisclosureTarget(event.target))
       ) {
-        yieldCameraToUser();
+        scrollEffectDepsRef.current.yieldCameraToUser();
       }
     };
     const handleTouchCancel = () => {
-      clearHistoryTouchTarget();
+      scrollEffectDepsRef.current.clearHistoryTouchTarget();
       historyTouchRef.current = null;
       historySpringRef.current?.endTouch(true);
     };
@@ -1117,7 +1173,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         handleTouchCancel();
         return;
       }
-      clearHistoryTouchTarget();
+      scrollEffectDepsRef.current.clearHistoryTouchTarget();
       const target = event.target as Node;
       historyTouchRef.current = {
         target,
@@ -1137,20 +1193,21 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         return;
       }
       if (!gesture || !touch || event.defaultPrevented) return;
+      const deps = scrollEffectDepsRef.current;
       const delta = gesture.lastY - touch.clientY;
       gesture.lastY = touch.clientY;
       const horizontalTravel = Math.abs(touch.clientX - gesture.startX);
       const verticalTravel = Math.abs(touch.clientY - gesture.startY);
       if (!gesture.pulling && horizontalTravel > verticalTravel) gesture.horizontal = true;
       if (gesture.horizontal) return;
-      if (gesture.pulling || (atHistoryBoundary() && hasMoreBefore !== null && delta < 0 && hiddenMessageCount === 0)) {
+      if (gesture.pulling || (atHistoryBoundary() && deps.hasMoreBefore !== null && delta < 0 && deps.hiddenMessageCount === 0)) {
         if (!gesture.pulling) {
           prepareHistoryPull();
           historySpringRef.current?.startTouch();
           gesture.pulling = true;
         }
         if (event.cancelable) event.preventDefault();
-        yieldCameraToUser();
+        deps.yieldCameraToUser();
         historySpringRef.current?.moveTouch(-delta);
         setAtHistoryTop(true);
         return;
@@ -1159,9 +1216,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
     const handleTouchEnd = () => {
       const pulling = historyTouchRef.current?.pulling;
-      clearHistoryTouchTarget();
+      const deps = scrollEffectDepsRef.current;
+      deps.clearHistoryTouchTarget();
       historyTouchRef.current = null;
-      if (historySpringRef.current?.endTouch() && pulling && canLoadAtTop()) loadEarlierMessages();
+      if (historySpringRef.current?.endTouch() && pulling && canLoadAtTop()) deps.loadEarlierMessages();
     };
     const observeHistoryTouchTarget = (target: Node) => {
       if (target === el) return;
@@ -1197,7 +1255,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         (event.key === "Enter" || event.key === " ")
         && isThreadDisclosureTarget(event.target)
       ) {
-        yieldCameraToUser();
+        scrollEffectDepsRef.current.yieldCameraToUser();
         return;
       }
       if (isKeyboardControl(event.target as Element | null)) return;
@@ -1214,7 +1272,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     el.addEventListener("pointerdown", handlePointerDown);
     el.addEventListener("keydown", handleKeyDown);
     return () => {
-      clearHistoryTouchTarget();
+      scrollEffectDepsRef.current.clearHistoryTouchTarget();
       el.removeEventListener("scroll", handleScroll);
       el.removeEventListener("wheel", handleWheel);
       el.removeEventListener("touchstart", handleTouchStart);
@@ -1224,25 +1282,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       el.removeEventListener("pointerdown", handlePointerDown);
       el.removeEventListener("keydown", handleKeyDown);
     };
-  }, [
-    captureHistoryScrollAnchor,
-    clearHistoryTouchTarget,
-    conversationReady,
-    hasMessages,
-    hasMoreBefore,
-    hiddenMessageCount,
-    loadingOlder,
-    loadEarlierMessages,
-    maybeLoadEarlierFromScroll,
-    messages.length,
-    olderError,
-    yieldCameraToUser,
-    updateContentVisibility,
-    historySlotKey,
-    historyWindow,
-    navigation,
-    resetHistoryHeader,
-  ]);
+  }, [hasMessages]);
 
   const navigationStatus = navigation?.operation !== "older" && Boolean(navigation?.loading || navigation?.error);
   const showInitialHistoryStatus = !navigationStatus && historyUnknown && hasMessages && conversationReady

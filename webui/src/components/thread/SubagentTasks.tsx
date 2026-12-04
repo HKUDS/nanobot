@@ -7,7 +7,7 @@ import {
   StopIcon,
   StoppingTaskIcon,
 } from "@/icons";
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -182,7 +182,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
 
   useEffect(() => { refreshRef.current?.(false); }, [windowKey]);
 
-  const stop = async (task: SubagentTaskSnapshot) => {
+  const stop = useCallback(async (task: SubagentTaskSnapshot) => {
     if (!sessionKey) return;
     const generation = scopeGeneration.current;
     setStoppingId(task.task_id);
@@ -196,19 +196,32 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
     } finally {
       if (mounted.current && generation === scopeGeneration.current) setStoppingId(null);
     }
-  };
+  }, [client, sessionKey, t]);
+  const openTask = useCallback((task: SubagentTaskSnapshot, target: HTMLButtonElement | null) => {
+    trigger.current = target;
+    setSelectedId(task.task_id);
+  }, []);
+  const registerButton = useCallback((key: string, button: HTMLButtonElement | null, previous?: HTMLButtonElement | null) => {
+    if (button) buttons.current.set(key, button);
+    else if (buttons.current.get(key) === previous) buttons.current.delete(key);
+  }, []);
   const selected = enabled && active && paneVisible ? tasks.find((task) => task.task_id === selectedId) : undefined;
   const canStopSelected = selected?.state === "queued" || selected?.state === "running";
-  const value: TaskContext = {
-    sessionKey, available: enabled && active && paneVisible, detailOpen: !!selected,
-    tasks: enabled ? tasks : [],
-    stopError: enabled ? stopError : null, stoppingId,
-    open: (task, target) => { trigger.current = target; setSelectedId(task.task_id); }, stop,
-    register: (key, button, previous) => {
-      if (button) buttons.current.set(key, button);
-      else if (buttons.current.get(key) === previous) buttons.current.delete(key);
-    },
-  };
+  const available = enabled && active && paneVisible;
+  const detailOpen = !!selected;
+  const visibleTasks = useMemo(() => (enabled ? tasks : []), [enabled, tasks]);
+  const visibleStopError = enabled ? stopError : null;
+  const value = useMemo<TaskContext>(() => ({
+    sessionKey,
+    available,
+    detailOpen,
+    tasks: visibleTasks,
+    stopError: visibleStopError,
+    stoppingId,
+    open: openTask,
+    stop,
+    register: registerButton,
+  }), [sessionKey, available, detailOpen, visibleTasks, visibleStopError, stoppingId, openTask, stop, registerButton]);
 
   return <TasksContext.Provider value={value}>
       {children}

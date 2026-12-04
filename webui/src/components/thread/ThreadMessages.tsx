@@ -166,6 +166,56 @@ export function ThreadMessages({
     ),
     [activeTurnId, currentTurnStartIndex, isStreaming, unitKeys, units],
   );
+  const offscreenObserverRef = useRef<{
+    observer: IntersectionObserver;
+    listeners: Map<Element, (entry: IntersectionObserverEntry) => void>;
+  } | null>(null);
+  useEffect(() => () => {
+    offscreenObserverRef.current?.observer.disconnect();
+    offscreenObserverRef.current = null;
+  }, []);
+  const observeOffscreen = useCallback((
+    element: HTMLElement,
+    onEntry: (entry: IntersectionObserverEntry) => void,
+  ): (() => void) | undefined => {
+    if (typeof IntersectionObserver === "undefined") return undefined;
+    let shared = offscreenObserverRef.current;
+    if (!shared) {
+      const listeners = new Map<Element, (entry: IntersectionObserverEntry) => void>();
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.length) return;
+        const hasTarget = entries.some((entry) => entry && entry.target != null);
+        if (!hasTarget) {
+          const last = entries[entries.length - 1];
+          if (last) {
+            for (const listener of listeners.values()) listener(last);
+          }
+          return;
+        }
+        const latestByTarget = new Map<Element, IntersectionObserverEntry>();
+        for (const entry of entries) {
+          if (entry?.target) latestByTarget.set(entry.target, entry);
+        }
+        for (const [target, entry] of latestByTarget) {
+          listeners.get(target)?.(entry);
+        }
+      }, { rootMargin: "1000px 0px" });
+      shared = { observer, listeners };
+      offscreenObserverRef.current = shared;
+    }
+    shared.listeners.set(element, onEntry);
+    shared.observer.observe(element);
+    return () => {
+      shared!.listeners.delete(element);
+      if (typeof shared!.observer.unobserve === "function") {
+        shared!.observer.unobserve(element);
+      } else if (shared!.listeners.size === 0) {
+        shared!.observer.disconnect();
+        if (offscreenObserverRef.current === shared) offscreenObserverRef.current = null;
+      }
+    };
+  }, []);
+
   const [activityOverrides, setActivityOverrides] = useState<Map<string, boolean>>(() => new Map());
   useEffect(() => {
     setActivityOverrides(new Map());
@@ -317,6 +367,7 @@ export function ThreadMessages({
             }
             contextBlockMenuOpen={contextBlockKey === openContextBlockKey}
             deferOffscreenRender={deferOffscreenRender}
+            observeOffscreen={observeOffscreen}
             isTurnStreaming={unitTurnStreaming}
             runStartedAtMs={unit.type === "activity" && unitTurnStreaming && runStartedAt != null ? runStartedAt * 1000 : undefined}
             retryStatus={
@@ -433,6 +484,10 @@ interface ThreadDisplayUnitProps {
   contextBlockActive: boolean;
   contextBlockMenuOpen: boolean;
   deferOffscreenRender: boolean;
+  observeOffscreen: (
+    element: HTMLElement,
+    onEntry: (entry: IntersectionObserverEntry) => void,
+  ) => (() => void) | undefined;
   isTurnStreaming: boolean;
   runStartedAtMs?: number;
   retryStatus: RetryStatus | null;
@@ -549,6 +604,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   contextBlockActive,
   contextBlockMenuOpen,
   deferOffscreenRender,
+  observeOffscreen,
   isTurnStreaming,
   runStartedAtMs,
   retryStatus,
@@ -583,20 +639,19 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   const retainContent = !deferOffscreenRender || interacted || nearViewport;
   useEffect(() => {
     const element = elementRef.current;
-    if (!element || !deferOffscreenRender || interacted || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      const entry = entries[entries.length - 1];
-      if (!entry) return;
+    if (!element || !deferOffscreenRender || interacted) return;
+    return observeOffscreen(element, (entry) => {
       if (!entry.isIntersecting) {
-        const height = element.getBoundingClientRect().height;
+        const rectHeight = entry.boundingClientRect?.height;
+        const height = typeof rectHeight === "number" && rectHeight > 0
+          ? rectHeight
+          : element.getBoundingClientRect().height;
         if (height <= 0) return;
         heightRef.current = height;
       }
       setNearViewport(entry.isIntersecting);
-    }, { rootMargin: "1000px 0px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [deferOffscreenRender, interacted]);
+    });
+  }, [deferOffscreenRender, interacted, observeOffscreen]);
   const onBlockActivityExpandedChange = useCallback((expanded: boolean) => {
     if (contextBlockKey !== undefined) {
       onActivityExpandedChange(contextBlockKey, expanded);
@@ -766,7 +821,14 @@ function threadDisplayUnitPropsEqual(
     && previous.hasBodyBelow === next.hasBodyBelow
     && previous.suppressUnit === next.suppressUnit
     && previous.showBlockContext === next.showBlockContext
-    && previous.blockActivity === next.blockActivity
+    && (
+      previous.blockActivity === next.blockActivity
+      || (
+        !!previous.blockActivity
+        && !!next.blockActivity
+        && displayUnitsEqual(previous.blockActivity, next.blockActivity)
+      )
+    )
     && previous.blockActivityExpanded === next.blockActivityExpanded
     && previous.contextBlockKey === next.contextBlockKey
     && previous.contextBlockActive === next.contextBlockActive
@@ -823,6 +885,7 @@ function activeTurnStartIndex(units: DisplayUnit[], activeTurnId: string | null)
 }
 
 function displayUnitsEqual(previous: DisplayUnit, next: DisplayUnit): boolean {
+  if (previous === next) return true;
   if (previous.type !== next.type) return false;
   if (previous.type === "message" && next.type === "message") {
     return (
@@ -929,12 +992,12 @@ function scrollAnchorsForUnits(units: DisplayUnit[]): HistoryRowIdentity[] {
     const ids: HistoryRowSource[] = [];
     for (const message of edges) {
       const stream = unit.type === "message" ? message.streamId : message.reasoningStreamId;
-      if (message.turnId && stream) streams.push({ kind: "stream", key: JSON.stringify([unit.type, "stream", message.turnId, stream]) });
+      if (message.turnId && stream) streams.push({ kind: "stream", key: `${unit.type}\0s\0${message.turnId}\0${stream}` });
       const sequence = message.projectionStartSeq ?? message.turnSeq;
       if (message.turnId && Number.isFinite(sequence)) {
-        sequences.push({ kind: "sequence", key: JSON.stringify([unit.type, "sequence", message.turnId, sequence]) });
+        sequences.push({ kind: "sequence", key: `${unit.type}\0q\0${message.turnId}\0${sequence}` });
       }
-      ids.push({ kind: "id", key: JSON.stringify([unit.type, "id", message.id]) });
+      ids.push({ kind: "id", key: `${unit.type}\0i\0${message.id}` });
     }
     return Array.from(new Map([...streams, ...sequences, ...ids].map((source) => [source.key, source])).values());
   });
@@ -1091,6 +1154,7 @@ function completedMessageBlocks(
 function mergeActivityUnits(
   units: Array<Extract<DisplayUnit, { type: "activity" }>>,
 ): Extract<DisplayUnit, { type: "activity" }> {
+  if (units.length === 1) return units[0];
   return {
     type: "activity",
     messages: units.flatMap((unit) => unit.messages),
