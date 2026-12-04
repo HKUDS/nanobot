@@ -51,7 +51,7 @@ jobs:
     # suite; that suite was still progressing at the former 20-minute job cap.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 20 }}
     env:
-      PYTEST_ADDOPTS: "-o tmp_path_retention_policy=failed -p scripts.pytest_timing"
+      PYTEST_ADDOPTS: "-o tmp_path_retention_policy=failed -p scripts.pytest_timing ${{ matrix.os == 'ubuntu-latest' && '-x -vv --tb=short' || '' }}"
     strategy:
       fail-fast: false
       matrix:
