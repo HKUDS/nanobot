@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Generic, Literal, TypeVar, cast
 
-from filelock import BaseFileLock, FileLock
+from filelock import FileLock
 
 from nanobot.utils.atomic_file import read_atomic_bytes, replace_atomic
 from nanobot.utils.rotating_output import (
@@ -322,7 +322,7 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
     def _message(self, event: str) -> str:
         return f"{self.service_name}_{event}"
 
-    def _lifecycle_lock(self) -> BaseFileLock:
+    def _lifecycle_lock(self) -> FileLock:
         lock_path = self.paths.state_path.with_name(f"{self.paths.state_path.name}.lock")
         return FileLock(str(lock_path))
 
@@ -343,20 +343,24 @@ class ManagedProcessRuntime(Generic[_StartOptionsT]):
         return self._terminate_posix(pid, timeout_s=timeout_s)
 
     def _terminate_posix(self, pid: int, *, timeout_s: int) -> bool:
-        # Background children start a new session and lead their own group. A
-        # foreground gateway can share its group with a shell, pipeline or runner.
-        send_signal = os.kill
-        with suppress(OSError):
-            if os.getsid(pid) == pid:
-                send_signal = os.killpg
         try:
-            send_signal(pid, signal.SIGTERM)
+            pgid = os.getpgid(pid)
+        except OSError:
+            pgid = None
+        try:
+            if pgid is not None:
+                os.killpg(pgid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
             return True
         if self._wait_for_exit(pid, timeout_s):
             return True
         with suppress(ProcessLookupError, PermissionError):
-            send_signal(pid, signal.SIGKILL)
+            if pgid is not None:
+                os.killpg(pgid, signal.SIGKILL)
+            else:
+                os.kill(pid, signal.SIGKILL)
         return self._wait_for_exit(pid, 2)
 
     def _terminate_windows(self, pid: int, *, timeout_s: int) -> bool:
