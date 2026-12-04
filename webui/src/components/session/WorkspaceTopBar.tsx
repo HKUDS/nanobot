@@ -457,7 +457,7 @@ export function WorkspaceTopBar({
         {hasSurfaceBreadcrumb ? (
           <nav
             aria-label={t("workspace.navigation.breadcrumb")}
-            className="flex min-w-0 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none"
+            className="flex min-w-0 items-center gap-0.5 text-[13px] leading-normal"
           >
             <DropdownMenu modal={false} open={rootMenuOpen} onOpenChange={setRootMenuOpen}>
               <DropdownMenuTrigger asChild>
@@ -480,7 +480,7 @@ export function WorkspaceTopBar({
         {/* Interactive breadcrumb in Chat (desktop) */}
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <div
-            className={cn("hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 text-[13px] leading-none md:flex", !editing && "overflow-hidden")}
+            className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-[13px] leading-normal md:flex", !editing && "overflow-hidden")}
           >
             {activeSession ? (
               <>
@@ -551,7 +551,7 @@ export function WorkspaceTopBar({
             ref={detailCapsuleRef}
             data-edit-title={editing ? activeSession.title : undefined}
             className={cn(
-              "session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-none md:inline-flex",
+              "session-crumb-detail liquid-glass-capsule host-no-drag hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-normal md:inline-flex",
               editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
             )}
           >
