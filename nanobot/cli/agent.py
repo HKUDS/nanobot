@@ -134,6 +134,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
     from nanobot.agent.tools.mcp import MCPProvider
     from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.bus.outbound_events import (
+        CommandResultEvent,
         StreamDeltaEvent,
         StreamedResponseEvent,
         StreamEndEvent,
@@ -307,7 +308,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
         _icon = runtime_config.agents.defaults.bot_icon or __logo__
         console.print(
             f"{_icon} Interactive mode [bold blue]({_model})[/bold blue]{_preset_tag} "
-            "— type [bold]exit[/bold] or [bold]Ctrl+C[/bold] to quit\n"
+            "— press [bold]Ctrl+C[/bold] to stop a task, or type [bold]exit[/bold] to quit\n"
         )
 
         if ":" in session_id:
@@ -321,7 +322,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
             console.print(f"\nReceived {sig_name}, goodbye!")
             sys.exit(0)
 
-        signal.signal(signal.SIGINT, _handle_signal)
         signal.signal(signal.SIGTERM, _handle_signal)
         # SIGHUP is not available on Windows
         if hasattr(signal, "SIGHUP"):
@@ -336,6 +336,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
             bus_task = asyncio.create_task(agent_loop.run())
             turn_done = asyncio.Event()
             turn_done.set()
+            stop_done = asyncio.Event()
             turn_response: list[Any] = []
             renderer: Any | None = None
             reasoning_buffer = cli_terminal._ReasoningBuffer()
@@ -346,6 +347,10 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                     try:
                         msg = as_text_message(await asyncio.wait_for(bus.consume_outbound(), timeout=1.0))
                         event = msg.event
+                        if isinstance(event, CommandResultEvent) and msg.metadata.get("_classic_interrupt"):
+                            msg.confirm_sent()
+                            stop_done.set()
+                            continue
 
                         if isinstance(event, TurnFailureNotice):
                             if renderer:
@@ -407,6 +412,31 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                     except asyncio.CancelledError:
                         break
 
+            async def wait_for_turn() -> int:
+                interrupts = 0
+                loop = asyncio.get_running_loop()
+
+                def interrupt(_signum: int, _frame: FrameType | None) -> None:
+                    nonlocal interrupts
+                    interrupts += 1
+                    loop.call_soon_threadsafe(turn_done.set)
+
+                previous = signal.signal(signal.SIGINT, interrupt)
+                try:
+                    await turn_done.wait()
+                    if interrupts:
+                        stop_done.clear()
+                        await bus.publish_inbound(InboundMessage(
+                            channel=cli_channel, chat_id=cli_chat_id, sender_id="user",
+                            content="/stop", metadata={"_classic_interrupt": True},
+                        ))
+                        # A final reply can race the interrupt. Wait for /stop itself
+                        # before accepting input so it cannot cancel the next turn.
+                        await stop_done.wait()
+                    return interrupts
+                finally:
+                    signal.signal(signal.SIGINT, previous)
+
             outbound_task = asyncio.create_task(_consume_outbound())
 
             try:
@@ -424,8 +454,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                             continue
 
                         if cli_terminal._is_exit_command(command):
-                            cli_terminal._restore_terminal()
-                            console.print("\nGoodbye!")
                             break
 
                         turn_done.clear()
@@ -447,7 +475,15 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                             )
                         )
 
-                        await turn_done.wait()
+                        interrupts = await wait_for_turn()
+                        if interrupts:
+                            if renderer:
+                                await renderer.close()
+                                renderer = None
+                            if interrupts > 1:
+                                break
+                            console.print("Press Ctrl+C again to exit, or type new instructions to continue.")
+                            continue
 
                         if turn_response:
                             response_msg = turn_response[0]
@@ -471,14 +507,10 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                                 response_msg.confirm_sent()
                         elif renderer and not renderer.streamed:
                             await renderer.close()
-                    except KeyboardInterrupt:
-                        cli_terminal._restore_terminal()
-                        console.print("\nGoodbye!")
+                    except (KeyboardInterrupt, EOFError):
                         break
-                    except EOFError:
-                        cli_terminal._restore_terminal()
-                        console.print("\nGoodbye!")
-                        break
+                cli_terminal._restore_terminal()
+                console.print(f"\nSession: {session_id}\nGoodbye!", markup=False)
             finally:
                 agent_loop.stop()
                 outbound_task.cancel()

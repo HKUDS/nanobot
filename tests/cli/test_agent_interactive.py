@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -15,12 +16,13 @@ from nanobot.bus.outbound_events import (
     outbound_message_for_event,
 )
 from nanobot.cli.commands import app
+from nanobot.command.results import command_reply
 from nanobot.config.schema import Config
 
 runner = CliRunner()
 
 
-@pytest.mark.parametrize("reply", ["plain", "streamed", "internal_failure"])
+@pytest.mark.parametrize("reply", ["plain", "streamed", "internal_failure", "interrupt"])
 def test_interactive_agent_routes_a_complete_user_turn(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -69,7 +71,15 @@ def test_interactive_agent_routes_a_complete_user_turn(
         async def run(self) -> None:
             message = await self.bus.consume_inbound()
             seen["inbound"] = message
-            if reply == "internal_failure":
+            if reply == "interrupt":
+                signal.raise_signal(signal.SIGINT)
+                stop = await self.bus.consume_inbound()
+                seen["stop"] = (stop.session_key, stop.content)
+                await self.bus.publish_outbound(command_reply(stop, "/stop", outcome="stopped"))
+                followup = await self.bus.consume_inbound()
+                seen["followup"] = (followup.session_key, followup.content)
+                await self.bus.publish_outbound(OutboundMessage(message.channel, message.chat_id, "new answer"))
+            elif reply == "internal_failure":
                 await self.bus.publish_event(
                     StreamDeltaEvent(content="partial answer"),
                     channel=message.channel, chat_id=message.chat_id,
@@ -109,7 +119,8 @@ def test_interactive_agent_routes_a_complete_user_turn(
         async def aclose(self) -> None:
             self.aclose_calls += 1
 
-    read_input = AsyncMock(side_effect=["hello nanobot", "exit"])
+    inputs = ["hello nanobot", "try again", KeyboardInterrupt()] if reply == "interrupt" else ["hello nanobot", "exit"]
+    read_input = AsyncMock(side_effect=inputs)
     print_response = MagicMock()
     print_notice = AsyncMock()
     monkeypatch.setattr("nanobot.cli.terminal._print_interactive_line", print_notice)
@@ -129,7 +140,10 @@ def test_interactive_agent_routes_a_complete_user_turn(
         lambda *_args: [],
     )
     monkeypatch.setattr("nanobot.cron.service.CronService", lambda *_args: object())
-    monkeypatch.setattr("nanobot.cli.agent.signal.signal", lambda *_args: None)
+    install_signal = signal.signal
+    monkeypatch.setattr(signal, "signal", lambda sig, fn: install_signal(sig, fn) if sig == signal.SIGINT else None)
+    run = asyncio.run
+    monkeypatch.setattr(asyncio, "run", lambda coro: run(asyncio.wait_for(coro, timeout=5)))
     monkeypatch.setattr("nanobot.cli.terminal._init_prompt_session", lambda: None)
     monkeypatch.setattr("nanobot.cli.terminal._flush_pending_tty_input", lambda: None)
     monkeypatch.setattr("nanobot.cli.terminal._restore_terminal", lambda: None)
@@ -151,6 +165,13 @@ def test_interactive_agent_routes_a_complete_user_turn(
     assert isinstance(loop, _AgentLoop)
     assert seen["builtin_assembly"] is install_goal
     assert loop.aclose_calls == 1
+    if reply == "interrupt":
+        assert seen["stop"] == ("cli:journey", "/stop")
+        assert seen["followup"] == ("cli:journey", "try again")
+        assert "Press Ctrl+C again to exit" in result.output
+        assert "Session: cli:journey" in result.output
+        print_response.assert_called_once_with("new answer", render_markdown=True, metadata={})
+        return
     assert len(renderers) == 1
     renderer = renderers[0]
     assert isinstance(renderer, _Renderer)
