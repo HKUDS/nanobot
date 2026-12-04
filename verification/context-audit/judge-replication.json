@@ -1,0 +1,5 @@
+{
+  "timing": "Registered after blind automatic probe totals were inspected by task and the initial judging pass returned only 12 valid records; before condition scores were decoded. See primary receipts for the exact number. No worker will be rerun.",
+  "reason": "The initial judge raised Unusable judge response without saving malformed responses. The registered analysis stays incomplete where a required judgment is missing. Do not fill its holes or combine passes.",
+  "sensitivity": "Regrade ALL 18 anonymous artifacts uniformly, using the same independent model, exact same messages and rubric, JSON response mode and thinking disabled. Freeze all worker transcripts, artifact hashes and automatic probes. Use a separate directory. Apply the same +2 decision rule to this second complete scorecard and label it a separate judge replication. No retries for bad judgments. Report incomplete original triplets, not fictitious zeros. Do not prune solely on a sensitivity result where the original required triplet is incomplete."
+}
