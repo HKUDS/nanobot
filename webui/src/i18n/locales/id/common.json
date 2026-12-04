@@ -837,7 +837,6 @@
     "notifications": {
       "scope": "Browser ini",
       "intro": "Pilih cara menerima notifikasi saat tugas selesai.",
-      "pageRequired": "Notifikasi baru tidak diterima jika halaman ditutup, ditangguhkan, atau terputus.",
       "revoked": "Izin notifikasi telah dicabut. Notifikasi kini dinonaktifkan. Izinkan notifikasi di pengaturan situs pada browser ini, lalu aktifkan di sini.",
       "retry": "Periksa lagi",
       "statusOff": "Nonaktif",
@@ -851,7 +850,6 @@
       "statusError": "Gagal mengirim",
       "test": "Uji notifikasi",
       "testBody": "Ini adalah notifikasi uji.",
-      "waiting": "Menunggu browser",
       "insecure": "Buka nanobot melalui HTTPS atau localhost untuk menggunakan notifikasi.",
       "unsupported": "Browser ini tidak mendukung notifikasi. Coba browser lain; di iPhone atau iPad, buka nanobot dari Layar Utama.",
       "denied": "Notifikasi diblokir. Izinkan notifikasi di pengaturan situs pada browser ini, lalu aktifkan di sini.",

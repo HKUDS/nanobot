@@ -60,8 +60,8 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
   const enabled = localPrefs.browserNotifications && granted;
   const revoked = feedback === "revoked" && typeof Notification !== "undefined" && !granted;
   const detail = revoked ? "revoked" : problem || (feedback === "revoked" ? null : feedback) || workerProblem;
-  const message = busy || checking ? t("settings.notifications.waiting")
-    : detail && detail !== "skipped" ? t(`settings.notifications.${detail}`) : null;
+  const message = !busy && !checking && detail && detail !== "skipped"
+    ? t(`settings.notifications.${detail}`) : null;
   const canRetry = !!(problem || workerProblem || revoked || feedback === "workerUnavailable");
 
   async function toggle(value: boolean) {

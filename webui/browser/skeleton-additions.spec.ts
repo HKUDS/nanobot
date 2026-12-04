@@ -93,7 +93,7 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         const firstBounds = firstCard ? await boxes(target.locator(firstCard).first()) : null;
         // Collapsed options remain mounted for drafts but do not occupy the visible layout.
         const selector = section === "overview" ? "section button.group" : section === "models" ? '[data-testid^="model-call-order-row"], .settings-footer' : section === "about" ? ".settings-list-row" : ".settings-row:not([inert] *)";
-        const notificationDetails = section === "notifications" ? ", .settings-list-inset > .border-t, section > p" : "";
+        const notificationDetails = section === "notifications" ? ", .settings-list-inset > .border-t" : "";
         const proxyForm = section === "advanced" ? ", [data-shared-proxy-editor]" : "";
         const loaded = await boxes(target.locator(selector + notificationDetails + proxyForm));
         const proxyAddress = section === "advanced" ? await boxes(target.locator('[data-shared-proxy-editor] input')) : null;

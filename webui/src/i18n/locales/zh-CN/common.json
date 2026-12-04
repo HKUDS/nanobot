@@ -895,7 +895,6 @@
     "notifications": {
       "scope": "本浏览器",
       "intro": "选择任务结束时的提醒方式。",
-      "pageRequired": "页面关闭、挂起或断开连接后，无法接收新提醒。",
       "revoked": "通知权限已撤销，已关闭提醒。请先在浏览器站点设置中允许通知，再在此开启。",
       "retry": "重新检查",
       "statusOff": "未开启",
@@ -909,7 +908,6 @@
       "statusError": "发送失败",
       "test": "测试通知",
       "testBody": "这是一条测试通知。",
-      "waiting": "等待浏览器响应",
       "insecure": "请通过 HTTPS 或 localhost 打开 nanobot，再开启通知。",
       "unsupported": "此浏览器不支持通知，请更换浏览器。iPhone 或 iPad 请从主屏幕打开 nanobot。",
       "denied": "通知已被浏览器阻止。请先在浏览器站点设置中允许通知，再在此开启。",

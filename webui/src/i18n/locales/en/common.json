@@ -895,7 +895,6 @@
     "notifications": {
       "scope": "This browser",
       "intro": "Choose how to be notified when a task finishes.",
-      "pageRequired": "No new alerts when this page is closed, suspended, or disconnected.",
       "revoked": "Notification permission was revoked. Notifications are now off. Allow notifications in this browser’s site settings, then turn them on here.",
       "retry": "Check again",
       "statusOff": "Off",
@@ -909,7 +908,6 @@
       "statusError": "Could not send",
       "test": "Test notification",
       "testBody": "This is a test notification.",
-      "waiting": "Waiting for the browser",
       "insecure": "Open nanobot over HTTPS or on localhost to use notifications.",
       "unsupported": "This browser doesn’t support notifications. Try another browser; on iPhone or iPad, open nanobot from the Home Screen.",
       "denied": "Notifications are blocked. Allow notifications in this browser’s site settings, then turn them on here.",

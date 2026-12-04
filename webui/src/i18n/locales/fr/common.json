@@ -837,7 +837,6 @@
     "notifications": {
       "scope": "Ce navigateur",
       "intro": "Choisissez comment recevoir une alerte à la fin d’une tâche.",
-      "pageRequired": "Aucune nouvelle alerte si cette page est fermée, suspendue ou déconnectée.",
       "revoked": "L’autorisation d’afficher des notifications a été révoquée. Les notifications sont désormais désactivées. Autorisez-les dans les paramètres du navigateur pour ce site, puis activez-les ici.",
       "retry": "Vérifier à nouveau",
       "statusOff": "Désactivées",
@@ -851,7 +850,6 @@
       "statusError": "Échec de l’envoi",
       "test": "Tester les notifications",
       "testBody": "Ceci est une notification de test.",
-      "waiting": "En attente du navigateur",
       "insecure": "Ouvrez nanobot via HTTPS ou localhost pour utiliser les notifications.",
       "unsupported": "Ce navigateur ne prend pas en charge les notifications. Essayez-en un autre ; sur iPhone ou iPad, ouvrez nanobot depuis l’écran d’accueil.",
       "denied": "Les notifications sont bloquées. Autorisez-les dans les paramètres du navigateur pour ce site, puis activez-les ici.",
