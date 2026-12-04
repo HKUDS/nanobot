@@ -7,7 +7,6 @@ import hashlib
 import http.client
 import json
 import os
-import re
 import subprocess
 import tempfile
 import time
@@ -17,7 +16,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Generator, Literal, NoReturn, cast
+from typing import Any, Generator, Literal, cast
 
 from filelock import BaseFileLock, FileLock, Timeout
 from loguru import logger
@@ -138,10 +137,6 @@ class RuntimeResult(ProcessResult):
     promoted: bool = False
 
 
-class GatewayHomeMigrationError(ValueError):
-    """A previous gateway must stop before this home can use its stable identity."""
-
-
 class GatewayAlreadyRunningError(RuntimeError):
     """Raised when a foreground gateway tries to replace a live instance."""
 
@@ -228,8 +223,6 @@ class GatewayInstance:
         paths = GatewayRuntimePaths.for_instance(
             data_dir=resolved_config.parent, workspace=resolved_workspace, config_path=config_selector,
         )
-        if home is not None:
-            _check_prior_home_claim(home, paths, resolved_config)
         return cls(home=home, config_path=resolved_config, workspace=resolved_workspace, paths=paths)
 
     def start_options(
@@ -878,75 +871,6 @@ async def monitor_gateway_clients(
                 shutdown_event.set()
                 return True
     return False
-
-
-def _check_prior_home_claim(home: Path, paths: GatewayRuntimePaths, config: Path) -> None:
-    """Do not fork a live home gateway recorded under the old selector-based name."""
-    from nanobot.installation_lock import installation_state_dir
-
-    def refuse(state_path: Path) -> NoReturn:
-        raise GatewayHomeMigrationError(
-            f"A prior gateway for --home {home} may still be running ({state_path}). "
-            "Stop it with its original launcher and selectors before trying again."
-        )
-
-    # An old --config may have put the claim outside the home. Receipts let us
-    # find it even when the operator no longer supplies the original selector.
-    runtime = GatewayRuntime(paths=paths)
-    for path in (installation_state_dir() / "profiles").glob("*.json"):
-        record = _migration_record(path)
-        if not record or record.get("active") is not True:
-            continue
-        owner = record.get("home")
-        if not isinstance(owner, str) or Path(owner) != home:
-            continue
-        from nanobot.update_profiles import ProfileReceipt
-
-        try:
-            receipt = ProfileReceipt.model_validate(record)
-        except ValueError:
-            refuse(path)  # An active receipt for this home cannot be verified.
-        if (Path(receipt.state_path) != paths.state_path
-                and (receipt.launch is None or receipt.launch.home is not None)
-                and runtime.process_is_running(receipt.pid)
-                and runtime.process_identity_match(receipt.process_identity, receipt.pid) != "mismatch"):
-            refuse(Path(receipt.state_path))
-
-    # Also recognize pre-receipt gateways and the window before a gateway
-    # registers. Check only process claims, not client files or other homes.
-    for run_dir in {home / "run", config.parent / "run"}:
-        for path in run_dir.glob("gateway*.json"):
-            if path == paths.state_path or not re.fullmatch(r"gateway(?:\.[0-9a-f]{16})?\.json", path.name):
-                continue
-            record = _migration_record(path)
-            if not record:
-                continue
-            command = record.get("command")
-            if not isinstance(command, list):
-                continue
-            argv = cast(list[object], command)
-            if "--home" not in argv:
-                continue
-            index = argv.index("--home") + 1
-            owner = argv[index] if index < len(argv) else None
-            if not isinstance(owner, str) or Path(owner) != home:
-                continue
-            pid = record.get("pid")
-            if (isinstance(pid, int) and runtime.process_is_running(pid)
-                    and runtime._process_identity_match(record, pid) != "mismatch"):
-                refuse(path)
-
-
-def _migration_record(path: Path) -> dict[str, object] | None:
-    """Read a bounded atomic snapshot; broken unrelated records are not home claims."""
-    if path.is_symlink():
-        return None
-    try:
-        raw = read_atomic_bytes(path, max_bytes=32 * 1024 + 1)
-        payload: object = json.loads(raw) if len(raw) <= 32 * 1024 else None
-    except (OSError, ValueError):
-        return None
-    return cast(dict[str, object], payload) if isinstance(payload, dict) else None
 
 
 def _instance_suffix(*, workspace: str | None, config_path: str | None) -> str | None:

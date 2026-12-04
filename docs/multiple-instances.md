@@ -24,7 +24,7 @@ nanobot --home work gateway logs
 nanobot --home work gateway stop
 ```
 
-For a fixed address, add `webui --port 8766` or `webui --gateway-port 18791`. Each flag fixes only its listener. If that port is busy the command fails rather than opening another bot. An ordinary launch treats the configured ports as preferences. Other chat channels still need their own credentials and, where applicable, ports.
+For a fixed address, add `webui --port 8766` or `webui --gateway-port 18791`. Each flag fixes only its listener. If that port is busy the command fails rather than opening another bot. Without these flags, the gateway tries the configured ports first. If one is busy, its address can change after a restart; run the same `--home` command to open it again. Other chat channels still need their own credentials and, where applicable, ports.
 
 ## Where Each Instance Stores Data
 
@@ -52,7 +52,9 @@ The last command uses the same settings and project, even after a full stop. To 
 
 ### Upgrading a home with custom paths
 
-Stop older gateways with their original command or service manager before starting the new version. A home that used its own `config.json` and default workspace keeps its data in place. If you previously combined `--home` with a config **outside** the home, the old version stored instance data beside that config. Back up both directories while stopped. To keep that data, copy the required stores (including the complete session database and channel state) into the home before starting. Do not overwrite an existing store, copy running-process files from `run/`, or move a shared store out from under another bot. The config and custom workspace can stay where they are. There is no automatic data move.
+Before upgrading, stop the old gateway with its original command or service manager. The new version does not look for gateways launched under the old naming scheme. Starting it while the old gateway is still running can leave two processes writing to the same data.
+
+A home that used its own `config.json` and default workspace keeps its data in place. If you previously combined `--home` with a config **outside** the home, the old version stored instance data beside that config. Back up both directories while stopped. To keep that data, copy the required stores (including the complete session database and channel state) into the home before starting. Do not overwrite an existing store, copy running-process files from `run/`, or move a shared store out from under another bot. The config and custom workspace can stay where they are. There is no automatic data move.
 
 ### Existing scripts without `--home`
 

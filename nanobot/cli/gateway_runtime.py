@@ -409,7 +409,6 @@ def _run_gateway(
         if update_startup is not None:
             update_startup.validate_installation()
         endpoints = None
-        hints_path = None
         if instance.home is not None:
             from nanobot.channels.websocket.runtime import WebSocketConfig
 
@@ -418,9 +417,8 @@ def _run_gateway(
                      if ws.enabled and not ws.unix_socket_path else None)
             health = (ListenerSpec(config.gateway.host, port, pinned=not auto_gateway_port)
                       if health_server_enabled else None)
-            hints_path = instance.home / "run" / f"{instance.paths.state_path.stem}.ports.json"
             try:
-                endpoints = sockets.enter_context(reserve_home_endpoints(hints_path, health=health, webui=webui))
+                endpoints = sockets.enter_context(reserve_home_endpoints(health=health, webui=webui))
             except OSError as exc:
                 console.print(f"Gateway listener bind failed: {exc}", style="red", markup=False)
                 raise typer.Exit(1) from exc
@@ -437,8 +435,6 @@ def _run_gateway(
         ):
             if update_startup is not None:
                 update_startup.validate_profile(profile)
-            if endpoints is not None and hints_path is not None:
-                endpoints.remember_ports(hints_path)
             _run_claimed_gateway(
                 config, port=port, gateway_instance=instance, gateway_runtime=gateway_runtime,
                 endpoints=endpoints,

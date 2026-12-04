@@ -3,16 +3,11 @@
 from __future__ import annotations
 
 import errno
-import json
 import os
 import socket
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from pathlib import Path
-from typing import cast
-
-from nanobot.utils.atomic_file import atomic_write_text
 
 
 @dataclass(frozen=True)
@@ -26,17 +21,6 @@ class ListenerSpec:
 class HomeEndpoints:
     health: socket.socket | None
     webui: socket.socket | None
-
-    def remember_ports(self, path: Path) -> None:
-        """Hints only: a future child must still bind before trusting either port."""
-        ports = {name: sock.getsockname()[1] for name, sock in (
-            ("health", self.health), ("webui", self.webui),
-        ) if sock is not None}
-        try:
-            atomic_write_text(path, json.dumps(ports))
-        except OSError:
-            pass  # A read-only or unavailable hint must not prevent serving.
-
 
 def _bind(host: str, port: int) -> socket.socket:
     # Use a single concrete address throughout, including published metadata.
@@ -70,16 +54,8 @@ def _port_conflict(exc: OSError) -> bool:
 
 @contextmanager
 def reserve_home_endpoints(
-    hints_path: Path, *, health: ListenerSpec | None, webui: ListenerSpec | None,
+    *, health: ListenerSpec | None, webui: ListenerSpec | None,
 ) -> Generator[HomeEndpoints]:
-    hints: dict[str, object] = {}
-    try:
-        with hints_path.open(encoding="utf-8") as file:
-            raw: object = json.loads(file.read(1024))
-        if isinstance(raw, dict):
-            hints = cast(dict[str, object], raw)
-    except (OSError, ValueError):
-        pass
     specs = {key: spec for key, spec in (("health", health), ("webui", webui)) if spec is not None}
     bound: dict[str, socket.socket] = {}
     with ExitStack() as stack:
@@ -94,14 +70,6 @@ def reserve_home_endpoints(
                 if spec.pinned or not _port_conflict(exc):
                     raise
         for key, spec in specs.items():
-            if key in bound:
-                continue
-            previous = hints.get(key)
-            if spec.port and type(previous) is int and 0 < previous < 65536 and previous != spec.port:
-                try:
-                    bound[key] = stack.enter_context(_bind(spec.host, previous))
-                    continue
-                except OSError:
-                    pass  # The hint, unlike the configured port, is entirely optional.
-            bound[key] = stack.enter_context(_bind(spec.host, 0))
+            if key not in bound:
+                bound[key] = stack.enter_context(_bind(spec.host, 0))
         yield HomeEndpoints(bound.get("health"), bound.get("webui"))

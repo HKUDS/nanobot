@@ -236,42 +236,6 @@ def test_custom_instance_round_trips_the_same_child_selectors(tmp_path: Path) ->
     assert parent.paths.state_path.name.startswith("gateway.")
 
 
-@pytest.mark.parametrize("external_config", [False, True])
-def test_home_upgrade_refuses_live_prior_claim_then_allows_clean_start(tmp_path, monkeypatch, external_config):
-    from contextlib import nullcontext
-
-    from nanobot.config import home as instance_home
-    from nanobot.installation_lock import installation_state_dir
-    from nanobot.update_profiles import record_gateway_profile
-
-    # Use an actual local process identity; never signal the old owner or rewrite its record.
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    monkeypatch.setattr(instance_home, "_home_path", None)
-    home, workspace = tmp_path / "profile", tmp_path / "project"
-    old_config = (tmp_path / "old settings" if external_config else home) / "config.json"
-    legacy = GatewayRuntimePaths.for_instance(data_dir=old_config.parent, workspace=str(workspace),
-                                              config_path=str(old_config))
-    instance_home.set_home_path(home)
-    directory = installation_state_dir() / "profiles"
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "unrelated.json").write_text('{"home": "other", "broken": true}')
-    old_instance = GatewayInstance(home=home, config_path=old_config, workspace=str(workspace), paths=legacy)
-    old = GatewayRuntime(paths=legacy)
-    with old.foreground_instance(old_instance.start_options(port=18790)):
-        # An arbitrary old config root requires its installation receipt for discovery;
-        # a claim under home/run must also work with no receipt at all.
-        receipt = (record_gateway_profile(old_instance, old, data_dir=old_config.parent,
-                                          workspace=workspace, port=18790) if external_config else nullcontext())
-        with receipt:
-            before = legacy.state_path.read_bytes()
-            with pytest.raises(ValueError, match="Stop it with its original launcher"):
-                GatewayInstance.resolve(config_path=home / "config.json")
-            assert legacy.state_path.read_bytes() == before
-            assert not (home / "run" / "gateway.json").exists()
-    assert GatewayInstance.resolve(config_path=home / "config.json").paths.state_path == home / "run" / "gateway.json"
-
-
 @pytest.mark.parametrize("operation", ["start_background", "start_on_demand", "restart"])
 def test_live_home_selector_mismatch_does_not_replace_or_promote_gateway(tmp_path, operation):
     paths = _paths(tmp_path)

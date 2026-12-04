@@ -144,12 +144,4 @@ def _dispatch() -> None:
 
     from nanobot.cli.commands import app
 
-    try:
-        app()
-    except ValueError as exc:
-        from nanobot.gateway.runtime import GatewayHomeMigrationError
-
-        if not isinstance(exc, GatewayHomeMigrationError):
-            raise
-        print(str(exc), file=sys.stderr)
-        raise SystemExit(1) from exc
+    app()

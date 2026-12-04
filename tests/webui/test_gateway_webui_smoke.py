@@ -292,7 +292,9 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
             status = second_runtime.status()
             assert status.ready and (status.config_path, status.workspace) == (str(custom), str(workspace))
             assert marker.is_file()
-            assert pages[1] in cold.stdout
+            cold_page = re.search(r"Page: (http://\S+)", cold.stdout)[1]
+            assert httpx.URL(cold_page).port == status.webui_port
+            assert _get_bootstrap(cold_page + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
             assert custom.read_bytes() == original_config
             assert not (homes[1] / "config.json").exists()
             assert _get_bootstrap(pages[0] + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
