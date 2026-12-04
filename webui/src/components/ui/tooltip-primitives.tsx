@@ -8,8 +8,6 @@ import { cn } from "@/lib/utils";
 const HasTooltipProvider = React.createContext(false);
 
 function TooltipProvider({ children, delayDuration, disableHoverableContent }: Omit<React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Provider>, "skipDelayDuration">) {
-  const inherited = React.useContext(HasTooltipProvider);
-  if (inherited && delayDuration === undefined && disableHoverableContent === undefined) return <>{children}</>;
   return (
     <HasTooltipProvider.Provider value>
       <TooltipPrimitive.Provider delayDuration={delayDuration ?? 500} disableHoverableContent={disableHoverableContent}>
@@ -18,6 +16,10 @@ function TooltipProvider({ children, delayDuration, disableHoverableContent }: O
     </HasTooltipProvider.Provider>
   );
 }
+export function HoverHintProvider({ children }: { children: React.ReactNode }) {
+  return React.useContext(HasTooltipProvider) ? <>{children}</> : <TooltipProvider>{children}</TooltipProvider>;
+}
+
 const Tooltip = TooltipPrimitive.Root;
 const TooltipTrigger = TooltipPrimitive.Trigger;
 

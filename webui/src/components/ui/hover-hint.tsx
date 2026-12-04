@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip-primitives";
+import { HoverHintProvider, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip-primitives";
 import { cn } from "@/lib/utils";
 
 export function HoverHint({ content, children, enabled = true, side = "top", align = "center", sideOffset, contentClassName, triggerRef }: {
@@ -16,7 +16,7 @@ export function HoverHint({ content, children, enabled = true, side = "top", ali
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => { if (!enabled) setOpen(false); }, [enabled]);
   return (
-    <TooltipProvider>
+    <HoverHintProvider>
       <Tooltip disableHoverableContent open={enabled && open} onOpenChange={(next) => setOpen(enabled && next)}>
         <TooltipTrigger asChild ref={triggerRef}
           onFocus={enabled ? undefined : (event) => event.preventDefault()}
@@ -26,7 +26,7 @@ export function HoverHint({ content, children, enabled = true, side = "top", ali
           {content}
         </TooltipContent> : null}
       </Tooltip>
-    </TooltipProvider>
+    </HoverHintProvider>
   );
 }
 
