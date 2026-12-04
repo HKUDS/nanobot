@@ -588,7 +588,7 @@ describe("ThreadShell", () => {
     await within(dialog).findByRole("button", { name: /Seeded history/i });
     const readsBeforeSearch = fetch.mock.calls.length;
     fireEvent.change(input, { target: { value: "fresh needle" } });
-    await within(dialog).findByText("No matching topics.");
+    await within(dialog).findByText("No matching topics");
     act(() => client._emitChat(chatId, { event: "message", chat_id: chatId, text: "Fresh needle from the live stream" }));
     await waitFor(() => expect(within(dialog).getByRole("button", { name: /Fresh needle from the live stream/i })).toBeVisible());
     expect(fetch).toHaveBeenCalledTimes(readsBeforeSearch);

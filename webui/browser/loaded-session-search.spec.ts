@@ -10,7 +10,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     const dialog = page.getByRole("dialog", { name: "Search", exact: true });
     const input = dialog.getByRole("textbox", { name: "Search", exact: true });
     await input.fill("no-such-topic");
-    const empty = dialog.getByText("No matching topics.");
+    const empty = dialog.getByText("No matching topics", { exact: true });
     await expect(empty).toBeVisible();
     const clearButton = dialog.getByRole("button", { name: "Clear search" });
     await expect(clearButton).toHaveCount(1);

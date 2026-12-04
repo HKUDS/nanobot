@@ -568,7 +568,7 @@ export function ModelIdPicker({
           </div>
         ) : showModels ? (
           <div className="px-2 py-1.5 text-[11px] text-muted-foreground">
-            {tx("settings.models.noModelResults", "No matching models.")}
+            {tx("settings.models.noModelResults", "No matching models")}
           </div>
         ) : null}
 

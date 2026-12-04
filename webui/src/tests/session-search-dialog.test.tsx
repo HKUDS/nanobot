@@ -173,7 +173,7 @@ describe("SessionSearchDialog", () => {
     }
     fireEvent.change(input, { target: { value: "uncached server content" } });
     await waitForSearch();
-    expect(screen.getByText("No matching topics.")).toBeInTheDocument();
+    expect(screen.getByText("No matching topics")).toBeInTheDocument();
     const clear = screen.getByRole("button", { name: "Clear search" });
     expect(within(screen.getByTestId("session-search-scroll")).queryByRole("button")).toBeNull();
     await user.tab();

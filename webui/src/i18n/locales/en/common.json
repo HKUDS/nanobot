@@ -437,7 +437,7 @@
     "newChat": "New topic",
     "searchAria": "Search",
     "searchPlaceholder": "Search loaded content",
-    "noSearchResults": "No matching topics.",
+    "noSearchResults": "No matching topics",
     "settings": "Settings",
     "language": {
       "label": "Language",
@@ -447,7 +447,7 @@
     "automations": "Automations"
   },
   "settings": {
-    "timezoneNoMatches": "No matching timezones.",
+    "timezoneNoMatches": "No matching timezones",
     "configure": "Configure",
     "exit": {
       "title": "Restart before leaving?",
@@ -767,7 +767,7 @@
       "restart": "Restart nanobot",
       "restartHelp": "Restart to apply changes. Command-line arguments and environment variables may override these settings.",
       "search": "Find an advanced setting",
-      "noResults": "No matching settings.",
+      "noResults": "No matching settings",
       "pending": "Unsaved changes",
       "idleCompaction": {
         "label": "Auto-compact idle sessions",
@@ -889,7 +889,7 @@
       "useCustomModel": "Use",
       "loadingModels": "Loading models",
       "searchCatalog": "Search this provider’s model catalog.",
-      "noModelResults": "No matching models.",
+      "noModelResults": "No matching models",
       "unsupportedModelList": "Type a model ID manually.",
       "providerNotConfigured": "Configure this provider before loading models.",
       "autoProviderCustomOnly": "Enter a model ID manually when using automatic provider selection.",
@@ -1059,7 +1059,7 @@
     "timezone": {
       "select": "Select timezone",
       "search": "Search timezone",
-      "empty": "No matching timezones."
+      "empty": "No matching timezones"
     },
     "cliApps": {
       "statusInstalled": "App ready",
@@ -1127,7 +1127,7 @@
       "restartRequired": "Restart nanobot to connect updated MCP tools.",
       "toolsFound": "{{count}} tools",
       "loading": "Loading MCP presets",
-      "empty": "No MCP presets match this filter.",
+      "empty": "No MCP presets match this filter",
       "openDocs": "Open docs",
       "test": "Test",
       "remove": "Remove",
@@ -1181,7 +1181,7 @@
       "searchTools": "Search tools",
       "searchToolsPlaceholder": "Search tools",
       "selectedCount": "{{count}} enabled",
-      "noMatchingTools": "No tools match this search.",
+      "noMatchingTools": "No tools match this search",
       "applyChanges": "Save changes",
       "requestTimeout": "Request timed out",
       "connectionDetails": "Connection details",
@@ -1376,7 +1376,7 @@
       "providerGroupLocal": "Local",
       "title": "Providers",
       "searchPlaceholder": "Search providers",
-      "noMatches": "No providers match this search.",
+      "noMatches": "No providers match this search",
       "addOwnProvider": "Add provider",
       "addProvider": "Add provider",
       "backToProviders": "Back to providers",
@@ -1476,7 +1476,7 @@
       "backToChannels": "All channels",
       "catalog": "Channels",
       "loading": "Loading channels",
-      "empty": "No channels match this filter.",
+      "empty": "No channels match this filter",
       "restartRequired": "Restart nanobot to apply updated channel support.",
       "restartBeforeInstall": "Restart nanobot before installing another channel.",
       "requires": "Requires: {{requirements}}",
@@ -1816,7 +1816,7 @@
       "filterAll": "All",
       "filterEnabled": "Enabled",
       "filterDisabled": "Disabled",
-      "noMatching": "No matching skills.",
+      "noMatching": "No matching skills",
       "loading": "Loading skills",
       "catalogLoadFailed": "Could not load skills.",
       "retry": "Retry",
@@ -1872,7 +1872,7 @@
       "marketplaceNoTrend": "No trend yet",
       "marketplaceTrendLabel": "8-week install trend",
       "featured": "Skills",
-      "empty": "No skills are available.",
+      "empty": "No skills are available",
       "sourceWorkspace": "Custom",
       "sourceBuiltin": "Built-in",
       "statusAvailable": "Available",
@@ -1905,7 +1905,7 @@
     "fallbackTitle": "Topic {{id}}",
     "forkTitle": "Fork: {{title}}",
     "loading": "Loading",
-    "noSessions": "No sessions yet.",
+    "noSessions": "No sessions yet",
     "showMore": "Show {{count}} more",
     "collapsed": "{{count}} hidden topics",
     "showLess": "Show less",
@@ -2308,7 +2308,7 @@
       "open": "Message navigation",
       "title": "My messages",
       "search": "Search messages",
-      "noResults": "No matching messages.",
+      "noResults": "No matching messages",
       "jumpTo": "Jump to message: {{label}}",
       "railAria": "My message navigation"
     }
@@ -2797,7 +2797,7 @@
       "drives": "Devices and drives",
       "localDisk": "Local Disk",
       "drive": "Drive",
-      "noDrives": "No drives found.",
+      "noDrives": "No drives found",
       "suggestions": "Suggested folders",
       "favorites": "Favorites",
       "recent": "Recent projects",
@@ -2818,7 +2818,7 @@
       "filter": "Filter folders",
       "pathNotFound": "No matching folder. Check the path and try again.",
       "empty": "No subfolders",
-      "noMatches": "No matching folders.",
+      "noMatches": "No matching folders",
       "retry": "Try again",
       "cancel": "Cancel",
       "switchDirectory": "Switch directory"

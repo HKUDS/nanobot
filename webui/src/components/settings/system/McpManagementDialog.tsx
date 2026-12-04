@@ -512,7 +512,7 @@ function ToolsPanel({
           );
         }) : (
           <div className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
-            <p>{tx("settings.mcp.noMatchingTools", "No tools match this search.")}</p>
+            <p>{tx("settings.mcp.noMatchingTools", "No tools match this search")}</p>
             <ClearSearch onClick={() => { onQueryChange(""); input.current?.focus(); }} />
           </div>
         )}

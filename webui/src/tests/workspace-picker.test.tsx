@@ -274,7 +274,7 @@ describe("Workspace project picker", () => {
     await screen.findByText("No subfolders");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     await user.type(screen.getByRole("textbox", { name: "Filter folders" }), "missing");
-    await screen.findByText("No matching folders.");
+    await screen.findByText("No matching folders");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
   });
 

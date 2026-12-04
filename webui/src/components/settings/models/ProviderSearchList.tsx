@@ -103,7 +103,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
         ))}
       </div>
       {filtered.length === 0 ? <p className="px-3 py-12 text-center text-sm text-muted-foreground">
-        {t("settings.providers.noMatches", { defaultValue: "No matching providers." })}
+        {t("settings.providers.noMatches", { defaultValue: "No matching providers" })}
       </p> : null}
     </div>
     <div className="shrink-0 overflow-y-auto border-t border-border/50 px-5 py-3 scrollbar-thin scrollbar-track-transparent">

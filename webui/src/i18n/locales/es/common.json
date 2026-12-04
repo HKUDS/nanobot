@@ -437,7 +437,7 @@
     "newChat": "Nuevo tema",
     "searchAria": "Buscar",
     "searchPlaceholder": "Buscar en el contenido cargado",
-    "noSearchResults": "No hay temas coincidentes.",
+    "noSearchResults": "No hay temas coincidentes",
     "settings": "Configuración",
     "language": {
       "label": "Idioma",
@@ -447,7 +447,7 @@
     "automations": "Automatizaciones"
   },
   "settings": {
-    "timezoneNoMatches": "No hay zonas horarias que coincidan.",
+    "timezoneNoMatches": "No hay zonas horarias que coincidan",
     "configure": "Configurar",
     "exit": {
       "title": "¿Reiniciar nanobot antes de salir de los ajustes?",
@@ -767,7 +767,7 @@
       "restart": "Reiniciar nanobot",
       "restartHelp": "Reinicia para aplicar los cambios. Los argumentos de línea de comandos y las variables de entorno pueden tener prioridad.",
       "search": "Buscar un ajuste avanzado",
-      "noResults": "No hay ajustes que coincidan.",
+      "noResults": "No hay ajustes que coincidan",
       "pending": "Cambios sin guardar",
       "idleCompaction": {
         "label": "Compactación automática por inactividad",
@@ -1160,7 +1160,7 @@
       "providerGroupLocal": "Local",
       "title": "Proveedores",
       "searchPlaceholder": "Buscar proveedores",
-      "noMatches": "Ningún proveedor coincide con esta búsqueda.",
+      "noMatches": "Ningún proveedor coincide con esta búsqueda",
       "addOwnProvider": "Añadir proveedor",
       "addProvider": "Añadir proveedor",
       "backToProviders": "Volver a los proveedores",
@@ -1265,7 +1265,7 @@
       "loadingModels": "Cargando modelos",
       "searchCatalog": "Busca un modelo en el catálogo del proveedor.",
       "availableCount": "Modelos disponibles: {{count}}",
-      "noModelResults": "No hay modelos coincidentes.",
+      "noModelResults": "No hay modelos coincidentes",
       "unsupportedModelList": "Escribe un ID de modelo manualmente.",
       "providerNotConfigured": "Configura este proveedor antes de cargar modelos.",
       "autoProviderCustomOnly": "Introduce un ID de modelo para usar la selección automática del proveedor."
@@ -1273,7 +1273,7 @@
     "timezone": {
       "select": "Seleccionar zona horaria",
       "search": "Buscar zona horaria",
-      "empty": "No hay zonas horarias coincidentes."
+      "empty": "No hay zonas horarias coincidentes"
     },
     "cliApps": {
       "statusInstalled": "Instalada",
@@ -1343,7 +1343,7 @@
       "toolsFound_other": "{{count}} herramientas",
       "toolsFound": "{{count}} herramientas",
       "loading": "Cargando preajustes MCP",
-      "empty": "Ningún preajuste MCP coincide con este filtro.",
+      "empty": "Ningún preajuste MCP coincide con este filtro",
       "openDocs": "Abrir documentación",
       "test": "Probar",
       "remove": "Eliminar",
@@ -1477,7 +1477,7 @@
       "catalog": "Canales",
       "help": "Ayuda",
       "loading": "Cargando canales",
-      "empty": "Ningún canal coincide con este filtro.",
+      "empty": "Ningún canal coincide con este filtro",
       "restartRequired": "Reinicia nanobot para aplicar el soporte de canales actualizado.",
       "restartBeforeInstall": "Reinicia nanobot antes de instalar otro canal.",
       "requires": "Requiere: {{requirements}}",
@@ -1816,7 +1816,7 @@
       "filterAll": "Todas",
       "filterEnabled": "Activadas",
       "filterDisabled": "Desactivadas",
-      "noMatching": "No hay habilidades coincidentes.",
+      "noMatching": "No hay habilidades coincidentes",
       "loading": "Cargando habilidades",
       "catalogLoadFailed": "No se pudieron cargar las habilidades.",
       "retry": "Reintentar",
@@ -1872,7 +1872,7 @@
       "marketplaceNoTrend": "Sin tendencia todavía",
       "marketplaceTrendLabel": "Tendencia de instalaciones de 8 semanas",
       "featured": "Habilidades",
-      "empty": "No hay habilidades disponibles.",
+      "empty": "No hay habilidades disponibles",
       "sourceWorkspace": "Personalizada",
       "sourceBuiltin": "Integrada",
       "statusAvailable": "Disponible",
@@ -1905,7 +1905,7 @@
     "fallbackTitle": "Tema {{id}}",
     "forkTitle": "Bifurcación: {{title}}",
     "loading": "Cargando",
-    "noSessions": "Todavía no hay sesiones.",
+    "noSessions": "Todavía no hay sesiones",
     "showMore": "Mostrar {{count}} más",
     "collapsed": "{{count}} temas ocultos",
     "showLess": "Mostrar menos",
@@ -2308,7 +2308,7 @@
       "open": "Navegación de mensajes",
       "title": "Mis mensajes",
       "search": "Buscar mensajes",
-      "noResults": "No hay mensajes coincidentes.",
+      "noResults": "No hay mensajes coincidentes",
       "jumpTo": "Ir al mensaje: {{label}}",
       "railAria": "Navegación de mis mensajes"
     }
@@ -2797,7 +2797,7 @@
       "drives": "Dispositivos y unidades",
       "localDisk": "Disco local",
       "drive": "Unidad",
-      "noDrives": "No se encontraron unidades.",
+      "noDrives": "No se encontraron unidades",
       "suggestions": "Carpetas sugeridas",
       "favorites": "Favoritos",
       "recent": "Proyectos recientes",
@@ -2818,7 +2818,7 @@
       "filter": "Filtrar carpetas",
       "pathNotFound": "No hay carpetas coincidentes. Comprueba la ruta.",
       "empty": "Sin subcarpetas",
-      "noMatches": "No hay carpetas coincidentes.",
+      "noMatches": "No hay carpetas coincidentes",
       "retry": "Reintentar",
       "cancel": "Cancelar",
       "switchDirectory": "Cambiar directorio"

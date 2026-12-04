@@ -437,7 +437,7 @@
     "newChat": "Topik baru",
     "searchAria": "Cari",
     "searchPlaceholder": "Cari di konten yang sudah dimuat",
-    "noSearchResults": "Tidak ada topik yang cocok.",
+    "noSearchResults": "Tidak ada topik yang cocok",
     "settings": "Pengaturan",
     "language": {
       "label": "Bahasa",
@@ -447,7 +447,7 @@
     "automations": "Otomasi"
   },
   "settings": {
-    "timezoneNoMatches": "Tidak ada zona waktu yang cocok.",
+    "timezoneNoMatches": "Tidak ada zona waktu yang cocok",
     "configure": "Konfigurasi",
     "exit": {
       "title": "Mulai ulang nanobot sebelum keluar dari pengaturan?",
@@ -767,7 +767,7 @@
       "restart": "Mulai ulang nanobot",
       "restartHelp": "Mulai ulang untuk menerapkan perubahan. Argumen baris perintah dan variabel lingkungan mungkin lebih diutamakan.",
       "search": "Cari pengaturan lanjutan",
-      "noResults": "Tidak ada pengaturan yang cocok.",
+      "noResults": "Tidak ada pengaturan yang cocok",
       "pending": "Perubahan belum disimpan",
       "idleCompaction": {
         "label": "Padatkan sesi tidak aktif secara otomatis",
@@ -1160,7 +1160,7 @@
       "providerGroupLocal": "Lokal",
       "title": "Penyedia",
       "searchPlaceholder": "Cari penyedia",
-      "noMatches": "Tidak ada penyedia yang cocok.",
+      "noMatches": "Tidak ada penyedia yang cocok",
       "addOwnProvider": "Tambah penyedia",
       "addProvider": "Tambahkan penyedia",
       "backToProviders": "Kembali ke penyedia",
@@ -1265,7 +1265,7 @@
       "loadingModels": "Memuat model",
       "searchCatalog": "Cari model di katalog penyedia.",
       "availableCount": "Model tersedia: {{count}}",
-      "noModelResults": "Tidak ada model yang cocok.",
+      "noModelResults": "Tidak ada model yang cocok",
       "unsupportedModelList": "Ketik ID model secara manual.",
       "providerNotConfigured": "Konfigurasikan penyedia ini sebelum memuat model.",
       "autoProviderCustomOnly": "Masukkan ID model untuk memilih penyedia secara otomatis."
@@ -1273,7 +1273,7 @@
     "timezone": {
       "select": "Pilih zona waktu",
       "search": "Cari zona waktu",
-      "empty": "Tidak ada zona waktu yang cocok."
+      "empty": "Tidak ada zona waktu yang cocok"
     },
     "cliApps": {
       "statusInstalled": "Terpasang",
@@ -1343,7 +1343,7 @@
       "toolsFound_other": "{{count}} alat",
       "toolsFound": "{{count}} alat",
       "loading": "Memuat prasetel MCP",
-      "empty": "Tidak ada prasetel MCP yang cocok dengan filter ini.",
+      "empty": "Tidak ada prasetel MCP yang cocok dengan filter ini",
       "openDocs": "Buka dokumentasi",
       "test": "Uji",
       "remove": "Hapus",
@@ -1477,7 +1477,7 @@
       "catalog": "Kanal",
       "help": "Bantuan",
       "loading": "Memuat kanal",
-      "empty": "Tidak ada kanal yang cocok dengan filter ini.",
+      "empty": "Tidak ada kanal yang cocok dengan filter ini",
       "restartRequired": "Mulai ulang nanobot untuk menerapkan dukungan kanal yang diperbarui.",
       "restartBeforeInstall": "Mulai ulang nanobot sebelum memasang kanal lain.",
       "requires": "Memerlukan: {{requirements}}",
@@ -1816,7 +1816,7 @@
       "filterAll": "Semua",
       "filterEnabled": "Aktif",
       "filterDisabled": "Nonaktif",
-      "noMatching": "Tidak ada keterampilan yang cocok.",
+      "noMatching": "Tidak ada keterampilan yang cocok",
       "loading": "Memuat keterampilan",
       "catalogLoadFailed": "Tidak dapat memuat keterampilan.",
       "retry": "Coba lagi",
@@ -1872,7 +1872,7 @@
       "marketplaceNoTrend": "Belum ada tren",
       "marketplaceTrendLabel": "Tren pemasangan 8 minggu",
       "featured": "Skill",
-      "empty": "Tidak ada keterampilan yang tersedia.",
+      "empty": "Tidak ada keterampilan yang tersedia",
       "sourceWorkspace": "Kustom",
       "sourceBuiltin": "Bawaan",
       "statusAvailable": "Tersedia",
@@ -1905,7 +1905,7 @@
     "fallbackTitle": "Topik {{id}}",
     "forkTitle": "Cabang: {{title}}",
     "loading": "Memuat",
-    "noSessions": "Belum ada sesi.",
+    "noSessions": "Belum ada sesi",
     "showMore": "Tampilkan {{count}} lagi",
     "collapsed": "{{count}} topik diciutkan",
     "showLess": "Tampilkan lebih sedikit",
@@ -2308,7 +2308,7 @@
       "open": "Navigasi pesan",
       "title": "Pesan saya",
       "search": "Cari pesan",
-      "noResults": "Tidak ada pesan yang cocok.",
+      "noResults": "Tidak ada pesan yang cocok",
       "jumpTo": "Ke pesan: {{label}}",
       "railAria": "Navigasi pesan saya"
     }
@@ -2797,7 +2797,7 @@
       "drives": "Perangkat dan drive",
       "localDisk": "Disk lokal",
       "drive": "Drive",
-      "noDrives": "Tidak ada drive yang ditemukan.",
+      "noDrives": "Tidak ada drive yang ditemukan",
       "suggestions": "Saran folder",
       "favorites": "Favorit",
       "recent": "Proyek terbaru",
@@ -2818,7 +2818,7 @@
       "filter": "Filter folder",
       "pathNotFound": "Tidak ada folder yang cocok. Periksa jalurnya.",
       "empty": "Tidak ada subfolder",
-      "noMatches": "Tidak ada folder yang cocok.",
+      "noMatches": "Tidak ada folder yang cocok",
       "retry": "Coba lagi",
       "cancel": "Batal",
       "switchDirectory": "Ganti direktori"

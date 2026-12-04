@@ -437,7 +437,7 @@
     "newChat": "新建话题",
     "searchAria": "搜索",
     "searchPlaceholder": "搜索已加载内容",
-    "noSearchResults": "没有匹配的话题。",
+    "noSearchResults": "没有匹配的话题",
     "settings": "设置",
     "language": {
       "label": "语言",
@@ -447,7 +447,7 @@
     "automations": "任务"
   },
   "settings": {
-    "timezoneNoMatches": "没有匹配的时区。",
+    "timezoneNoMatches": "没有匹配的时区",
     "configure": "配置",
     "exit": {
       "title": "离开设置前重启 nanobot？",
@@ -767,7 +767,7 @@
       "restart": "重启 nanobot",
       "restartHelp": "重启后设置生效。命令行参数和环境变量可能会覆盖这里的设置。",
       "search": "搜索高级设置",
-      "noResults": "没有匹配的设置。",
+      "noResults": "没有匹配的设置",
       "pending": "有未保存的修改",
       "idleCompaction": {
         "label": "空闲自动压缩",
@@ -889,7 +889,7 @@
       "useCustomModel": "使用",
       "loadingModels": "正在加载模型",
       "searchCatalog": "搜索此提供商的模型列表。",
-      "noModelResults": "没有匹配的模型。",
+      "noModelResults": "没有匹配的模型",
       "unsupportedModelList": "手动输入模型 ID。",
       "providerNotConfigured": "加载模型前请先配置此提供商。",
       "autoProviderCustomOnly": "自动选择提供商时，请手动输入模型 ID。",
@@ -1059,7 +1059,7 @@
     "timezone": {
       "select": "选择时区",
       "search": "搜索时区",
-      "empty": "没有匹配的时区。"
+      "empty": "没有匹配的时区"
     },
     "cliApps": {
       "statusInstalled": "应用已就绪",
@@ -1129,7 +1129,7 @@
       "toolsFound_other": "{{count}} 个工具",
       "toolsFound": "{{count}} 个工具",
       "loading": "正在加载 MCP 预设",
-      "empty": "没有匹配的 MCP 预设。",
+      "empty": "没有匹配的 MCP 预设",
       "openDocs": "打开文档",
       "test": "测试",
       "remove": "移除",
@@ -1376,7 +1376,7 @@
       "providerGroupLocal": "本地",
       "title": "提供商",
       "searchPlaceholder": "搜索提供商",
-      "noMatches": "没有匹配的提供商。",
+      "noMatches": "没有匹配的提供商",
       "addOwnProvider": "添加提供商",
       "addProvider": "添加提供商",
       "backToProviders": "返回提供商列表",
@@ -1476,7 +1476,7 @@
       "backToChannels": "所有平台",
       "catalog": "聊天平台",
       "loading": "正在加载聊天平台",
-      "empty": "没有匹配的聊天平台。",
+      "empty": "没有匹配的聊天平台",
       "restartRequired": "重启 nanobot 以应用更新后的聊天平台支持。",
       "restartBeforeInstall": "重启 nanobot 后可继续安装。",
       "requires": "需要：{{requirements}}",
@@ -1816,7 +1816,7 @@
       "filterAll": "全部",
       "filterEnabled": "已启用",
       "filterDisabled": "已停用",
-      "noMatching": "没有匹配的技能。",
+      "noMatching": "没有匹配的技能",
       "loading": "技能加载中",
       "catalogLoadFailed": "无法加载技能。",
       "retry": "重试",
@@ -1872,7 +1872,7 @@
       "marketplaceNoTrend": "暂无趋势",
       "marketplaceTrendLabel": "近 8 周安装趋势",
       "featured": "技能",
-      "empty": "暂无可用技能。",
+      "empty": "暂无可用技能",
       "sourceWorkspace": "自定义",
       "sourceBuiltin": "内置",
       "statusAvailable": "可用",
@@ -1905,7 +1905,7 @@
     "fallbackTitle": "话题 {{id}}",
     "forkTitle": "分叉：{{title}}",
     "loading": "加载中",
-    "noSessions": "还没有话题。",
+    "noSessions": "还没有话题",
     "showMore": "再显示 {{count}} 个",
     "collapsed": "已折叠 {{count}} 个话题",
     "showLess": "收起",
@@ -2308,7 +2308,7 @@
       "open": "消息导航",
       "title": "我的消息",
       "search": "搜索消息",
-      "noResults": "没有匹配的消息。",
+      "noResults": "没有匹配的消息",
       "jumpTo": "跳转到消息：{{label}}",
       "railAria": "我的消息导航"
     }
@@ -2818,7 +2818,7 @@
       "filter": "筛选目录",
       "pathNotFound": "没有匹配的文件夹，请检查路径后重试。",
       "empty": "无子文件夹",
-      "noMatches": "没有匹配的文件夹。",
+      "noMatches": "没有匹配的文件夹",
       "retry": "重试",
       "cancel": "取消",
       "switchDirectory": "切换目录"

@@ -211,7 +211,7 @@ describe("Settings providers", () => {
     renderProviderManager({ initialSection: "models", initialSettings: settingsPayload() });
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     await user.type(screen.getByRole("combobox"), "does-not-exist");
-    expect(await screen.findByText("No providers match this search.")).toBeVisible();
+    expect(await screen.findByText("No providers match this search")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Results: 0"));
     await user.click(screen.getByRole("button", { name: "Custom" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);

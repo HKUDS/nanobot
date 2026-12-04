@@ -101,7 +101,7 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
         </p> : null}
         <SearchSummary query={memberSearch.query} pending={!expanded || loading || !!error || memberSearch.pending} count={visible.length} />
         {payload && !error && visible.length === 0 ? <p className="settings-list-inset py-3 text-[12px] text-muted-foreground">
-          {tx("members.empty", "No matching active members.")}
+          {tx("members.empty", "No matching active members")}
           {search && <ClearSearch onClick={() => { setSearch(""); input.current?.focus(); }} />}
         </p> : null}
         {expanded && loading && !payload ? <SkeletonStatus label={tx("members.loading", "Finding members…")} className={memberListClass}>

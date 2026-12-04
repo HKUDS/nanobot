@@ -437,7 +437,7 @@
     "newChat": "Chủ đề mới",
     "searchAria": "Tìm kiếm",
     "searchPlaceholder": "Tìm trong nội dung đã tải",
-    "noSearchResults": "Không có chủ đề phù hợp.",
+    "noSearchResults": "Không có chủ đề phù hợp",
     "settings": "Cài đặt",
     "language": {
       "label": "Ngôn ngữ",
@@ -447,7 +447,7 @@
     "automations": "Tự động hóa"
   },
   "settings": {
-    "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp.",
+    "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp",
     "configure": "Cấu hình",
     "exit": {
       "title": "Khởi động lại nanobot trước khi rời phần cài đặt?",
@@ -767,7 +767,7 @@
       "restart": "Khởi động lại nanobot",
       "restartHelp": "Khởi động lại để áp dụng thay đổi. Tham số dòng lệnh và biến môi trường có thể được ưu tiên.",
       "search": "Tìm cài đặt nâng cao",
-      "noResults": "Không có cài đặt phù hợp.",
+      "noResults": "Không có cài đặt phù hợp",
       "pending": "Thay đổi chưa lưu",
       "idleCompaction": {
         "label": "Tự động nén khi không hoạt động",
@@ -1160,7 +1160,7 @@
       "providerGroupLocal": "Cục bộ",
       "title": "Nhà cung cấp",
       "searchPlaceholder": "Tìm nhà cung cấp",
-      "noMatches": "Không có nhà cung cấp phù hợp.",
+      "noMatches": "Không có nhà cung cấp phù hợp",
       "addOwnProvider": "Thêm nhà cung cấp",
       "addProvider": "Thêm nhà cung cấp",
       "backToProviders": "Quay lại danh sách nhà cung cấp",
@@ -1265,7 +1265,7 @@
       "loadingModels": "Đang tải mô hình",
       "searchCatalog": "Tìm trong danh mục nhà cung cấp để chọn mô hình.",
       "availableCount": "Mô hình khả dụng: {{count}}",
-      "noModelResults": "Không có mô hình phù hợp.",
+      "noModelResults": "Không có mô hình phù hợp",
       "unsupportedModelList": "Nhập ID mô hình thủ công.",
       "providerNotConfigured": "Hãy cấu hình nhà cung cấp này trước khi tải mô hình.",
       "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp."
@@ -1273,7 +1273,7 @@
     "timezone": {
       "select": "Chọn múi giờ",
       "search": "Tìm múi giờ",
-      "empty": "Không có múi giờ phù hợp."
+      "empty": "Không có múi giờ phù hợp"
     },
     "cliApps": {
       "statusInstalled": "Đã cài",
@@ -1343,7 +1343,7 @@
       "toolsFound_other": "{{count}} công cụ",
       "toolsFound": "{{count}} công cụ",
       "loading": "Đang tải cấu hình đặt trước MCP",
-      "empty": "Không có cấu hình đặt trước MCP nào khớp bộ lọc này.",
+      "empty": "Không có cấu hình đặt trước MCP nào khớp bộ lọc này",
       "openDocs": "Mở tài liệu",
       "test": "Kiểm tra",
       "remove": "Xóa",
@@ -1477,7 +1477,7 @@
       "catalog": "Kênh",
       "help": "Trợ giúp",
       "loading": "Đang tải kênh",
-      "empty": "Không có kênh nào phù hợp.",
+      "empty": "Không có kênh nào phù hợp",
       "restartRequired": "Khởi động lại nanobot để áp dụng hỗ trợ kênh đã cập nhật.",
       "restartBeforeInstall": "Khởi động lại nanobot trước khi cài đặt kênh khác.",
       "requires": "Yêu cầu: {{requirements}}",
@@ -1816,7 +1816,7 @@
       "filterAll": "Tất cả",
       "filterEnabled": "Đã bật",
       "filterDisabled": "Đã tắt",
-      "noMatching": "Không có kỹ năng phù hợp.",
+      "noMatching": "Không có kỹ năng phù hợp",
       "loading": "Đang tải kỹ năng",
       "catalogLoadFailed": "Không thể tải kỹ năng.",
       "retry": "Thử lại",
@@ -1872,7 +1872,7 @@
       "marketplaceNoTrend": "Chưa có xu hướng",
       "marketplaceTrendLabel": "Xu hướng lượt cài đặt trong 8 tuần",
       "featured": "Kỹ năng",
-      "empty": "Không có kỹ năng nào khả dụng.",
+      "empty": "Không có kỹ năng nào khả dụng",
       "sourceWorkspace": "Tùy chỉnh",
       "sourceBuiltin": "Tích hợp",
       "statusAvailable": "Khả dụng",
@@ -1905,7 +1905,7 @@
     "fallbackTitle": "Chủ đề {{id}}",
     "forkTitle": "Nhánh: {{title}}",
     "loading": "Đang tải",
-    "noSessions": "Chưa có phiên nào.",
+    "noSessions": "Chưa có phiên nào",
     "showMore": "Hiển thị thêm {{count}}",
     "collapsed": "Đã thu gọn {{count}} chủ đề",
     "showLess": "Thu gọn",
@@ -2308,7 +2308,7 @@
       "open": "Điều hướng tin nhắn",
       "title": "Tin nhắn của tôi",
       "search": "Tìm tin nhắn",
-      "noResults": "Không có tin nhắn phù hợp.",
+      "noResults": "Không có tin nhắn phù hợp",
       "jumpTo": "Đến tin nhắn: {{label}}",
       "railAria": "Điều hướng tin nhắn của tôi"
     }
@@ -2797,7 +2797,7 @@
       "drives": "Thiết bị và ổ đĩa",
       "localDisk": "Ổ đĩa cục bộ",
       "drive": "Ổ đĩa",
-      "noDrives": "Không tìm thấy ổ đĩa.",
+      "noDrives": "Không tìm thấy ổ đĩa",
       "suggestions": "Thư mục gợi ý",
       "favorites": "Yêu thích",
       "recent": "Dự án gần đây",
@@ -2818,7 +2818,7 @@
       "filter": "Lọc thư mục",
       "pathNotFound": "Không có thư mục phù hợp. Hãy kiểm tra đường dẫn.",
       "empty": "Không có thư mục con",
-      "noMatches": "Không có thư mục phù hợp.",
+      "noMatches": "Không có thư mục phù hợp",
       "retry": "Thử lại",
       "cancel": "Hủy",
       "switchDirectory": "Đổi thư mục"

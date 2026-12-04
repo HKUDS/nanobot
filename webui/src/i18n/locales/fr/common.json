@@ -437,7 +437,7 @@
     "newChat": "Nouveau sujet",
     "searchAria": "Rechercher",
     "searchPlaceholder": "Rechercher dans le contenu chargé",
-    "noSearchResults": "Aucun sujet correspondant.",
+    "noSearchResults": "Aucun sujet correspondant",
     "settings": "Paramètres",
     "language": {
       "label": "Langue",
@@ -447,7 +447,7 @@
     "automations": "Automatisations"
   },
   "settings": {
-    "timezoneNoMatches": "Aucun fuseau horaire correspondant.",
+    "timezoneNoMatches": "Aucun fuseau horaire correspondant",
     "configure": "Configurer",
     "exit": {
       "title": "Redémarrer nanobot avant de quitter les réglages ?",
@@ -767,7 +767,7 @@
       "restart": "Redémarrer nanobot",
       "restartHelp": "Redémarrez pour appliquer les modifications. Les arguments de ligne de commande et variables d’environnement peuvent avoir priorité.",
       "search": "Rechercher un paramètre avancé",
-      "noResults": "Aucun paramètre correspondant.",
+      "noResults": "Aucun paramètre correspondant",
       "pending": "Modifications non enregistrées",
       "idleCompaction": {
         "label": "Compression automatique après inactivité",
@@ -1160,7 +1160,7 @@
       "providerGroupLocal": "Local",
       "title": "Fournisseurs",
       "searchPlaceholder": "Rechercher des fournisseurs",
-      "noMatches": "Aucun fournisseur ne correspond.",
+      "noMatches": "Aucun fournisseur ne correspond",
       "addOwnProvider": "Ajouter un fournisseur",
       "addProvider": "Ajouter un fournisseur",
       "backToProviders": "Retour aux fournisseurs",
@@ -1265,7 +1265,7 @@
       "loadingModels": "Chargement des modèles",
       "searchCatalog": "Rechercher dans le catalogue du fournisseur pour choisir un modèle.",
       "availableCount": "Modèles disponibles : {{count}}",
-      "noModelResults": "Aucun modèle correspondant.",
+      "noModelResults": "Aucun modèle correspondant",
       "unsupportedModelList": "Saisissez manuellement un ID de modèle.",
       "providerNotConfigured": "Configurez ce fournisseur avant de charger les modèles.",
       "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur."
@@ -1273,7 +1273,7 @@
     "timezone": {
       "select": "Choisir un fuseau horaire",
       "search": "Rechercher un fuseau horaire",
-      "empty": "Aucun fuseau horaire correspondant."
+      "empty": "Aucun fuseau horaire correspondant"
     },
     "cliApps": {
       "statusInstalled": "Installée",
@@ -1343,7 +1343,7 @@
       "toolsFound_other": "{{count}} outils",
       "toolsFound": "{{count}} outils",
       "loading": "Chargement des préréglages MCP",
-      "empty": "Aucun préréglage MCP ne correspond à ce filtre.",
+      "empty": "Aucun préréglage MCP ne correspond à ce filtre",
       "openDocs": "Ouvrir la documentation",
       "test": "Tester",
       "remove": "Supprimer",
@@ -1477,7 +1477,7 @@
       "catalog": "Canaux",
       "help": "Aide",
       "loading": "Chargement des canaux",
-      "empty": "Aucun canal ne correspond à ce filtre.",
+      "empty": "Aucun canal ne correspond à ce filtre",
       "restartRequired": "Redémarrez nanobot pour appliquer le support de canal mis à jour.",
       "restartBeforeInstall": "Redémarrez nanobot avant d’installer un autre canal.",
       "requires": "Requiert : {{requirements}}",
@@ -1816,7 +1816,7 @@
       "filterAll": "Toutes",
       "filterEnabled": "Activées",
       "filterDisabled": "Désactivées",
-      "noMatching": "Aucune compétence correspondante.",
+      "noMatching": "Aucune compétence correspondante",
       "loading": "Chargement des compétences",
       "catalogLoadFailed": "Impossible de charger les compétences.",
       "retry": "Réessayer",
@@ -1872,7 +1872,7 @@
       "marketplaceNoTrend": "Pas encore de tendance",
       "marketplaceTrendLabel": "Tendance des installations sur 8 semaines",
       "featured": "Compétences",
-      "empty": "Aucune compétence disponible.",
+      "empty": "Aucune compétence disponible",
       "sourceWorkspace": "Personnalisée",
       "sourceBuiltin": "Intégrée",
       "statusAvailable": "Disponible",
@@ -1905,7 +1905,7 @@
     "fallbackTitle": "Sujet {{id}}",
     "forkTitle": "Branche : {{title}}",
     "loading": "Chargement",
-    "noSessions": "Aucune session pour le moment.",
+    "noSessions": "Aucune session pour le moment",
     "showMore": "Afficher {{count}} de plus",
     "collapsed": "{{count}} sujets masqués",
     "showLess": "Afficher moins",
@@ -2308,7 +2308,7 @@
       "open": "Navigation des messages",
       "title": "Mes messages",
       "search": "Rechercher des messages",
-      "noResults": "Aucun message correspondant.",
+      "noResults": "Aucun message correspondant",
       "jumpTo": "Aller au message : {{label}}",
       "railAria": "Navigation de mes messages"
     }
@@ -2797,7 +2797,7 @@
       "drives": "Périphériques et lecteurs",
       "localDisk": "Disque local",
       "drive": "Lecteur",
-      "noDrives": "Aucun lecteur trouvé.",
+      "noDrives": "Aucun lecteur trouvé",
       "suggestions": "Dossiers suggérés",
       "favorites": "Favoris",
       "recent": "Projets récents",
@@ -2818,7 +2818,7 @@
       "filter": "Filtrer les dossiers",
       "pathNotFound": "Aucun dossier correspondant. Vérifiez le chemin.",
       "empty": "Aucun sous-dossier",
-      "noMatches": "Aucun dossier correspondant.",
+      "noMatches": "Aucun dossier correspondant",
       "retry": "Réessayer",
       "cancel": "Annuler",
       "switchDirectory": "Changer de dossier"

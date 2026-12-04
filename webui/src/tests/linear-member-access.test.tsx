@@ -93,7 +93,7 @@ describe("Linear member access", () => {
     await waitFor(() => expect(yongru()).toBeVisible());
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     fireEvent.change(search, { target: { value: "Desktop" } });
-    expect(await screen.findByText("No matching active members.")).toBeVisible();
+    expect(await screen.findByText("No matching active members")).toBeVisible();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveFocus();

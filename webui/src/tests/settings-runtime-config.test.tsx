@@ -346,7 +346,7 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Timezone" }));
     const search = screen.getByRole("combobox", { name: "Search" });
     fireEvent.change(search, { target: { value: "invalid timezone" } });
-    expect(await screen.findByText("No matching timezones.")).toBeVisible();
+    expect(await screen.findByText("No matching timezones")).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("Results: 0");
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
