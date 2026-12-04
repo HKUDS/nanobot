@@ -1,30 +1,69 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 
-test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {
-  const key = "websocket:review";
-  const title = "Review the release checklist";
-  let sidebar = {};
+const key = "websocket:review";
+const title = "Review the release checklist";
+const secondKey = "websocket:notes";
+async function openReview(page: Page, split = false) {
+  const sessions = [{ key, title }, ...(split ? [{ key: secondKey, title: "Release notes" }] : [])];
+  let sidebar = split ? { workbench: { version: 1, tabs: { [`tab:${key}`]: {
+    explicit: true, title: "Review", paneKeys: [key, secondKey], layout: "columns",
+  } } } } : {};
+  let socket!: WebSocketRoute;
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
     token: "test", api_token: "test", ws_path: "/rename-events", expires_in: 300,
     terminal: { webui: { capabilities: ["webui.core.v1"] } },
   } }));
-  await page.routeWebSocket("**/rename-events*", ws => ws.onMessage(data => {
-    const request = JSON.parse(String(data));
-    if (request.action === "sidebar.update") {
-      sidebar = request.payload.state;
-      ws.send(JSON.stringify({ event: "webui_response", request_id: request.request_id, ok: true, result: sidebar }));
-    }
-  }));
+  await page.routeWebSocket("**/rename-events*", ws => {
+    socket = ws;
+    ws.onMessage(data => {
+      const request = JSON.parse(String(data));
+      if (request.action === "sidebar.update") {
+        sidebar = request.payload.state;
+        ws.send(JSON.stringify({ event: "webui_response", request_id: request.request_id, ok: true, result: sidebar }));
+      }
+    });
+  });
   await page.route("**/api/**", route => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
-      ? { keys: [key] } : { sessions: url.searchParams.get("archived") === "true" ? [] : [{ key, title, preview: title }] } });
+      ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: sidebar });
     if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto("/#/chat/websocket%3Areview");
+  return () => socket.send(JSON.stringify({ event: "user_message", chat_id: "review", turn_id: "check",
+    active_turn_id: "check", starts_turn: true, text: "Check the release" }));
+}
+
+test("switches split panes with a click and renames directly from the current title", async ({ page }) => {
+  const startReview = await openReview(page, true);
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  const review = breadcrumb.getByRole("button", { name: new RegExp(title) });
+  const notes = breadcrumb.getByRole("button", { name: /Release notes/ });
+  await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();
+  startReview();
+  await expect(page.getByText("Check the release", { exact: true }).first()).toBeVisible();
+  await review.hover();
+  await expect(review.getByRole("img")).toHaveCount(0);
+  await expect(breadcrumb.getByRole("button", { name: "Rename", exact: true })).toHaveCount(0);
+  await notes.click();
+  await expect(notes).toHaveAttribute("aria-current", "page");
+  await notes.dblclick();
+  const input = page.getByRole("textbox", { name: "Topic name" });
+  await expect(input).toHaveValue("Release notes");
+  await input.press("Escape");
+  await expect(notes).toBeFocused();
+  await notes.press("F2");
+  await input.fill("Published notes");
+  await input.press("Enter");
+  await expect(breadcrumb.getByRole("button", { name: /Published notes/ })).toHaveAttribute("aria-current", "page");
+  await expect(review).toBeVisible();
+});
+
+test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {
+  await openReview(page);
   const sessionJobs = page.getByRole("button", { name: "Automations for this chat" });
   await sessionJobs.hover();
   await expect(page.getByRole("tooltip")).toHaveText("Automations for this chat");
