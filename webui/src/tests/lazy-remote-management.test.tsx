@@ -164,7 +164,10 @@ describe("lazy remote management", () => {
     const hostPicker = screen.getByRole("button", { name: "Switch host" });
     await manageConnections();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't load this view. Go back, or reload the page to try again.");
+    expect(alert).toHaveTextContent("This page couldn’t be loaded.");
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "Reload page" }));
+    expect(reload).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Switch host" })).toBe(hostPicker);
     expect(hostPicker).toBeVisible();
     expect(draft).toBeInTheDocument();

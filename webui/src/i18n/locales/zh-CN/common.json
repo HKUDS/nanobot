@@ -365,7 +365,8 @@
     "loading": {
       "connecting": "正在连接 nanobot",
       "boot": "正在加载 nanobot",
-      "failed": "无法加载此页面。请返回，或刷新页面重试。"
+      "failed": "此页面未能加载。",
+      "reloadPage": "刷新页面"
     },
     "error": {
       "title": "无法连接到 nanobot",

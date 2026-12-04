@@ -365,7 +365,8 @@
     "loading": {
       "connecting": "Menghubungkan ke nanobot",
       "boot": "Memuat nanobot",
-      "failed": "Tampilan ini tidak dapat dimuat. Kembali atau muat ulang halaman untuk mencoba lagi."
+      "failed": "Halaman ini tidak dapat dimuat.",
+      "reloadPage": "Muat ulang halaman"
     },
     "error": {
       "title": "Tidak dapat menjangkau nanobot",

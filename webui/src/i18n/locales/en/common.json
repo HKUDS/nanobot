@@ -365,7 +365,8 @@
     "loading": {
       "connecting": "Connecting to nanobot",
       "boot": "Loading nanobot",
-      "failed": "Couldn't load this view. Go back, or reload the page to try again."
+      "failed": "This page couldn’t be loaded.",
+      "reloadPage": "Reload page"
     },
     "error": {
       "title": "Couldn't reach nanobot",

@@ -365,7 +365,8 @@
     "loading": {
       "connecting": "מתחבר ל־nanobot",
       "boot": "טוען את nanobot",
-      "failed": "לא ניתן לטעון את התצוגה. אפשר לחזור או לרענן את הדף ולנסות שוב."
+      "failed": "לא ניתן לטעון את הדף הזה.",
+      "reloadPage": "רענון הדף"
     },
     "error": {
       "title": "לא ניתן להתחבר ל־nanobot",
