@@ -705,7 +705,6 @@ describe("session-owned task UI", () => {
     const row = within(archive).getByRole("button", { name: /Config check Interrupted/ });
     await user.click(row);
     const detail = screen.getByRole("dialog", { name: "Config check" });
-    expect(within(detail).getByText(/has not been restarted automatically/)).toBeVisible();
     expect(detail).toHaveFocus();
     expect(within(detail).getByText("Interrupted")).toBeVisible();
     expect(within(detail).getByText("Found a conflicting setting")).toBeVisible();

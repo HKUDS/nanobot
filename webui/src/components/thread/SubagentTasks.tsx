@@ -248,10 +248,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
           </div>
           {canStopSelected && stopError ? <p role="alert" className="px-5 pt-3 text-xs text-destructive">{stopError}</p> : null}
           {selected && sessionKey ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-5">
-            {selected.state === "interrupted" || selected.error ? <div className="space-y-2 px-5 pb-4 text-sm">
-              {selected.state === "interrupted" ? <p className="text-muted-foreground">{t("thread.subagents.interruptedHelp")}</p> : null}
-              {selected.error ? <p role="alert" className="whitespace-pre-wrap break-words text-destructive">{selected.error}</p> : null}
-            </div> : null}
+            {selected.error ? <p role="alert" className="whitespace-pre-wrap break-words px-5 pb-4 text-sm text-destructive">{selected.error}</p> : null}
             <FloatingPortalContext.Provider value={detailPanel}>
               <SubagentThread key={`${sessionKey}:${selected.task_id}`} token={token} sessionKey={sessionKey}
                 task={selected} historyEnabled={historyEnabled} isStreaming={isActiveSubagentTask(selected)} />
