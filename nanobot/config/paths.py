@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from nanobot.config.home import get_home_path
+from nanobot.config.home import get_home_path, get_selected_home_path
 from nanobot.utils.file_io import ensure_dir
 
 MEMORY_JOURNAL_PATH = Path("memory/history.jsonl")
@@ -16,9 +16,14 @@ def get_config_path() -> Path:
     return _loader_get_config_path()
 
 
-def get_data_dir() -> Path:
-    """Return the instance-level runtime data directory."""
-    return ensure_dir(get_config_path().parent)
+def resolve_data_dir(config_path: Path | None = None) -> Path:
+    """Locate instance state without creating directories during inspection."""
+    return get_selected_home_path() or (config_path or get_config_path()).parent
+
+
+def get_data_dir(config_path: Path | None = None) -> Path:
+    """Ensure the selected home, or the legacy config directory when no home was given."""
+    return ensure_dir(resolve_data_dir(config_path))
 
 
 def get_runtime_subdir(name: str) -> Path:

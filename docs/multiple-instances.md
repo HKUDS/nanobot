@@ -9,22 +9,22 @@ Run separate nanobot instances whenever you want completely independent settings
 
 ## Quick Start
 
-Pass `--home <directory>` before the subcommand (without it, nanobot uses `~/.nanobot`). Give each running instance its own WebUI and gateway ports:
+Choose a home for each independent bot. A home is an instance directory, not a Git worktree. Put `--home` before the command:
 
 ```bash
-nanobot --home ~/.nanobot-work onboard
-nanobot --home ~/.nanobot-work webui --port 8766 --gateway-port 18791
+nanobot --home personal webui
+nanobot --home work webui
 ```
 
-Configure this instance's models in **Settings → Models** and chat apps in **Channels**. Use the same `--home` flag for any other command targeting this instance:
+The first launch offers to set up that home. Run the same command again to open its running WebUI. Each gateway chooses its own available addresses, so you can start the second command in another terminal without changing the first bot. Use the same home for management:
 
 ```bash
-nanobot --home ~/.nanobot-work status
-nanobot --home ~/.nanobot-work agent
-nanobot --home ~/.nanobot-work gateway --port 18791
+nanobot --home work gateway status
+nanobot --home work gateway logs
+nanobot --home work gateway stop
 ```
 
-Each concurrent instance needs distinct `--port` (WebUI, default `8765`) and `--gateway-port` (gateway health, default `18790`) values, plus its own chat-bot tokens. You can also save those ports in each instance's `config.json`.
+For a fixed address, add `webui --port 8766` or `webui --gateway-port 18791`. Each flag fixes only its listener. If that port is busy the command fails rather than opening another bot. An ordinary launch treats the configured ports as preferences. Other chat channels still need their own credentials and, where applicable, ports.
 
 ## Where Each Instance Stores Data
 
@@ -32,7 +32,7 @@ Each concurrent instance needs distinct `--port` (WebUI, default `8765`) and `--
 |---|---|
 | Config | `<home>/config.json` (or explicit `--config`) |
 | Workspace (memory, skills, automations) | `<home>/workspace/` by default (or explicit `--workspace`) |
-| Sessions, media, logs, and CLI history | Inside `<home>/` (or the directory of `--config`) |
+| Default session store, media, logs, and CLI history | Inside `<home>/` |
 
 Verify which paths an instance will use at any time with:
 
@@ -40,7 +40,15 @@ Verify which paths an instance will use at any time with:
 nanobot --home ~/.nanobot-work status
 ```
 
-If you prefer custom directories instead of `--home`, pass `--config` and `--workspace` directly:
+With `--home`, `--workspace` selects where the agent works (including an existing Git worktree); `--config` selects which settings it reads. Neither creates another gateway. To switch a running home to different launch settings, stop it first. To run both settings at once, give them separate homes and separate writable data.
+
+### Upgrading a home with custom paths
+
+Stop older gateways with their original command or service manager before starting the new version. A home that used its own `config.json` and default workspace keeps its data in place. If you previously combined `--home` with a config **outside** the home, the old version stored instance data beside that config. Back up both directories while stopped. To keep that data, copy the required stores (including the complete session database and channel state) into the home before starting. Do not overwrite an existing store, copy running-process files from `run/`, or move a shared store out from under another bot. The config and custom workspace can stay where they are. There is no automatic data move.
+
+### Existing scripts without `--home`
+
+Commands that select an instance using `--config` and `--workspace` without `--home` keep the previous behavior. Repeat those selectors for management commands and assign distinct ports yourself:
 
 ```bash
 nanobot onboard --config ~/bots/work/config.json --workspace ~/work-agent

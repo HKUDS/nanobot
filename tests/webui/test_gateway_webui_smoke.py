@@ -219,6 +219,51 @@ def _write_smoke_config(path: Path, *, workspace: Path, ws_port: int, gateway_po
     path.write_text(json.dumps(config), encoding="utf-8")
 
 
+def test_two_home_webuis_open_and_stop_independently(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def cli(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "nanobot", "--home", str(home), *args],
+            cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, encoding="utf-8", timeout=60,
+            env={**os.environ, "USERPROFILE": str(tmp_path), "HOME": str(tmp_path), "NO_COLOR": "1",
+                 "NANOBOT_SKIP_WEBUI_BUILD": "1", "PYTHONIOENCODING": "utf-8"},
+        )
+
+    homes = [tmp_path / "one", tmp_path / "two"]
+    launch = ["webui", "--yes", "--detach", "--no-open", "--no-dock"]
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        for home in homes:
+            home.mkdir()
+        custom = tmp_path / "settings.json"
+        workspace = tmp_path / "worktree"
+        _write_smoke_config(homes[0] / "config.json", workspace=homes[0] / "workspace", ws_port=port, gateway_port=port)
+        _write_smoke_config(custom, workspace=workspace, ws_port=port, gateway_port=port)
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(cli, homes[0], *launch)
+                second = pool.submit(cli, homes[1], *launch, "--config", str(custom), "--workspace", str(workspace))
+                opened = [first.result(), second.result()]
+            for result in opened:
+                assert result.returncode == 0, result.stdout + result.stderr
+            pages = [re.search(r"Page: (http://\S+)", result.stdout)[1] for result in opened]
+            assert pages[0] != pages[1]
+            reopened = cli(homes[1], *launch)
+            assert reopened.returncode == 0 and pages[1] in reopened.stdout
+            refused = cli(homes[1], *launch, "--port", str(port))
+            assert refused.returncode != 0 and "bootstrapSecret" not in refused.stdout
+            assert not (homes[1] / "config.json").exists()
+            assert cli(homes[1], "gateway", "stop").returncode == 0
+            assert httpx.get(pages[0] + "/webui/bootstrap", headers={"X-Nanobot-Auth": _BOOTSTRAP_SECRET},
+                             trust_env=False).status_code == 200
+        finally:
+            for home in homes:
+                cli(home, "gateway", "stop")
+
+
 def _start_gateway(config_path: Path, log_path: Path) -> subprocess.Popen[bytes]:
     log_file = log_path.open("wb")
     try:

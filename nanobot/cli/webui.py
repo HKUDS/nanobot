@@ -65,11 +65,12 @@ def _wait_with_existing_foreground_gateway(
 
 
 def webui(
-    port: int | None = typer.Option(None, "--port", "-p", help="WebUI port"),
+    ctx: typer.Context,
+    port: int | None = typer.Option(None, "--port", "-p", min=1, max=65535, help="Require this WebUI port"),
     gateway_port: int | None = typer.Option(
         None,
         "--gateway-port",
-        help="Gateway health port",
+        min=1, max=65535, help="Require this gateway health port",
     ),
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
@@ -130,6 +131,35 @@ def webui(
             "  [cyan]nanobot webui --config " + shlex.quote(str(config_path)) + "[/cyan]"
         )
         raise typer.Exit(1)
+    from filelock import FileLock
+
+    instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
+    runtime = GatewayRuntime(paths=instance.paths)
+    setup_lock = None
+    active = None
+
+    def check_requested_ports(webui_port: int | None, health_port: int | None) -> None:
+        if ((port is not None and webui_port != port)
+                or (gateway_port is not None and health_port != gateway_port)):
+            raise typer.BadParameter("This home is running on different ports. Stop its gateway first.")
+
+    if instance.home is not None:
+        # Two first opens must share one config/secret as well as one gateway.
+        setup_lock = FileLock(str(runtime.paths.state_path) + ".webui.lock")
+        setup_lock.acquire()
+        ctx.call_on_close(setup_lock.release)
+        status = runtime.status()
+        if status.running:
+            active = status
+            live_config = Path(status.config_path) if status.config_path else instance.home / "config.json"
+            if status.webui_port is not None:
+                check_requested_ports(status.webui_port, status.port)
+            if ((config and live_config != config_path)
+                    or (workspace and instance.workspace != status.workspace)):
+                raise typer.BadParameter("This home is running with different settings. Stop its gateway first.")
+            config_path = _resolve_webui_config_path(str(live_config))
+            workspace = status.workspace
+            instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
     if not config_path.exists():
         _confirm_webui_action("Set up nanobot and open WebUI on this device?", yes=yes)
     try:
@@ -155,7 +185,7 @@ def webui(
     try:
         changed_webui = _ensure_local_webui_channel(
             setup_config,
-            port=port,
+            port=port if not active else None,
             yes=yes or created_config,
         )
         resolved_webui_config = resolve_config_env_vars(
@@ -187,18 +217,31 @@ def webui(
     runtime_config = resolved_webui_config
     effective_gateway_port = gateway_port if gateway_port is not None else runtime_config.gateway.port
 
-    dev_browser_url = webui_dev_browser_url(webui_url, port=dev_port) if dev else None
     if not dev:
         webui_bundle_mode = _webui_build_mode_for_interactive(yes=yes)
         _prepare_webui_bundle_for_gateway(runtime_config, mode=webui_bundle_mode)
 
-    instance = GatewayInstance.resolve(
-        config_path=config_path,
-        workspace=workspace,
-    )
-    runtime = GatewayRuntime(paths=instance.paths)
     log_cursor = _start_gateway_log_cursor(runtime.paths.log_path)
-    start_options = instance.start_options(port=effective_gateway_port)
+    start_options = instance.start_options(port=effective_gateway_port, auto_gateway_port=gateway_port is None,
+                                           pin_webui_port=port is not None)
+
+    def wait_until_ready() -> None:
+        nonlocal webui_url, effective_gateway_port
+        if instance.home is not None:
+            endpoint = runtime.wait_for_home_webui()
+            if endpoint is not None:
+                if (Path(endpoint.config_path or instance.home / "config.json") != config_path
+                        or endpoint.workspace != instance.workspace):
+                    raise typer.BadParameter("This home is running with different settings. Stop its gateway first.")
+                check_requested_ports(endpoint.port, endpoint.health_port)
+                webui_url = _webui_browser_url(runtime_config, host=endpoint.host, port=endpoint.port)
+                effective_gateway_port = endpoint.health_port
+                return
+        elif _wait_for_webui(webui_url, timeout_s=20):
+            return
+        console.print("[red]WebUI did not become ready. Check the gateway logs.[/red]")
+        console.print(f"Logs: {runtime.paths.log_path}", markup=False)
+        raise typer.Exit(1)
 
     def ensure_shared_gateway(*, client_lease: GatewayClientLease) -> None:
         """Start or refresh the one managed gateway shared by local clients."""
@@ -213,10 +256,7 @@ def webui(
             console.print(f"[yellow]Gateway was not {action}: {result.message}[/yellow]")
             console.print(f"Logs: {result.status.log_path}")
             raise typer.Exit(1)
-        if not _wait_for_webui(webui_url, timeout_s=20):
-            console.print("[red]WebUI did not become ready. Check the gateway logs.[/red]")
-            console.print(f"Logs: {runtime.paths.log_path}", markup=False)
-            raise typer.Exit(1)
+        wait_until_ready()
 
     def announce_ready(url: str, *, managed: bool) -> None:
         _print_webui_ready(
@@ -228,23 +268,24 @@ def webui(
 
     from concurrent.futures import ThreadPoolExecutor
 
-    # The two listeners are independent; a cold launch need not wait for both timeouts in series.
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        gateway_probe = pool.submit(
-            _tcp_endpoint_reachable, _host_for_local_browser(runtime_config.gateway.host), effective_gateway_port,
+    if instance.home is not None:
+        existing_gateway = active is not None
+    else:
+        # Legacy selectors support attaching to a gateway without local runtime state.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            gateway_probe = pool.submit(
+                _tcp_endpoint_reachable, _host_for_local_browser(runtime_config.gateway.host), effective_gateway_port,
+            )
+            webui_ready = _webui_endpoint_reachable(webui_url)
+            gateway_port_taken = gateway_probe.result()
+        existing_gateway = gateway_port_taken and webui_ready and _gateway_health_ready(
+            runtime_config.gateway.host, effective_gateway_port,
         )
-        webui_ready = _webui_endpoint_reachable(webui_url)
-        gateway_port_taken = gateway_probe.result()
-    existing_gateway = gateway_port_taken and webui_ready and _gateway_health_ready(
-        runtime_config.gateway.host, effective_gateway_port,
-    )
-    if not existing_gateway and (gateway_port_taken or webui_ready):
-        _print_foreground_port_conflict(
-            webui_url=webui_url,
-            gateway_host=runtime_config.gateway.host,
-            gateway_port=effective_gateway_port,
-        )
-        raise typer.Exit(1)
+        if not existing_gateway and (gateway_port_taken or webui_ready):
+            _print_foreground_port_conflict(
+                webui_url=webui_url, gateway_host=runtime_config.gateway.host, gateway_port=effective_gateway_port,
+            )
+            raise typer.Exit(1)
 
     if detach:
         status = runtime.status()
@@ -261,10 +302,7 @@ def webui(
         if not result.ok and result.message != "gateway_already_running":
             console.print(f"[red]Gateway could not start: {result.message}[/red]")
             raise typer.Exit(1)
-        if not _wait_for_webui(webui_url, timeout_s=20):
-            console.print("[red]WebUI did not become ready. Check the gateway logs.[/red]")
-            console.print(f"Logs: {runtime.paths.log_path}", markup=False)
-            raise typer.Exit(1)
+        wait_until_ready()
         announce_ready(webui_url, managed=True)
         return
 
@@ -277,12 +315,18 @@ def webui(
             ensure_shared_gateway(client_lease=lease)
         elif changed_webui and runtime.status().running:
             ensure_shared_gateway(client_lease=lease)
-            if not (_gateway_health_ready(runtime_config.gateway.host, effective_gateway_port)
-                    and _webui_endpoint_reachable(webui_url)):
+            if instance.home is None and not (_gateway_health_ready(runtime_config.gateway.host, effective_gateway_port)
+                                              and _webui_endpoint_reachable(webui_url)):
                 console.print("[red]Gateway did not become ready after the config update.[/red]")
                 raise typer.Exit(1)
 
-        if dev_browser_url:
+        elif instance.home is not None:
+            wait_until_ready()
+
+        if setup_lock is not None:
+            setup_lock.release()
+        if dev:
+            dev_browser_url = webui_dev_browser_url(webui_url, port=dev_port)
             try:
                 with run_webui_dev_server(
                     target_url=webui_dev_proxy_target(webui_url),

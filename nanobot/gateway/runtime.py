@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -16,9 +17,9 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Generator, Literal, cast
+from typing import Any, Generator, Literal, NoReturn, cast
 
-from filelock import FileLock, Timeout
+from filelock import BaseFileLock, FileLock, Timeout
 from loguru import logger
 
 from nanobot.config.home import get_selected_home_path
@@ -41,6 +42,8 @@ class GatewayStartOptions(ProcessStartOptions):
     """Gateway launch options, including the explicit instance root."""
 
     home: str | None = None
+    auto_gateway_port: bool = False
+    pin_webui_port: bool = False
 
 GatewayLaunchMode = Literal["foreground", "background", "unknown"]
 GatewayLifetime = Literal["explicit", "on_demand"]
@@ -104,6 +107,19 @@ class GatewayStatus(ProcessStatus):
     lifetime: GatewayLifetime = "explicit"
     clients: int = 0
     ready: bool | None = None
+    webui_port: int | None = None
+    config_path: str | None = None
+    workspace: str | None = None
+
+
+@dataclass(frozen=True)
+class GatewayWebUI:
+    host: str
+    port: int
+    health_host: str
+    health_port: int
+    config_path: str | None
+    workspace: str | None
 
 
 @dataclass(frozen=True)
@@ -120,6 +136,10 @@ class RuntimeResult(ProcessResult):
 
     status: GatewayStatus
     promoted: bool = False
+
+
+class GatewayHomeMigrationError(ValueError):
+    """A previous gateway must stop before this home can use its stable identity."""
 
 
 class GatewayAlreadyRunningError(RuntimeError):
@@ -145,6 +165,10 @@ def build_gateway_command(python_executable: str, options: GatewayStartOptions) 
         "--port",
         str(options.port),
     ])
+    if options.auto_gateway_port:
+        command.append("--auto-gateway-port")
+    if options.pin_webui_port:
+        command.append("--pin-webui-port")
     if options.verbose:
         command.append("--verbose")
     if options.workspace:
@@ -166,8 +190,9 @@ class GatewayRuntimePaths(ProcessRuntimePaths):
         workspace: str | None = None,
         config_path: str | None = None,
     ) -> "GatewayRuntimePaths":
-        base = data_dir or get_data_dir()
-        suffix = _instance_suffix(workspace=workspace, config_path=config_path)
+        home = get_selected_home_path()
+        base = home or data_dir or get_data_dir()
+        suffix = None if home else _instance_suffix(workspace=workspace, config_path=config_path)
         run_dir = base / "run"
         logs_dir = base / "logs"
         stem = "gateway" if suffix is None else f"gateway.{suffix}"
@@ -204,30 +229,31 @@ class GatewayInstance:
         config_selector = (
             None if resolved_config == _default_config_path() else str(resolved_config)
         )
-        return cls(
-            home=get_selected_home_path(),
-            config_path=resolved_config,
-            workspace=resolved_workspace,
-            paths=GatewayRuntimePaths.for_instance(
-                data_dir=resolved_config.parent,
-                workspace=resolved_workspace,
-                config_path=config_selector,
-            ),
+        home = get_selected_home_path()
+        paths = GatewayRuntimePaths.for_instance(
+            data_dir=resolved_config.parent, workspace=resolved_workspace, config_path=config_selector,
         )
+        if home is not None:
+            _check_prior_home_claim(home, paths, resolved_config)
+        return cls(home=home, config_path=resolved_config, workspace=resolved_workspace, paths=paths)
 
     def start_options(
         self,
         *,
         port: int,
         verbose: bool = False,
+        auto_gateway_port: bool = False,
+        pin_webui_port: bool = False,
     ) -> GatewayStartOptions:
         return GatewayStartOptions(
+            auto_gateway_port=self.home is not None and auto_gateway_port,
+            pin_webui_port=self.home is not None and pin_webui_port,
             home=str(self.home) if self.home is not None else None,
             port=port,
             verbose=verbose,
             workspace=self.workspace,
             config_path=(
-                None if self.config_path == _default_config_path() else str(self.config_path)
+                None if self.home is None and self.config_path == _default_config_path() else str(self.config_path)
             ),
         )
 
@@ -260,8 +286,20 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
     def _build_child_command(self, options: GatewayStartOptions) -> list[str]:
         return build_gateway_command(self.python_executable, options)
 
-    def _transition_lock(self) -> FileLock:
+    def _transition_lock(self) -> BaseFileLock:
         return FileLock(f"{self.paths.state_path}.transition.lock")
+
+    @staticmethod
+    def _selector_conflict(status: GatewayStatus, options: GatewayStartOptions) -> RuntimeResult | None:
+        if not status.running or options.home is None:
+            return None
+        default_config = Path(options.home) / "config.json"
+        if (Path(options.config_path or default_config) != Path(status.config_path or default_config)
+                or (Path(options.workspace) if options.workspace else None)
+                != (Path(status.workspace) if status.workspace else None)):
+            return RuntimeResult(False, "Gateway uses different --config or --workspace selectors; "
+                                 "repeat its launch selectors or stop it first.", status)
+        return None
 
     def start_background(self, options: GatewayStartOptions) -> RuntimeResult:
         """Start the gateway detached from the current terminal."""
@@ -269,6 +307,8 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
         while True:
             lease.wait_for_shutdown()
             with self._transition_lock(), self._lifecycle_lock():
+                if options.home is not None and (conflict := self._selector_conflict(self.status(), options)):
+                    return conflict
                 promoted = lease._try_mark_persistent_locked()
                 if promoted is None:
                     continue
@@ -285,7 +325,7 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                     continue
                 status = self.status()
                 if status.running:
-                    return RuntimeResult(False, "gateway_already_running", status)
+                    return self._selector_conflict(status, options) or RuntimeResult(False, "gateway_already_running", status)
                 lease._mark_ephemeral_locked()
                 return self._start_background(options)
 
@@ -346,6 +386,9 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             lifetime="on_demand" if lease.auto_stop else "explicit",
             clients=lease.clients,
             ready=ready,
+            webui_port=state.get("webui_port") if state else None,
+            config_path=state.get("config_path") if state else None,
+            workspace=state.get("workspace") if state else None,
         )
 
     def publish_health_host(self, host: str) -> None:
@@ -356,6 +399,32 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 return
             state["health_host"] = host
             self._write_state(state)
+
+    def publish_endpoints(self, *, webui_host: str, webui_port: int, health_identity: GatewayHealthIdentity) -> None:
+        """Only the gateway holding the sockets can advertise a browser endpoint."""
+        with self._lifecycle_lock():
+            state = self._read_state()
+            if not state or not self._record_matches_process(state, os.getpid()):
+                raise RuntimeError("Gateway lost its local instance claim")
+            state.update(webui_host=webui_host, webui_port=webui_port, health_identity=asdict(health_identity))
+            self._write_state(state)
+
+    def wait_for_home_webui(self, *, timeout_s: float = 20) -> GatewayWebUI | None:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            state = self._read_state()
+            if not state or not self._is_pid_running(state["pid"]):
+                return None
+            identity = state.get("health_identity")
+            if identity and self.verify_ready(GatewayHealthIdentity(**identity)):
+                # A restart between reading the advertised port and verifying health
+                # must not hand a login link to the previous listener.
+                if self._read_state() == state:
+                    return GatewayWebUI(state["webui_host"], state["webui_port"], state["health_host"],
+                                        state["port"], state.get("config_path"), state.get("workspace"))
+            if time.monotonic() >= deadline:
+                return None
+            self._sleep(0.1)
 
     def verify_ready(self, expected: GatewayHealthIdentity, *, maintenance: bool | None = None) -> bool:
         """Bind health to one live local process, not merely a responding port.
@@ -480,8 +549,9 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                         "launch_mode": launch_mode,
                     }
                 )
-                state.pop("pending_pid_handoff", None)
-                state.pop("stable_identity", None)
+                for key in ("pending_pid_handoff", "stable_identity", "health_host", "health_identity",
+                            "webui_host", "webui_port"):
+                    state.pop(key, None)
                 state.update(self.process_identity_record(pid))
                 state.pop("shutdown_token", None)
                 if self._shutdown_signal is not None:
@@ -508,6 +578,8 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
                 status = self.status()
                 if not status.running:
                     return RuntimeResult(False, "gateway_not_running", status)
+                if conflict := self._selector_conflict(status, options):
+                    return conflict
                 if status.launch_mode == "foreground":
                     return RuntimeResult(
                         False,
@@ -816,6 +888,75 @@ async def monitor_gateway_clients(
                 shutdown_event.set()
                 return True
     return False
+
+
+def _check_prior_home_claim(home: Path, paths: GatewayRuntimePaths, config: Path) -> None:
+    """Do not fork a live home gateway recorded under the old selector-based name."""
+    from nanobot.installation_lock import installation_state_dir
+
+    def refuse(state_path: Path) -> NoReturn:
+        raise GatewayHomeMigrationError(
+            f"A prior gateway for --home {home} may still be running ({state_path}). "
+            "Stop it with its original launcher and selectors before trying again."
+        )
+
+    # An old --config may have put the claim outside the home. Receipts let us
+    # find it even when the operator no longer supplies the original selector.
+    runtime = GatewayRuntime(paths=paths)
+    for path in (installation_state_dir() / "profiles").glob("*.json"):
+        record = _migration_record(path)
+        if not record or record.get("active") is not True:
+            continue
+        owner = record.get("home")
+        if not isinstance(owner, str) or Path(owner) != home:
+            continue
+        from nanobot.update_profiles import ProfileReceipt
+
+        try:
+            receipt = ProfileReceipt.model_validate(record)
+        except ValueError:
+            refuse(path)  # An active receipt for this home cannot be verified.
+        if (Path(receipt.state_path) != paths.state_path
+                and (receipt.launch is None or receipt.launch.home is not None)
+                and runtime.process_is_running(receipt.pid)
+                and runtime.process_identity_match(receipt.process_identity, receipt.pid) != "mismatch"):
+            refuse(Path(receipt.state_path))
+
+    # Also recognize pre-receipt gateways and the window before a gateway
+    # registers. Check only process claims, not client files or other homes.
+    for run_dir in {home / "run", config.parent / "run"}:
+        for path in run_dir.glob("gateway*.json"):
+            if path == paths.state_path or not re.fullmatch(r"gateway(?:\.[0-9a-f]{16})?\.json", path.name):
+                continue
+            record = _migration_record(path)
+            if not record:
+                continue
+            command = record.get("command")
+            if not isinstance(command, list):
+                continue
+            argv = cast(list[object], command)
+            if "--home" not in argv:
+                continue
+            index = argv.index("--home") + 1
+            owner = argv[index] if index < len(argv) else None
+            if not isinstance(owner, str) or Path(owner) != home:
+                continue
+            pid = record.get("pid")
+            if (isinstance(pid, int) and runtime.process_is_running(pid)
+                    and runtime._process_identity_match(record, pid) != "mismatch"):
+                refuse(path)
+
+
+def _migration_record(path: Path) -> dict[str, object] | None:
+    """Read a bounded atomic snapshot; broken unrelated records are not home claims."""
+    if path.is_symlink():
+        return None
+    try:
+        raw = read_atomic_bytes(path, max_bytes=32 * 1024 + 1)
+        payload: object = json.loads(raw) if len(raw) <= 32 * 1024 else None
+    except (OSError, ValueError):
+        return None
+    return cast(dict[str, object], payload) if isinstance(payload, dict) else None
 
 
 def _instance_suffix(*, workspace: str | None, config_path: str | None) -> str | None:

@@ -348,12 +348,12 @@ def webui_bootstrap_secret(config: Config) -> str:
     return str(ws_cfg.get("tokenIssueSecret") or ws_cfg.get("token") or "").strip()
 
 
-def _webui_browser_url(config: Config) -> str:
+def _webui_browser_url(config: Config, *, host: str | None = None, port: int | None = None) -> str:
     from urllib.parse import quote
 
     ws_cfg = _webui_config_dict(config)
-    host = _host_for_local_browser(str(ws_cfg.get("host") or "127.0.0.1"))
-    port = int(ws_cfg.get("port") or 8765)
+    host = _host_for_local_browser(host or str(ws_cfg.get("host") or "127.0.0.1"))
+    port = port or int(ws_cfg.get("port") or 8765)
     base_url = f"http://{host}:{port}"
     secret = webui_bootstrap_secret(config)
     if not secret:
@@ -678,8 +678,13 @@ def _gateway_instance_command(
 ) -> str:
     import shlex
 
+    from nanobot.config.home import get_selected_home_path
+
+    home = get_selected_home_path()
+    if home is not None:
+        return shlex.join(["nanobot", "--home", str(home), "gateway", subcommand])
     parts = ["nanobot", "gateway", subcommand, "--config", str(config_path)]
     if workspace:
         workspace_path = str(Path(workspace).expanduser().resolve(strict=False))
         parts.extend(["--workspace", workspace_path])
-    return " ".join(shlex.quote(part) for part in parts)
+    return shlex.join(parts)

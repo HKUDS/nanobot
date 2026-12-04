@@ -349,11 +349,13 @@ class WebSocketChannel(BaseChannel):
         bus: MessageBus,
         *,
         gateway: GatewayServices,
+        listener_socket: socket.socket | None = None,
     ):
         if isinstance(config, dict):
             config = WebSocketConfig.model_validate(config)
         super().__init__(config, bus)
         self.config: WebSocketConfig = config
+        self._listener_socket = listener_socket
         self._subs: dict[str, set[ServerConnection]] = {}
         # connection -> chat_ids it is subscribed to (O(1) cleanup on disconnect).
         self._conn_chats: dict[ServerConnection, set[str]] = {}
@@ -702,6 +704,7 @@ class WebSocketChannel(BaseChannel):
             failures = 0
             while not stop_event.is_set():
                 server: Server | None = None
+                listener: socket.socket | None = None
                 bridge = BinaryHTTPBridge(handle_binary)
                 was_serving = False
                 started_at = 0.0
@@ -726,10 +729,15 @@ class WebSocketChannel(BaseChannel):
                         with suppress(OSError):
                             path_obj.chmod(0o600)
                     else:
+                        # asyncio owns the handed-off socket. Keep the reservation
+                        # alive across supervised retries, not just the first serve.
+                        bind: dict[str, Any] = {"host": self.config.host, "port": self.config.port}
+                        if self._listener_socket is not None:
+                            listener = self._listener_socket.dup()
+                            bind = {"sock": listener}
                         server = await serve(
                             handler,
-                            self.config.host,
-                            self.config.port,
+                            **bind,
                             process_request=process_request,
                             process_response=process_response,
                             create_connection=bridge.connection_factory,
@@ -786,6 +794,8 @@ class WebSocketChannel(BaseChannel):
                     if server is not None:
                         await self._close_server(server, socket_path, bridge)
                     else:
+                        if listener is not None:
+                            listener.close()
                         await bridge.shutdown()
                     if self._server is server:
                         self._server = None

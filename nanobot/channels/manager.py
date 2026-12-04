@@ -52,6 +52,8 @@ from nanobot.utils.restart import (
 )
 
 if TYPE_CHECKING:
+    import socket
+
     from nanobot.agent.subagent import SubagentManager
     from nanobot.cron.service import CronService
     from nanobot.session.manager import SessionManager
@@ -118,6 +120,7 @@ class ChannelManager:
         webui_cron_pending_job_ids: Callable[[str], set[str]] | None = None,
         webui_local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
         webui_static_dist: bool = True,
+        webui_socket: socket.socket | None = None,
         webui_runtime_surface: str = "browser",
         webui_runtime_capabilities: dict[str, Any] | None = None,
         webui_mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
@@ -150,6 +153,7 @@ class ChannelManager:
         self._webui_cron_pending_job_ids = webui_cron_pending_job_ids
         self._webui_local_trigger_pending_ids = webui_local_trigger_pending_ids
         self._webui_static_dist = webui_static_dist
+        self._webui_socket = webui_socket
         self._webui_runtime_surface = webui_runtime_surface
         self._webui_runtime_capabilities = dict(webui_runtime_capabilities or {})
         self._webui_mcp_runtime_snapshot = webui_mcp_runtime_snapshot
@@ -227,6 +231,11 @@ class ChannelManager:
                 self._webui_apply_state = SettingsApplyState(None, self._apply_channel_settings)
 
             parsed = WebSocketConfig.model_validate(section)
+            if self._webui_socket is not None and runtime_name in (None, "websocket"):
+                host, port = self._webui_socket.getsockname()[:2]
+                parsed = parsed.model_copy(update={"host": host, "port": port})
+                section = parsed
+                kwargs["listener_socket"] = self._webui_socket
             static_path = _default_webui_dist() if self._webui_static_dist else None
             workspace = Path(self.config.workspace_path)
             gateway = build_gateway_services(
