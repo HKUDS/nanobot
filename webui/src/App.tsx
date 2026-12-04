@@ -16,7 +16,6 @@ import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
 import { useRemoteConnections } from "@/components/remote/remote-context";
 import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { matchSidebarShortcut } from "@/lib/sidebar-shortcuts";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
@@ -116,9 +115,14 @@ const SettingsView = lazy(async () => {
   const module = await loadSettingsView();
   return { default: module.SettingsView };
 });
+const loadMissionControlView = () => import("@/components/session/MissionControlView");
 const MissionControlView = lazy(async () => {
-  const module = await import("@/components/session/MissionControlView");
+  const module = await loadMissionControlView();
   return { default: module.MissionControlView };
+});
+const LanguageSwitcher = lazy(async () => {
+  const module = await import("@/components/LanguageSwitcher");
+  return { default: module.LanguageSwitcher };
 });
 const SessionSearchDialog = lazy(async () => {
   const module = await import("@/components/SessionSearchDialog");
@@ -168,7 +172,9 @@ function AuthForm({ onSecret }: {
   return (
     <main className="flex h-full w-full flex-col overflow-y-auto bg-background">
       <div className="mx-5 mt-3.5 flex shrink-0 items-center gap-2 self-end sm:mx-8">
-        <LanguageSwitcher className="h-8 min-w-0 gap-2 px-3 text-xs" />
+        <Suspense fallback={null}>
+          <LanguageSwitcher className="h-8 min-w-0 gap-2 px-3 text-xs" />
+        </Suspense>
         <Dialog>
           <HoverHint content={helpTitle} side="bottom" align="end">
             <DialogTrigger asChild>
@@ -322,7 +328,14 @@ function normalizeWorkspaceScope(scope: WorkspaceScopePayload): WorkspaceScopePa
 
 function prefetchChat() {
   const route = readShellRoute();
-  if (route.view === "chat" && !route.landing) preloadThreadShell();
+  if (route.view === "chat" && !route.landing) {
+    preloadThreadShell();
+    if (route.activeKey) {
+      void import("@/components/MarkdownTextRenderer");
+    }
+  } else if (route.view === "overview" || route.landing) {
+    void loadMissionControlView();
+  }
 }
 
 export default function App() {
@@ -410,7 +423,11 @@ function Shell({
   remoteConnectionsRef.current = remoteConnections;
   const { client, getToken } = useClient();
   useReconnectRuns(client, getToken);
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const initialRouteRef = useRef<ShellRoute | null>(null);
+  if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
+  const [includeArchived, setIncludeArchived] = useState(
+    () => initialRouteRef.current!.view === "overview",
+  );
   const {
     sessions,
     loading,
@@ -434,8 +451,6 @@ function Shell({
     rename: saveSessionTitle,
   } =
     useSidebarState(sessions, catalogLoaded);
-  const initialRouteRef = useRef<ShellRoute | null>(null);
-  if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
   const [activeKey, setActiveKey] = useState<string | null>(
     initialRouteRef.current.activeKey,
   );

@@ -95,8 +95,21 @@ function transitionTurnDelivery(
   turnId: string,
   status: MessageDeliveryStatus,
 ): UIMessage[] {
-  let changed = false;
-  const next = messages.map((message) => {
+  let hasMatch = false;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (
+      message.role === "user"
+      && message.turnId === turnId
+      && message.deliveryStatus !== status
+      && !(status === "accepted" && message.deliveryStatus !== "sending")
+    ) {
+      hasMatch = true;
+      break;
+    }
+  }
+  if (!hasMatch) return messages;
+  return messages.map((message) => {
     if (
       message.role !== "user"
       || message.turnId !== turnId
@@ -105,10 +118,8 @@ function transitionTurnDelivery(
     ) {
       return message;
     }
-    changed = true;
     return { ...message, deliveryStatus: status };
   });
-  return changed ? next : messages;
 }
 
 function createTranscript(messages: UIMessage[], saved: ThreadTranscriptSnapshot | undefined, historyKey: string | null, temporary: boolean) {
@@ -202,13 +213,25 @@ export function useNanobotStream(
   const [execSourceMessages, setExecSourceMessages] = useState<UIMessage[]>(initialTranscript.messages);
   const [modelRequests, setModelRequests] = useState(initialTranscript.modelRequests);
   const messagesRef = useRef(messages);
+  const sendingTurnIdsRef = useRef<Set<string>>(
+    new Set(
+      initialTranscript.messages
+        .filter((m) => m.role === "user" && m.deliveryStatus === "sending" && m.turnId)
+        .map((m) => m.turnId!),
+    ),
+  );
   // Keep received state ahead of React's batched render: navigation can unmount
   // this hook after a stream flush but before the queued render commits.
   const setMessages = useCallback<React.Dispatch<React.SetStateAction<UIMessage[]>>>((update) => {
     const next = typeof update === "function" ? update(messagesRef.current) : update;
+    const prev = messagesRef.current;
     messagesRef.current = next;
-    transcriptRef.current.projection = { ...transcriptRef.current.projection, messages: next };
-    setRenderedMessages(next);
+    if (next !== prev || transcriptRef.current.projection.messages !== next) {
+      transcriptRef.current.projection = { ...transcriptRef.current.projection, messages: next };
+    }
+    if (next !== prev) {
+      setRenderedMessages(next);
+    }
     setModelRequests(transcriptRef.current.modelRequests);
     setHistoryState(transcriptRef.current.paging);
   }, []);
@@ -415,6 +438,11 @@ export function useNanobotStream(
   // history response after the optimistic first message has already rendered.
   useEffect(() => {
     transcriptRef.current = createTranscript(initialMessages, chatId ? messageCache?.get(chatId) : undefined, historyKey, temporary);
+    sendingTurnIdsRef.current = new Set(
+      transcriptRef.current.messages
+        .filter((m) => m.role === "user" && m.deliveryStatus === "sending" && m.turnId)
+        .map((m) => m.turnId!),
+    );
     setMessages(transcriptRef.current.messages);
     setExecSourceMessages(transcriptRef.current.messages);
     setMessageScope({ chatId, historyKey, client });
@@ -482,6 +510,7 @@ export function useNanobotStream(
     cancelOlderRead();
     const owner = new ThreadTranscript();
     transcriptRef.current = owner;
+    sendingTurnIdsRef.current.clear();
     // A live tail can arrive before React starts the replacement HTTP read.
     // Its baseline is the empty transcript at the ordered WS boundary.
     invalidatedRead.current = { owner, read: owner.begin("initial") };
@@ -713,7 +742,8 @@ export function useNanobotStream(
         return;
       }
       const turnId = eventTurnId(ev);
-      if (turnId) {
+      if (turnId && sendingTurnIdsRef.current.has(turnId)) {
+        sendingTurnIdsRef.current.delete(turnId);
         setMessages((prev) => transitionTurnDelivery(prev, turnId, "accepted"));
       }
       if ((ev.event === "message_accepted" || ev.event === "user_message") && ev.waiting_for_model === true) {
@@ -1047,6 +1077,7 @@ export function useNanobotStream(
           projection = clearThreadProjectionActivity(projection);
         }
         const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
+        sendingTurnIdsRef.current.add(turnId);
         const next: UIMessage[] = [
           ...base,
           {

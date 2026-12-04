@@ -251,7 +251,15 @@ class WebUICommandRouter:
         self.discard_request_lock_if_idle(connection)
 
     async def broadcast_webui_event(self, event: str, **fields: Any) -> None:
-        for connection in tuple(self._webui_connections):
+        connections = tuple(self._webui_connections)
+        if not connections:
+            return
+        if len(connections) > 1:
+            raw = json.dumps({"event": event, **fields}, ensure_ascii=False, separators=(",", ":"))
+            for connection in connections:
+                await self._transport.webui_send_raw(connection, raw)
+            return
+        for connection in connections:
             await self._transport.webui_send_event(connection, event, **fields)
 
     async def broadcast_user_message(

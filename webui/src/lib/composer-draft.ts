@@ -82,7 +82,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
       && previous.sessionMentions.every((mention, index) => mention === draft.sessionMentions[index]);
     // Restoring a composer is not an edit. Pending sends retain this identity across mounts.
     super.set(key, unchanged ? previous : draft);
-    if (!persist) return this;
+    if (!persist || unchanged) return this;
     if (!draft.text && !draft.quotedContext && !draft.attachments.some(isLocalAttachment)) {
       removeStoredDraft(key);
       return this;

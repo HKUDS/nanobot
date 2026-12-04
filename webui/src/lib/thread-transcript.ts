@@ -145,8 +145,8 @@ function emptyPaging(): ThreadPaging {
     hasPendingToolCalls: false, completedTurnIds: [], completionIdsProvided: false, activeTurnId: null, historyGeneration: null };
 }
 function textKey(text: TextSource): string {
-  return JSON.stringify([text.turn, text.phase, text.stream,
-    text.phase === "answer" && text.stream ? "wire" : text.after]);
+  const afterKey = text.phase === "answer" && text.stream ? "w" : (text.after === null ? "n" : String(text.after));
+  return `${text.turn}\0${text.phase}\0${text.stream}\0${afterKey}`;
 }
 function sameWire(a: TextSource, b: TextSource): boolean {
   return a.turn === b.turn && a.phase === b.phase && a.stream === b.stream;
@@ -339,7 +339,7 @@ export class ThreadTranscript {
       || event.event === "reasoning_delta" || event.event === "reasoning_end")) {
       const phase = event.event.startsWith("reasoning") ? "reasoning" : "answer";
       const stream = event.stream_id ?? "";
-      const boundaryKey = JSON.stringify([turn, phase, stream]);
+      const boundaryKey = `${turn}\0${phase}\0${stream}`;
       let after = "text_from_seq" in event && event.text_from_seq !== undefined ? event.text_from_seq - 1
         : phase === "answer" && stream ? 0
         : this.boundaries.get(boundaryKey) ?? (this.knownTurns.has(turn) ? 0 : null);
@@ -367,6 +367,7 @@ export class ThreadTranscript {
 
   represented(event: ThreadProjectionEvent): boolean {
     if (event.turn_id && event.turn_seq !== undefined && contains(this.installed.get(event.turn_id), event.turn_seq)) return true;
+    if (this.textCoverage.length === 0) return false;
     const { text } = this.describe(event);
     return text !== null && this.textCoverage.some((certificate) => coversText(certificate, text));
   }
@@ -486,7 +487,7 @@ export class ThreadTranscript {
     this.installUnit(unit);
     if (event.event === "user_message" && event.turn_id) this.knownTurns.add(event.turn_id);
     if (text?.end !== null && text?.end !== undefined) {
-      const key = JSON.stringify([text.turn, text.phase, text.stream]);
+      const key = `${text.turn}\0${text.phase}\0${text.stream}`;
       this.boundaries.set(key, Math.max(text.end, this.boundaries.get(key) ?? 0));
     }
     if (!options.persisted && this.recordLiveContributions) for (const contribution of options.contributions ?? [event]) {
@@ -854,7 +855,7 @@ export class ThreadTranscript {
     }
     for (const row of nextMessages) if (row.role === "user" && row.turnId) this.knownTurns.add(row.turnId);
     for (const unit of admitted) for (const text of unit.text) {
-      const key = JSON.stringify([text.turn, text.phase, text.stream]);
+      const key = `${text.turn}\0${text.phase}\0${text.stream}`;
       const end = candidate.boundaries.get(key);
       if (end !== undefined && contains(unit.members.get(text.turn), end)) {
         this.boundaries.set(key, Math.max(end, this.boundaries.get(key) ?? 0));
@@ -899,7 +900,7 @@ export class ThreadTranscript {
     }
     const retainedRows = new Set(nextMessages.map((row) => row.id));
     const retainedBoundaries = new Set(Array.from(this.units).flatMap((unit) => unit.text
-      .map((text) => JSON.stringify([text.turn, text.phase, text.stream]))));
+      .map((text) => `${text.turn}\0${text.phase}\0${text.stream}`)));
     this.knownTurns = new Set(Array.from(this.knownTurns).filter((turn) => retainedTurns.has(turn)));
     this.boundaries = new Map(Array.from(this.boundaries).filter(([key]) => retainedBoundaries.has(key)));
     this.sideChannelTurnIds = new Set(Array.from(this.sideChannelTurnIds).filter((turn) => retainedTurns.has(turn)));

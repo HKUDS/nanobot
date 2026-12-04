@@ -196,8 +196,12 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     });
     if (!users.length) return index.prompts;
     // Refresh consumed-input previews at response boundaries, not on every token.
-    const responses = JSON.stringify(messages.filter((message) => message.responseInputIds !== undefined)
-      .map((message) => [message.id, message.responseInputIds, message.isStreaming ? null : message.content.slice(0, 240)]));
+    let responses = "";
+    for (let i = 0; i < messages.length; i += 1) {
+      const message = messages[i];
+      if (message.responseInputIds === undefined) continue;
+      responses += `${message.id}\0${message.responseInputIds.join(",")}\0${message.isStreaming ? "" : message.content.slice(0, 240)}\x01`;
+    }
     const cached = localCache.current;
     if (cached?.index === index && cached.responses === responses && users.length === cached.users.length
       && users.every((user, position) => user === cached.users[position])) return cached.prompts;
@@ -317,24 +321,89 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const last = pages[pages.length - 1]?.body.page;
   const window = useMemo(() => currentScope && pages.length ? projectHistoryWindow(pages) : null,
     [currentScope, pages]);
-  const readBoundary = (direction: "before" | "after") => {
-    if (error && operation === (direction === "before" ? "older" : "newer")) {
+
+  const boundaryRef = useRef({
+    error,
+    operation,
+    first,
+    last,
+    prompts,
+    enabled,
+    read,
+  });
+  boundaryRef.current = {
+    error,
+    operation,
+    first,
+    last,
+    prompts,
+    enabled,
+    read,
+  };
+
+  const retryAction = useCallback(() => {
+    if (boundaryRef.current.error) retry.current?.();
+    else setRefresh((value) => value + 1);
+  }, []);
+
+  const jumpAction = useCallback((id: string) => {
+    const { prompts: currentPrompts, enabled: isEnabled, read: readPage } = boundaryRef.current;
+    const prompt = currentPrompts.find((item) => item.id === id);
+    if (isEnabled && prompt?.cursor) void readPage(prompt.cursor, "after", id);
+  }, []);
+
+  const olderAction = useCallback(() => {
+    const { error: curError, operation: curOp, first: curFirst, read: readPage } = boundaryRef.current;
+    if (curError && curOp === "older") {
       retry.current?.();
       return;
     }
-    const cursor = direction === "before" ? first?.before_cursor : last?.after_cursor;
-    if (cursor) void read(cursor, direction);
-  };
+    const cursor = curFirst?.before_cursor;
+    if (cursor) void readPage(cursor, "before");
+  }, []);
 
-  return { prompts, window, target: currentScope ? target : null, loading: currentScope && loading,
-    operation: currentScope && (loading || error) ? operation : null,
-    error: currentScope ? error ?? indexError : null, cancel, latest, expandTraceDetail,
-    retry: () => error ? retry.current?.() : setRefresh((value) => value + 1),
-    jump: (id) => {
-      const prompt = prompts.find((item) => item.id === id);
-      if (enabled && prompt?.cursor) void read(prompt.cursor, "after", id);
-    },
-    older: () => readBoundary("before"),
-    newer: () => readBoundary("after"),
-  };
+  const newerAction = useCallback(() => {
+    const { error: curError, operation: curOp, last: curLast, read: readPage } = boundaryRef.current;
+    if (curError && curOp === "newer") {
+      retry.current?.();
+      return;
+    }
+    const cursor = curLast?.after_cursor;
+    if (cursor) void readPage(cursor, "after");
+  }, []);
+
+  const resolvedTarget = currentScope ? target : null;
+  const resolvedLoading = currentScope && loading;
+  const resolvedOperation = currentScope && (loading || error) ? operation : null;
+  const resolvedError = currentScope ? error ?? indexError : null;
+
+  return useMemo(() => ({
+    prompts,
+    window,
+    target: resolvedTarget,
+    loading: resolvedLoading,
+    operation: resolvedOperation,
+    error: resolvedError,
+    cancel,
+    latest,
+    expandTraceDetail,
+    retry: retryAction,
+    jump: jumpAction,
+    older: olderAction,
+    newer: newerAction,
+  }), [
+    prompts,
+    window,
+    resolvedTarget,
+    resolvedLoading,
+    resolvedOperation,
+    resolvedError,
+    cancel,
+    latest,
+    expandTraceDetail,
+    retryAction,
+    jumpAction,
+    olderAction,
+    newerAction,
+  ]);
 }

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import Any, Protocol, cast
 
 from nanobot.cron.binding import binding_revision
@@ -293,10 +293,24 @@ def _origin_payload(
     title = ""
     preview = ""
     if session_manager is not None:
-        data = session_manager.read_session_file(session_key)
-        if isinstance(data, dict):
-            title = metadata_title(data.get("metadata"))
-            preview = _session_preview(data.get("messages"))
+        state: object = getattr(session_manager, "state", None)
+        store: object = getattr(state, "_store", None) if state is not None else None
+        raw_reader: object = getattr(store, "read_origin_summary", None)
+        if callable(raw_reader):
+            read_summary = cast(
+                Callable[[str], tuple[dict[str, Any], str] | None],
+                raw_reader,
+            )
+            summary = read_summary(session_key)
+            if summary is not None:
+                raw_metadata, raw_preview = summary
+                title = metadata_title(raw_metadata)
+                preview = raw_preview
+        else:
+            data = session_manager.read_session_file(session_key)
+            if isinstance(data, dict):
+                title = metadata_title(data.get("metadata"))
+                preview = _session_preview(data.get("messages"))
 
     return {
         "session_key": session_key,

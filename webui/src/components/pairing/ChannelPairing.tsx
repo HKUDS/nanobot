@@ -143,6 +143,8 @@ export function ChannelPairing() {
     });
   }, []);
 
+  if (visiblePairingRequests.length === 0) return null;
+
   return (
     <PairingCodePopup
       requests={visiblePairingRequests}

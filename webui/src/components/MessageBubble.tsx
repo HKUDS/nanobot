@@ -592,6 +592,21 @@ function UserTextBubble({
     if (!bubble || editing) return;
     const scroller = viewport?.scroller.current ?? null;
 
+    let watchingViewport = false;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure());
+
+    const syncViewportWatch = (mayCollapse: boolean) => {
+      if (mayCollapse === watchingViewport) return;
+      watchingViewport = mayCollapse;
+      if (mayCollapse) {
+        if (scroller) observer?.observe(scroller);
+        window.addEventListener("resize", measure);
+      } else {
+        if (scroller) observer?.unobserve(scroller);
+        window.removeEventListener("resize", measure);
+      }
+    };
+
     const measure = () => {
       const currentBubble = bubbleRef.current;
       if (!currentBubble) return;
@@ -610,6 +625,8 @@ function UserTextBubble({
       if (fullTextHeight <= 0) return;
 
       const naturalBubbleHeight = fullTextHeight + normalPaddingY;
+      // Only bubbles taller than the minimum collapse threshold can ever change state on viewport height changes.
+      syncViewportWatch(naturalBubbleHeight > MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX);
       const collapseThreshold = Math.max(
         MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX,
         Math.round(referenceHeight * USER_MESSAGE_COLLAPSE_THRESHOLD_RATIO),
@@ -637,13 +654,10 @@ function UserTextBubble({
     };
 
     measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(contentRef.current ?? bubble);
-    if (scroller) observer?.observe(scroller);
-    window.addEventListener("resize", measure);
     return () => {
       observer?.disconnect();
-      window.removeEventListener("resize", measure);
+      if (watchingViewport) window.removeEventListener("resize", measure);
     };
   }, [contentKey, editing, isCollapsible, messageId, viewport]);
 

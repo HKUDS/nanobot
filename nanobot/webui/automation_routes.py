@@ -18,6 +18,7 @@ from nanobot.cron.types import CronJob, CronSchedule
 from nanobot.triggers.local_types import LocalTrigger
 from nanobot.webui.automation_chats import AutomationChat, automation_chats
 from nanobot.webui.automation_results import cron_run_response, trigger_run_response
+from nanobot.webui.http_utils import combined_list_header as _combined_list_header
 from nanobot.webui.http_utils import http_error as _http_error
 from nanobot.webui.http_utils import http_json_response as _http_json_response
 from nanobot.webui.http_utils import parse_query as _parse_query
@@ -80,7 +81,11 @@ class WebUIAutomationRoutes:
             return await self._handle_webui_automation_result(request)
         if path == "/api/webui/automations/chats":
             return await self._handle_webui_automation_chats(request)
-        return _http_json_response(self._automations_payload())
+        payload = await asyncio.to_thread(self._automations_payload)
+        return _http_json_response(
+            payload,
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     def session_payload(self, key: str) -> dict[str, Any]:
         return session_automations_payload(

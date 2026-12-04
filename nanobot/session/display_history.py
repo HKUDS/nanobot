@@ -236,12 +236,43 @@ class HistoryReader:
         ).fetchone()[0]
         return earlier + int(within_turn)
 
+    def read_turns_entries_batch(
+        self, start_ordinal: int, end_ordinal: int,
+    ) -> dict[int, list[tuple[int, HistoryFact, int]]]:
+        """Batch-read all decoded entries and byte sizes for [start_ordinal, end_ordinal) in one query."""
+        by_turn: dict[int, list[tuple[int, HistoryFact, int]]] = {}
+        for ordinal, position, raw, size in self._db.execute(
+            """SELECT turn_ordinal, position, record,
+                      max(length(CAST(record AS BLOB)),
+                          coalesce(json_extract(record, '$.uncompressed_bytes'), 0))
+               FROM decoded_history_entries
+               WHERE session_key=? AND turn_ordinal>=? AND turn_ordinal<?
+               ORDER BY turn_ordinal, position""",
+            (self.key, start_ordinal, end_ordinal),
+        ):
+            by_turn.setdefault(ordinal, []).append((position, HistoryFact.decode(raw), int(size)))
+        return by_turn
+
     def has_input(self, input_id: str) -> bool:
         return self._db.execute(
             """SELECT 1 FROM history_entries WHERE session_key=? AND kind='input'
                AND json_extract(record, '$.content.input_id')=?""",
             (self.key, input_id),
         ).fetchone() is not None
+
+    def has_all_inputs(self, input_ids: set[str] | frozenset[str]) -> bool:
+        if not input_ids:
+            return True
+        if len(input_ids) == 1:
+            return self.has_input(next(iter(input_ids)))
+        found = int(self._db.execute(
+            """SELECT count(DISTINCT json_extract(record, '$.content.input_id'))
+               FROM history_entries
+               WHERE session_key=? AND kind='input'
+                 AND json_extract(record, '$.content.input_id') IN (SELECT value FROM json_each(?))""",
+            (self.key, json.dumps(list(input_ids), ensure_ascii=False)),
+        ).fetchone()[0])
+        return found >= len(input_ids)
 
     def has_missing_input_references(self, ordinal: int) -> bool:
         """Detect backfill across page boundaries without loading answer bodies."""

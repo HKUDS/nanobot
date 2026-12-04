@@ -57,13 +57,47 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
   return visible;
 }
 
+const filteredActivityUnits = new WeakMap<
+  Extract<TurnUnit, { type: "activity" }>,
+  Extract<TurnUnit, { type: "activity" }>
+>();
+const filteredUnitLists = new WeakMap<TurnUnit[], TurnUnit[]>();
+
+function filterActivityUnit(
+  unit: Extract<TurnUnit, { type: "activity" }>,
+): Extract<TurnUnit, { type: "activity" }> {
+  const cached = filteredActivityUnits.get(unit);
+  if (cached) return cached;
+  let changed = false;
+  const nextMessages: UIMessage[] = [];
+  for (const message of unit.messages) {
+    const visible = withoutSubagentCreateActivity(message);
+    if (!visible) {
+      changed = true;
+      continue;
+    }
+    if (visible !== message) changed = true;
+    nextMessages.push(visible);
+  }
+  const result = changed ? { ...unit, messages: nextMessages } : unit;
+  filteredActivityUnits.set(unit, result);
+  return result;
+}
+
 /** Keep empty activity units as source anchors, but remove their redundant task content. */
 export function filterThreadDisplayUnits(units: TurnUnit[]): TurnUnit[] {
-  return units.map((unit) => unit.type === "activity"
-    ? { ...unit, messages: unit.messages.flatMap((message) => {
-      const visible = withoutSubagentCreateActivity(message);
-      return visible ? [visible] : [];
-    }) } : unit);
+  const cached = filteredUnitLists.get(units);
+  if (cached) return cached;
+  let changed = false;
+  const result = units.map((unit) => {
+    if (unit.type !== "activity") return unit;
+    const filtered = filterActivityUnit(unit);
+    if (filtered !== unit) changed = true;
+    return filtered;
+  });
+  const finalUnits = changed ? result : units;
+  filteredUnitLists.set(units, finalUnits);
+  return finalUnits;
 }
 
 /** Compare history admission, not replay identities, completion times or usage telemetry. */

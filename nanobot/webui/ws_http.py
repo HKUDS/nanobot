@@ -14,7 +14,9 @@ import hashlib
 import json
 import mimetypes
 import re
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -275,10 +277,54 @@ class _HistoryProjection(Protocol[_ProjectionResult]):
     def __call__(self, request: WsRequest, key: str, /, *, history: HistoryReader) -> _ProjectionResult: ...
 
 
+_ThreadCacheKey = tuple[str, str, bool, int, int]
+
+
 @dataclass
 class _PreparedThreadResponse:
     data: dict[str, Any]
     headers: list[tuple[str, str]]
+    cache_key: _ThreadCacheKey | None = None
+
+
+_DEFAULT_BUILD_WEBUI_THREAD_RESPONSE = build_webui_thread_response
+_THREAD_CACHE_LOCK = threading.Lock()
+_THREAD_CACHE_MAX_ENTRIES = 64
+_THREAD_CACHE_MAX_BYTES = 16 * 1024 * 1024
+_THREAD_ENCODED_CACHE: OrderedDict[_ThreadCacheKey, tuple[bytes, list[tuple[str, str]]]] = OrderedDict()
+_thread_cache_bytes = 0
+
+
+def _get_cached_thread_bytes(
+    key: _ThreadCacheKey,
+) -> tuple[bytes, list[tuple[str, str]]] | None:
+    with _THREAD_CACHE_LOCK:
+        entry = _THREAD_ENCODED_CACHE.get(key)
+        if entry is not None:
+            _THREAD_ENCODED_CACHE.move_to_end(key)
+        return entry
+
+
+def _put_cached_thread_bytes(
+    key: _ThreadCacheKey,
+    body: bytes,
+    extra_headers: list[tuple[str, str]],
+) -> None:
+    global _thread_cache_bytes
+    if len(body) > _THREAD_CACHE_MAX_BYTES // 4:
+        return
+    with _THREAD_CACHE_LOCK:
+        existing = _THREAD_ENCODED_CACHE.pop(key, None)
+        if existing is not None:
+            _thread_cache_bytes -= len(existing[0])
+        _THREAD_ENCODED_CACHE[key] = (body, extra_headers)
+        _thread_cache_bytes += len(body)
+        while (
+            len(_THREAD_ENCODED_CACHE) > _THREAD_CACHE_MAX_ENTRIES
+            or _thread_cache_bytes > _THREAD_CACHE_MAX_BYTES
+        ):
+            _, (evicted, _) = _THREAD_ENCODED_CACHE.popitem(last=False)
+            _thread_cache_bytes -= len(evicted)
 
 
 def _encode_thread_response(data: dict[str, Any], *, graph_references: bool, **kwargs: Any) -> Response:
@@ -571,6 +617,7 @@ class GatewayHTTPHandler:
                 self._serve_static,
                 got,
                 accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+                if_none_match=_case_insensitive_header(request.headers, "If-None-Match"),
             )
             if response is not None:
                 return response
@@ -811,7 +858,7 @@ class GatewayHTTPHandler:
 
         m = _SESSION_AUTOMATIONS_RE.match(got)
         if m:
-            return self._handle_session_automations(request, m.group(1))
+            return await asyncio.to_thread(self._handle_session_automations, request, m.group(1))
 
         m = _SESSION_SUBAGENT_THREAD_RE.fullmatch(got)
         if m:
@@ -904,7 +951,11 @@ class GatewayHTTPHandler:
                 text, workspace_path=scope.project_path,
             ),
         )
-        return _http_json_response(data, extra_headers=_NO_STORE_HEADERS)
+        return _http_json_response(
+            data,
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+            extra_headers=_NO_STORE_HEADERS,
+        )
 
     async def _handle_session_context_get(self, request: WsRequest, key: str) -> Response:
         decoded_key = self._authorize_websocket_session(request, key)
@@ -1101,6 +1152,12 @@ class GatewayHTTPHandler:
                     accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
                     extra_headers=prepared.headers, metrics=diagnostics.response,
                 )
+                if prepared.cache_key is not None and response.status_code == 200:
+                    cached_headers = list(prepared.headers)
+                    cached_headers.append(("Vary", "Accept-Encoding"))
+                    if response.headers.get("Content-Encoding") == "gzip":
+                        cached_headers.append(("Content-Encoding", "gzip"))
+                    _put_cached_thread_bytes(prepared.cache_key, bytes(response.body), cached_headers)
             else:
                 response = prepared
         finally:
@@ -1212,10 +1269,32 @@ class GatewayHTTPHandler:
             "workspace_scope": scope_payload,
         }
         revision = webui_transcript_revision(decoded_key, history=history, variant=revision_variant)
+        thread_cache_key: _ThreadCacheKey | None = None
         if revision is not None:
             etag = _quoted_etag(revision)
             if _etag_matches(_case_insensitive_header(request.headers, "If-None-Match"), etag):
                 return _http_response(b"", status=304, extra_headers=[*_NO_STORE_HEADERS, ("ETag", etag)])
+            if active_turn_id is None and build_webui_thread_response is _DEFAULT_BUILD_WEBUI_THREAD_RESPONSE:
+                from nanobot.webui.transcript import transcript_page_budget
+
+                want_gzip = _accepts_gzip(_combined_list_header(request.headers, "Accept-Encoding"))
+                max_page_records, max_page_bytes = transcript_page_budget()
+                thread_cache_key = (
+                    str(history.storage_path),
+                    revision,
+                    want_gzip,
+                    max_page_records,
+                    max_page_bytes,
+                )
+                cached_entry = _get_cached_thread_bytes(thread_cache_key)
+                if cached_entry is not None:
+                    cached_body, cached_headers = cached_entry
+                    return _http_response(
+                        cached_body,
+                        status=200,
+                        content_type="application/json; charset=utf-8",
+                        extra_headers=cached_headers,
+                    )
         build_started = time.perf_counter()
         replay_stats = diagnostics.transcript if diagnostics is not None else TranscriptReplayStats()
         data = build_webui_thread_response(
@@ -1249,7 +1328,7 @@ class GatewayHTTPHandler:
             response_headers.append(("ETag", _quoted_etag(revision)))
             data["revision"] = revision
         return _PreparedThreadResponse(
-            data=data, headers=response_headers,
+            data=data, headers=response_headers, cache_key=thread_cache_key,
         )
 
     def _handle_webui_trace_detail_get(self, request: WsRequest, decoded_key: str, *, history: HistoryReader) -> Response:
@@ -1285,13 +1364,20 @@ class GatewayHTTPHandler:
             if is_probe and not metadata_only and e.status in {400, 403, 404, 413, 415}:
                 return _http_json_response({"available": False}, extra_headers=_NO_STORE_HEADERS)
             return _http_error(e.status, e.message)
-        return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
+        return _http_json_response(
+            payload,
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+            extra_headers=_NO_STORE_HEADERS,
+        )
 
     def _handle_session_automations(self, request: WsRequest, key: str) -> Response:
         decoded_key = self._authorize_websocket_session(request, key)
         if isinstance(decoded_key, Response):
             return decoded_key
-        return _http_json_response(self.automation_routes.session_payload(decoded_key))
+        return _http_json_response(
+            self.automation_routes.session_payload(decoded_key),
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     async def _handle_session_delete(self, key: str, params: MutationParams) -> MutationResult:
         if self.session_manager is None:
@@ -1371,7 +1457,10 @@ class GatewayHTTPHandler:
     def _handle_commands(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        return _http_json_response({"commands": builtin_command_palette()})
+        return _http_json_response(
+            {"commands": builtin_command_palette()},
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     def _handle_workspaces(self, connection: Any, request: WsRequest) -> Response:
         if not self.check_api_token(request):
@@ -1379,7 +1468,10 @@ class GatewayHTTPHandler:
         payload = self.workspaces.payload(can_change_project=True)  # Owner API authentication above.
         if _query_first(_parse_query(request.path), "locations") == "1":
             payload["locations"] = workspace_locations()
-        return _http_json_response(payload)
+        return _http_json_response(
+            payload,
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     def _handle_workspace_favorite(self, payload: dict[str, Any]) -> MutationResult:
         try:
@@ -1412,7 +1504,10 @@ class GatewayHTTPHandler:
             )
         except WorkspaceScopeError as exc:
             return _http_error(exc.status, exc.message)
-        return _http_json_response(dict(payload))
+        return _http_json_response(
+            dict(payload),
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     async def _load_webui_skills(self) -> dict[str, Any]:
         return await asyncio.to_thread(
@@ -1424,7 +1519,10 @@ class GatewayHTTPHandler:
     async def _handle_webui_skills(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        return _http_json_response(await self._load_webui_skills())
+        return _http_json_response(
+            await self._load_webui_skills(),
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     async def _handle_webui_skills_search(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
@@ -1588,7 +1686,10 @@ class GatewayHTTPHandler:
         )
         if payload is None:
             return _http_error(404, "skill not found")
-        return _http_json_response(payload)
+        return _http_json_response(
+            payload,
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     async def _handle_webui_sidebar_state(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
@@ -1598,7 +1699,10 @@ class GatewayHTTPHandler:
         except (OSError, ValueError):
             self._log.exception("failed to read webui sidebar state")
             return _http_error(500, "failed to read sidebar state")
-        return _http_json_response(state)
+        return _http_json_response(
+            state,
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
 
     async def _handle_webui_sidebar_state_update(self, payload: dict[str, Any]) -> MutationResult:
         state_value = payload.get("state")
@@ -1629,6 +1733,7 @@ class GatewayHTTPHandler:
         request_path: str,
         *,
         accept_encoding: str = "",
+        if_none_match: str = "",
     ) -> Response | None:
         assert self.static_dist_path is not None
         rel = request_path.lstrip("/")
@@ -1664,22 +1769,62 @@ class GatewayHTTPHandler:
                 response_path = gzip_candidate
                 extra_headers.append(("Content-Encoding", "gzip"))
         try:
-            body = response_path.read_bytes()
+            stat = response_path.stat()
+            etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+            if candidate.name == "index.html":
+                cache = "no-cache"
+            else:
+                cache = "public, max-age=31536000, immutable"
+            extra_headers.append(("ETag", etag))
+            if if_none_match and _etag_matches(if_none_match, etag):
+                return _http_response(
+                    b"",
+                    status=304,
+                    content_type=f"{ctype}; charset=utf-8" if utf8_text else ctype,
+                    extra_headers=[("Cache-Control", cache), *extra_headers],
+                )
+            body = _read_static_bytes_cached(response_path, stat.st_mtime_ns, stat.st_size)
         except OSError as e:
             self._log.warning("static: failed to read {}: {}", response_path, e)
             return _http_error(500, "Internal Server Error")
         if utf8_text:
             ctype = f"{ctype}; charset=utf-8"
-        if candidate.name == "index.html":
-            cache = "no-cache"
-        else:
-            cache = "public, max-age=31536000, immutable"
         return _http_response(
             body,
             status=200,
             content_type=ctype,
             extra_headers=[("Cache-Control", cache), *extra_headers],
         )
+
+
+_STATIC_CACHE_LOCK = threading.Lock()
+_STATIC_CACHE_MAX_ENTRIES = 256
+_STATIC_CACHE_MAX_BYTES = 32 * 1024 * 1024
+_STATIC_CACHE: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_static_cache_bytes = 0
+
+
+def _read_static_bytes_cached(path: Path, mtime_ns: int, size: int) -> bytes:
+    global _static_cache_bytes
+    key = (str(path), mtime_ns, size)
+    with _STATIC_CACHE_LOCK:
+        cached = _STATIC_CACHE.get(key)
+        if cached is not None:
+            _STATIC_CACHE.move_to_end(key)
+            return cached
+    data = path.read_bytes()
+    if len(data) <= _STATIC_CACHE_MAX_BYTES // 4:
+        with _STATIC_CACHE_LOCK:
+            if key not in _STATIC_CACHE:
+                _STATIC_CACHE[key] = data
+                _static_cache_bytes += len(data)
+                while (
+                    len(_STATIC_CACHE) > _STATIC_CACHE_MAX_ENTRIES
+                    or _static_cache_bytes > _STATIC_CACHE_MAX_BYTES
+                ):
+                    _, evicted = _STATIC_CACHE.popitem(last=False)
+                    _static_cache_bytes -= len(evicted)
+    return data
 
 
 def _is_string_list(value: object) -> TypeGuard[list[str]]:

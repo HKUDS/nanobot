@@ -22,6 +22,7 @@ class GatewayTokenStore:
     issued_tokens: dict[str, float] = field(default_factory=dict)
     issued_token_audiences: dict[str, IssuedTokenAudience] = field(default_factory=dict)
     api_tokens: dict[str, float] = field(default_factory=dict)
+    _last_api_purge: float = field(default=0.0, init=False, repr=False)
 
     def check_api_token(self, request: WsRequest) -> bool:
         token = bearer_token(request.headers) or query_first(
@@ -30,11 +31,13 @@ class GatewayTokenStore:
         return self.valid_api_token(token)
 
     def valid_api_token(self, token: str | None) -> bool:
-        self._purge_expired_api_tokens()
+        now = time.monotonic()
+        if now - self._last_api_purge >= 30.0:
+            self._purge_expired_api_tokens(now)
         if not token:
             return False
         expiry = self.api_tokens.get(token)
-        if expiry is None or time.monotonic() > expiry:
+        if expiry is None or now > expiry:
             self.api_tokens.pop(token, None)
             return False
         return True
@@ -87,8 +90,9 @@ class GatewayTokenStore:
         self.issued_token_audiences.clear()
         self.api_tokens.clear()
 
-    def _purge_expired_api_tokens(self) -> None:
-        now = time.monotonic()
+    def _purge_expired_api_tokens(self, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        self._last_api_purge = now
         for token_key, expiry in list(self.api_tokens.items()):
             if now > expiry:
                 self.api_tokens.pop(token_key, None)

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
-import { useSessionHistory } from "@/hooks/useSessions";
+import { useSessionHistory } from "@/hooks/useSessionHistory";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";

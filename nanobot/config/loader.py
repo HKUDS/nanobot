@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TypeVar, cast, overload
@@ -15,6 +16,16 @@ from nanobot.config.schema import Config
 from nanobot.utils.file_io import write_text_atomic
 
 _current_config_path: Path | None = None
+_CONFIG_CACHE_LOCK = threading.Lock()
+_CONFIG_CACHE_MAX = 8
+_CONFIG_CACHE: dict[
+    tuple[str, int, int, int, tuple[tuple[str, str], ...]],
+    Config,
+] = {}
+
+
+def _nanobot_env_fingerprint() -> tuple[tuple[str, str], ...]:
+    return tuple(sorted((k, v) for k, v in os.environ.items() if k.startswith("NANOBOT_")))
 
 
 def _as_config_object(value: object) -> dict[str, Any] | None:
@@ -45,7 +56,23 @@ def load_config_for_setup(config_path: Path | None = None) -> tuple[Config, bool
 
 
 def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, bool]:
+    cache_key: tuple[str, int, int, int, tuple[tuple[str, str], ...]] | None = None
     try:
+        stat = path.stat()
+        cache_key = (
+            str(path),
+            stat.st_ino,
+            stat.st_mtime_ns,
+            stat.st_size,
+            _nanobot_env_fingerprint(),
+        )
+        with _CONFIG_CACHE_LOCK:
+            cached = _CONFIG_CACHE.get(cache_key)
+        if cached is not None:
+            clone = cached.model_copy(deep=True)
+            clone.bind_source_path(path)
+            _apply_ssrf_whitelist(clone)
+            return clone, False
         with path.open(encoding="utf-8") as handle:
             data = json.load(handle)
     except FileNotFoundError:
@@ -121,6 +148,10 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
 
     config.bind_source_path(path)
     _apply_ssrf_whitelist(config)
+    with _CONFIG_CACHE_LOCK:
+        if len(_CONFIG_CACHE) >= _CONFIG_CACHE_MAX:
+            _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
+        _CONFIG_CACHE[cache_key] = config.model_copy(deep=True)
     return config, False
 
 

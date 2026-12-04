@@ -230,6 +230,9 @@ class SqliteSessionStore:
             connection.create_function("archive_decode", 1, sqlite_archive.inflate, deterministic=True)
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA synchronous = FULL")
+            connection.execute("PRAGMA cache_size = -64000")
+            connection.execute("PRAGMA temp_store = MEMORY")
+            connection.execute("PRAGMA mmap_size = 268435456")
         except BaseException:
             connection.close()
             raise
@@ -299,6 +302,17 @@ class SqliteSessionStore:
             for target, migrate in enumerate(_SCHEMA_MIGRATIONS[version:], start=version + 1):
                 migrate(db)
                 db.execute(f"PRAGMA user_version = {target}")
+            # Idempotent read-performance indexes; safe on all v7 databases without bumping user_version.
+            db.execute(
+                """CREATE INDEX IF NOT EXISTS sessions_parent_session_key ON sessions (
+                    json_extract(metadata, '$.parent_session_key')
+                ) WHERE json_type(metadata, '$.parent_session_key') = 'text'"""
+            )
+            db.execute(
+                """CREATE INDEX IF NOT EXISTS history_entries_session_kind ON history_entries (
+                    session_key, kind, turn_ordinal, position
+                )"""
+            )
             marker = db.execute(
                 "SELECT value FROM storage_meta WHERE key='jsonl_import'"
             ).fetchone()
@@ -509,6 +523,43 @@ class SqliteSessionStore:
             self._write_metadata(db, key, metadata)
             if updated_at is not None:
                 db.execute("UPDATE sessions SET updated_at=? WHERE key=?", (updated_at.isoformat(), key))
+
+    def read_origin_summary(self, key: str) -> tuple[dict[str, Any], str] | None:
+        """Read (metadata, preview) for a session from canonical messages without loading the full transcript."""
+        with self.transaction(write=False) as db:
+            row = db.execute(
+                "SELECT metadata FROM sessions WHERE key = ?",
+                (key,),
+            ).fetchone()
+            if row is None:
+                return None
+            metadata = _object(row["metadata"])
+            preview = ""
+            fallback_preview = ""
+            cursor = db.execute(
+                """SELECT record FROM messages
+                   WHERE session_key = ?
+                     AND (typeof(record) = 'blob' OR json_extract(record, '$.role') IN ('user', 'assistant'))
+                   ORDER BY position""",
+                (key,),
+            )
+            try:
+                for (raw_record,) in cursor:
+                    message = _object(raw_record)
+                    if is_hidden_history_message(message):
+                        continue
+                    text = message_preview_text(message)
+                    if not text:
+                        continue
+                    role = message.get("role")
+                    if role == "user":
+                        preview = text
+                        break
+                    if not fallback_preview and role == "assistant":
+                        fallback_preview = text
+            finally:
+                cursor.close()
+            return metadata, (preview or fallback_preview)
 
     def read_version(self, key: str) -> tuple[str, int] | None:
         """Read the committed lifecycle and revision without decoding history or metadata."""
@@ -935,7 +986,8 @@ class SqliteSessionStore:
                 SELECT json_group_array(json_object(
                     'key', key, 'created_at', created_at, 'updated_at', updated_at,
                     'archived', archived, 'generation', generation, 'title', title, 'preview', preview, 'visible_updated_at', visible_updated_at,
-                    'metadata', metadata, 'history_updated_at_ms', history_updated_at_ms,
+                    'metadata', CASE WHEN json_valid(metadata) AND json_type(metadata) = 'object' THEN json(metadata) ELSE json('{{}}') END,
+                    'history_updated_at_ms', history_updated_at_ms,
                     'history_preview', history_preview
                 )) FROM (
                     SELECT sessions.key, created_at, updated_at, metadata, generation, title,
@@ -949,7 +1001,9 @@ class SqliteSessionStore:
                 )
             """, (_encode(keys),) if keys is not None else ()).fetchone()[0]
             rows = cast(list[dict[str, Any]], json.loads(encoded))
+            path_str = str(self.path)
             for row in rows:
-                row["path"] = str(self.path)
-                row["metadata"] = _object(row["metadata"])
+                row["path"] = path_str
+                if not isinstance(row.get("metadata"), dict):
+                    row["metadata"] = {}
             return rows

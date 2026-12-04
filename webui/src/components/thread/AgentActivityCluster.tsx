@@ -123,7 +123,7 @@ interface AgentActivityClusterProps {
   detailsId?: string;
 }
 
-export function AgentActivityCluster(props: AgentActivityClusterProps) {
+export const AgentActivityCluster = memo(function AgentActivityCluster(props: AgentActivityClusterProps) {
   const displayMode = useFileEditDisplayMode();
   const messages = useMemo(() => coalesceActivityMessages(props.messages), [props.messages]);
   const editsByMessage = useMemo(
@@ -181,7 +181,7 @@ export function AgentActivityCluster(props: AgentActivityClusterProps) {
       {items}
     </div>
   );
-}
+});
 
 function FoldedAgentActivity({
   messages,
@@ -770,7 +770,7 @@ function phaseStatus(phase: unknown): GenericToolStatus {
   return phase === "error" ? "error" : phase === "end" ? "done" : "running";
 }
 
-function ActivityTraceTimeline({
+const ActivityTraceTimeline = memo(function ActivityTraceTimeline({
   message,
   active,
   turnActive,
@@ -872,7 +872,7 @@ function ActivityTraceTimeline({
       {items}
     </>
   );
-}
+});
 
 function ExecSessionCheckGroup({ events, turnActive }: { events: ToolProgressEvent[]; turnActive: boolean }) {
   const { t } = useTranslation();
