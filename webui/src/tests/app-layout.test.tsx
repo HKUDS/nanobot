@@ -3413,7 +3413,7 @@ describe("App layout", () => {
       .not.toBeInTheDocument();
   });
 
-  it("keeps a session in Active conversations after reading its update and switching away", async () => {
+  it("keeps a session in the Chats panel after reading its update and switching away", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -3465,7 +3465,7 @@ describe("App layout", () => {
       key: "websocket:chat-b", sequence: 2, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
       running: false, queued: false, recovery: false, unread: false,
     }])));
-    const activePanel = screen.getByRole("region", { name: "Active conversations" });
+    const activePanel = screen.getByRole("region", { name: "Chats" });
     const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
     expect(activeRow).toBeVisible();
     expect(within(activeRow).queryByRole("img")).toBeNull();

@@ -18,7 +18,12 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
     if (url.pathname === "/api/remote-instances") return route.fulfill({ json: { available: true, profiles: [] } });
     if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
       ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
-    if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
+    if (url.pathname.endsWith("/webui-thread")) {
+      const key = decodeURIComponent(url.pathname.split("/")[3]);
+      return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [
+        { event: "message", chat_id: key.slice("websocket:".length), projection_id: "reply", text: `Saved reply for ${key}` },
+      ] } });
+    }
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
     return route.fulfill({ status: 404, json: {} });
   });
@@ -40,11 +45,34 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
     socket.send(snapshot());
   };
   start(0); start(1);
-  const trigger = (count: number) => page.getByRole("button", { name: `Active conversations: ${count}` });
+  const trigger = (count: number) => page.getByRole("button", { name: `Chats: ${count}` });
   const unpin = page.getByRole("button", { name: "Unpin panel" });
   await unpin.hover();
   await expect(page.getByRole("tooltip", { name: "Unpin panel" })).toBeVisible();
   await unpin.click();
+  await expect(trigger(2)).toBeFocused();
+  const composer = page.getByRole("textbox", { name: "Message Review release notes" });
+  await composer.focus();
+  await trigger(2).hover();
+  const popover = page.getByRole("dialog", { name: "Chats" });
+  const anchor = (await trigger(2).boundingBox())!;
+  await expect.poll(async () => (await popover.boundingBox())?.x).toBeCloseTo(anchor.x, 0);
+  await page.mouse.move(20, 400);
+  await expect(popover).toBeHidden();
+  await expect(composer).toBeFocused();
+  await trigger(2).hover();
+  await expect(popover).toBeVisible();
+  await page.mouse.move(anchor.x + anchor.width / 2, anchor.y + anchor.height + 4);
+  await popover.getByRole("button", { name: /^Check browser layout @layout Running$/ }).click();
+  await expect(page).toHaveURL(/topic-1$/);
+  await expect(page.getByText("Saved reply for websocket:topic-1", { exact: true })).toBeVisible();
+  await expect(popover).toBeHidden();
+  await trigger(2).focus();
+  await page.keyboard.press("Enter");
+  await expect(popover).toBeVisible();
+  await expect(popover).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popover).toBeHidden();
   await expect(trigger(2)).toBeFocused();
   await trigger(2).click();
   const pin = page.getByRole("button", { name: "Pin panel" });
@@ -63,7 +91,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   expect(moved.x).toBeLessThan(before.x - 100);
   expect(moved.y).toBeGreaterThan(before.y + 90);
   start(2);
-  const panelRows = page.getByRole("region", { name: "Active conversations" }).getByRole("listitem");
+  const panelRows = page.getByRole("region", { name: "Chats" }).getByRole("listitem");
   await expect(panelRows.last()).toContainText(titles[2]);
   await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
   const row = page.getByRole("button", { name: /^Check browser layout @layout Running$/ });
@@ -82,7 +110,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(grip).toHaveCount(0);
   await trigger(3).click();
-  const mobileSheet = page.getByRole("dialog", { name: "Active conversations" });
+  const mobileSheet = page.getByRole("dialog", { name: "Chats" });
   await expect(mobileSheet).toBeVisible();
   await expect.poll(async () => {
     const bounds = await mobileSheet.boundingBox();

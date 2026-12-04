@@ -161,6 +161,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const changingMode = useRef(false);
+  const hoverOpened = useRef(false);
   function save(value: PanelPreferences) { setPrefs(value); writePanelPreferences(value); }
   function togglePin() {
     changingMode.current = true;
@@ -228,20 +229,45 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
     );
   }
 
-  return <Popover modal={false} open={open} onOpenChange={setOpen}>
-    <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-    <PopoverContent ref={popoverRef} align="end" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
-      className={cn(floatingPanelClassName, "liquid-glass-panel group/panel max-h-[var(--radix-popover-content-available-height)]")}>
-      <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
-        <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
-        <HoverHint content={t("chat.activePanel.pin")}>
-          <button type="button" className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
-            <Pin size={13.5} aria-hidden />
-          </button>
-        </HoverHint>
-      </header>
-      <PanelList items={items} visibleKeys={visibleKeys} onSelectSession={key => { setOpen(false); onSelectSession(key); }}
-        onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />
-    </PopoverContent>
+  return <Popover modal={false} open={open} onOpenChange={next => {
+    if (next) hoverOpened.current = false;
+    setOpen(next);
+  }}>
+    <div className="contents" onPointerLeave={event => {
+      if (event.pointerType === "mouse" && hoverOpened.current) setOpen(false);
+    }}>
+      <PopoverTrigger asChild onPointerEnter={event => {
+        if (event.pointerType === "mouse" && !open) {
+          hoverOpened.current = true;
+          setOpen(true);
+        }
+      }} onClick={event => {
+        if (!open || !hoverOpened.current) return;
+        event.preventDefault(); // A click keeps an already previewed panel open.
+        hoverOpened.current = false;
+        if (event.detail === 0) popoverRef.current?.focus();
+      }}>{trigger}</PopoverTrigger>
+      <PopoverContent ref={popoverRef} align="start" sideOffset={8} collisionPadding={8} aria-label={t("chat.activePanel.title")}
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          if (!hoverOpened.current) popoverRef.current?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={event => { if (hoverOpened.current) event.preventDefault(); }}
+        onFocusCapture={() => { hoverOpened.current = false; }}
+        className={cn(floatingPanelClassName, "liquid-glass-panel group/panel relative max-h-[var(--radix-popover-content-available-height)] overflow-visible data-[state=closed]:pointer-events-none",
+          // Keep the visual gap traversable even if the pointer stops halfway.
+          "before:absolute before:inset-x-0 before:h-[8px] data-[side=bottom]:before:bottom-full data-[side=top]:before:top-full")}>
+        <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
+          <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
+          <HoverHint content={t("chat.activePanel.pin")}>
+            <button type="button" className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
+              <Pin size={13.5} aria-hidden />
+            </button>
+          </HoverHint>
+        </header>
+        <PanelList items={items} visibleKeys={visibleKeys} onSelectSession={key => { setOpen(false); onSelectSession(key); }}
+          onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />
+      </PopoverContent>
+    </div>
   </Popover>;
 }
