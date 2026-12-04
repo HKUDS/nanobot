@@ -29,6 +29,7 @@ class Socket {
   receive(event: InboundEvent) { this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(event) })); }
 }
 
+const projectScope = { project_path: "/projects/notes", project_name: "notes", access_mode: "restricted", restrict_to_workspace: true };
 const regularRoute = "#/chat/websocket%3Aregular";
 const createdId = "00000000-0000-4000-8000-000000000001";
 async function open(route: string) {
@@ -54,7 +55,8 @@ describe("creation feedback before the gateway assigns a topic", () => {
     vi.stubGlobal("WebSocket", Socket);
     vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) => {
       const path = String(url).split("?")[0];
-      if (path === "/api/sessions") return Response.json({ sessions: [{ key: "websocket:regular", title: "Regular topic" }] });
+      if (path === "/api/workspaces") return Response.json({ default_scope: { ...projectScope, project_path: "/default", project_name: "default" }, controls: { can_change_project: true } });
+      if (path === "/api/sessions") return Response.json({ sessions: [{ key: "websocket:regular", title: "Regular topic", workspace_scope: projectScope }] });
       if (path === "/api/webui/sidebar-state") return Response.json({});
       if (path.endsWith("/webui-thread")) return Response.json(canonicalThreadPayload({ schemaVersion: 3,
         messages: path.includes("regular") ? [
@@ -123,7 +125,13 @@ describe("creation feedback before the gateway assigns a topic", () => {
     const request_id = await creationRequest(socket, label === "Add pane" ? "new_chat" : "fork_chat");
     await act(async () => socket.receive({ event: "attached", request_id, chat_id: createdId }));
     await waitFor(() => expect(window.location.hash).toBe(`#/chat/websocket%3A${createdId}`));
-    if (label === "Add pane") expect(screen.getByTestId("pane-grid").children).toHaveLength(2);
+    if (label === "Add pane") {
+      expect(socket.frames).toContainEqual({ type: "new_chat", request_id, workspace_scope: projectScope });
+      expect(screen.getByTestId("pane-grid").children).toHaveLength(2);
+      const composer = within(screen.getByTestId("active-pane-composer"));
+      expect(await composer.findByRole("button", { name: "Workspace access mode: Default Permission" })).toBeVisible();
+      expect(composer.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
+    }
   });
 
   it.each(["Add pane", "New chat from here"])("shows pending and retryable failure for %s, without navigating on a later reply", async label => {

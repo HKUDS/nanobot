@@ -1356,7 +1356,7 @@ function Shell({
     const visit = ++creationNavigation.current;
     setCreatingPaneKey(activeKey);
     try {
-      const scope = activeWorkspaceScope;
+      const scope = sessionWorkspaceScope ?? workspaces?.default_scope ?? null;
       const chatId = await createChat(scope);
       const paneKey = `websocket:${chatId}`;
       const origin = paneOrigins.current;
@@ -1390,7 +1390,8 @@ function Shell({
     activeSession,
     activeTabKey,
     activeTabState,
-    activeWorkspaceScope,
+    sessionWorkspaceScope,
+    workspaces?.default_scope,
     createChat,
     creatingPane,
     navigate,
