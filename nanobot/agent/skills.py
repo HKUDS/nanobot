@@ -9,8 +9,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from loguru import logger
-
 from nanobot.agent.skill_metadata import (
     BUILTIN_SKILLS_DIR as BUILTIN_SKILLS_DIR,
 )
@@ -48,8 +46,10 @@ class SkillsLoader:
 
     def __init__(
         self, workspace: Path, builtin_skills_dir: Path | None = None, disabled_skills: set[str] | None = None,
+        *, installed_only: bool = False,
     ):
         self.workspace = workspace
+        self._installed_only = installed_only
         self.shared_skills = paths.get_shared_skills_dir()
         self.builtin_skills = builtin_skills_dir or BUILTIN_SKILLS_DIR
         self.disabled_skills: set[str] = disabled_skills if disabled_skills is not None else set()
@@ -61,7 +61,10 @@ class SkillsLoader:
         return snapshot.project if snapshot is not None else self.workspace
 
     def _sources(self) -> Iterator[SkillSource]:
-        return ordered_sources(self.project_workspace, self.workspace, self.shared_skills, self.builtin_skills)
+        return ordered_sources(
+            self.project_workspace, self.workspace, self.shared_skills, self.builtin_skills,
+            installed_only=self._installed_only,
+        )
 
     def local_package_dirs(self, name: str) -> Iterator[Path]:
         """Package paths under the direct directory sources (not plugin-managed packages)."""
@@ -120,25 +123,21 @@ class SkillsLoader:
         return snapshot.entries
 
     def _discover_skills(self) -> dict[str, dict[str, str]]:
-        disabled = set(self.disabled_skills)
-        if disabled:
+        skip = set(self.disabled_skills)
+        if skip:
             for legacy, canonical in self._skill_aliases().items():
-                if legacy in disabled or canonical in disabled:
-                    disabled.update((legacy, canonical))
+                if legacy in skip or canonical in skip:
+                    skip.update((legacy, canonical))
         entries: dict[str, dict[str, str]] = {}
         seen_paths: set[Path] = set()
         snapshot = self._snapshot.get()
         for source in self._sources():
-            for skill in source.candidates():
-                if skill.name in disabled:
-                    continue
-                if skill.name in entries:
-                    logger.debug("Skill {} shadows {}", entries[skill.name]["path"], skill.path)
-                    continue
+            for skill in source.candidates(skip=skip):
                 target = skill.path.resolve()
                 if target in seen_paths:
                     continue
                 seen_paths.add(target)
+                skip.add(skill.name)
                 entries[skill.name] = {"name": skill.name, "path": str(skill.path), "source": source.key}
                 if snapshot is not None and skill.content is not None:
                     snapshot.documents[skill.name] = skill.content

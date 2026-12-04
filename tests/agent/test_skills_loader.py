@@ -122,6 +122,22 @@ def test_shared_skill_discovery_and_invocation(tmp_path: Path) -> None:
         assert loader.build_explicit_skill_runtime_context("Use $weather") is None
 
 
+def test_discovery_skips_reading_disabled_and_shadowed_shared_files(tmp_path: Path, monkeypatch) -> None:
+    workspace = tmp_path / "workspace"
+    shared = paths.get_shared_skills_dir()
+    ignored = {_write_skill(shared, name) for name in ("shadowed", "disabled")}
+    _write_skill(workspace / "skills", "shadowed", body="Workspace wins")
+    read_text = Path.read_text
+
+    def checked_read(path: Path, *args, **kwargs) -> str:
+        assert path not in ignored, f"unexpected read: {path}"
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", checked_read)
+    loader = SkillsLoader(workspace, builtin_skills_dir=tmp_path / "builtin", disabled_skills={"disabled"})
+    assert [item["name"] for item in loader.list_skills()] == ["shadowed"]
+
+
 def test_list_skills_workspace_shadows_builtin_same_name(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     ws_skills = workspace / "skills"

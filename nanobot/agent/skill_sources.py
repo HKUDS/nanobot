@@ -1,6 +1,6 @@
 """Skill discovery locations, in precedence order for a single project."""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -24,12 +24,13 @@ class SkillSource:
     label: str
     root: Path
 
-    def candidates(self) -> Iterator[SkillCandidate]:
+    def candidates(self, *, skip: Collection[str]) -> Iterator[SkillCandidate]:
         if self.key == "plugin":
             from nanobot.agent.plugins import enabled_agent_plugin_skill_documents
 
             for doc in enabled_agent_plugin_skill_documents(self.root.parent):
-                yield SkillCandidate(doc.name, doc.path, doc.content, doc.metadata)
+                if doc.name not in skip:
+                    yield SkillCandidate(doc.name, doc.path, doc.content, doc.metadata)
             return
 
         standard = self.key in {"project", "shared"}
@@ -44,6 +45,8 @@ class SkillSource:
             logger.warning("Cannot scan skills in {}: {}", self.root, exc)
             return
         for package in children:
+            if package.name in skip:
+                continue
             path = package / "SKILL.md"
             try:
                 if not path.is_file():
@@ -65,11 +68,14 @@ class SkillSource:
                 logger.warning("Cannot load skill {}: {}", path, exc)
 
 
-def ordered_sources(project: Path, workspace: Path, shared: Path, builtin: Path) -> Iterator[SkillSource]:
+def ordered_sources(
+    project: Path, workspace: Path, shared: Path, builtin: Path, *, installed_only: bool,
+) -> Iterator[SkillSource]:
     project_skills = project / ".agents" / "skills"
-    if is_path_within(project_skills, project):
+    if not installed_only and is_path_within(project_skills, project):
         yield SkillSource("project", "Project skills", project_skills)
     yield SkillSource("workspace", "Workspace skills", workspace / "skills")
-    yield SkillSource("shared", "Shared skills", shared)
+    if not installed_only:
+        yield SkillSource("shared", "Shared skills", shared)
     yield SkillSource("plugin", "Agent Plugin skills", workspace / "plugins")
     yield SkillSource("builtin", "Built-in skills", builtin)
