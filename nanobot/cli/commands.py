@@ -171,6 +171,7 @@ def onboard(
     non_interactive_refresh: bool = typer.Option(False, "--refresh", help="Refresh config, preserving existing settings without prompting"),
 ):
     """Initialize nanobot configuration and workspace."""
+    from nanobot.config.home import get_selected_home_path
     from nanobot.config.loader import (
         get_config_path,
         load_config_for_setup,
@@ -178,6 +179,7 @@ def onboard(
         set_config_path,
     )
 
+    config, workspace = resolve_launch_selectors(config, workspace)
     explicit_config = config is not None
     if config:
         config_path = Path(config).expanduser().resolve()
@@ -234,9 +236,20 @@ def onboard(
 
     sync_workspace_templates(workspace_path)
 
-    webui_cmd = "nanobot webui"
-    if explicit_config:
-        webui_cmd += f' -c "{config_path}"'
+    home = get_selected_home_path()
+    if home is not None:
+        import shlex
+
+        parts = ["nanobot", "--home", str(home), "webui"]
+        if explicit_config and config_path != home / "config.json":
+            parts.extend(["--config", str(config_path)])
+        if workspace:
+            parts.extend(["--workspace", str(workspace_path)])
+        webui_cmd = shlex.join(parts)
+    else:
+        webui_cmd = "nanobot webui"
+        if explicit_config:
+            webui_cmd += f' -c "{config_path}"'
 
     typer.echo(f"\n✓ nanobot is ready. Run: {webui_cmd}")
 
@@ -434,6 +447,7 @@ def plugins_list(
     from nanobot.channels.registry import discover_plugins
     from nanobot.config.loader import load_config, set_config_path
 
+    config_path, _ = resolve_launch_selectors(config_path, None)
     resolved_config_path = Path(config_path).expanduser().resolve() if config_path else None
     if resolved_config_path is not None:
         set_config_path(resolved_config_path)
@@ -454,6 +468,7 @@ def plugins_enable(
     """Enable a nanobot feature."""
     from nanobot.config.loader import get_config_path, set_config_path
 
+    config_path, _ = resolve_launch_selectors(config_path, None)
     resolved_config_path = Path(config_path).expanduser().resolve() if config_path else None
     if resolved_config_path is not None:
         set_config_path(resolved_config_path)
@@ -482,6 +497,7 @@ def plugins_disable(
     """Disable a nanobot channel feature."""
     from nanobot.config.loader import get_config_path, set_config_path
 
+    config_path, _ = resolve_launch_selectors(config_path, None)
     resolved_config_path = Path(config_path).expanduser().resolve() if config_path else None
     if resolved_config_path is not None:
         set_config_path(resolved_config_path)
@@ -503,11 +519,16 @@ def status(
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
 ):
     """Show nanobot status."""
+    from nanobot.config.home import get_selected_home_path
+
+    selected_home = get_selected_home_path()
     config_path, loaded = _load_inspection_config(config=config, workspace=workspace)
     workspace_path = loaded.workspace_path
 
     console.print(f"{__logo__} nanobot Status\n")
 
+    if selected_home is not None:
+        console.print(Text(f"Home: {selected_home}"), soft_wrap=True)
     for label, path in (("Config", config_path), ("Workspace", workspace_path)):
         line = Text(f"{label}: {path} ")
         exists = path.exists()
@@ -558,7 +579,13 @@ def status(
 
         if provider_ready:
             console.print()
-            console.print('Next: [cyan]nanobot agent -m "Hello!"[/cyan]')
+            if selected_home is not None:
+                import shlex
+
+                next_cmd = shlex.join(["nanobot", "--home", str(selected_home), "agent", "-m", "Hello!"])
+                console.print(f"Next: [cyan]{escape(next_cmd)}[/cyan]")
+            else:
+                console.print('Next: [cyan]nanobot agent -m "Hello!"[/cyan]')
             console.print(
                 "[dim]Status does not call the model or verify network access and credentials.[/dim]"
             )

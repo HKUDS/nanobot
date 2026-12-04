@@ -69,17 +69,32 @@ def _print_runtime_config_validation_error(
     console.print(f"[dim]Fix the listed setting, then retry: {escape(retry_command)}[/dim]")
 
 
+def _command_for_config(subcommand: list[str], config_path: Path) -> str:
+    import shlex
+
+    from nanobot.config.home import get_selected_home_path
+
+    home = get_selected_home_path()
+    if home is not None:
+        parts = ["nanobot", "--home", str(home), *subcommand]
+        if config_path != home / "config.json":
+            parts.extend(["--config", str(config_path)])
+        return shlex.join(parts)
+    return f'nanobot {" ".join(subcommand)} --config "{config_path}"'
+
+
 def _status_command(config_path: Path) -> str:
-    return f'nanobot status --config "{config_path}"'
+    return _command_for_config(["status"], config_path)
 
 
 def _print_model_setup_steps(config_path: Path) -> None:
-    config_arg = f'--config "{config_path}"'
     console.print(
-        f"  WebUI: run [cyan]nanobot webui {escape(config_arg)}[/cyan], "
+        f"  WebUI: run [cyan]{escape(_command_for_config(['webui'], config_path))}[/cyan], "
         "then open Settings → Models"
     )
-    console.print(f"  CLI:   run [cyan]nanobot onboard --wizard {escape(config_arg)}[/cyan]")
+    console.print(
+        f"  CLI:   run [cyan]{escape(_command_for_config(['onboard', '--wizard'], config_path))}[/cyan]"
+    )
     console.print(f"  Check: [cyan]{escape(_status_command(config_path))}[/cyan]")
 
 
