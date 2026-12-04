@@ -1519,7 +1519,8 @@ class TestConsumeSse:
         )
 
     @pytest.mark.asyncio
-    async def test_stream_and_non_stream_share_usage_normalization(self):
+    @pytest.mark.parametrize("cache_write, expected_cache", [(7, (0, 7)), (16, (None, None))])
+    async def test_stream_and_non_stream_share_usage_normalization(self, cache_write, expected_cache):
         terminal = {
             "status": "completed",
             "output": [],
@@ -1527,7 +1528,7 @@ class TestConsumeSse:
                 "input_tokens": 15,
                 "input_tokens_details": {
                     "cached_tokens": 0,
-                    "cache_write_tokens": 7,
+                    "cache_write_tokens": cache_write,
                 },
                 "output_tokens": 18,
                 "total_tokens": 175,
@@ -1544,7 +1545,7 @@ class TestConsumeSse:
             input_tokens=15,
             input_tokens_details=SimpleNamespace(
                 cached_tokens=0,
-                cache_write_tokens=7,
+                cache_write_tokens=cache_write,
             ),
             output_tokens=18,
             total_tokens=175,
@@ -1558,8 +1559,8 @@ class TestConsumeSse:
             input_tokens=15,
             output_tokens=18,
             total_tokens=175,
-            cache_read_tokens=0,
-            cache_write_tokens=7,
+            cache_read_tokens=expected_cache[0],
+            cache_write_tokens=expected_cache[1],
         )
         assert non_stream == streamed == sdk_streamed == expected
 

@@ -226,16 +226,17 @@ def test_extract_usage_priority_nested_over_top_level_dict():
 
 
 @pytest.mark.parametrize("as_sdk", [False, True], ids=["dict", "sdk"])
-def test_parse_chunks_preserves_usage_only_chunk(as_sdk: bool) -> None:
+@pytest.mark.parametrize("prompt, cached", [(15, 0), (0, 34560)])
+def test_parse_chunks_preserves_usage_only_chunk(as_sdk: bool, prompt: int, cached: int) -> None:
     chunks = [
         {"choices": [{"index": 0, "delta": {"content": "Hello"}, "finish_reason": "stop"}]},
         {
             "choices": [],
             "usage": {
-                "prompt_tokens": 15,
+                "prompt_tokens": prompt,
                 "completion_tokens": 18,
                 "total_tokens": 175,
-                "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+                "prompt_tokens_details": {"cached_tokens": cached, "cache_write_tokens": 0},
             },
         },
     ]
@@ -253,12 +254,12 @@ def test_parse_chunks_preserves_usage_only_chunk(as_sdk: bool) -> None:
     assert result.content == "Hello"
     assert result.finish_reason == "stop"
     assert result.usage is not None
-    assert result.usage.input_tokens == 15
+    assert result.usage.input_tokens == prompt
     assert result.usage.output_tokens == 18
     assert result.usage.total_tokens == 175
     assert result.usage.reported_tokens == 175
-    assert result.usage.cache_read_tokens == 0
-    assert result.usage.cache_write_tokens == 0
+    assert result.usage.cache_read_tokens == (cached if cached <= prompt else None)
+    assert result.usage.cache_write_tokens == (0 if cached <= prompt else None)
 
 
 def test_anthropic_adds_native_cache_fields_to_logical_input():

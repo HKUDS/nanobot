@@ -1327,6 +1327,9 @@ class OpenAICompatProvider(LLMProvider):
             usage_obj,
             ("prompt_tokens_details", "cache_write_tokens"),
         )
+        # An inconsistent cache breakdown must not invalidate a completed reply.
+        if (cache_read or 0) + (cache_write or 0) > input_tokens:
+            cache_read = cache_write = None
 
         return LLMUsage.reported(
             input_tokens=input_tokens,
