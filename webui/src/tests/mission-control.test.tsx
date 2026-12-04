@@ -430,7 +430,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
         reason: item.attention === "running" ? "running" : "updated" })),
     });
     const mounted = render(view(panes.map(pane => pane.session.key)));
-    expect(within(screen.getByRole("region", { name: "Active conversations" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(screen.getByRole("region", { name: "Chats" })).getAllByRole("listitem")).toHaveLength(2);
     mounted.rerender(view([active.session.key]));
     await userEvent.click(screen.getByRole("button", { name: /Deploy ingress controller/ }));
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
