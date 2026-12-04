@@ -35,9 +35,6 @@ class SkillSource:
 
         standard = self.key in {"project", "shared"}
         try:
-            if self.key == "shared" and self.root.resolve() != self.root:
-                logger.warning("Ignoring redirected user skills directory: {}", self.root)
-                return
             children = sorted(self.root.iterdir())
         except (FileNotFoundError, NotADirectoryError):
             return

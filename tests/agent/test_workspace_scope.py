@@ -74,20 +74,23 @@ def test_project_skill_directory_links_respect_project_boundary(tmp_path: Path, 
         assert loader.build_explicit_skill_runtime_context("Use $foreign") is None
 
 
-async def test_linked_shared_root_does_not_grant_external_reads(tmp_path: Path) -> None:
+async def test_restricted_project_can_use_linked_shared_skills(tmp_path: Path) -> None:
     root = paths.get_shared_skills_dir()
     root.parent.mkdir(parents=True)
-    workspace = tmp_path / "agent"
-    workspace.mkdir()
-    reader = ReadFileTool.create(ToolContext(config=ToolsConfig(restrict_to_workspace=True), workspace=str(workspace)))
-    private = tmp_path / "private"
-    private.mkdir()
-    note = private / "note.md"
-    note.write_text("Private note", encoding="utf-8")
-    _make_directory_link(root, private)
+    collection = tmp_path / "collection"
+    skill = collection / "demo" / "SKILL.md"
+    guide = skill.parent / "references" / "guide.md"
+    guide.parent.mkdir(parents=True)
+    skill.write_text("---\nname: demo\ndescription: Demo skill\n---\nRead references/guide.md", encoding="utf-8")
+    guide.write_text("Shared guide", encoding="utf-8")
+    _make_directory_link(root, collection)
 
-    assert (await reader.execute(path=str(note))).is_error
-    assert (await reader.execute(path=str(root / note.name))).is_error
+    project = tmp_path / "project"
+    project.mkdir()
+    invoked = SkillsLoader(project).build_explicit_skill_runtime_context("Use $demo")
+    assert invoked and "Read references/guide.md" in invoked.content
+    reader = ReadFileTool.create(ToolContext(config=ToolsConfig(restrict_to_workspace=True), workspace=str(project)))
+    assert "Shared guide" in await reader.execute(path=str(guide))
 
 
 def test_workspace_scope_defaults_match_legacy_config(tmp_path: Path) -> None:
