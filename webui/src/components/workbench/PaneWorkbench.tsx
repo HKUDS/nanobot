@@ -236,6 +236,17 @@ export function PaneWorkbench({
   const [composerPortalTarget, setComposerPortalTarget] = useState<HTMLElement | null>(null);
   const [navigationFrame, setNavigationFrame] = useState<HTMLElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    const footer = footerRef.current;
+    if (!grid || !footer || typeof ResizeObserver === "undefined") return;
+    const sync = () => grid.style.setProperty("--pane-composer-overlap", `${footer.offsetHeight}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(footer);
+    return () => { observer.disconnect(); grid.style.removeProperty("--pane-composer-overlap"); };
+  }, [sharedComposer]);
   const paneRefs = useRef(new Map<string, HTMLElement>());
   const previousLayout = useRef<PaneMeasurements | null>(null);
   const animationsRef = useRef(new Map<string, Animation>());
@@ -657,7 +668,8 @@ export function PaneWorkbench({
             data-testid="pane-grid"
             data-layout={layout}
             className={cn(
-              "grid h-full min-h-0 min-w-0 overflow-hidden bg-background",
+              "grid h-full min-h-0 min-w-0 bg-background",
+              !sharedComposer && "overflow-hidden",
               chrome && displayedPanes.length > 1 && "gap-px",
             )}
             style={gridStyle}
@@ -719,7 +731,7 @@ export function PaneWorkbench({
                           onPointerDown={(event) => handleMovePointerDown(pane.key, event)}
                           onKeyDown={(event) => handleMoveKeyDown(pane.key, event)}
                           className={cn(
-                            "group host-no-drag absolute bottom-0 left-1/2 z-30 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center rounded-full",
+                            "group host-no-drag absolute bottom-[var(--pane-composer-overlap,0px)] left-1/2 z-30 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center rounded-full",
                             "cursor-grab focus-visible:outline-none active:cursor-grabbing",
                             "transition-opacity duration-100 motion-reduce:transition-none",
                             active ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
@@ -792,11 +804,11 @@ export function PaneWorkbench({
         </div>
 
         {sharedComposer ? (
-          <footer className="workbench-composer-footer shrink-0 px-3 pb-[calc(0.25rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <footer ref={footerRef} className="workbench-composer-footer pointer-events-none relative z-20 shrink-0 px-3 pb-[calc(0.25rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             <div
               ref={setComposerPortalTarget}
               data-testid="workbench-composer-host"
-              className="mx-auto w-full max-w-[58rem]"
+              className="pointer-events-auto mx-auto w-full max-w-[58rem]"
             />
           </footer>
         ) : null}

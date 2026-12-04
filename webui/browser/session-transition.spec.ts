@@ -299,6 +299,25 @@ test("rapid navigation and cold history keep the latest target and its draft usa
   await expect(page.locator("main[data-session]")).toHaveAttribute("data-session", "cold");
 });
 
+test("split conversations scroll behind the shared composer and clear its expanded draft", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installPreview(page);
+  await page.goto("/browser/fixture.html?case=session-transition&workbench");
+  const pane = page.getByTestId("workbench-pane-goal");
+  const transcript = pane.getByTestId("thread-message-region");
+  const composer = page.getByTestId("active-pane-composer");
+  const input = composer.getByRole("textbox");
+  await transcript.waitFor();
+  const original = (await composer.boundingBox())!;
+  expect(await transcript.evaluate(el => el.getBoundingClientRect().bottom)).toBeGreaterThan(original.y + 50);
+  await input.fill("Draft line\n".repeat(6));
+  await expect.poll(async () => (await composer.boundingBox())!.height).toBeGreaterThan(original.height + 50);
+  await transcript.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const lastLine = transcript.getByText("A long conversation stays at its reading position.", { exact: true }).last();
+  await expect.poll(async () => (await lastLine.evaluate(el => el.getBoundingClientRect().bottom)) - (await composer.boundingBox())!.y)
+    .toBeLessThanOrEqual(0);
+});
+
 test("switching between standalone and split sessions fades panes at their own widths", async ({ page }) => {
   await installPreview(page);
   await page.goto("/browser/fixture.html?case=session-transition&workbench&topic=plain");

@@ -20,6 +20,12 @@
   .thread-layout[data-layout="external"] {
     grid-template-rows: minmax(0, 1fr);
   }
+  .thread-layout[data-layout="external"] .thread-message-viewport {
+    scroll-padding-bottom: var(--pane-composer-overlap, 0px);
+  }
+  .thread-layout[data-layout="external"] .thread-message-end-gap {
+    height: max(var(--thread-composer-fade-height), calc(var(--pane-composer-overlap, 0px) + 1rem));
+  }
   @media (min-width: 640px) {
     .thread-layout[data-layout="hero"] {
       grid-template-rows: minmax(0, 1fr) auto 1fr;

@@ -130,6 +130,8 @@
   }
 
   .workbench-pane {
+    /* Extend only bottom-edge panes; the grid still sizes splits above the shared footer. */
+    margin-bottom: calc(-1 * var(--pane-composer-overlap, 0px));
     transform-origin: top left;
   }
 }
