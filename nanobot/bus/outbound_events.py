@@ -108,7 +108,6 @@ class TurnEndEvent(AgentEvent):
     failure_error_kind: str | None = None
     failure_attempts: int | None = None
     failure_message: str | None = None
-    reply_preview: str | None = None
 
 
 @dataclass(frozen=True)

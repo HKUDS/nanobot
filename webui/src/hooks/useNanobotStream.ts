@@ -13,6 +13,7 @@ import { emptyFinalMessageKey, resolveModelRequestFailureCopy, isImageRequestFai
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { historyContentSnapshot, sameHistoryContent } from "@/lib/thread-display-projection";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
+import { isReplyBoundary, mountedStreamText, receivedTurnReply, type ReplyBoundary } from "@/lib/received-turn-reply";
 import { ThreadTranscript, type ThreadPaging, type ThreadRead, type ThreadTranscriptSnapshot } from "@/lib/thread-transcript";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { StreamError } from "@/lib/nanobot-client";
@@ -962,8 +963,10 @@ export function useNanobotStream(
       }
     };
 
+    let lastReply: ReplyBoundary | undefined;
     const unsubStatus = client.onStatus((status) => {
       if (status !== "open") {
+        lastReply = undefined;
         clearStop();
         setLiveInputs(null);
         flushPendingStreamEvents();
@@ -971,7 +974,11 @@ export function useNanobotStream(
         reconnectBoundary.current = { owner, revision: owner.liveRevision };
       }
     });
-    const unsub = client.onTranscript(chatId, handle);
+    const unsub = client.onTranscript(chatId, (event) => {
+      if (isReplyBoundary(event)) lastReply = event;
+      else if (event.event === "history_invalidated" || event.event === "turn_end") lastReply = undefined;
+      handle(event);
+    }, (turnId) => receivedTurnReply(turnId, lastReply, (end) => mountedStreamText(transcriptRef.current.messages, end)));
     return () => {
       unsubStatus();
       unsub();

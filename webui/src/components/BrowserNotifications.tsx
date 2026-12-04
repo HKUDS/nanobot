@@ -2,8 +2,9 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { NOTIFICATION_OPEN_EVENT, notificationChatUrl, reconcileNotificationPermission, showBrowserNotification, taskNoticeKey } from "@/lib/browser-notifications";
 import type { NanobotClient } from "@/lib/nanobot-client";
+import { notificationExcerpt } from "@/lib/notification-excerpt";
 
-export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "onTaskNotice"> }) {
+export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "onTaskNotice" | "readTurnReply"> }) {
   const { t } = useTranslation();
   useEffect(() => client.onTaskNotice((notice) => {
     const key = taskNoticeKey(notice);
@@ -12,9 +13,10 @@ export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "
     const outcome = event.event === "turn_end"
       ? event.outcome === "failed" ? "failed" : event.outcome === "interrupted" ? "interrupted" : "completed"
       : event.status === "failed" ? "failed" : "interrupted";
+    const turnId = event.event === "turn_end" && outcome === "completed" ? event.turn_id : undefined;
     void showBrowserNotification(t(`settings.notifications.${outcome}`), {
       key, url: notificationChatUrl(event.chat_id, notice.temporary),
-      replyPreview: event.event === "turn_end" && outcome === "completed" ? event.reply_preview : undefined,
+      readPreview: turnId ? () => notificationExcerpt(client.readTurnReply(event.chat_id, turnId)) : undefined,
     });
   }), [client, t]);
   return null;

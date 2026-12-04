@@ -19,6 +19,7 @@ import type {
   WorkspaceScopePayload,
 } from "./types";
 import { webuiThreadCache } from "./webui-thread-cache";
+import { pendingTurnReply } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
 import { ClientRunLedger } from "./client-run-ledger";
 import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
@@ -274,7 +275,7 @@ export class NanobotClient {
   private pairingChangeHandlers = new Set<PairingChangeHandler>();
   private readyHandlers = new Set<() => void>();
   private chatHandlers = new Map<string, Set<EventHandler>>();
-  private transcriptHandlers = new Map<string, { handler: EventHandler }>();
+  private transcriptHandlers = new Map<string, { handler: EventHandler; readReply?: (turnId: string) => string | undefined }>();
   /** Inbound frames received while the transcript owner is absent, regardless of observers. */
   private pendingInboundByChat = new Map<string, InboundEvent[]>();
   private static readonly PENDING_INBOUND_MAX = 2000;
@@ -592,12 +593,17 @@ export class NanobotClient {
     };
   }
 
+  readTurnReply(chatId: string, turnId: string): string | undefined {
+    const mounted = this.transcriptHandlers.get(chatId);
+    return mounted ? mounted.readReply?.(turnId) : pendingTurnReply(this.pendingInboundByChat.get(chatId) ?? [], turnId);
+  }
+
   /** Own transcript delivery: consume the pending tail once, then receive live events. */
-  onTranscript(chatId: string, handler: EventHandler): Unsubscribe {
+  onTranscript(chatId: string, handler: EventHandler, readReply?: (turnId: string) => string | undefined): Unsubscribe {
     if (this.transcriptHandlers.has(chatId)) {
       throw new Error(`Transcript already subscribed: ${chatId}`);
     }
-    const subscription = { handler };
+    const subscription = { handler, readReply };
     this.transcriptHandlers.set(chatId, subscription);
     const pending = this.pendingInboundByChat.get(chatId);
     this.pendingInboundByChat.delete(chatId);

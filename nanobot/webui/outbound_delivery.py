@@ -455,7 +455,7 @@ class WebUIOutboundDelivery:
             turn_owner = msg.metadata.get(WEBSOCKET_TURN_OWNER_METADATA_KEY)
             await self._send_payload(
                 msg.chat_id, encode_turn_end(msg.chat_id, event, msg.metadata),
-                persistence="turn_complete", metadata=msg.metadata, live_reply_preview=event.reply_preview,
+                persistence="turn_complete", metadata=msg.metadata,
                 turn_owner=turn_owner if isinstance(turn_owner, str) else None,
             )
             await self.session_updated(msg.chat_id, scope=scope)
@@ -695,7 +695,6 @@ class WebUIOutboundDelivery:
         persistence: WebUIWirePersistence,
         metadata: dict[str, Any] | None = None,
         turn_owner: str | None = None,
-        live_reply_preview: str | None = None,
         context_graph_parts: ContextGraphParts | None = None,
     ) -> None:
         audience = ChatAudience(chat_id)
@@ -715,9 +714,6 @@ class WebUIOutboundDelivery:
                 chat_id, body, metadata=metadata, phase="complete",
                 transcript_overrides={WEBUI_TRANSCRIPT_INCOMPLETE_KEY: True} if prior_failure else None,
             )
-            # The transcript already holds the reply. Only the live notification needs a preview.
-            if live_reply_preview:
-                body["reply_preview"] = live_reply_preview
             clear_websocket_turn_if_current(chat_id, turn_owner, preserve_persistence_failure=not persisted)
             self.discard(chat_id, complete=True)
             # Include connections that may have seen this owner as live while

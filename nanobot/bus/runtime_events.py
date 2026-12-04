@@ -71,7 +71,6 @@ class TurnCompleted(AgentEvent):
     failure_kind: str | None = None
     failure_error_kind: str | None = None
     failure_attempts: int | None = None
-    final_reply: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -251,7 +250,6 @@ class RuntimeEventPublisher:
         failure_kind: str | None = None,
         failure_error_kind: str | None = None,
         failure_attempts: int | None = None,
-        final_reply: str | None = None,
         run_id: str | None = None,
     ) -> None:
         context = self._context(channel=channel, chat_id=chat_id, session_key=session_key, metadata=metadata)
@@ -267,7 +265,6 @@ class RuntimeEventPublisher:
                 failure_kind=failure_kind,
                 failure_error_kind=failure_error_kind,
                 failure_attempts=failure_attempts,
-                final_reply=final_reply,
             )
         )
 

@@ -1700,7 +1700,6 @@ export type InboundEvent =
       /** Authoritative sustained-goal snapshot for this chat (same shape as ``goal_state`` events). */
       goal_state?: GoalStateWsPayload;
       outcome?: "completed" | "failed" | "cancelled" | "interrupted";
-      reply_preview?: string;
       failure_kind?: string;
       failure_error_kind?: string;
       failure_attempts?: number;

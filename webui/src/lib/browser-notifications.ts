@@ -92,7 +92,7 @@ interface NotificationOptions {
   key: string;
   url: string;
   test?: boolean;
-  replyPreview?: string;
+  readPreview?: () => string | undefined;
 }
 
 export async function showBrowserNotification(body: string, options: NotificationOptions): Promise<NotificationResult> {
@@ -111,15 +111,16 @@ async function submitNotification(body: string, options: NotificationOptions): P
   const problem = notificationProblem();
   if (problem) return problem;
   if (Notification.permission !== "granted") return "dismissed";
+  const preview = readLocalPreferences().notificationReplyPreview ? options.readPreview?.() : undefined;
   let worker: ServiceWorker | null;
   try { worker = await activeWorker(); }
   catch { return "workerUnavailable"; }
   if (!worker) return "workerUnavailable";
   if (!eligible()) return "skipped";
   try {
-    const { key, url, test, replyPreview } = options;
+    const { key, url, test } = options;
     const data = await workerRequest(worker, { type: "nanobot:notify", key, url, test,
-      body: readLocalPreferences().notificationReplyPreview && replyPreview ? replyPreview : body,
+      body: preview && readLocalPreferences().notificationReplyPreview ? preview : body,
     });
     return data === "submitted" || data === "skipped" ? data : "displayFailed";
   } catch { return "workerUnavailable"; }

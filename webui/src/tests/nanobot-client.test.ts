@@ -332,6 +332,14 @@ describe("NanobotClient", () => {
     const unsubscribe = client.onTaskNotice(notice);
     client.attach("away");
     const event = { event: "turn_end", chat_id: "away", turn_id: "turn", outcome: "completed" };
+    const stream = { chat_id: "away", turn_id: "turn", stream_id: "answer" };
+    lastSocket().fakeMessage({ ...stream, event: "delta", turn_seq: 3, text: "All " });
+    lastSocket().fakeMessage({ ...stream, event: "reasoning_delta", turn_seq: 4, text: "private" });
+    lastSocket().fakeMessage({ ...stream, event: "delta", turn_seq: 5, text: "done." });
+    lastSocket().fakeMessage({ ...stream, event: "stream_end", text_from_seq: 3, turn_seq: 6 });
+    expect(client.readTurnReply("away", "turn")).toBe("All done.");
+    expect(client.readTurnReply("away", "other")).toBeUndefined();
+    expect(client.readTurnReply("elsewhere", "turn")).toBeUndefined();
     lastSocket().fakeMessage(event);
     expect(notice).toHaveBeenCalledWith({ event, temporary: false });
     const replay = vi.fn();
@@ -339,6 +347,25 @@ describe("NanobotClient", () => {
     expect(replay).toHaveBeenCalledWith(event);
     expect(notice).toHaveBeenCalledOnce();
     broken(); unsubscribe(); client.close();
+  });
+  it("falls back when the unmounted chat missed the first chunk or only received intermediate text", () => {
+    const client = new NanobotClient({ url: "ws://test", reconnect: false,
+      socketFactory: (url) => new FakeSocket(url) as unknown as WebSocket });
+    client.connect();
+    const socket = lastSocket();
+    socket.fakeOpen();
+    client.attach("away");
+    const turn = { chat_id: "away", turn_id: "turn", stream_id: "answer" };
+    socket.fakeMessage({ ...turn, event: "delta", turn_seq: 4, text: "tail only" });
+    socket.fakeMessage({ ...turn, event: "stream_end", text_from_seq: 2 });
+    expect(client.readTurnReply("away", "turn")).toBeUndefined();
+    socket.fakeMessage({ ...turn, event: "stream_end", text: "tool preamble", resuming: true });
+    expect(client.readTurnReply("away", "turn")).toBeUndefined();
+    socket.fakeMessage({ ...turn, event: "message", kind: "progress", text: "private tool output" });
+    expect(client.readTurnReply("away", "turn")).toBeUndefined();
+    socket.fakeMessage({ ...turn, event: "message", text: "Final response" });
+    expect(client.readTurnReply("away", "turn")).toBe("Final response");
+    client.close();
   });
   it("ignores in-flight task notices after a Temporary Chat is discarded", async () => {
     const client = new NanobotClient({ url: "ws://test", reconnect: false,
