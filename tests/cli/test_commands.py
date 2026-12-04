@@ -4306,18 +4306,22 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
     assert shutdown_order == ["channels_stopped", "channel_task_cleaned_up"]
 
 
+@pytest.mark.parametrize("named_home", [False, True])
 def test_trigger_cli_queues_message_in_workspace(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    named_home: bool,
 ) -> None:
     from nanobot.config import home, loader
-    from nanobot.triggers.invocation import trigger_command
+    from nanobot.config.selectors import remember_home_selectors
     from nanobot.triggers.local_store import LocalTriggerStore
 
-    instance_home = tmp_path / "team home"
+    instance_home = tmp_path / "team home" if named_home else None
     config_file = _write_instance_config(tmp_path / "team config")
     workspace = tmp_path / "team workspace"
-    store = LocalTriggerStore(workspace)
+    if instance_home:
+        remember_home_selectors(instance_home, config_file, str(workspace))
+    store = LocalTriggerStore(workspace, gateway_home=instance_home)
     trigger = store.create(
         name="Review hook",
         channel="websocket",
@@ -4328,9 +4332,12 @@ def test_trigger_cli_queues_message_in_workspace(
     with monkeypatch.context() as running_instance:
         running_instance.setattr(home, "_home_path", instance_home)
         running_instance.setattr(loader, "_current_config_path", config_file)
-        command = shlex.split(trigger_command(trigger.id, workspace))
-    assert command == ["nanobot", "--home", str(instance_home), "trigger", "--config", str(config_file),
-                       "--workspace", str(workspace), trigger.id, "message"]
+        command = shlex.split(store.command_for(trigger.id))
+    if named_home:
+        assert command == ["nanobot", "--home", str(instance_home), "trigger", trigger.id, "message"]
+    else:
+        assert command == ["nanobot", "trigger", "--config", str(config_file), "--workspace", str(workspace),
+                           trigger.id, "message"]
     monkeypatch.setattr(loader, "_current_config_path", None)
     result = runner.invoke(app, [*command[1:-1], "Review PR #4502"])
 

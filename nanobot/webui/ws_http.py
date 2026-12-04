@@ -1399,7 +1399,7 @@ class GatewayHTTPHandler:
                     "deleted": False,
                     "blocked_by_automations": True,
                     "automations": serialize_automation_jobs(
-                        automation_jobs, trigger_workspace=store.workspace_path if store else None,
+                        automation_jobs, trigger_command=store.command_for if store else None,
                     ),
                 }
             )

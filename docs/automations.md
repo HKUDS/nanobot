@@ -63,7 +63,13 @@ nanobot trigger trg_8K4P2Q9X "Review PR #4502"
 generate-report | nanobot trigger trg_8K4P2Q9X
 ```
 
-If you run multiple nanobot instances, pass the same `--config` or `--workspace` (your configured agent workspace) used by that gateway:
+If you started the gateway with `--home`, use the same home to send a trigger. You don't need to repeat its config or workspace:
+
+```bash
+nanobot --home ~/.nanobot-work trigger trg_8K4P2Q9X "Nightly report"
+```
+
+Without `--home`, pass the same `--config` or `--workspace` used by the gateway:
 
 ```bash
 nanobot trigger --workspace ./bot-a/workspace trg_8K4P2Q9X "Nightly report"

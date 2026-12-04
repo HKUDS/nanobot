@@ -14,7 +14,9 @@ def _shell_arg(value: str) -> str:
     return shlex.quote(value)
 
 
-def trigger_command(trigger_id: str, workspace: Path) -> str:
+def trigger_command(trigger_id: str, workspace: Path, *, gateway_home: Path | None) -> str:
+    if gateway_home is not None:
+        return f'nanobot --home {_shell_arg(str(gateway_home))} trigger {_shell_arg(trigger_id)} "message"'
     parts = ["nanobot"]
     if home := get_selected_home_path():
         parts.extend(("--home", _shell_arg(str(home))))

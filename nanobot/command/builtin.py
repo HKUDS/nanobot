@@ -458,7 +458,6 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     if not name:
         return command_reply(ctx.msg, "/trigger", line("trigger.usage"), "", line("palette.trigger.description"))
 
-    from nanobot.triggers.invocation import trigger_command
     from nanobot.triggers.local_store import LocalTriggerStore
 
     loop = ctx.loop
@@ -476,7 +475,7 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     )
     if ctx.msg.metadata.get(INBOUND_META_TRIGGER_CONTROL) is True:
         ctx.record_exchange = False
-    command = trigger_command(trigger.id, store.workspace_path)
+    command = store.command_for(trigger.id)
     return command_reply(ctx.msg, "/trigger", line("trigger.created", name=trigger.name),
                          line("trigger.id", id=trigger.id), "", line("trigger.command"), command,
                          created_trigger={"id": trigger.id, "name": trigger.name, "command": command})

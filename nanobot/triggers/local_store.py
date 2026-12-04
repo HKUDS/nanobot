@@ -12,6 +12,7 @@ from typing import Any, cast
 from filelock import FileLock
 from loguru import logger
 
+from nanobot.triggers.invocation import trigger_command
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery, TriggerRunRecord
 from nanobot.utils.helpers import atomic_write_text, truncate_text
 from nanobot.utils.run_records import write_run_record as write_automation_run_record
@@ -38,7 +39,8 @@ class TriggerDisabledError(TriggerStoreError):
 class LocalTriggerStore:
     """Persistent local triggers for one workspace."""
 
-    def __init__(self, workspace_path: Path):
+    def __init__(self, workspace_path: Path, *, gateway_home: Path | None = None):
+        self._gateway_home = gateway_home
         self.workspace_path = Path(workspace_path)
         self.root = self.workspace_path / "triggers"
         self.store_path = self.root / "triggers.json"
@@ -47,6 +49,9 @@ class LocalTriggerStore:
         self.failed_dir = self.root / "failed"
         self.runs_dir = self.root / "runs"
         self._lock = FileLock(str(self.root / ".lock"))
+
+    def command_for(self, trigger_id: str) -> str:
+        return trigger_command(trigger_id, self.workspace_path, gateway_home=self._gateway_home)
 
     def create(
         self,
