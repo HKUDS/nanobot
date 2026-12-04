@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
 import type { KeyboardEvent } from "react";
 import { Search, X } from "@/icons";
-import { SearchInput } from "@/components/ui/input";
 
 /** Keep the controlled field immediate, but never filter intermediate IME text. */
 export function useSettledSearch(value: string) {
@@ -53,13 +52,15 @@ export function ClearSearch({ onClick, icon = false, label }: { onClick: () => v
   </button>;
 }
 
-export function DialogSearchRow({ inputRef, label, onClear, ...props }: Omit<ComponentPropsWithRef<typeof SearchInput>, "ref"> & {
+export function DialogSearchRow({ inputRef, label, onClear, ...props }: Omit<ComponentPropsWithRef<"input">, "ref"> & {
   inputRef: RefObject<HTMLInputElement>; label: string; onClear: () => void;
 }) {
   return <div className="session-search-input flex min-h-[52px] shrink-0 items-center gap-2 border-b border-border/45 px-3 pe-12 py-1">
-    <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
-    <label className="min-w-0 flex-1"><span className="block text-caption text-muted-foreground">{label}</span>
-      <SearchInput {...props} ref={inputRef} aria-label={label} className="h-8 rounded-md border-0 bg-transparent px-1 py-0 text-reading text-foreground placeholder:text-foreground" />
+    <label className="flex min-w-0 flex-1 items-center gap-2 border-b-2 border-transparent has-[:focus-visible]:border-ring/70">
+      <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1"><span className="block text-caption text-muted-foreground">{label}</span>
+        <input {...props} ref={inputRef} className="touch-text-input block h-8 w-full bg-transparent text-reading text-foreground placeholder:text-foreground focus:[outline:0]" />
+      </span>
     </label>
     {props.value ? <ClearSearch icon onClick={onClear} /> : null}
   </div>;

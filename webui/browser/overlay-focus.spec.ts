@@ -181,7 +181,17 @@ test("prompt search button Escape returns to its keyboard trigger", async () => 
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Space");
   const dialog = page.getByRole("dialog");
-  await expect(page.getByRole("textbox", { name: "Search messages" })).toBeFocused();
+  const input = dialog.getByRole("textbox", { name: "Search messages" });
+  await expect(input).toBeFocused();
+  await input.fill("budget");
+  const field = dialog.locator("label").filter({ has: page.getByRole("textbox") });
+  await expect(field).toHaveCSS("border-bottom-width", "2px");
+  await expect(field).not.toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+  await expect(input).toHaveCSS("box-shadow", "none");
+  await expect(input).not.toHaveCSS("outline-style", "solid");
+  await input.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Clear search", exact: true }).last()).toBeFocused();
+  await expect(field).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
   await dialog.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
   await settleClose(() => page.keyboard.press("Escape"));
   await expect(trigger).toBeFocused();
