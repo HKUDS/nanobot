@@ -123,6 +123,7 @@ export function PromptNavigator({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           placement="top"
+          showCloseButton={false}
           onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
           overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
           aria-describedby={undefined}

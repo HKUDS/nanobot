@@ -52,16 +52,13 @@ export function ClearSearch({ onClick, icon = false, label }: { onClick: () => v
   </button>;
 }
 
-export function DialogSearchRow({ inputRef, label, onClear, ...props }: Omit<ComponentPropsWithRef<"input">, "ref"> & {
+export function DialogSearchRow({ inputRef, label, onClear, placeholder = label, ...props }: Omit<ComponentPropsWithRef<"input">, "ref"> & {
   inputRef: RefObject<HTMLInputElement>; label: string; onClear: () => void;
 }) {
-  return <div className="session-search-input flex min-h-[52px] shrink-0 items-center gap-2 border-b border-border/45 px-3 pe-12 py-1">
-    <label className="flex min-w-0 flex-1 items-center gap-2 border-b-2 border-transparent has-[:focus-visible]:border-ring/70">
-      <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1"><span className="block text-caption text-muted-foreground">{label}</span>
-        <input {...props} ref={inputRef} className="touch-text-input block h-8 w-full bg-transparent text-reading text-foreground placeholder:text-foreground focus:[outline:0]" />
-      </span>
-    </label>
+  return <div className="session-search-input flex h-[52px] shrink-0 items-center gap-3 border-b border-border/45 px-4 dark:border-white/[0.07]">
+    <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/70" />
+    <input {...props} ref={inputRef} aria-label={label} placeholder={placeholder}
+      className="touch-text-input h-full min-w-0 flex-1 bg-transparent text-reading text-foreground placeholder:text-foreground focus:[outline:0] forced-colors:focus-visible:[outline:auto]" />
     {props.value ? <ClearSearch icon onClick={onClear} /> : null}
   </div>;
 }

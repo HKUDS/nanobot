@@ -344,6 +344,7 @@ export function SessionSearchDialog({
       <DialogContent
         ref={contentRef}
         placement="top"
+        showCloseButton={false}
         {...(!open ? { inert: "" } : {})}
         onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
         overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"

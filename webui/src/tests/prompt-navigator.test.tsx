@@ -135,6 +135,6 @@ it("waits for committed IME text, marks matches, and offers a focused recovery",
   await user.type(input, "BETA");
   expect(await screen.findByText("beta", { selector: "mark" })).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent("Results: 1");
-  await user.click(screen.getByRole("button", { name: "Close" }));
+  await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
