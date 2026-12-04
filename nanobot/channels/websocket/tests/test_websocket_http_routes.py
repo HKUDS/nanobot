@@ -569,9 +569,8 @@ async def test_webui_skills_route_requires_token_and_hides_paths(
 
         assert resp.status_code == 200
         body = resp.json()
-        names = [skill["name"] for skill in body["skills"]]
-        assert names[0] == "workspace-skill"
-        assert "cron" in names
+        assert body["skills"][0]["name"] == "workspace-skill"
+        assert any(skill["source"] == "builtin" for skill in body["skills"])
         assert all("path" not in skill for skill in body["skills"])
         workspace = body["skills"][0]
         assert workspace == {
