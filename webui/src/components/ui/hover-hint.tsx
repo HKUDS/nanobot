@@ -17,8 +17,10 @@ export function HoverHint({ content, children, enabled = true, side = "top", ali
   React.useEffect(() => { if (!enabled) setOpen(false); }, [enabled]);
   return (
     <TooltipProvider>
-      <Tooltip open={enabled && open} onOpenChange={(next) => setOpen(enabled && next)}>
-        <TooltipTrigger asChild ref={triggerRef}>{children}</TooltipTrigger>
+      <Tooltip disableHoverableContent open={enabled && open} onOpenChange={(next) => setOpen(enabled && next)}>
+        <TooltipTrigger asChild ref={triggerRef}
+          onFocus={enabled ? undefined : (event) => event.preventDefault()}
+          onPointerMove={enabled ? undefined : (event) => event.preventDefault()}>{children}</TooltipTrigger>
         {enabled && open ? <TooltipContent side={side} align={align} sideOffset={sideOffset}
           className={cn("max-w-[min(28rem,calc(100vw-2rem))] whitespace-pre-wrap break-words", contentClassName)}>
           {content}

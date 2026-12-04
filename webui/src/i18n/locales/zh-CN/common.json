@@ -2095,7 +2095,7 @@
       "newChat": "从顶部新建话题",
       "toggleTheme": "从顶部切换主题",
       "settings": "打开设置",
-      "sessionInfo": "会话详情"
+      "sessionInfo": "本会话的自动任务"
     },
     "sessionInfo": {
       "automations": "自动任务",

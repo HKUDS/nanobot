@@ -2095,7 +2095,7 @@
       "newChat": "開始新話題",
       "toggleTheme": "切換佈景主題",
       "settings": "開啟設定",
-      "sessionInfo": "對話詳細資料"
+      "sessionInfo": "此對話的自動任務"
     },
     "sessionInfo": {
       "automations": "自動任務",

@@ -17,6 +17,7 @@ import {
   floatingPanelRowClassName,
   floatingPanelTitleClassName,
 } from "@/components/ui/floating-surface";
+import { HoverHint } from "@/components/ui/hover-hint";
 import { formControlFocusClassName } from "@/components/ui/form-control";
 import {
   Popover,
@@ -271,9 +272,9 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
         </>
       ) : (
         <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            {triggerButton}
-          </PopoverTrigger>
+          <HoverHint content={t("thread.header.sessionInfo")} side="bottom" enabled={!surfacesOpen}>
+            <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
+          </HoverHint>
           <PopoverContent
             align="end"
             sideOffset={8}

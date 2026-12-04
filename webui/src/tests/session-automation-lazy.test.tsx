@@ -33,7 +33,7 @@ async function loadView(fail = false) {
 }
 
 async function selectJob() {
-  fireEvent.click(screen.getByRole("button", { name: "Session details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Automations for this chat" }));
   fireEvent.click(await screen.findByRole("button", { name: /Morning check/ }));
   return screen.findByRole("dialog", { name: "Morning check" });
 }
@@ -53,7 +53,7 @@ describe("session automation dialog loading", () => {
     const loaded = await loadView();
     await vi.dynamicImportSettled();
     expect(loaded).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Session details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Automations for this chat" }));
     const row = await screen.findByRole("button", { name: /Morning check/ });
     expect(loaded).not.toHaveBeenCalled();
     fireEvent.click(row);
@@ -65,7 +65,7 @@ describe("session automation dialog loading", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
     expect(screen.getByRole("textbox", { name: "Unsent draft", hidden: true })).toHaveValue("Keep this draft");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Session details" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Automations for this chat" })).toHaveFocus());
   });
 
   it("can close during download without a late dialog reopening", async () => {
@@ -73,7 +73,7 @@ describe("session automation dialog loading", () => {
     const dialog = await selectJob();
     await waitFor(() => expect(loaded).toHaveBeenCalledOnce());
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Session details" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Automations for this chat" })).toHaveFocus());
     await act(async () => { release?.(); await moduleLoad; });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Unsent draft", hidden: true })).toHaveValue("Keep this draft");
@@ -90,7 +90,7 @@ describe("session automation dialog loading", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load automations.");
     expect(screen.getByRole("textbox", { name: "Unsent draft", hidden: true })).toHaveValue("Keep this draft");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Session details" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Automations for this chat" })).toHaveFocus());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

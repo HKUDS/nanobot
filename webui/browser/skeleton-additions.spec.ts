@@ -210,7 +210,7 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
       for (const surface of ["session-jobs", "linear-members"]) {
         const open = async (state: string) => {
           await page.goto(fixture(surface, state));
-          if (surface === "session-jobs") await page.getByRole("button", { name: locale === "en" ? "Session details" : "会话详情" }).click();
+          if (surface === "session-jobs") await page.getByRole("button", { name: locale === "en" ? "Automations for this chat" : "本会话的自动任务" }).click();
           else await page.locator("button[aria-expanded]").first().click();
           await settle(page);
         };
@@ -225,7 +225,7 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
     test("cached settings and lists stay visible during background refresh", async ({ page }) => {
       for (const surface of ["settings", "automations", "session-jobs", "linear-members"]) {
         await page.goto(fixture(surface, "refresh"));
-        if (surface === "session-jobs") await page.getByRole("button", { name: locale === "en" ? "Session details" : "会话详情" }).click();
+        if (surface === "session-jobs") await page.getByRole("button", { name: locale === "en" ? "Automations for this chat" : "本会话的自动任务" }).click();
         if (surface === "linear-members") await page.locator("button[aria-expanded]").first().click();
         await settle(page);
         await expect(status(page)).toHaveCount(0);

@@ -2095,7 +2095,7 @@
       "newChat": "Bắt đầu chủ đề mới",
       "toggleTheme": "Chuyển chủ đề từ header",
       "settings": "Mở cài đặt",
-      "sessionInfo": "Chi tiết phiên"
+      "sessionInfo": "Tác vụ tự động của cuộc trò chuyện này"
     },
     "sessionInfo": {
       "automations": "Tự động hóa",

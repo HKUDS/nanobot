@@ -25,6 +25,15 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto("/#/chat/websocket%3Areview");
+  const sessionJobs = page.getByRole("button", { name: "Automations for this chat" });
+  await sessionJobs.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Automations for this chat");
+  const search = page.getByTestId("topbar-search-button");
+  await search.hover();
+  await expect(search).toHaveAttribute("data-state", "instant-open");
+  const connection = page.getByRole("banner").getByRole("status").filter({ hasText: "Connected" });
+  await connection.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Connected");
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   await breadcrumb.getByRole("button", { name: "Switch project" }).hover();
   const label = breadcrumb.getByRole("button", { name: title });

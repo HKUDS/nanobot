@@ -94,7 +94,7 @@ test("prompt search shortcut Escape restores the editing field", async () => {
   await expect(composer).toBeFocused();
 });
 
-for (const name of ["First model", "Session details", "This reply switched to a fallback model, answered by Fallback model."]) {
+for (const name of ["First model", "Automations for this chat", "This reply switched to a fallback model, answered by Fallback model."]) {
   test(`pointer-open / Escape restores the interrupted editor: ${name}`, async () => {
     const composer = page.getByRole("textbox", { name: "Composer draft" });
     const trigger = page.getByRole("button", { name, exact: true });

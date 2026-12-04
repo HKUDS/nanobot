@@ -2095,7 +2095,7 @@
       "newChat": "Iniciar um novo tópico",
       "toggleTheme": "Alternar tema pelo cabeçalho",
       "settings": "Abrir configurações",
-      "sessionInfo": "Detalhes da sessão"
+      "sessionInfo": "Automações desta conversa"
     },
     "sessionInfo": {
       "automations": "Automações",
