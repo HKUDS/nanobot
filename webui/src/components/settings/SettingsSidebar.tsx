@@ -186,7 +186,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
             </Button>
           </>
         ) : null}
-        {onLogout && !hostChromeInset ? (
+        {onLogout ? (
           <Button
             type="button"
             variant="ghost"
