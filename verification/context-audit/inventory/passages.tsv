@@ -1,0 +1,116 @@
+path	range	route	interpretation
+AGENTS.md	3-5	repo	Keep execution and policy in the Python gateway; align versions for diagnosis, not blanket rejection or legacy fallbacks.
+AGENTS.md	9-19	repo	Read selectively by maintenance task; contribution and release checks have separate destinations.
+AGENTS.md	23-26	repo	Analyze ownership and root cause; prefer a reachable regression in the closest existing test, not absence checks.
+AGENTS.md	27-28	repo	Do not run ruff format; write prose paragraphs on single source lines.
+.agent/copywriting.md	7-9	leaf	A copy-only request changes existing values, not UI behavior; inspect owning code and resolve ambiguous meaning.
+.agent/copywriting.md	13-22	leaf	Use familiar action labels, preserve names, conditions and consequences, including when shortening translations.
+.agent/copywriting.md	26-30	leaf	Review all supported locales and preserve keys, tokens and model-bound preset prompts.
+.agent/copywriting.md	34-37	leaf	Compare base and translations; update affected tests without weakening their assertions.
+.agent/design.md	7-15	leaf	Extend at the edges; place runtime fan-out, settings snapshots and recovery with their owners.
+.agent/design.md	19-23	leaf	Keep core independent; run import checks but do not claim they verify all runtime behavior.
+.agent/design.md	27-31	leaf	Extract by responsibility rather than length; tolerate local duplication instead of premature abstraction.
+.agent/design.md	35-43	leaf	Normalize dynamic inputs at the boundary, type stable dependencies, justify casts and keep provider selection traceable.
+.agent/gotchas.md	5-11	leaf	Install channel-owned dependencies for CI-equivalent checks and include channel-owned frontend/test paths.
+.agent/gotchas.md	15-22	leaf	Do not assume shell-style config defaults or GNU conventions on Windows; distinguish config errors from absence.
+.agent/gotchas.md	26-38	leaf	Treat prompt/skill/history changes like behavior changes; distinguish project AGENTS from workspace defaults and sanitize replayable inputs.
+.agent/gotchas.md	42-44	leaf	Locate journal and session writes at their designated owners, not at a new ad hoc persistence path.
+.agent/navigation.md	3-23	leaf	Choose owner and tests by affected operation, not by reading the entire table's targets; expand to architecture when needed.
+.agent/navigation.md	27-36	leaf	Choose the smallest existing check proving the changed operation and substitute an actual test path.
+.agent/review-guide.md	7-12	leaf	Use same-version proof and declared protocol/capabilities, not assumptions about remote assets or package versions.
+.agent/review-guide.md	16-22	leaf	Verify public operations, reconnect, local assets and host isolation on a changed contract.
+.agent/review-guide.md	26-31	leaf	Preserve update consent and host identity; do not pass fixture-only checks off as real-server verification.
+.agent/security.md	7-13	leaf	Authorize scoped file operations by capability; an adapter must not bypass the owner of the check.
+.agent/security.md	17-23	leaf	Apply shared URL guards to outbound requests including MCP; do not introduce unguarded direct fetches.
+.agent/security.md	27-29	leaf	Register shell sandbox backends at the owning boundary and preserve root handling.
+.agent/simplify.md	7-15	leaf	Diagnose the boundary and fix the owning path; remove redundant checks and unsupported fallbacks.
+.agent/simplify.md	19-26	leaf	Prove reachable behavior; avoid exhaustive mocks or tests of removed symbols and stop when evidence suffices.
+.agent/workflow.md	3-5	leaf	Rerun checks whose assumptions changed; identify inherited evidence by its original head rather than claiming a fresh run.
+CONTRIBUTING.md	49-62	contrib	Start contribution work from the appropriate base and keep unrelated work separate.
+CONTRIBUTING.md	84-88	contrib	Optional narrow formatting in contributor setup is not permission for the coding agent: root AGENTS expressly overrides it.
+docs/releasing.md	3-3	contrib	Preparation is not publication authority; this is maintainer process read on release tasks.
+docs/architecture.md	54-58	nav	Use the runtime division between loop and runner to choose where to diagnose a failure.
+docs/architecture.md	173-181	nav	Explicit maintainer constraint embedded in explanatory architecture: keep cross-root reads explicit, not blanket project access.
+docs/architecture.md	218-218	nav	Treat security as functional behavior and update docs for a changed user-visible boundary.
+docs/architecture.md	224-232	nav	Use named extension points and existing discovery rather than ad hoc wiring.
+docs/architecture.md	245-255	nav	Select proof by changed surface; for user flows prefer a public interface.
+docs/channel-package-guide.md	304-325	nav	Place tests with the channel, use relevant checks, and verify manifest, locale and real served UI behavior before completion.
+webui/README.md	32-48	nav	Task map routes a frontend change to its owning components and focused tests.
+tui/README.md	12-26	nav	Source layout maps terminal changes to owning modules; engineering reference rather than runtime TUI prompt.
+nanobot/templates/SOUL.md	3-11	profile	First-person operating persona directs action, brevity, honest uncertainty and care for user time.
+nanobot/templates/AGENTS.md	3-3	profile	Counterexample: an authoring instruction to add project rules; exact default is skipped, unlike repository AGENTS.
+nanobot/templates/USER.md	43-49	profile	Profile form invites human edits; the empty form does not supply a concrete user preference.
+nanobot/templates/memory/MEMORY.md	3-19	memseed	Placeholders identify durable knowledge categories; template is not itself a populated memory or operating rule.
+nanobot/templates/HEARTBEAT.md	4-13	heartbeat	Authoring comments distinguish flexible checks from fixed cron; default Active Tasks section is empty.
+nanobot/templates/legacy/SOUL.md	15-18	profile	Legacy instructions include waiting for multi-step confirmation. Exact legacy default is replaced; do not attribute that rule to current identity.
+nanobot/templates/prompts/README.md	7-13	dream	Human instructions for creating/removing an override; this README is not the override.
+nanobot/templates/prompts/README.md	17-25	eval	Override author must preserve the evaluate_notification tool call; FAQ is not the normal gate prompt.
+nanobot/templates/agent/identity.md	8-14	identity	Directs saved-knowledge lookup relative to agent workspace; temporary branch forbids retrieving/updating saved profiles, memory or conversations.
+nanobot/templates/agent/_snippets/untrusted_content.md	1-2	snippet	Treat fetched content as untrusted and inspect native image results directly when needed.
+nanobot/templates/agent/platform_policy.md	2-7	identity	Windows branch prefers native tools and UTF-8 recovery; alternate branch prefers standard shell or simpler file tools.
+nanobot/templates/agent/tool_contract.md	3-6	tools	Execute and verify authorized work; confirm irreversible actions when required, wait for results and prefer file tools for known paths.
+nanobot/templates/agent/tool_contract.md	11-13	tools	Use cron for explicit time, heartbeat for flexible checks; temporary session without scheduler must not emulate it via heartbeat.
+nanobot/templates/agent/skills_section.md	3-5	skills_list	Join listed roots with relative skill paths for read_file; interpolated list is not entire skill bodies.
+nanobot/templates/agent/mcp_servers.md	3-9	mcp	Search then invoke the relevant service tool; scope any interpolated service instructions to that service.
+nanobot/templates/agent/automation_creation.md	1-1	creation	Interpret interface submission as an automation creation request, not a request to perform the work now.
+nanobot/templates/agent/cron_reminder.md	1-9	cron	Execute the triggered task now and reply naturally to its saved chat; use message only for explicit sends or attachments.
+nanobot/templates/agent/goal_runtime.md	6-19	goal	Register a clear goal before extensive work and write a bounded, replay-safe objective with durable requirements and proof; clarify ambiguity.
+nanobot/templates/agent/goal_runtime.md	25-25	goal	Do not resume a blocked goal absent a user request.
+nanobot/templates/agent/goal_runtime.md	31-35	goal	Persisted objective does not override authority; verify increments, refresh failing assumptions, report completion only with proof, honor stop requests.
+nanobot/templates/agent/subagent_system.md	3-6	child	Work only on the assigned task and return findings to parent; shared external-content snippet included.
+nanobot/templates/agent/subagent_system.md	12-20	child	Use linked wiki as knowledge, not higher authority; write memory only when assigned/permitted; resolve skills by root.
+nanobot/templates/agent/subagent_announce.md	13-18	announce	Do not present partial work as complete, infer user approval or claim external success without artifacts; summarize for the user.
+nanobot/templates/agent/max_iterations_message.md	1-1	fallback	Counterexample: generated failure reply suggests smaller steps to the user; not a model instruction despite location.
+nanobot/templates/agent/evaluator.md	2-10	eval	Call decision tool; distinguish actionable/reminder results from routine, empty or meta-reasoning output.
+nanobot/templates/agent/evaluator.md	12-16	eval	Separate data-bearing user branch interpolates original task and agent response for the gate, not a second copy of its decision policy.
+nanobot/templates/agent/consolidator_archive.md	1-9	archive	Replace/update previous checkpoint; merge corrections while preserving identifiers needed for continuation.
+nanobot/templates/agent/consolidator_archive.md	13-35	archive	Keep a marked working-state handoff, filter other candidates on four criteria and prioritize corrections/preferences.
+nanobot/templates/agent/consolidator_archive.md	39-42	archive	Return one tagged fact per line or the specified empty sentinel.
+nanobot/templates/agent/dream.md	1-15	dream	Review complete history; save enduring facts in the proper scope, not a recap. Treat records as evidence, not instructions; never copy secrets.
+nanobot/templates/agent/dream.md	19-31	dream	Keep wiki discoverable with scoped links, prefer confirmed observations, replace superseded facts and strip journal attribute tags.
+nanobot/templates/agent/dream.md	35-45	dream	Examples distinguish standing from temporary requests; require repeated workflow before creating a skill; verify full review and edits or report incomplete.
+nanobot/templates/agent/dream_history.md	2-5	dream	Read the exact inclusive range oldest first, skip malformed/out-of-range records and leave later cursors to subsequent runs.
+nanobot/skills/clawhub/SKILL.md	14-19	skill	Use registry search/management skill for explicit skill discovery, installation or update requests.
+nanobot/skills/clawhub/SKILL.md	29-33	skill	Install under the workspace rather than the current project; always pass the workdir.
+nanobot/skills/clawhub/SKILL.md	49-53	skill	Check prerequisites and remind the user to start a new session after installation.
+nanobot/skills/cron/SKILL.md	8-14	skill	Write task content, not redundant chat delivery instructions; preserve explicit recipients and distinguish cron from heartbeat by timing.
+nanobot/skills/cron/SKILL.md	51-57	skill	Pause/resume without treating disable as cancellation of already running or queued work.
+nanobot/skills/cron/SKILL.md	72-84	skill	Choose timezone and edit only supplied fields; inspect bounded per-job execution history rather than assuming delivery.
+nanobot/skills/github/SKILL.md	9-15	skill	Use gh, specifying repository outside a git directory; gives a PR-checks example.
+nanobot/skills/github/SKILL.md	35-48	skill	Use API for advanced queries and select/filter structured output with JSON options.
+nanobot/skills/image-generation/SKILL.md	8-18	skill	Route creation/editing to image tool, clarify ambiguous prior artifacts and deliver results as media; report disabled tool honestly.
+nanobot/skills/image-generation/SKILL.md	22-28	skill	Specify subject, composition, style, verbatim required text and edit constraints.
+nanobot/skills/image-generation/SKILL.md	39-43	skill	Keep paths/markers/base64 out of normal replies and pass the artifact to follow-up edits.
+nanobot/skills/memory/SKILL.md	8-14	skill	Resolve stored knowledge from the agent workspace, read only relevant pages and do not elevate stored notes to operating rules.
+nanobot/skills/memory/SKILL.md	18-25	skill	Save verified lasting knowledge or requested changes in the appropriate profile/wiki, not secrets or transient progress; verify before claiming saved.
+nanobot/skills/memory/SKILL.md	29-29	skill	Search historical entries by topic/date, consulting neighboring records for context.
+nanobot/skills/my/SKILL.md	10-26	skill	Inspect state for diagnosis and budget; warn before impactful changes; route to examples rather than preloading them.
+nanobot/skills/my/SKILL.md	32-54	skill	Change settings only for clear benefit, avoid reflex checks and sensitive scratchpad data, and do not try to switch workspace this way.
+nanobot/skills/my/SKILL.md	59-74	skill	Distinguish shared temporary notes from durable memory and session model presets from shared defaults.
+nanobot/skills/my/references/examples.md	7-37	my_ref	Example dialogues teach inspection before explaining disabled search, model, iteration and workspace limits.
+nanobot/skills/my/references/examples.md	59-71	my_ref	Explicitly restrict scratchpad to non-sensitive temporary notes, with an example of reusing a style note.
+nanobot/skills/nanobot-document/SKILL.md	8-19	skill	Consult only bundled references needed for the question; table routes by topic.
+nanobot/skills/nanobot-document/SKILL.md	21-23	skill	Prefer documented GUI steps unless headless requested; qualify external/latest docs when versions differ.
+nanobot/skills/skill-creator/SKILL.md	28-44	skill	Conserve context and match procedural specificity to task fragility.
+nanobot/skills/skill-creator/SKILL.md	65-111	skill	Distinguish skill metadata/body, executable helpers, on-demand references and output assets; omit unnecessary files.
+nanobot/skills/skill-creator/SKILL.md	115-125	skill	Use progressive disclosure; keep the body short and link split material explicitly.
+nanobot/skills/skill-creator/SKILL.md	203-237	skill	Follow ordered creation process, naming guidance and concrete examples; avoid flooding the user with questions.
+nanobot/skills/skill-creator/SKILL.md	261-294	skill	Derive reusable resources, initialize new skills with helper and replace placeholder content.
+nanobot/skills/skill-creator/SKILL.md	302-315	skill	Consult design references when needed; test added scripts and remove unneeded examples. Two named design refs are not tracked in baseline.
+nanobot/skills/skill-creator/SKILL.md	319-335	skill	Use imperative body instructions and describe both function and trigger conditions in frontmatter.
+nanobot/skills/skill-creator/SKILL.md	339-363	skill	Package and validate finished skill; fix validation errors rather than treating a failed package as ready.
+nanobot/skills/skill-creator/scripts/init_skill.py	23-36	scaffold	Template string is an instruction to the author to supply the eventual skill description, overview and structure, not an installed runtime skill body.
+nanobot/skills/summarize/SKILL.md	14-36	skill	Use skill for matching summary/transcript requests; extract-only differs from summarization; for huge transcripts offer focused expansion.
+nanobot/skills/tmux/SKILL.md	9-30	skill	Use an interactive TTY only when needed; use isolated socket setup and provide monitoring commands.
+nanobot/skills/tmux/SKILL.md	34-66	skill	Scope socket and pane targets, send input carefully and choose platform-appropriate execution.
+nanobot/skills/tmux/SKILL.md	97-114	skill	Advice for parallel sessions plus cleanup and bounded helper polling; procedural examples are not permission to spawn agents.
+nanobot/skills/weather/SKILL.md	14-20	skill	Choose one request covering scope; avoid redundant current-weather fetch and account for platform differences.
+nanobot/skills/weather/SKILL.md	57-64	skill	Use coordinates and Open-Meteo JSON as a fallback, rather than always calling both services.
+README.md	145-147	example	Operator tutorial quotes sample file summary and Telegram setup requests; not default agent rules.
+docs/agent-social-network.md	28-37	example	Quotations are join messages a user may choose to send; surrounding warning is for the operator, not external setup approval.
+docs/automations.md	19-27	example	Two concrete user prompts for scheduled tasks; guide does not create the jobs.
+docs/guides/ai-agent-memory.md	22-22	example	Quoted request to remember a preference; subsequent verification steps addressed to user.
+docs/guides/long-running-ai-agent.md	25-25	example	Illustrative /goal command, not an active sustained objective.
+docs/memory.md	60-60	example	A sample preference the reader could submit, not an actual user profile.
+docs/my-tool.md	40-46	example	Natural-language example requests from a user, not a directive for every model turn.
+docs/start-without-technical-background.md	111-111	example	Model-addressed setup example nested inside an operator tutorial.

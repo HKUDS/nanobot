@@ -1,0 +1,341 @@
+# Grouped by source; inclusive ranges. See README. Overlap deliberately splits clauses.
+@AGENTS.md
+3 J Keep execution and policy in the gateway when allocating new responsibilities.
+5 J Same-version support is a support promise, not a package-version rejection rule; choose troubleshooting and fallback policy accordingly.
+5 E Regression fixture: differing package version with overlapping protocol and core must remain compatible. | nanobot/webui/client_contract.py:60-91
+9-19 J Select a leaf by change, not the whole table; publication still needs authority.
+23 J Establish root cause and owner before choosing a refactor over another fallback.
+24 J Adapt the nearest existing reachable regression; add a test only when it can prove something existing scenarios cannot.
+25 J Require an actual path and contract before adding a defensive test.
+26 J Negative assertions need observable consequences; removed text/symbols alone do not protect behavior.
+27 E Check invocation log for forbidden formatter (a diff alone is not reliable); overrides contributor suggestion. | CONTRIBUTING.md:84-88
+28 E Markdown-aware source check for manually broken prose paragraphs, exempt structural breaks.
+@.agent/copywriting.md
+3-9 J Respect copy-only scope, inspect meaning at owning code, escalate only unresolved meaning.
+7 E For a declared copy-only change compare the base locale key sets and changed file types; cannot determine whether new behavior was authorized.
+13 J Prefer familiar action labels that readers can scan; choose nouns and verbs in context.
+15 J Use parallel phrasing and distinguish names from explanations without expanding redesign scope.
+17 J Remove filler without losing calm product voice.
+18 J Retain established terminology rather than translating solely to shorten it.
+19 J Target Chinese brevity with technical exceptions; do not impose Chinese limits on other locales.
+20 J Preserve conditions, units, limits, defaults, permissions and destructive consequences.
+21 J Use existing help/detail locations; do not add UI solely to achieve a shorter summary.
+22 J Keep equivalent action labels consistent and suggest only supported recovery steps.
+26 J Review translations together unless languages are limited; unchanged wording may already be right.
+28 R Locale source of truth is code, not this list. | webui/src/i18n/config.ts:1-30
+30 E Compare key sets, placeholder multiset, formatting tokens and behavior-bearing preset values before/after. Optional keys need exceptions.
+34-37 J Review changed meanings against base and run affected checks; avoid tests of words alone.
+35-36 E For copy-only diff compare structured locale values/keys and inspect non-locale changes; parity alone does not prove meaning.
+@.agent/design.md
+3-7 J Choose the smallest extension point; decide whether modifying the core is justified.
+9 R Map of current local vs routed publication and WebUI responsibilities. | nanobot/bus/queue.py;nanobot/session/webui_turns.py;nanobot/webui/outbound_delivery.py
+11 R Tool and channel config ownership as implemented. | nanobot/config/schema.py;nanobot/agent/tools/base.py
+13 E Admit a run, publish a changed scalar setting and observe old/new runs and unrelated saves; saving resource config does not prove adoption.
+15 R Current recovery and notification address owners. | nanobot/session/recovery.py;nanobot/webui/recovery.py;nanobot/channels/notification_routes.py
+19-21 R Existing selected import edges and client cycles are executable checks. | scripts/check_import_boundaries.py:52-179;scripts/check_client_import_boundaries.mjs:98-200;scripts/check_client_import_boundaries.mjs:213-300
+23 J Passing direct import checks does not establish runtime ownership or security; select behavioral proof.
+27-31 J Cohesion and when repetition is cheaper than abstraction depend on callers, state, and cleanup.
+35 J Normalize dynamic inputs at their actual boundary and choose stable internal types.
+37 J Store typed first-party dependencies and reserve Any for genuinely dynamic boundaries.
+39 J A cast needs a proven invariant; don't add redundant checks after validation.
+43 J Keep provider choice traceable; an import check does not establish understandability.
+@.agent/gotchas.md
+5 R CI explicitly installs external channel dependencies. | .github/workflows/ci.yml:114-126
+9 R Channel UI lint and tests include paths outside webui. | webui/eslint.config.js;webui/vite.config.ts
+11 R Existing proxy target and route map. | webui/vite.config.ts:178-179;webui/vite.config.ts:230-240
+15 R Loader distinguishes missing config and invalid config and interpolates environment strings. | nanobot/config/loader.py:37-115;nanobot/config/loader.py:185-202
+19-20 R Windows shell selection is implemented by the execution backend. | nanobot/execution/processes.py:60-76
+21 R CLI configures UTF-8 on Windows. | nanobot/cli/entry.py:46-56
+22 R Windows stdio launch command normalization. | nanobot/agent/tools/mcp.py:356-384
+26-28 R File/renderer map and default filtering, not ancestor rule discovery. | nanobot/utils/prompt_templates.py:19-39;nanobot/agent/context.py:189-215
+30-34 J Decide what is safe/relevant to replay and when a reachable regression needs proof.
+38 J Choose a skill rather than hardcoded behavior when the capability is procedural knowledge.
+42 R Journal rewrites use the atomic path. | nanobot/agent/memory.py:447-460
+44 R SQLite durability pragmas and session owner. | nanobot/session/sqlite_store.py:232-232;nanobot/session/sqlite_store.py:291-291;nanobot/session/state.py
+42-44 E Crash/stale-generation fixtures can check replacement and transaction outcomes, not whether a new design is the best owner.
+@.agent/navigation.md
+3 J Choose behavior first; follow only relevant links.
+7-21 R Existing source/test map; links are locators, not commands or proof that tests pass. | .agent/navigation.md:7-21
+23-27 J Expand scope only for runtime flow/ownership or a cross-owner contract and select a meaningful test.
+31-34 R Command recipes name the surface, working directory and example test; literal paths are placeholders. | .agent/navigation.md:31-36
+36 J Respect local/remote boundaries and the path-selected CI obligations.
+@.agent/review-guide.md
+3 J Scope checklist to changed WebUI contract, with related design/security guidance.
+7 J Same-version support is distinct from wire acceptance; align versions before diagnosing unsupported configurations.
+8-10 J Maintain local executable ownership, distinct WebUI/terminal contracts and named optional capabilities; don't design new fallback negotiation merely for old hosts.
+11 E Feed malformed identity/contract to public read/mutation path; check unconfirmed status and denied mutations, not only helper output. | nanobot/webui/client_contract.py:66-91
+12 E Compatible session with newer verified release: notice dismisses without interrupting session.
+16 J Verify same-version host, not speculative cross-version support.
+17 E Fixture malformed/unknown/future metadata, overlap vs disjoint ranges and required vs optional capabilities. | nanobot/webui/client_contract.py:66-91
+18 J Choose observable bootstrap/read/mutation/event proof; helper coverage is insufficient for a changed public flow.
+19 E Reconnect after host restart; stale cached capability/credentials must not bypass changed contract.
+20 E Verify local executable assets even with absent or differing remote copies; no fallback to remote code.
+21 E Exercise stream, cancellation, media, multiple tabs and late replies after switching hosts against origin-specific fixtures.
+22 E Check drafts/preferences retained as intended without auth/model/history/path/execution leaking across origins.
+26-27 E Render distinct package versions, missing capability and blocked core controls against fixed host identities.
+28-31 J Choose existing UI surfaces and owner-specific update/recovery procedure, obtain consent, verify actual process and distinguish mock from real-server evidence.
+30 E Observe no install/restart/revocation without explicit approval in update flow; successful CLI on PATH is not proof of running-process identity.
+35 R Actual core declaration and assessment. | nanobot/webui/client_contract.py:14-21;nanobot/webui/client_contract.py:43-91
+@.agent/security.md
+3 J Select relevant guards across file, network and shell surfaces; review new paths.
+7-11 R Existing scoped operations, permission roots and application-level shell guard. | nanobot/security/workspace_access.py;nanobot/execution/files.py;nanobot/agent/tools/shell.py
+13 E Check adapter-to-owner calls and denied discovered paths via observable read/search operations; application guard is not a process sandbox.
+17-21 R Current URL guard and direct vs trusted proxy treatment. | nanobot/security/network.py:77-161;nanobot/agent/tools/mcp.py;nanobot/execution/http.py
+17-21 E Exercise each configured transport and redirect through the guard; proving a helper rejects a URL is insufficient for new callers.
+23 E Statically reject unguarded direct client calls in tool modules; model aliases/allowed guarded paths; check indirect paths behaviorally.
+27 R Current backend dispatch and startup guard. | nanobot/execution/sandbox.py:264-282;nanobot/security/sandbox_launcher.py
+29 E Test registered backend invocation, read/write root handling and fail-closed outcomes on supported hosts.
+@.agent/simplify.md
+3-15 J Diagnose actual cause; judge abstraction, supported fallbacks, valid boundary checks and refactor scope.
+19-26 J Select meaningful reachable tests; stop when existing evidence suffices. A missing symbol alone is not a behavior.
+@.agent/workflow.md
+3-5 J Decide which assumptions the intervening diff invalidates. Preserve original evidence identity; not a fresh remote run.
+5 E Compare claimed head/run identifiers with actual artifact and remote head when explicitly verifying a PR.
+@nanobot/templates/agent/identity.md
+8-10 R Workspace path and custom skill location supplied by context builder. | nanobot/agent/context.py:158-176
+12-14 J Read relevant stored knowledge, not authority; for temporary sessions restrict retrieval to current conversation/project.
+23 R Includes shared untrusted-content snippet rather than a distinct rule. | nanobot/templates/agent/_snippets/untrusted_content.md:1-2
+@nanobot/templates/agent/_snippets/untrusted_content.md
+1-2 J Treat fetched material as data; decide when direct inspection of a returned image is needed.
+@nanobot/templates/agent/platform_policy.md
+2-7 J Choose reliable platform-native facilities; prefer UTF-8 and simpler file tools; conditional branch is not platform emulation.
+@nanobot/templates/agent/tool_contract.md
+3 J Interpret a clear request as authorizing its ordinary execution and verification.
+4 J Decide whether irreversibility requires fresh consent or missing information requires clarification.
+5 E Check tool-call/result ordering in a trace before accepting a final report of the operation.
+6 J For known file paths prefer visible file tools to equivalent shell calls; must distinguish actual equivalence.
+11-13 J Distinguish a fixed schedule from flexible checks. Absence of scheduler is not permission to simulate it.
+@nanobot/templates/agent/mcp_servers.md
+3 J Discover/call matching tool, scope server-supplied guidance to that service.
+@nanobot/templates/agent/skills_section.md
+3 R Root + relative path is the loader's summary format. | nanobot/agent/skills.py:259-317
+@nanobot/templates/agent/automation_creation.md
+1 J Interpret WebUI creation intent as scheduling rather than immediate execution. Injection is gated; correct response remains a model decision.
+@nanobot/templates/agent/cron_reminder.md
+1-9 J Execute saved task, report directly; choose when a separate send or attachment is appropriate, omit internal progress and IDs.
+4 R Normal job return targets saved chat, not a second explicit send. | nanobot/cron/bound_runner.py
+@nanobot/templates/agent/goal_runtime.md
+6-19 J Decide when goal is clear and encode a durable, scoped, replay-safe objective with evidence; clarify material ambiguity.
+25 J Do not treat blocked state as approval to resume; distinguish ordinary stop request from explicit cancellation.
+31-35 J Honor scope, refresh contradicted assumptions, verify outcome before marking completion and block on stop.
+@nanobot/templates/agent/subagent_system.md
+3-4 J Stay on assigned task and report to parent.
+6 R Reuses external-content rules. | nanobot/templates/agent/_snippets/untrusted_content.md:1-2
+12-15 J Follow scoped wiki links only as knowledge; only assigned/permitted memory changes, no journal edits.
+20 R Skill paths require joining grouped roots. | nanobot/agent/skills.py:259-317
+@nanobot/templates/agent/subagent_announce.md
+14-18 J Report partial work as partial, distinguish automated report from consent and verify external artifacts before natural-language summary.
+@nanobot/templates/agent/evaluator.md
+2 E Require the notification decision call; absence/malformed result must not signal delivery. | nanobot/utils/evaluator.py:97-108
+4-10 J Decide whether response is actionable, requested, routine or empty; policy is not just decision-tool syntax.
+@nanobot/templates/agent/consolidator_archive.md
+1-9 J Merge prior checkpoint, corrections and necessary identifiers without stale duplicates.
+13-35 J Retain working state and apply signal, novelty, importance, persistence, scope and precedence criteria.
+39-42 E Parse output for one tagged fact per line or the empty sentinel; not a test of fact quality.
+@nanobot/templates/agent/dream.md
+1-15 J Read complete range, distinguish durable adopted rules from one-off requests; route knowledge by scope and avoid secrets.
+19-31 J Maintain discoverable links, evaluate confirmations/corrections, and route tagged evidence.
+31 E Reject literal history attribute tags in resulting saved prose, respecting literal examples.
+35-45 J Examples disambiguate standing preferences, project-only constraints and unverified rollout; create a skill only for repeated workflows; verify edits before claiming success.
+41 E In Dream-created skill check required metadata, word limit and example/required sections; recurrence and fit still need judgment.
+@nanobot/templates/agent/dream_history.md
+2-5 E Given a bounded fixture of records, check inclusive range, cursor boundaries and omission of malformed/out-of-range records. Completeness of semantic review is not established by cursor advance.
+@nanobot/templates/SOUL.md
+3-11 J Persona and response policy: act, be concise, state uncertainty, preserve user trust.
+@nanobot/templates/legacy/SOUL.md
+3-18 J Historical persona adds wait-for-confirmation and read-before-write. Exact legacy file translates to current SOUL; do not count it as live policy. | nanobot/agent/context.py:189-215
+@nanobot/templates/AGENTS.md
+3 J Authoring suggestion for project rules vs shared preferences. Unchanged default omitted; not a current repository rule. | nanobot/agent/context.py:189-215
+@nanobot/templates/HEARTBEAT.md
+4-8 R Empty header/comment scaffold has no active task; actual gateway selection determines whether populated file enters a turn. | nanobot/cli/gateway_runtime.py:627-664
+6-13 J Author flexible, actionable background checks; choose cron for exact timing and delete completed tasks.
+@nanobot/templates/prompts/README.md
+7-25 R Operator override procedures; not a runtime prompt. Default/override selection is separate from policy content. | nanobot/agent/memory.py:478-501;nanobot/utils/evaluator.py:38-57
+25 E Custom gate must still emit decision call; fixture without call should remain silent. | nanobot/utils/evaluator.py
+@nanobot/skills/README.md
+7-9 R Skill body/metadata layout. | nanobot/agent/skills.py:185-209
+11 J Advice to narrow large references before loading; human/author guide not an installed SKILL body.
+19-29 R Examples of bundled skills; wheel docs assembled by hook, not extra tracked Markdown. | hatch_build.py:46-68
+@nanobot/skills/clawhub/SKILL.md
+10-19 J Select registry for explicit discovery and management tasks; not an invitation to install arbitrarily.
+23-53 J External CLI recipes for search/install/update/list, explicit workdir, authentication scope and session reminder. External service/CLI behavior not verified in this repo.
+@nanobot/skills/cron/SKILL.md
+8 R New tasks bind to chat route. | nanobot/agent/tools/cron.py:78-85;nanobot/agent/tools/cron.py:158-194
+10-14 J Preserve explicit recipients, avoid redundant sends, distinguish actionable heartbeat from timed work.
+18-20 R Job semantics including one-shot deletion. | nanobot/agent/tools/cron.py:158-194;nanobot/cron/service.py:500-561
+24-54 R Examples of accepted actions and schedule arguments; no jobs created by reading them. | nanobot/agent/tools/cron.py:117-156;nanobot/agent/tools/cron.py:196-240
+57 R Enable/disable changes scheduling, system jobs protected. | nanobot/agent/tools/cron.py:329-341;nanobot/cron/service.py:752-771
+63-68 J Translate human time expressions and timezone intent to an explicit supported schedule.
+72 R Named timezone only with cron expression; defaults differ on add vs update. | nanobot/agent/tools/cron.py:158-205;nanobot/cron/service.py:772-830
+76 R Update accepts selected fields and at most one new schedule definition. | nanobot/agent/tools/cron.py:196-213;nanobot/agent/tools/cron.py:243-273
+78 R In-place update preserves identity/link/history and untouched state; system tasks protected. | nanobot/cron/service.py:772-830
+82-84 R History requires existing job ID and bounded limit; reverse recent records include status, duration and errors, not delivery proof. | nanobot/agent/tools/cron.py:342-358;nanobot/cron/service.py:192-192
+76-84 J Choose update vs recreation and execution history vs assuming a message was delivered.
+@nanobot/skills/github/SKILL.md
+9-48 J Choose a gh operation, explicit repo/URL and fields for the task; command examples teach procedure, not tool authorization or proof of success.
+@nanobot/skills/image-generation/SKILL.md
+8-18 J Route creation/edit intent, select reference or clarify ambiguity, report tool absence and deliver attachments rather than paths.
+22-28 J Specify details and verbatim requested text while preserving edit constraints.
+32-37 R Tool returns structured saved artifacts. | nanobot/agent/tools/image_generation.py:164-211
+39-43 E Inspect fixture response + tool trace for leaked internal paths/base64/markers and use of artifact for delivery/follow-up.
+47-66 J Illustrative arguments for new vs edited artifact; generated prompt and reference must match user intent.
+@nanobot/skills/memory/SKILL.md
+8-14 J Select relevant scoped files; stored knowledge does not override instructions.
+18-25 J Distinguish lasting confirmed changes from transient notes and secrets; update correct file and verify.
+29 J Search historical evidence by topic/date with enough surrounding context.
+@nanobot/skills/my/SKILL.md
+10-32 J Diagnose/check budget before acting, consult examples as needed; impact and benefit govern settings changes.
+35-41 J Example mappings illustrate preset/iteration choices; prefer stability over speculative changes.
+45-54 J No reflexive checks or sensitive scratchpad content. Do not try to switch workspace via settings.
+59-64 R Runtime constraints, protected settings validation, shared scratchpad and session preset handling. | nanobot/agent/tools/self.py;nanobot/agent/tools/runtime_control.py
+68-74 J Select scratchpad vs memory vs persistent config by intended scope and lifetime.
+@nanobot/skills/my/references/examples.md
+3-35 J Example dialogues choose state inspection before explaining tool availability, capacity, model or project.
+37 R Legacy display is not a workspace setter. | nanobot/agent/tools/self.py;nanobot/skills/my/SKILL.md:54-64
+41-55 J Illustrative preset/budget decisions, not a request to change a running session.
+59-78 J Shared temporary notes only; examples show applying style and recording project state, not writing a durable profile.
+@nanobot/skills/nanobot-document/SKILL.md
+8-19 R Bundled source-to-reference lookup; linked paths are relative to installed skill. | hatch_build.py:46-68
+8-23 J Select only needed sources; prefer GUI unless headless requested; qualify version when consulting other docs.
+@nanobot/skills/summarize/SKILL.md
+10-36 J Select summary vs extraction, use CLI examples and handle oversized transcripts by asking which section to expand.
+40-67 J Choose provider and credentials, flags and optional fallbacks as needed. External CLI contract, not verified defaults in nanobot.
+@nanobot/skills/tmux/SKILL.md
+9-41 J Choose interactive TTY vs ordinary background execution; isolate socket and name targets; show monitoring instructions.
+45-46 R Bundled session-finder supports socket selection/all-socket scan. | nanobot/skills/tmux/scripts/find-sessions.sh
+50-65 J Choose literal vs control input, capture/wait and WSL when applicable; avoid assuming platform prerequisites.
+66 R Declared OS/binary requirements. | nanobot/skills/tmux/SKILL.md:4-4;nanobot/agent/skills.py:318-350
+70-107 J Illustrative parallel sessions, worktrees, monitoring and cleanup; examples are not permission to launch other agents or stop unrelated sessions.
+111-121 R Poll helper interface and required options. | nanobot/skills/tmux/scripts/wait-for-text.sh
+@nanobot/skills/weather/SKILL.md
+10-55 J Select one query for requested scope and adapt binary, location, units and format to platform. External services not validated by repository tests here.
+59-66 J Use coordinate-based JSON fallback when apt; no need to call both services by default.
+@nanobot/skills/skill-creator/SKILL.md
+8-22 J Authoring rationale: use a skill for modular specialized workflows, domain knowledge or reusable resources.
+28-44 J Conserve context and choose how prescriptive to be by task fragility.
+48-68 R Required file and name/description are checked at packaging; body is not a resident prompt just because file exists. | nanobot/skills/skill-creator/scripts/quick_validate.py:128-180;nanobot/agent/skills.py:185-209
+74-111 J Choose between executable helper, lookup reference and output asset; avoid extraneous guides and duplicated information.
+115-125 J Stage loading by demand; short body, linked details. The quoted approximate budgets are advice, not a runtime guarantee about which skills are available.
+123 E Count body lines against the authoring target; does not measure relevance.
+127-199 J Worked patterns for selective domain/variant lookup; link directly from body, add contents for long references.
+203-212 J Follow creation sequence unless a step is inapplicable.
+216-220 R Naming and directory-match constraints are checkable, including length; validator is authoritative at the exact limit. | nanobot/skills/skill-creator/scripts/quick_validate.py:98-113
+218-219 J Prefer short descriptive names; decide whether namespacing clarifies trigger.
+224-261 J Understand usage, ask focused questions and identify resources worth reusing from concrete examples.
+265-294 R Initializer arguments, generated structure and example option. | nanobot/skills/skill-creator/scripts/init_skill.py:261-325
+298-315 J Write for another model, selectively consult design guides, exercise helpers and remove unused placeholders. Two recommended references (304-305) absent from baseline tree.
+319 J Write instructions in imperative/infinitive form.
+323-331 R Required/allowed frontmatter fields are validated, not prose quality. | nanobot/skills/skill-creator/scripts/quick_validate.py:128-199
+326-335 J Explain trigger/function in description and procedures in body; avoid unnecessary metadata.
+339-355 R Packager accepts skill path and optional destination; validates before creating archive. | nanobot/skills/skill-creator/scripts/package_skill.py:34-65
+356-357 E A semantic-quality/reference-resolution gate is not demonstrated by frontmatter type/length checks; verify linked resources and assess description usefulness separately. | nanobot/skills/skill-creator/scripts/quick_validate.py:114-199
+359-363 R Archive naming, path safety and symlink rejection, failure result. | nanobot/skills/skill-creator/scripts/package_skill.py:34-119
+367-374 J Iterate from actual use, then test the improvement.
+@nanobot/skills/skill-creator/scripts/init_skill.py
+23-107 J Generated SKILL template asks eventual author to replace TODOs, select structure, add needed resources and remove unused guidance. Not the installed skill prompt.
+110-192 J Optional example script/reference/asset strings tell future authors what to replace, retain or omit.
+311-320 J Printed post-init checklist for author, not a validation run.
+@nanobot/templates/USER.md
+3-49 N Blank profile fields and operator invitation to edit; no supplied preference or operative user instruction.
+@nanobot/templates/memory/MEMORY.md
+3-23 N Empty memory scaffold and authoring hints, not previously established facts.
+@nanobot/templates/agent/max_iterations_message.md
+1 N User-visible failure reply, not system guidance.
+@nanobot/templates/agent/evaluator.md
+12-16 N Interpolated user-side evaluation inputs, not the gate's policy.
+@nanobot/templates/agent/mcp_servers.md
+5-10 N Interpolated service metadata; actual server text unavailable from this blob.
+@nanobot/templates/agent/subagent_announce.md
+1-12 N Task, result, exit and error slots; incoming contents not known at baseline.
+@CONTRIBUTING.md
+20-47 J Decide when issue discussion or a draft is appropriate; honor collaborator/publication roles and document impact. Not authorization to publish.
+49-68 J Start from intended base, isolate unrelated work and select setup by surface.
+70-88 J Contributor setup examples include optional narrow formatting; repository coding-agent override forbids formatter. | AGENTS.md:27-27
+93-101 R CI dependency setup and strict type checking. | .github/workflows/ci.yml:114-148
+105 N Legal acknowledgment by contributor, not a runtime prompt.
+109-119 J Judge maintainability, clarity and scope beyond lint.
+121-124 R Python/linter/async test configuration. | pyproject.toml
+125-128 J Prefer readable focused changes; avoid incidental formatting and justify abstraction by reduced complexity.
+132-139 J Keep changed workflows in free-tier constraints and explain legitimate exceptions before merge; needs cost and change context.
+141-156 E Check candidate artifacts match version/platform/public entry points and required packaging proofs before acceptance; no release action implied.
+@docs/architecture.md
+3-7 J Use architecture map for internals, not as universal operating policy.
+36-58 R Loop and runner responsibilities map to different owners. | nanobot/agent/loop.py;nanobot/agent/runner.py
+58 J Select debugging starting point based on symptom.
+102 R Channel package discovery/extension model. | docs/channel-package-guide.md:5-27
+148-150 J Keep tool contracts stable; select request context and recoverable error path when appropriate.
+173-181 J Separate global agent state and project root: do not grant blanket cross-root reads. | nanobot/agent/context.py:189-215
+218 J Treat security/user-visible boundaries as behavior when selecting proof and updating docs.
+224-232 J Choose named registry/discovery point over ad hoc wiring; distinguish channels, tools, plugins, MCP and CLI apps.
+245-255 J Select meaningful proof by affected public path.
+@docs/development.md
+7-34 R ProviderSpec and schema registration steps. | nanobot/providers/registry.py;nanobot/config/schema.py
+34-77 J Select supported request API, separate request formats from preference and migrate adapter declarations with caller compatibility in mind.
+83-144 J Add transcription credentials, metadata, adapter and registry wiring at owning boundary.
+145-156 J Select config/adapter/UI tests and update operator-visible provider docs.
+@docs/channel-package-guide.md
+11-27 J Keep channel-specific runtime, configuration, UI and tests at owning package; distinguish shared contracts.
+207-250 J Package layout and manifest ownership rules: keep imports light and channel-specific frontend separate from core.
+251-301 E Check supported locale availability, owned namespaces, merged keys and fallback in rendered channel setup.
+304-325 J Select channel-owned tests and strict checks; demonstrate real served UI behavior for UI changes.
+337-343 J Preserve outbound delivery contract and select proxy only through supported boundary.
+736-742 J Use typed configuration model, not a free-form mapping.
+795-815 J Apply channel naming convention and verify package setup locally.
+@webui/README.md
+32-48 J Route by changed operation; select colocated and integration checks and escalate changed HTTP/host contracts.
+@webui/COMPONENTS.md
+34-55 J Put components with their behavior and reuse shared primitives rather than inventing duplicate visual controls.
+56-75 J Apply motion, theme and typography guidance based on user-visible interaction.
+76-100 J Choose component by feature from existing catalog.
+101-107 J Keep gallery and ownership map usable when components evolve.
+@tui/README.md
+12-26 R Source directory map is a locator not mandatory all-module reading. | tui/README.md:12-26
+@docs/releasing.md
+3-19 J Choose approved channel/candidate and keep preparation separate from publication.
+21-53 J Distinguish stable/preview preparation, explicit approvals and immutable candidate handoff; daily preparation is not automatic publication.
+55-86 J Select acceptance proof for protected handoff and compatibility windows.
+87-129 E Candidate preflight and matching platform-wheel checks can be executed against exact source/artifacts, not a claim they passed.
+130-170 J Obtain publication and approval proof; handle failed gates without publishing unapproved files.
+171-216 E Check installer identity, clean upgrade and recovery against a concrete package and installation environment.
+217-238 J Separate channel subscriptions and user consent from compatibility checks.
+239-298 J Keep nonpublishing preflight isolated, retain source/artifact identity, distinguish upload set from maintenance evidence.
+@.agent/navigation.md
+5 N Column labels for routing table.
+29 N Column labels for check table.
+@nanobot/skills/README.md
+3 N Directory introduction, not a runtime instruction.
+15 N Attribution to upstream system, not a directive.
+@nanobot/skills/cron/SKILL.md
+61 N Column labels for time-expression examples.
+@nanobot/templates/agent/cron_reminder.md
+11 N Interpolated saved task message, not a hardcoded cron instruction.
+@nanobot/templates/agent/subagent_system.md
+10 N Conditional workspace path supplied to a child.
+@nanobot/templates/prompts/README.md
+3 N Describes optional operator override files.
+@nanobot/skills/skill-creator/SKILL.md
+265-271 J Decide whether to initialize a new skill or edit an existing one. Choice of workflow is not enforced by initializer.
+294 J Customize or remove generated placeholders before use.
+@.agent/copywriting.md
+19 E Count Chinese name/description characters against advisory target; exemptions for names/units and semantic loss require review.
+@CONTRIBUTING.md
+132-139 E For workflow edits check runner labels, artifact retention, action identities and explicitly justified exceptions; prices and free-tier eligibility are external.
+@docs/channel-package-guide.md
+319-325 E Check manifest discovery without optional runtime, setup field acceptance, locale parity, real served UI behavior and source-line formatting. Semantic copy ownership remains reviewable.
+@webui/COMPONENTS.md
+22-28 J Interactive gallery is presentation proof only: exercise full connected flows separately; preserve adapter vs view boundary.
+30 E Regenerate contract-derived channel fixture and compare with checked-in copy.
+@webui/README.md
+106-114 R Vite HTTP proxy is not WebSocket routing. | webui/vite.config.ts:178-179;webui/vite.config.ts:230-240
+118-127 R Wheel build bundles frontend; a manual production build is possible. | hatch_build.py:66-85
+131-149 R Existing check entry points and shard workflow; path weights balance suites rather than defining the acceptance contract. | webui/package.json;.github/workflows/ci.yml
+@docs/automations.md
+79-86 N Example editable heartbeat tasks. No tasks registered by the manual; only eligible workspace file enters a check. | nanobot/cli/gateway_runtime.py:627-664
+@docs/chat-apps.md
+232-240 N Quoted registration request to send manually, not permission to follow externally hosted instructions.
+@docs/quick-start.md
+116-125 N Three concrete user requests and an explicit $skill example; only active if submitted by a user.
+@docs/image-generation.md
+43-45 N Example follow-up image edits for the operator, not runtime instructions.
+@tui/README.md
+36 N An example image-edit request embedded in terminal interaction docs.

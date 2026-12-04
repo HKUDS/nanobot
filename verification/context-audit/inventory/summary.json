@@ -1,0 +1,90 @@
+{
+  "baseline": "45ea16e0265600a358611e1689496949383120ec",
+  "inventory": {
+    "paths": 132,
+    "bytes": 1158956
+  },
+  "markdown": {
+    "paths": 127,
+    "bytes": 1128859
+  },
+  "by_kind": {
+    "bundled-manual-source": {
+      "paths": 57,
+      "bytes": 671468
+    },
+    "contributor-doc": {
+      "paths": 2,
+      "bytes": 55427
+    },
+    "engineering-record": {
+      "paths": 6,
+      "bytes": 32637
+    },
+    "fixture-data": {
+      "paths": 2,
+      "bytes": 4805
+    },
+    "human-doc": {
+      "paths": 5,
+      "bytes": 98660
+    },
+    "legal-notice": {
+      "paths": 4,
+      "bytes": 57844
+    },
+    "override-authoring-doc": {
+      "paths": 1,
+      "bytes": 995
+    },
+    "prompt-template": {
+      "paths": 15,
+      "bytes": 16903
+    },
+    "rendered-output": {
+      "paths": 1,
+      "bytes": 155
+    },
+    "repository-rule": {
+      "paths": 9,
+      "bytes": 36705
+    },
+    "skill-body": {
+      "paths": 11,
+      "bytes": 43211
+    },
+    "skill-catalog-doc": {
+      "paths": 1,
+      "bytes": 1670
+    },
+    "skill-helper": {
+      "paths": 5,
+      "bytes": 30097
+    },
+    "skill-reference": {
+      "paths": 1,
+      "bytes": 2425
+    },
+    "technical-reference": {
+      "paths": 6,
+      "bytes": 102475
+    },
+    "workspace-template": {
+      "paths": 6,
+      "bytes": 3479
+    }
+  },
+  "statement_decisions": {
+    "judgment": 145,
+    "enforceable": 40,
+    "restatement": 72,
+    "not_instruction": 28
+  },
+  "coverage_status": {
+    "range_reviewed": 45,
+    "human_or_data": 74,
+    "task_routed_reference": 8,
+    "helper_code": 5
+  },
+  "supporting_non_context_blobs": 49
+}

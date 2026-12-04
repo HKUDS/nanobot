@@ -1,0 +1,133 @@
+path	bytes	lines	kind	audience	routes	blob	baseline
+.agent/copywriting.md	4768	37	repository-rule	coding-agent	leaf	7345cbdef3034ae864c8227ae16b292c3a3f0f76	45ea16e0265600a358611e1689496949383120ec
+.agent/design.md	5762	43	repository-rule	coding-agent	leaf	9215019b16a9c8c5562e22a537603a7f021ab15d	45ea16e0265600a358611e1689496949383120ec
+.agent/gotchas.md	4456	44	repository-rule	coding-agent	leaf	2ba238c277c73b86ee51e4d4fe76af87579be48c	45ea16e0265600a358611e1689496949383120ec
+.agent/navigation.md	6709	36	repository-rule	coding-agent	leaf	80f0615cfd6366caab93e80918b797d76abce527	45ea16e0265600a358611e1689496949383120ec
+.agent/review-guide.md	4396	35	repository-rule	coding-agent	leaf	73922122f8becd75311adb40313baae5724d5ef5	45ea16e0265600a358611e1689496949383120ec
+.agent/security.md	4481	29	repository-rule	coding-agent	leaf	53c2d7981b3c1798cc5ec31210ff5210dd0d2a41	45ea16e0265600a358611e1689496949383120ec
+.agent/simplify.md	2690	26	repository-rule	coding-agent	leaf	4568cec28706410cc32d2ffd2a5301865a4fbffd	45ea16e0265600a358611e1689496949383120ec
+.agent/workflow.md	663	5	repository-rule	coding-agent	leaf	e881251407ae1d0646c5abe1997cac95714452d0	45ea16e0265600a358611e1689496949383120ec
+AGENTS.md	2780	28	repository-rule	coding-agent	repo	7ac229ca13f45b54eab80b5adfccfc4027e61a71	45ea16e0265600a358611e1689496949383120ec
+COMMUNICATION.md	1235	23	human-doc	human-reader		5f0c8647a98d93bbac4d81c52ee5658b81d99244	45ea16e0265600a358611e1689496949383120ec
+CONTRIBUTING.md	10004	168	contributor-doc	human-contributor;coding-agent-on-task	contrib	8fde97c8e07ff156c3562210d44bf09269670e0a	45ea16e0265600a358611e1689496949383120ec
+ICONS.md	10242	98	human-doc	human-reader		980b70b051c516224614d696f87b580df8a6de56	45ea16e0265600a358611e1689496949383120ec
+README.md	76098	721	human-doc	human-reader		614ae6ed1cc2f86e946ed6cb749a9df2b5996129	45ea16e0265600a358611e1689496949383120ec
+SECURITY.md	10320	283	human-doc	human-reader		cd5da3eff0dbb4da700c0f425ee965585711e0b0	45ea16e0265600a358611e1689496949383120ec
+THIRD_PARTY_NOTICES.md	49196	854	legal-notice	human-recipient		df3fd21f59bcb127e02f2f7f87ee84126828f557	45ea16e0265600a358611e1689496949383120ec
+docs/README.md	5459	93	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	c02a3516fc310123e1e4263499434b252fe6b4ca	45ea16e0265600a358611e1689496949383120ec
+docs/agent-social-network.md	3869	75	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	be434ba64407987a32faba5b0116cdd61224db15	45ea16e0265600a358611e1689496949383120ec
+docs/architecture.md	16264	255	technical-reference	human-contributor;coding-agent-on-task;runtime-model-on-lookup	nav;manual_ref	cfc9823576de2b07605a8b9be5f22ea15e2c8cba	45ea16e0265600a358611e1689496949383120ec
+docs/automations.md	6714	122	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	e2628c2e69e04bb0aab3ee5177f0cd31cc20f063	45ea16e0265600a358611e1689496949383120ec
+docs/channel-package-guide.md	38813	824	technical-reference	human-contributor;coding-agent-on-task;runtime-model-on-lookup	nav;manual_ref	f6874b2cb43f44abb61a3eec48a597b8d338e88d	45ea16e0265600a358611e1689496949383120ec
+docs/chat-apps.md	42672	1082	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	974b3435d10d235eed5993d7db00847d990b4bff	45ea16e0265600a358611e1689496949383120ec
+docs/chat-commands.md	4714	97	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	63759c6aba853fbaa44a80d21f807bcd1debf7cc	45ea16e0265600a358611e1689496949383120ec
+docs/ci.md	5404	27	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	180ef492f13d522cbb245f60861f8c0ba271f04d	45ea16e0265600a358611e1689496949383120ec
+docs/cli-reference.md	30833	336	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	fad8cdacf18a33785d342448b8d7563cfd53af03	45ea16e0265600a358611e1689496949383120ec
+docs/concepts.md	7983	156	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	94a281d95bb96ce9de7fd16474a0a60e111ca50d	45ea16e0265600a358611e1689496949383120ec
+docs/configuration.md	132955	2678	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	2598e8cd4a6e7e2c665e91c56628a4f7d1a617d0	45ea16e0265600a358611e1689496949383120ec
+docs/deployment.md	8323	180	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	b130adaac010bb76c9c07c527a504e450bdb3e6f	45ea16e0265600a358611e1689496949383120ec
+docs/development.md	7374	156	technical-reference	human-contributor;coding-agent-on-task;runtime-model-on-lookup	nav;manual_ref	b587f3bd8ad88adf1ca6eb8e99dda1b90e5bcbcb	45ea16e0265600a358611e1689496949383120ec
+docs/guides/README.md	3032	54	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	5a2c00d94673cfefd714e0a72fb64de37299398f	45ea16e0265600a358611e1689496949383120ec
+docs/guides/ai-agent-memory.md	2865	60	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	04adbfc6861bb3636d19d3d070a7d21654bc2022	45ea16e0265600a358611e1689496949383120ec
+docs/guides/ai-agent-webui.md	3473	66	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	c120cdd23a7dabd40d2d10ac4e9740381e1ebc27	45ea16e0265600a358611e1689496949383120ec
+docs/guides/build-a-personal-ai-agent.md	2639	50	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	2e903dbaddfcca557215119815eb9f9ced03697b	45ea16e0265600a358611e1689496949383120ec
+docs/guides/chat-app-ai-agent.md	3663	85	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	5785f1c7e31b90427aea0c436d0d103922ba3121	45ea16e0265600a358611e1689496949383120ec
+docs/guides/configure-langfuse-observability.md	2660	70	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	fb5549f4319d44fa865fb4dc98bf14d6bf0f5c31	45ea16e0265600a358611e1689496949383120ec
+docs/guides/configure-mcp-tools.md	3704	81	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	effe2bf132a16526d000e41b9d64e99c7443b3da	45ea16e0265600a358611e1689496949383120ec
+docs/guides/configure-model-fallback.md	3562	85	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	3fd189872126dfedb068cef7c8b38f3e470b1c19	45ea16e0265600a358611e1689496949383120ec
+docs/guides/configure-ollama-prompt-cache.md	8760	225	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	67d3cdf08d547a193d14bfbf78e69377e9f9ba1f	45ea16e0265600a358611e1689496949383120ec
+docs/guides/configure-openai-compatible-provider.md	3544	89	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	92fa370ec4fbe653e78df4c2d71f01ef90cc9b64	45ea16e0265600a358611e1689496949383120ec
+docs/guides/configure-web-search.md	3211	92	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	da6554f7b7f07a5933ef51a0d0e8d4aba8d82c7c	45ea16e0265600a358611e1689496949383120ec
+docs/guides/deploy-nanobot-gateway.md	3434	67	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	469726bac91116e3c351ec917761d28c8042c364	45ea16e0265600a358611e1689496949383120ec
+docs/guides/discord-ai-agent.md	4474	114	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	75a485d6246c7660449c77b084237fd0f78f71da	45ea16e0265600a358611e1689496949383120ec
+docs/guides/email-ai-agent.md	7214	120	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	a8f33ab63a0955cb0808a76e37d6848ab63c9aea	45ea16e0265600a358611e1689496949383120ec
+docs/guides/feishu-ai-agent.md	5870	122	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	3de18d996a30ef8db9364b264b1c345af3c36638	45ea16e0265600a358611e1689496949383120ec
+docs/guides/ios-pwa-status-bar.md	5096	43	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	b42febe902c2345aef509d898ad241abf0259185	45ea16e0265600a358611e1689496949383120ec
+docs/guides/linear-agent.md	28349	308	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	95bc7594cc740655d166abc34993421fc6e2b7e1	45ea16e0265600a358611e1689496949383120ec
+docs/guides/long-running-ai-agent.md	3017	64	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	ba7ba1301d4a35ea185821b5ead714d0972e02bc	45ea16e0265600a358611e1689496949383120ec
+docs/guides/mattermost-ai-agent.md	5217	111	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	f5f8b1aed63888ddd039997b27d5a5968a250595	45ea16e0265600a358611e1689496949383120ec
+docs/guides/mcp-tools-for-ai-agents.md	2691	72	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	f3bcdd4170362e127210eb87fcc619d0646762dd	45ea16e0265600a358611e1689496949383120ec
+docs/guides/python-ai-agent-sdk.md	2324	60	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	a5ada43d311b96609c03567753deaf6ce70e37dc	45ea16e0265600a358611e1689496949383120ec
+docs/guides/qq-ai-agent.md	4323	103	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	f08ee136ad8958d2d9648e22dfaae3981b2903c4	45ea16e0265600a358611e1689496949383120ec
+docs/guides/remote-instances.md	5567	71	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	7e4787de451aa378a5fd31fdfc961dba1486b912	45ea16e0265600a358611e1689496949383120ec
+docs/guides/secure-local-ai-agent.md	3354	71	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	e0eb642d6975cf1a1094691e5c1938afbf086f0f	45ea16e0265600a358611e1689496949383120ec
+docs/guides/self-hosted-ai-agent.md	3108	54	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	89a74a17dca72c9bf063ef5f829ff260b228858b	45ea16e0265600a358611e1689496949383120ec
+docs/guides/slack-ai-agent.md	4698	112	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	53f6006f8481aff64a4d2fea9e2dc7a6ad6a6094	45ea16e0265600a358611e1689496949383120ec
+docs/guides/telegram-ai-agent.md	5615	124	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	c5833fc1a57043297a0ee740fc1c6089503a2ac1	45ea16e0265600a358611e1689496949383120ec
+docs/guides/wechat-ai-agent.md	4031	104	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	90d849f29d182f5c4fc5c1bfca6cde0423106090	45ea16e0265600a358611e1689496949383120ec
+docs/guides/whatsapp-agent-platform.md	10824	178	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	634905fa95a65a7f5407757c8b69364fce1fbbc7	45ea16e0265600a358611e1689496949383120ec
+docs/guides/whatsapp-ai-agent.md	4942	111	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	76b0c27e101b29c21cdadc681cbf9f9c45cccb1c	45ea16e0265600a358611e1689496949383120ec
+docs/image-generation.md	9976	350	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	866f0cdcfdaa89973b6430a9b60b49fcace40fba	45ea16e0265600a358611e1689496949383120ec
+docs/mcp-presets.md	17630	170	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	dffda50fc518686e16cd60e0550f9eaf1787ea74	45ea16e0265600a358611e1689496949383120ec
+docs/memory.md	6068	126	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	01ae5cd2dd4bf7dc4308d83f10c58a92529df92e	45ea16e0265600a358611e1689496949383120ec
+docs/multiple-instances.md	2585	54	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	a2069027736f3647e2bd92db3ef5834b2c44415a	45ea16e0265600a358611e1689496949383120ec
+docs/my-tool.md	2711	53	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	eee660abfe614788c745102113eaad9d7489b7a0	45ea16e0265600a358611e1689496949383120ec
+docs/provider-cookbook.md	22764	699	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	876521a94480e73e274e0d8f6fab95fb03e34a8c	45ea16e0265600a358611e1689496949383120ec
+docs/providers.md	29392	842	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	542585eba059f9a6ebab7b7f193a40a183703b50	45ea16e0265600a358611e1689496949383120ec
+docs/python-sdk.md	31981	784	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	fd66a216560c6258c0ee395f0e7270c8f8832c32	45ea16e0265600a358611e1689496949383120ec
+docs/quick-start.md	9220	255	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	b62dda201a9bcf143c83806cca3cf9fb3e963675	45ea16e0265600a358611e1689496949383120ec
+docs/release-archive.md	33834	272	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	32484cbc2f2b7d9bac8171709d9a6eeda77bc6fe	45ea16e0265600a358611e1689496949383120ec
+docs/releases/0.4.0.md	10060	73	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	d9c5261ea719e81fded97e761d73663381e9d2cb	45ea16e0265600a358611e1689496949383120ec
+docs/releasing.md	45423	298	contributor-doc	human-contributor;coding-agent-on-task;runtime-model-on-lookup	contrib;manual_ref	f29fc3727abab9a7c9cb52e847932ce596e4ea30	45ea16e0265600a358611e1689496949383120ec
+docs/start-without-technical-background.md	8238	165	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	910bf92040aa3de00372c9dff49f3190a8a39bf5	45ea16e0265600a358611e1689496949383120ec
+docs/troubleshooting.md	10649	154	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	24c6b17d2e374a1a41f0a60af35fbaa15fc887ef	45ea16e0265600a358611e1689496949383120ec
+docs/update-protocol.md	17610	88	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	bf4474ef046f094f2e04b31e3f91d2f4d65bf5d2	45ea16e0265600a358611e1689496949383120ec
+docs/updating.md	6476	114	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	1c9b6ea382b88d99b1f821f7a635156882415d71	45ea16e0265600a358611e1689496949383120ec
+docs/websocket.md	26848	537	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	64bd88d764a162e74b8e292c1fe4d4a8e27c353f	45ea16e0265600a358611e1689496949383120ec
+docs/webui.md	21239	246	bundled-manual-source	human-reader;runtime-model-on-lookup	manual_ref	a3b7f8af4f24702e38839422ecbdd5e7a7ae957c	45ea16e0265600a358611e1689496949383120ec
+nanobot/cli/assets/README.md	765	5	human-doc	human-reader		e51d207f21f18d0496ce586c9a6dbe2257e45ac9	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/README.md	1670	29	skill-catalog-doc	operator;skill-author		5c9ac6c50dddb5c4e27a55cfa48e8bc1c16541e1	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/clawhub/SKILL.md	1384	53	skill-body	runtime-model	skill	7409bf470c7f808e6c7a39d90cca0ef8e7f41204	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/cron/SKILL.md	4280	84	skill-body	runtime-model	skill	3fb30d37a07694b69af520ed3c1eb36631a1f575	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/github/SKILL.md	1321	48	skill-body	runtime-model	skill	7014328eda655d8bdb5a3029ee6e4ec28e9090cf	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/image-generation/SKILL.md	2925	66	skill-body	runtime-model	skill	d50fb064806ce4db4c55841d8cfd8d6a4a6b4128	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/memory/SKILL.md	2181	29	skill-body	runtime-model	skill	109c137e33af9a1b68fd1a86f7b13e247195cdb6	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/my/SKILL.md	2764	74	skill-body	runtime-model	skill	0d34655bae78d65f90c2679f0a51d8ad45388b0d	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/my/references/examples.md	2425	78	skill-reference	runtime-model-on-lookup	my_ref	9f7ff5841a0991fa91d761eba099157b5f1e32d4	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/nanobot-document/SKILL.md	1449	23	skill-body	runtime-model	skill	e219aa2f6237b4e3ebbb92a5e350d0b28144facb	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/skill-creator/SKILL.md	19029	374	skill-body	runtime-model	skill	90c0d6aa320afeb56445fe4849f37ad7cd95ce64	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/skill-creator/scripts/init_skill.py	13744	383	skill-helper	tool-runtime;skill-author	scaffold	ebf70200c36a2a3ac1539d12875d0802cbe4839d	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/skill-creator/scripts/package_skill.py	4477	145	skill-helper	tool-runtime;skill-author	helper	10f84fcac737bc8c2d5b6f0b420de532b58dd321	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/skill-creator/scripts/quick_validate.py	6858	209	skill-helper	tool-runtime;skill-author	helper	4a9051cb559d46008d58df6844056e5902b88d03	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/summarize/SKILL.md	2003	67	skill-body	runtime-model	skill	24f7fdad7c95f979752610aa2577ab668c8d0601	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/tmux/SKILL.md	4045	121	skill-body	runtime-model	skill	8adbc20cba69bdfe513c05045b0c66a74bdff0dd	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/tmux/scripts/find-sessions.sh	2942	112	skill-helper	tool-runtime;skill-author	helper	00552c68477920b2c9e9d9d2561d175f4a85d40a	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/tmux/scripts/wait-for-text.sh	2076	82	skill-helper	tool-runtime;skill-author	helper	b5bc332ab9f528ff6cf08e33465a5245ffb608fa	45ea16e0265600a358611e1689496949383120ec
+nanobot/skills/weather/SKILL.md	1830	66	skill-body	runtime-model	skill	b1b9252dbd10bb0fb5dea6d65bac5921e2f142c1	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/AGENTS.md	178	3	workspace-template	workspace-author;runtime-model-conditional	profile	86037a5598f0e37111dc79edaccecfc8a741e90b	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/HEARTBEAT.md	836	14	workspace-template	workspace-author;runtime-model-conditional	heartbeat	c176648abcba28c3ecdd44e4668cf2814b17add4	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/SOUL.md	410	11	workspace-template	workspace-author;runtime-model-conditional	profile	647e2e3f081fc8d439e76368223ed358ef76548d	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/USER.md	842	49	workspace-template	workspace-author;runtime-model-conditional	profile	671ec49a110f8a0a5d65134c4c484d24497bc870	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/_snippets/untrusted_content.md	278	2	prompt-template	runtime-model	snippet	19f26c77782ada8c63a8642b80c07b77b30a286c	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/automation_creation.md	168	1	prompt-template	runtime-model	creation	8b376dc055a0f77e555a0e48d0b809446595f9f7	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/consolidator_archive.md	1935	42	prompt-template	runtime-model	archive	91efcded71da4d5a9a3d5535a2626ed1937ee5be	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/cron_reminder.md	591	11	prompt-template	runtime-model	cron	e039f3fa2bbd9caa2016a8be06a176250f5dce9d	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/dream.md	4217	45	prompt-template	runtime-model	dream	3b7bb053c565bf63e5f8ca62a9f3c4579fec2268	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/dream_history.md	401	5	prompt-template	runtime-model	dream	521a5145849e08beee84c8b5b93550ca61b5203a	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/evaluator.md	1091	17	prompt-template	runtime-model	eval	54138aa96e792977341e5a4886f6228c58d90052	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/goal_runtime.md	3509	38	prompt-template	runtime-model	goal	cd2e3dd22f2d876a5babd7c5b04bf66e75ce00e2	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/identity.md	987	23	prompt-template	runtime-model	identity	0353799c6bd939b331f8e4abd455b8cb95c75df4	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/max_iterations_message.md	155	1	rendered-output	end-user	fallback	3c1c33d08801618e8461673bcd0780f972720276	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/mcp_servers.md	500	10	prompt-template	runtime-model	mcp	3e551c9dc58de5cbe7850c2c9dd664ea432ec1cc	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/platform_policy.md	374	8	prompt-template	runtime-model	identity	ac4d8fc54cafb3b0e79d651c8df6539b89c9e83a	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/skills_section.md	168	5	prompt-template	runtime-model	skills_list	d4d6441c6c052c6e1fd7ac1449109c9967e9f15f	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/subagent_announce.md	610	18	prompt-template	runtime-model	announce	c053aa11127ef11c4500cdd93d6568640c8fd846	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/subagent_system.md	1059	23	prompt-template	runtime-model	child	31c09a5f998eb977528fda74964e9031ea46fc3b	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/agent/tool_contract.md	1015	14	prompt-template	runtime-model	tools	ab28195ca39d9a5649109a893538ea66dcb874d3	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/legacy/SOUL.md	805	18	workspace-template	workspace-author;runtime-model-conditional	profile	f111112153452a9cf2ade97d811082272e913c91	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/memory/MEMORY.md	408	23	workspace-template	workspace-author;runtime-model-conditional	memseed	fd2ca96811ac7aae57f7c40ee17ae17cc80d224b	45ea16e0265600a358611e1689496949383120ec
+nanobot/templates/prompts/README.md	995	25	override-authoring-doc	operator	override_doc	b141127b0a6ab7fac614073a43d97d32a7c78665	45ea16e0265600a358611e1689496949383120ec
+tests/fixtures/sigstore/README.md	728	13	engineering-record	human-contributor		7d6abca754ac4adba08e8c47754a9247d1a056e8	45ea16e0265600a358611e1689496949383120ec
+tui/README.md	10231	56	technical-reference	human-contributor;coding-agent-on-task	nav	e16eeccb99a9451355d00ac19f2ed23791831f1a	45ea16e0265600a358611e1689496949383120ec
+tui/RELINKING.md	3097	30	legal-notice	human-recipient		5aa4a20267507ae876c741221acb138a775d48ce	45ea16e0265600a358611e1689496949383120ec
+tui/SOURCE_OFFER.md	868	9	legal-notice	human-recipient		72fb5875a48c55428ce3e2500307608c2be15f31	45ea16e0265600a358611e1689496949383120ec
+tui/licenses/BUN-1.3.13-LICENSE.md	4683	75	legal-notice	human-recipient		a73a5a6664c436eeb0cfee801085212585eddd29	45ea16e0265600a358611e1689496949383120ec
+verification/async-session-stop/README.md	1807	17	engineering-record	human-contributor		1a1f06d4582d6fb310b681ceade211d0abca5c27	45ea16e0265600a358611e1689496949383120ec
+webui/COMPONENTS.md	18839	107	technical-reference	human-contributor;coding-agent-on-task	component	2a37402053e241583c7b7e820b30de809f9301ce	45ea16e0265600a358611e1689496949383120ec
+webui/README.md	10954	153	technical-reference	human-contributor;coding-agent-on-task	nav	dede7735e13a66ae0a7b2ac2fc06cd5d7bec483b	45ea16e0265600a358611e1689496949383120ec
+webui/proposals/automation-chat/README.md	9080	58	engineering-record	human-contributor		8ef4f9dba6471b530f35942cbe581406f66c09cf	45ea16e0265600a358611e1689496949383120ec
+webui/src/tests/fixtures/markdown-dollar-refs.md	2509	24	fixture-data	renderer-under-test		c39b2e1b8c1fa232b07c32e97ce3de84533fb44a	45ea16e0265600a358611e1689496949383120ec
+webui/src/tests/fixtures/markdown-math-mixed.md	2296	247	fixture-data	renderer-under-test		c0187caa132f67dea5ab0259e899ba662450b96f	45ea16e0265600a358611e1689496949383120ec
+webui/verification/turn-sync/ATTACH-RECONCILIATION.md	5874	28	engineering-record	human-contributor		db1f8abc3209a4a29b385091d63fa36b9f98a338	45ea16e0265600a358611e1689496949383120ec
+webui/verification/turn-sync/README.md	9006	74	engineering-record	human-contributor		50569aaf131693860bee8cfe9d1b35aad8ffa6a0	45ea16e0265600a358611e1689496949383120ec
+webui/verification/turn-sync/USAGE-LIFECYCLE.md	6142	50	engineering-record	human-contributor		9fe8d7ef1d6517fe18900fcc773fe16a770f4ca2	45ea16e0265600a358611e1689496949383120ec
