@@ -2096,7 +2096,7 @@
       "newChat": "新しいトピックを開始",
       "toggleTheme": "ヘッダーからテーマを切り替える",
       "settings": "設定を開く",
-      "sessionInfo": "セッション詳細"
+      "sessionInfo": "このチャットの自動タスク"
     },
     "sessionInfo": {
       "automations": "自動タスク",

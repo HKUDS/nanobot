@@ -5,12 +5,21 @@ import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surf
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
 
-function TooltipProvider({
-  delayDuration = 500,
-  ...props
-}: Omit<React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Provider>, "delayDuration" | "skipDelayDuration"> & { delayDuration?: number }) {
-  return <TooltipPrimitive.Provider {...props} delayDuration={delayDuration} skipDelayDuration={0} />;
+const HasTooltipProvider = React.createContext(false);
+
+function TooltipProvider({ children, delayDuration, disableHoverableContent }: Omit<React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Provider>, "skipDelayDuration">) {
+  return (
+    <HasTooltipProvider.Provider value>
+      <TooltipPrimitive.Provider delayDuration={delayDuration ?? 500} disableHoverableContent={disableHoverableContent}>
+        {children}
+      </TooltipPrimitive.Provider>
+    </HasTooltipProvider.Provider>
+  );
 }
+export function HoverHintProvider({ children }: { children: React.ReactNode }) {
+  return React.useContext(HasTooltipProvider) ? <>{children}</> : <TooltipProvider>{children}</TooltipProvider>;
+}
+
 const Tooltip = TooltipPrimitive.Root;
 const TooltipTrigger = TooltipPrimitive.Trigger;
 

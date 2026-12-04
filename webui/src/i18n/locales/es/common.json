@@ -2096,7 +2096,7 @@
       "newChat": "Iniciar un tema nuevo",
       "toggleTheme": "Cambiar tema desde el encabezado",
       "settings": "Abrir configuración",
-      "sessionInfo": "Detalles de la sesión"
+      "sessionInfo": "Automatizaciones de este chat"
     },
     "sessionInfo": {
       "automations": "Automatizaciones",

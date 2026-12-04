@@ -2096,7 +2096,7 @@
       "newChat": "새 주제 시작",
       "toggleTheme": "헤더에서 테마 전환",
       "settings": "설정 열기",
-      "sessionInfo": "세션 세부 정보"
+      "sessionInfo": "이 대화의 자동화"
     },
     "sessionInfo": {
       "automations": "자동화",
