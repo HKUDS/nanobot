@@ -119,11 +119,11 @@ it("returns shortcut-opened search to the interrupted editor", async () => {
 it("waits for committed IME text, marks matches, and offers a focused recovery", async () => {
   const user = userEvent.setup();
   const jump = vi.fn();
-  render(<PromptNavigator messages={[{ id: "one", role: "user", content: "Alpha beta", createdAt: 1 }]} onJumpToPrompt={jump} />);
+  render(<PromptNavigator messages={[{ id: "one", role: "user", content: `${"Early words ".repeat(9)}beta`, createdAt: 1 }]} onJumpToPrompt={jump} />);
   await user.click(screen.getByRole("button", { name: "Message navigation" }));
   const input = screen.getByRole("textbox", { name: "Search messages" });
   fireEvent.compositionStart(input);
-  fireEvent.change(input, { target: { value: "absent" } });
+  fireEvent.change(input, { target: { value: "SearchMark" } });
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
   expect(jump).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: /Jump to message:/ })).toBeVisible();

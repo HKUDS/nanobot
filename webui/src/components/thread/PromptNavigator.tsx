@@ -76,7 +76,7 @@ export function PromptNavigator({
     const needle = search.query.trim().toLocaleLowerCase();
     if (!needle) return prompts;
     return prompts.filter((prompt) =>
-      `${prompt.label}\n$<SearchMark text={prompt.preview} query={query} />`.toLocaleLowerCase().includes(needle),
+      `${prompt.label}\n${prompt.preview}`.toLocaleLowerCase().includes(needle),
     );
   }, [prompts, search.query]);
   const firstRow = Math.max(0, Math.floor(listTop / ROW_HEIGHT) - 2);

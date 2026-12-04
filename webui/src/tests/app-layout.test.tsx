@@ -3050,15 +3050,20 @@ describe("App layout", () => {
     await act(async () => { failRename(new Error("Disk full")); });
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save the name. Try again.");
     expect(getDrawerButton(drawer, "Existing chat")).toBeVisible();
+    setSidebarStateSpy.mockRejectedValueOnce(new Error("Still full"));
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await findDrawerButton(drawer, "Renamed topic")).toBeInTheDocument();
-    expect(persisted.state?.title_overrides["websocket:chat-a"]).toBe("Renamed topic");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Renamed topic");
+    const replacement = await startRename();
+    await user.clear(replacement);
+    await user.type(replacement, "Final title{Enter}");
+    await waitFor(() => expect(persisted.state?.title_overrides["websocket:chat-a"]).toBe("Final title"));
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(window.location.hash).toBe(route);
     expect(drawer).not.toHaveAttribute("aria-hidden", "true");
     firstRender.unmount();
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    expect(await findDrawerButton(await openOverview(), "Renamed topic")).toBeInTheDocument();
+    expect(await findDrawerButton(await openOverview(), "Final title")).toBeInTheDocument();
   });
 
   it.each([false, true])("uses renamed topic titles in mention candidates and sends across reloads (split=%s)", async (split) => {
