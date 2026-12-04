@@ -98,7 +98,7 @@ def create_gateway_app(
         workspace: str | None,
         config: str | None,
         loaded_config: Config | None = None,
-        pin_webui_port: bool = False,
+        webui_port: int | None = None,
     ) -> GatewayStartOptions:
         cfg = loaded_config or load_runtime_config(config, workspace)
         return instance_for_selectors(
@@ -108,7 +108,7 @@ def create_gateway_app(
             port=port if port is not None else cfg.gateway.port,
             verbose=verbose,
             auto_gateway_port=port is None,
-            pin_webui_port=pin_webui_port,
+            webui_port=webui_port,
         )
 
     def print_status(status: GatewayStatus) -> None:
@@ -151,7 +151,7 @@ def create_gateway_app(
         config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
         foreground: bool = typer.Option(False, "--foreground", help="Run in the foreground"),
         background: bool = typer.Option(False, "--background", help="Start as a background process"),
-        pin_webui_port: bool = typer.Option(False, "--pin-webui-port", hidden=True),
+        webui_port: int | None = typer.Option(None, "--webui-port", min=1, max=65535, hidden=True),
     ) -> None:
         """Start the nanobot gateway."""
         if ctx.invoked_subcommand is not None:
@@ -180,7 +180,7 @@ def create_gateway_app(
                     workspace=workspace,
                     config=config,
                     loaded_config=cfg,
-                    pin_webui_port=pin_webui_port,
+                    webui_port=webui_port,
                 )
             )
             if (
@@ -251,7 +251,7 @@ def create_gateway_app(
                 webui_bundle_mode=interactive_build_mode(),
                 unconfigured_provider_error=unconfigured_provider_error,
                 gateway_instance=instance,
-                **({"pin_webui_port": True} if pin_webui_port else {}),
+                **({"webui_port": webui_port} if webui_port is not None else {}),
             )
         except GatewayAlreadyRunningError as exc:
             console.print("[yellow]Gateway is already running.[/yellow]")
@@ -313,13 +313,16 @@ def create_gateway_app(
         from nanobot.config.home import get_selected_home_path
 
         runtime = runtime_for_instance(workspace=workspace, config=config)
-        pin_webui_port = False
+        webui_port: int | None = None
         if get_selected_home_path() is not None:
             current = runtime.status()
             if current.running:
                 config = config or current.config_path
                 workspace = workspace or current.workspace
-                pin_webui_port = "--pin-webui-port" in current.command
+                if "--webui-port" in current.command:
+                    index = current.command.index("--webui-port")
+                    raw_port = current.command[index + 1] if index + 1 < len(current.command) else ""
+                    webui_port = int(raw_port) if raw_port.isdigit() else current.webui_port
                 if port is None and "--port" in current.command:
                     port = current.port
         config, workspace = resolve_launch_selectors(config, workspace)
@@ -331,7 +334,7 @@ def create_gateway_app(
         result = runtime.restart(
             start_options(
                 port=port,
-                pin_webui_port=pin_webui_port,
+                webui_port=webui_port,
                 verbose=verbose,
                 workspace=workspace,
                 config=config,

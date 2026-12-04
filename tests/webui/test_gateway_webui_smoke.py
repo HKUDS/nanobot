@@ -282,6 +282,9 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
             rejected = cli(homes[1], "gateway", "--foreground", "--port", str(ports["gateway_port"]),
                            "--config", str(homes[0] / "config.json"))
             assert rejected.returncode == 1 and "bind failed" in rejected.stdout
+            # A busy pinned --port must fail without mutating the external shared config.
+            busy_pin = cli(homes[1], *launch, "--port", str(ports["ws_port"]))
+            assert busy_pin.returncode == 1 and custom.read_bytes() == original_config
             inspected = cli(homes[1], "status")
             assert inspected.returncode == 0 and str(custom) in inspected.stdout and str(workspace) in inspected.stdout
             # A cold launch from the home alone must still use both overrides.
@@ -297,6 +300,16 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
             assert _get_bootstrap(cold_page + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
             assert custom.read_bytes() == original_config
             assert not (homes[1] / "config.json").exists()
+            # A pinned --port on a home must bind that port without rewriting the external config.
+            assert cli(homes[1], "gateway", "stop").returncode == 0
+            with socket.socket() as free:
+                free.bind(("127.0.0.1", 0))
+                pinned_port = free.getsockname()[1]
+            pinned = cli(homes[1], *launch, "--port", str(pinned_port))
+            assert pinned.returncode == 0, pinned.stdout + pinned.stderr
+            status = second_runtime.status()
+            assert status.ready and status.webui_port == pinned_port
+            assert custom.read_bytes() == original_config
             assert _get_bootstrap(pages[0] + "/webui/bootstrap")["model_name"] == "custom/smoke-model"
             for foreign in (health, webui):
                 foreign.setblocking(False)

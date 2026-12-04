@@ -119,19 +119,31 @@ def webui(
     if background:
         import shlex
 
-        command = ["nanobot", "gateway", "--background", "--config", str(config_path)]
-        if workspace:
-            command.extend(
-                ["--workspace", str(Path(workspace).expanduser().resolve(strict=False))]
-            )
+        from nanobot.config.home import get_selected_home_path
+
+        home = get_selected_home_path()
+        if home is not None:
+            command = ["nanobot", "--home", str(home), "gateway", "--background"]
+            open_command = ["nanobot", "--home", str(home), "webui"]
+            if config is not None and config_path != home / "config.json":
+                command.extend(["--config", str(config_path)])
+            if workspace:
+                command.extend(
+                    ["--workspace", str(Path(workspace).expanduser().resolve(strict=False))]
+                )
+        else:
+            command = ["nanobot", "gateway", "--background", "--config", str(config_path)]
+            open_command = ["nanobot", "webui", "--config", str(config_path)]
+            if workspace:
+                command.extend(
+                    ["--workspace", str(Path(workspace).expanduser().resolve(strict=False))]
+                )
         console.print(
             "[red]`nanobot webui --background` no longer owns gateway lifecycle.[/red]"
         )
         console.print("Start the persistent gateway explicitly, then open the WebUI:")
-        console.print("  [cyan]" + " ".join(shlex.quote(part) for part in command) + "[/cyan]")
-        console.print(
-            "  [cyan]nanobot webui --config " + shlex.quote(str(config_path)) + "[/cyan]"
-        )
+        console.print("  [cyan]" + shlex.join(command) + "[/cyan]")
+        console.print("  [cyan]" + shlex.join(open_command) + "[/cyan]")
         raise typer.Exit(1)
     from filelock import FileLock
 
@@ -188,14 +200,22 @@ def webui(
     try:
         changed_webui = _ensure_local_webui_channel(
             setup_config,
-            port=port if not active else None,
+            port=port if instance.home is None else None,
             yes=yes or created_config,
         )
         resolved_webui_config = resolve_for_launch()
         _warn_webui_bind_scope(resolved_webui_config)
         webui_url = _webui_browser_url(resolved_webui_config)
     except ValidationError as exc:
-        retry_command = f'nanobot webui --config "{config_path}"'
+        import shlex
+
+        if instance.home is not None:
+            retry_parts = ["nanobot", "--home", str(instance.home), "webui"]
+            if config_path != instance.home / "config.json":
+                retry_parts.extend(["--config", str(config_path)])
+            retry_command = shlex.join(retry_parts)
+        else:
+            retry_command = f'nanobot webui --config "{config_path}"'
         _print_runtime_config_validation_error(
             exc,
             config_path=config_path,
@@ -224,7 +244,7 @@ def webui(
 
     log_cursor = _start_gateway_log_cursor(runtime.paths.log_path)
     start_options = instance.start_options(port=effective_gateway_port, auto_gateway_port=gateway_port is None,
-                                           pin_webui_port=port is not None)
+                                           webui_port=port)
 
     def wait_until_ready() -> None:
         nonlocal webui_url, effective_gateway_port
@@ -272,7 +292,12 @@ def webui(
     if instance.home is not None:
         existing_gateway = active is not None
     else:
+        import os
+
         # Legacy selectors support attaching to a gateway without local runtime state.
+        expected_instance_id = hashlib.sha256(
+            os.fsencode(instance.paths.state_path.resolve())
+        ).hexdigest()
         with ThreadPoolExecutor(max_workers=1) as pool:
             gateway_probe = pool.submit(
                 _tcp_endpoint_reachable, _host_for_local_browser(runtime_config.gateway.host), effective_gateway_port,
@@ -280,7 +305,9 @@ def webui(
             webui_ready = _webui_endpoint_reachable(webui_url)
             gateway_port_taken = gateway_probe.result()
         existing_gateway = gateway_port_taken and webui_ready and _gateway_health_ready(
-            runtime_config.gateway.host, effective_gateway_port,
+            runtime_config.gateway.host,
+            effective_gateway_port,
+            expected_instance_id=expected_instance_id,
         )
         if not existing_gateway and (gateway_port_taken or webui_ready):
             _print_foreground_port_conflict(

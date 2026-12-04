@@ -454,28 +454,46 @@ def _tcp_endpoint_reachable(host: str, port: int, *, timeout_s: float = 0.25) ->
         return False
 
 
-def _gateway_health_ready(host: str, port: int, *, timeout_s: float = 0.4) -> bool:
+def _gateway_health_ready(
+    host: str,
+    port: int,
+    *,
+    timeout_s: float = 0.4,
+    expected_instance_id: str | None = None,
+) -> bool:
+    import http.client
     import json
-    import urllib.error
-    import urllib.request
+    from typing import cast
 
-    browser_host = _host_for_local_browser(host)
+    connect_host = _host_for_local_browser(host).strip("[]")
+    connection = http.client.HTTPConnection(connect_host, port, timeout=timeout_s)
     try:
-        with urllib.request.urlopen(
-            f"http://{browser_host}:{port}/health",
-            timeout=timeout_s,
-        ) as response:
-            if response.status != 200:
-                return False
-            body = response.read(1024)
-    except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+        connection.request("GET", "/health")
+        response = connection.getresponse()
+        body = response.read(4097)
+    except (OSError, http.client.HTTPException, TimeoutError, ValueError):
         return False
+    finally:
+        connection.close()
 
+    if response.status != 200 or len(body) > 4096:
+        return False
     try:
-        payload = json.loads(body.decode("utf-8"))
+        raw_payload = cast(object, json.loads(body.decode("utf-8")))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return False
-    return payload.get("status") == "ok"
+    if not isinstance(raw_payload, dict):
+        return False
+    payload = cast(dict[str, object], raw_payload)
+    if payload.get("status") != "ok":
+        return False
+    if expected_instance_id is not None:
+        raw_runtime = payload.get("runtime")
+        runtime = cast(dict[str, object], raw_runtime) if isinstance(raw_runtime, dict) else None
+        instance_id = runtime.get("instance_id") if runtime is not None else None
+        if isinstance(instance_id, str) and instance_id != expected_instance_id:
+            return False
+    return True
 
 
 def _webui_endpoint_reachable(url: str, *, timeout_s: float = 0.25) -> bool:

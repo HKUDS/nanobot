@@ -42,7 +42,7 @@ class GatewayStartOptions(ProcessStartOptions):
 
     home: str | None = None
     auto_gateway_port: bool = False
-    pin_webui_port: bool = False
+    webui_port: int | None = None
 
 GatewayLaunchMode = Literal["foreground", "background", "unknown"]
 GatewayLifetime = Literal["explicit", "on_demand"]
@@ -157,8 +157,8 @@ def build_gateway_command(python_executable: str, options: GatewayStartOptions) 
     command.extend(["gateway", "--foreground"])
     if not options.auto_gateway_port:
         command.extend(["--port", str(options.port)])
-    if options.pin_webui_port:
-        command.append("--pin-webui-port")
+    if options.webui_port is not None:
+        command.extend(["--webui-port", str(options.webui_port)])
     if options.verbose:
         command.append("--verbose")
     if options.workspace:
@@ -231,11 +231,11 @@ class GatewayInstance:
         port: int,
         verbose: bool = False,
         auto_gateway_port: bool = False,
-        pin_webui_port: bool = False,
+        webui_port: int | None = None,
     ) -> GatewayStartOptions:
         return GatewayStartOptions(
             auto_gateway_port=self.home is not None and auto_gateway_port,
-            pin_webui_port=self.home is not None and pin_webui_port,
+            webui_port=webui_port if self.home is not None else None,
             home=str(self.home) if self.home is not None else None,
             port=port,
             verbose=verbose,

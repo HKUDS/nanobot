@@ -2915,7 +2915,7 @@ def test_webui_foreground_does_not_claim_unmanaged_gateway(
     _patch_webui_provider_ready(monkeypatch)
     monkeypatch.setattr("nanobot.cli.webui.sync_workspace_templates", lambda _path, **_kwargs: None)
     monkeypatch.setattr(cli_webui, "_tcp_endpoint_reachable", lambda *_args: True)
-    monkeypatch.setattr("nanobot.cli.webui._gateway_health_ready", lambda *_args: True)
+    monkeypatch.setattr("nanobot.cli.webui._gateway_health_ready", lambda *_args, **_kwargs: True)
     monkeypatch.setattr("nanobot.cli.webui._webui_endpoint_reachable", lambda *_args: True)
     opened: list[str] = []
     monkeypatch.setattr(
@@ -3017,6 +3017,61 @@ def test_webui_foreground_reports_an_existing_gateway_without_leaking_secret(
     assert "http://127.0.0.1:8765" in result.stdout
     assert "bootstrapSecret=" not in result.stdout
     assert "do-not-leak" not in result.stdout
+
+
+def test_webui_without_home_refuses_foreign_instance_on_default_ports(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    payload = json.dumps({
+        "status": "ok",
+        "ready": True,
+        "runtime": {"instance_id": "f" * 64, "run_id": "1" * 32, "version": "0.4.2"},
+    }).encode("utf-8")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    health_port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps({
+                "gateway": {"port": health_port},
+                "channels": {"websocket": {"enabled": True, "tokenIssueSecret": "do-not-leak"}},
+            }),
+            encoding="utf-8",
+        )
+        _patch_webui_provider_ready(monkeypatch)
+        monkeypatch.setattr("nanobot.cli.webui.sync_workspace_templates", lambda _path, **_kwargs: None)
+        monkeypatch.setattr("nanobot.cli.webui._webui_endpoint_reachable", lambda *_args, **_kwargs: True)
+        monkeypatch.setattr(
+            "nanobot.cli.webui._open_webui_browser",
+            lambda *_args, **_kwargs: pytest.fail("must not open a foreign instance's WebUI"),
+        )
+
+        result = runner.invoke(app, ["webui", "--config", str(config_file), "--yes"])
+
+        assert result.exit_code == 1
+        assert "address is already in use" in result.stdout
+        assert "do-not-leak" not in result.stdout
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_gateway_uses_workspace_from_config_by_default(monkeypatch, tmp_path: Path) -> None:

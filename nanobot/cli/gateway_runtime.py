@@ -384,7 +384,7 @@ def _run_gateway(
     config: Config,
     *,
     port: int | None = None,
-    pin_webui_port: bool = False,
+    webui_port: int | None = None,
     verbose: bool = False,
     open_browser_url: str | None = None,
     open_browser_ready_url: str | None = None,
@@ -413,7 +413,7 @@ def _run_gateway(
             from nanobot.channels.websocket.runtime import WebSocketConfig
 
             ws = WebSocketConfig.model_validate(getattr(config.channels, "websocket", None) or {})
-            webui = (ListenerSpec(ws.host, ws.port, pinned=pin_webui_port)
+            webui = (ListenerSpec(ws.host, webui_port if webui_port is not None else ws.port, pinned=webui_port is not None)
                      if ws.enabled and not ws.unix_socket_path else None)
             health = (ListenerSpec(config.gateway.host, port, pinned=not auto_gateway_port)
                       if health_server_enabled else None)
@@ -425,7 +425,7 @@ def _run_gateway(
             if endpoints.health is not None:
                 port = int(endpoints.health.getsockname()[1])
         options = instance.start_options(port=port, verbose=verbose, auto_gateway_port=auto_gateway_port,
-                                         pin_webui_port=pin_webui_port)
+                                         webui_port=webui_port)
         with (
             gateway_runtime.foreground_instance(options),
             record_gateway_profile(instance, gateway_runtime, data_dir=get_data_dir(),
