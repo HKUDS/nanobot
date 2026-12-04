@@ -69,6 +69,7 @@ def _isolate_runtime_stores(
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    monkeypatch.setattr("nanobot.config.paths.get_shared_skills_dir", lambda: data_root / ".agents" / "skills")
     monkeypatch.setattr(session_location, "get_runtime_subdir", runtime_subdir)
     monkeypatch.setattr("nanobot.utils.image_dimensions._index_path", lambda: data_root / "image-dimensions.sqlite3")
     monkeypatch.setattr("nanobot.session.image_attachments.get_data_dir", data_dir)
