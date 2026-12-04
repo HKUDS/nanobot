@@ -86,7 +86,10 @@ for (const width of [1024, 360]) {
           expect(Math.abs(Math.max(...imageBoxes.map((image) => image.right)) - right)).toBeLessThanOrEqual(2);
         }
         await expect(card.getByRole("link")).toHaveAccessibleName(`${chinese ? "下载" : "Download"} archive.zip`);
-        await expect(card.getByText("ZIP", { exact: true })).toBeVisible();
+        const typeLabel = card.getByText("zip", { exact: true });
+        await expect(typeLabel).toBeVisible();
+        await expect(typeLabel).toHaveCSS("text-transform", "none");
+        await expect(typeLabel).toHaveCSS("letter-spacing", "normal");
       }
 
       const files = page.getByRole("region", { name: "Multiple files and long names" }).locator("[data-file-attachment]");
@@ -126,8 +129,8 @@ for (const width of [1024, 360]) {
         expect(iconBox.y + iconBox.height).toBeLessThanOrEqual(target.y + target.height);
       }
       for (const [index, filename, type] of [
-        [0, "release-deliverables-with-a-very-long-English-filename-for-layout-regression.zip", "ZIP"],
-        [1, "项目交付资料与详细验收记录包含中英文的超长文件名称-final-review.pdf", "PDF"],
+        [0, "release-deliverables-with-a-very-long-English-filename-for-layout-regression.zip", "zip"],
+        [1, "项目交付资料与详细验收记录包含中英文的超长文件名称-final-review.pdf", "pdf"],
       ] as const) {
         const card = files.nth(index);
         await expect(card.getByRole("button", { name: filename, exact: true })).toHaveText(type);

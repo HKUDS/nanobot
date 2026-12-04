@@ -305,8 +305,9 @@ export function SessionSearchDialog({
     onSelect(key);
   };
 
-  const restoreInputFocus = () => {
-    if (!isCoarsePointer()) inputRef.current?.focus({ preventScroll: true });
+  const clearSearch = (focusInput: boolean) => {
+    setQuery("");
+    if (focusInput) inputRef.current?.focus({ preventScroll: true });
   };
 
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -375,18 +376,15 @@ export function SessionSearchDialog({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={placeholderText}
             aria-label={t("sidebar.searchAria")}
-            className="h-full min-w-0 flex-1 bg-transparent text-reading text-foreground outline-none placeholder:text-muted-foreground/65"
+            className="h-full min-w-0 flex-1 bg-transparent text-reading text-foreground outline-none placeholder:text-foreground"
           />
           {query ? (
             <button
               type="button"
               tabIndex={-1}
               aria-label={t("common.clearSearch")}
-              onClick={() => {
-                setQuery("");
-                restoreInputFocus();
-              }}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/65 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+              onClick={() => clearSearch(!isCoarsePointer())}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground/65 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" aria-hidden />
             </button>
@@ -411,7 +409,16 @@ export function SessionSearchDialog({
               </div>
             ) : sessionResults.length === 0 ? (
               <div className="px-2 py-7 text-ui text-muted-foreground">
-                {emptyLabel}
+                <p>{emptyLabel}</p>
+                {normalizedQuery && (
+                  <button
+                    type="button"
+                    onClick={() => clearSearch(true)}
+                    className="mt-1 inline-flex min-h-11 items-center rounded-md text-foreground underline underline-offset-4"
+                  >
+                    {t("common.clearSearch")}
+                  </button>
+                )}
               </div>
             ) : (
               <ul className={cn(itemCount > 6 && "pb-3")}>

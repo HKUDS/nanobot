@@ -1,14 +1,10 @@
 @layer utilities {
   @media (prefers-reduced-motion: no-preference) {
-    .expandable-text,
-    .user-message-collapsible-body {
+    .expandable-text {
       transition: height 240ms cubic-bezier(0.4, 0, 0.2, 1);
     }
-    .user-message-toggle-bar {
-      transition: bottom 240ms cubic-bezier(0.4, 0, 0.2, 1);
-    }
     .user-message-stack {
-      transition: height 240ms cubic-bezier(0.4, 0, 0.2, 1), opacity 180ms ease-out;
+      transition: opacity 180ms ease-out;
     }
     .user-message-stack-sheet {
       transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease-out;

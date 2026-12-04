@@ -61,19 +61,18 @@ for (const theme of ["light", "dark"] as const) {
       expect(collapsedMetrics.toggleBottomGap).toBeGreaterThanOrEqual(4);
 
       await toggle.click();
+      // Read the first layout after the click, without polling through a height transition.
+      const heightError = await longBubble.evaluate((el) => {
+        const clip = el.querySelector<HTMLElement>("[data-user-message-clip]")!;
+        const stackEl = el.querySelector<HTMLElement>("[data-user-message-stack]")!;
+        return Math.abs(clip.getBoundingClientRect().height - clip.firstElementChild!.getBoundingClientRect().height)
+          + stackEl.getBoundingClientRect().height;
+      });
+      expect(heightError).toBeLessThan(2);
       await expect(longBubble).not.toHaveAttribute("data-user-message-collapsed");
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
       await expect(toggle).toHaveText("Show less");
       await expect(stack).toHaveAttribute("data-state", "hidden");
-
-      await expect.poll(async () => {
-        return longBubble.evaluate((el) => {
-          const clip = el.querySelector<HTMLElement>("[data-user-message-clip]")!;
-          const stackEl = el.querySelector<HTMLElement>("[data-user-message-stack]")!;
-          return Math.abs(clip.getBoundingClientRect().height - clip.firstElementChild!.getBoundingClientRect().height)
-            + stackEl.getBoundingClientRect().height;
-        });
-      }).toBeLessThan(2);
 
       const expandedMetrics = await longBubble.evaluate((el) => {
         const pill = el.querySelector<HTMLElement>(":scope > [data-user-message-body]")!;

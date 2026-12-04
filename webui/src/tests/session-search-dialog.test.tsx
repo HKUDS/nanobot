@@ -143,7 +143,8 @@ describe("SessionSearchDialog", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("finds cached body substrings with a bounded preview and no data requests", () => {
+  it("finds cached body substrings with a bounded preview and no data requests", async () => {
+    const user = userEvent.setup();
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     const cache = new ThreadMessageCache(() => false);
@@ -166,6 +167,13 @@ describe("SessionSearchDialog", () => {
     }
     fireEvent.change(input, { target: { value: "uncached server content" } });
     expect(screen.getByText("No matching topics.")).toBeInTheDocument();
+    await user.tab();
+    expect(within(screen.getByTestId("session-search-scroll")).getByRole("button", { name: "Clear search" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+    expect(screen.getByText("Chat 2")).toBeVisible();
+    expect(onSelect).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "权限" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("websocket:chat-1");

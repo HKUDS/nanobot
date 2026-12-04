@@ -184,7 +184,7 @@ describe("ThreadComposer — attachments", () => {
     const input = textarea.closest("form")!.querySelector('input[type="file"]')!;
     await act(async () => fireEvent.change(input, { target: { files: [first, second] } }));
     const cards = screen.getAllByTestId("composer-chip");
-    expect(cards.map((card) => card.textContent)).toEqual(["JSON", "JSON"]);
+    expect(cards.map((card) => card.textContent)).toEqual(["json", "json"]);
     const firstInfo = within(cards[0]).getByRole("button", { name: first.name });
     act(() => firstInfo.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(first.name);
@@ -216,7 +216,7 @@ describe("ThreadComposer — attachments", () => {
     });
 
     await waitFor(() =>
-      expect(screen.getByTestId("composer-chip")).toHaveTextContent("PDF"),
+      expect(screen.getByTestId("composer-chip")).toHaveTextContent("pdf"),
     );
 
     const textarea = screen.getByLabelText(/message input/i);

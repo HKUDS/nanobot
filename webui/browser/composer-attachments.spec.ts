@@ -141,7 +141,7 @@ for (const { width, dark, variant } of [
       await expect(notes).toBeFocused();
       await expect(notes).toHaveCSS("outline-style", "solid");
       const document = chips.filter({ has: page.getByRole("button", { name: "report.pdf", exact: true }) });
-      await expect(document).toHaveText("PDF");
+      await expect(document).toHaveText("pdf");
       await expect(document.getByRole("button", { name: "report.pdf", exact: true })).toHaveAccessibleDescription(`${files[3].buffer.byteLength} B`);
       const documentBox = (await document.boundingBox())!;
       expect(documentBox.width).toBe(96);
@@ -179,7 +179,7 @@ test("shows a readable error card and allows removal of a corrupt image", async 
   const broken = Buffer.from("not a PNG image");
   await page.locator('input[type="file"]').setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: broken });
   const chip = page.getByTestId("composer-chip");
-  await expect(chip.getByRole("button", { name: "broken.png", exact: true })).toHaveText("PNG");
+  await expect(chip.getByRole("button", { name: "broken.png", exact: true })).toHaveText("png");
   await expect(chip.getByText("File doesn't look like a real image", { exact: true })).toBeVisible();
   await expectAttachmentDetails(page, chip, "broken.png");
   await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();
