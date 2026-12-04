@@ -705,7 +705,7 @@ function UserTextBubble({
             data-user-message-clip
             data-state={isCollapsed ? "closed" : "open"}
             className={cn(
-              "user-message-collapsible-body block overflow-hidden",
+              "block overflow-hidden",
               isCollapsed && "user-message-collapsible-masked",
             )}
             style={clipHeight !== undefined ? { height: clipHeight } : undefined}

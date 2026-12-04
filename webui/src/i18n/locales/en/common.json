@@ -934,7 +934,7 @@
       "backgroundPartialError": "Image change saved; could not save appearance. Try again.",
       "system": "System",
       "reading": "Reading",
-      "readingHelp": "Adjust messages, code and the composer—not navigation.",
+      "readingHelp": "Resize text in messages, code and the composer. Navigation stays the same.",
       "custom": "Custom",
       "customSize": "Custom text size",
       "customRange": "Enter a whole number from {{min}} to {{max}} px.\nCode scales with the text; the composer stays at least 16px.",

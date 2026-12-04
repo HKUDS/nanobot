@@ -13,6 +13,18 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await expect(dialog.getByRole("button").filter({ hasText: /Topic/ })).toHaveCount(1);
     await expect(dialog.getByText("Topic 1", { exact: true })).toBeVisible();
     await expect(dialog.getByText("我们讨论权限与配对")).toBeVisible();
+    if (viewport.width === 390) {
+      const clear = dialog.getByRole("button", { name: "Clear search" });
+      await clear.click({ trial: true });
+      const target = await clear.boundingBox();
+      expect(target!.width).toBeGreaterThanOrEqual(44);
+      expect(target!.height).toBeGreaterThanOrEqual(44);
+      await clear.click();
+      await expect(input).toHaveValue("");
+      await expect(dialog.getByText("Topic 0", { exact: true })).toBeVisible();
+      await input.fill("权限");
+      await expect(dialog.getByText("我们讨论权限与配对")).toBeVisible();
+    }
     const box = await dialog.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -25,6 +37,39 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     expect(errors).toEqual([]);
   });
 }
+
+test("search syntax placeholder has readable contrast on the glass surface in both themes", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=loaded-session-search");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const input = page.getByRole("textbox", { name: "Search" });
+  for (const dark of [false, true]) {
+    await page.locator("html").evaluate((html, dark) => html.classList.toggle("dark", dark), dark);
+    await expect.poll(() => input.evaluate((el, dark) => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      const paint = (color: string) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+      };
+      const luminance = () => {
+        const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, byte => {
+          const c = byte / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      // Use the least favorable backdrop behind the translucent modal.
+      paint(dark ? "white" : "black");
+      paint(getComputedStyle(el.closest('[role="dialog"]')!).backgroundColor);
+      paint(getComputedStyle(el).backgroundColor);
+      const bg = luminance();
+      const placeholder = getComputedStyle(el, "::placeholder");
+      ctx.globalAlpha = Number(placeholder.opacity);
+      paint(placeholder.color);
+      const fg = luminance();
+      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    }, dark), { message: dark ? "dark" : "light" }).toBeGreaterThanOrEqual(4.5);
+  }
+});
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test(`dismisses search and restores its opener (${reducedMotion})`, async ({ page }) => {

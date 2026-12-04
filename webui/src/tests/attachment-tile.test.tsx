@@ -11,17 +11,17 @@ beforeAll(preloadMarkdownText);
 describe("attachment download cards", () => {
   it("keeps named download actions distinct and shows the file extension", () => {
     render(<>
-      <AttachmentTile attachment={{ kind: "file", name: "猫咪图鉴完整包.zip", url: "/api/media/signed/archive" }} />
+      <AttachmentTile attachment={{ kind: "file", name: "猫咪图鉴完整包.ZiP", url: "/api/media/signed/archive" }} />
       <AttachmentTile attachment={{ kind: "file", name: "source.tar.gz", url: "/api/media/signed/source" }} />
     </>);
 
-    const archive = screen.getByRole("link", { name: "Download 猫咪图鉴完整包.zip" });
-    expect(archive).toHaveAttribute("download", "猫咪图鉴完整包.zip");
+    const archive = screen.getByRole("link", { name: "Download 猫咪图鉴完整包.ZiP" });
+    expect(archive).toHaveAttribute("download", "猫咪图鉴完整包.ZiP");
     expect(archive).toHaveAttribute("href", "/api/media/signed/archive");
-    expect(archive).toHaveAttribute("title", "猫咪图鉴完整包.zip");
-    expect(archive.closest("[data-file-attachment]")).toHaveTextContent("ZIP");
+    expect(archive).toHaveAttribute("title", "猫咪图鉴完整包.ZiP");
+    expect(archive.closest("[data-file-attachment]")).toHaveTextContent("zip");
     expect(archive.querySelector('[data-icon="download"]')).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByRole("link", { name: "Download source.tar.gz" }).closest("[data-file-attachment]")).toHaveTextContent("TAR.GZ");
+    expect(screen.getByRole("link", { name: "Download source.tar.gz" }).closest("[data-file-attachment]")).toHaveTextContent("tar.gz");
   });
 
   it("changes a pending file to a download only after its URL arrives", () => {
@@ -32,7 +32,7 @@ describe("attachment download cards", () => {
 
     rerender(<AttachmentTile attachment={{ ...attachment, url: "/api/media/signed/report" }} />);
     expect(screen.getByRole("link", { name: "Download report.pdf" })).toHaveAttribute("href", "/api/media/signed/report");
-    expect(screen.getByText("PDF")).toBeVisible();
+    expect(screen.getByText("pdf")).toBeVisible();
 
     rerender(<AttachmentTile attachment={attachment} />);
     expect(screen.getByText("Attachment unavailable")).toBeVisible();
@@ -46,7 +46,7 @@ describe("attachment download cards", () => {
     </>);
     const unnamed = screen.getByRole("link", { name: "Download File attachment" });
     expect(unnamed).toHaveAttribute("download", "File attachment");
-    expect(unnamed.closest("[data-file-attachment]")).toHaveTextContent("ZIP");
+    expect(unnamed.closest("[data-file-attachment]")).toHaveTextContent("zip");
     expect(screen.getByRole("link", { name: "Download LICENSE" }).closest("[data-file-attachment]")).toHaveTextContent("File attachment");
   });
 });
@@ -60,7 +60,7 @@ describe("delivered file type cards", () => {
         { kind: "file", name: "another-config.json", url: "/api/media/signed/second" },
       ] }} />);
     const cards = container.querySelectorAll("[data-file-attachment]");
-    expect(Array.from(cards).map((card) => card.textContent)).toEqual(["JSON", "JSON"]);
+    expect(Array.from(cards).map((card) => card.textContent)).toEqual(["json", "json"]);
     const first = within(cards[0] as HTMLElement);
     const download = first.getByRole("link", { name: "Download render-config.json" });
     expect(download).toHaveAttribute("href", "/api/media/signed/first");

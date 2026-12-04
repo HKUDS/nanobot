@@ -12,6 +12,8 @@ test("reading preview and theme cards let a custom background through", async ({
   const theme = page.locator(".appearance-theme-card").first();
   const canvas = page.locator("[data-appearance-fixture]");
   await canvas.evaluate(element => element.setAttribute("data-theme-surface", ""));
+  await expect(preview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(preview).toHaveCSS("border-top-width", "1px");
   await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.evaluate(() => { document.documentElement.dataset.customBackground = ""; });
   await expect(canvas).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -121,7 +123,7 @@ test("appearance explanations open on demand and follow the selected display mod
     "Theme", "Reading", "Interface", "Activity display",
   ]);
   const explanations = [
-    ["Reading text size", "Adjust messages, code and the composer—not navigation."],
+    ["Reading text size", "Resize text in messages, code and the composer. Navigation stays the same."],
     ["Activity display", "Choose how much detail appears as nanobot works."],
     ["Activity details", "Keep details collapsed by default. Show the latest activity while working."],
     ["Edit preview", "Show changed files and line counts."],

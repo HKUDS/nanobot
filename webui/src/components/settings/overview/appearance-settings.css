@@ -1,4 +1,4 @@
-.appearance-page { --settings-module-gap: 28px; --appearance-panel-inset: 8px; --appearance-preset-size: 36px; --appearance-control-height: calc(var(--appearance-preset-size) + 4px); container: appearance / inline-size; }
+.appearance-page { --settings-module-gap: 28px; --appearance-preset-size: 36px; --appearance-control-height: calc(var(--appearance-preset-size) + 4px); container: appearance / inline-size; }
 .appearance-page > section { min-width: 0; }
 .appearance-theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .appearance-theme-option { position: relative; min-width: 0; cursor: pointer; }
@@ -48,7 +48,7 @@
 }
 .appearance-size-input { appearance: textfield; -moz-appearance: textfield; }
 .appearance-size-input::-webkit-inner-spin-button, .appearance-size-input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-.appearance-reading-preview { margin: 0 var(--appearance-panel-inset) var(--appearance-panel-inset); padding: 20px 16px; border: 1px solid hsl(var(--border) / 0.65); border-radius: calc(var(--radius-panel) - var(--appearance-panel-inset)); background: hsl(var(--background)); }
+.appearance-reading-preview { margin-inline: var(--settings-inset, 16px); padding-block: 20px; border-top: 1px solid hsl(var(--border) / 0.65); }
 .appearance-reading-preview .markdown-content > :first-child { margin-top: 0; }
 .appearance-reading-preview .markdown-content > :last-child { margin-bottom: 0; }
 .appearance-page .settings-section-title { margin-bottom: 12px; }
@@ -74,7 +74,6 @@
 
 html[data-custom-background] .appearance-theme-card,
 html[data-custom-background] .appearance-reading-card { background: hsl(var(--settings-surface) / 0.65); backdrop-filter: blur(12px); }
-html[data-custom-background] .appearance-reading-preview { background: hsl(var(--background) / 0.35); }
 
 .background-settings-trigger { display: inline-flex; min-height: 32px; align-items: center; justify-content: flex-end; gap: 8px; font-size: 13px; }
 :where(:root:not([data-focus-modality="pointer"])) .background-settings-row:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }

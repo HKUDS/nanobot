@@ -26,9 +26,6 @@
 }
 
 .reasoning-effort-track {
-  --effort-lane: #e6e5e6;
-  --effort-lane-edge: #dad9da;
-  --effort-fill: #000;
   position: relative;
   isolation: isolate;
   block-size: var(--effort-track-size);
@@ -37,20 +34,14 @@
   pointer-events: none;
 }
 
-:where(.dark) .reasoning-effort-track {
-  --effort-lane: #4b4a4b;
-  --effort-lane-edge: #555455;
-  --effort-fill: #d4d4d4;
-}
-
 .reasoning-effort-lane {
   position: absolute;
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
   corner-shape: round;
-  background: var(--effort-lane);
-  box-shadow: inset 0 0 0 1px var(--effort-lane-edge);
+  background: hsl(var(--border));
+  box-shadow: inset 0 0 0 1px hsl(var(--foreground) / 0.1);
 }
 
 .reasoning-effort-axis {
@@ -63,7 +54,7 @@
   /* The fill stops at the center of the thumb, which covers its edge. */
   inline-size: calc(var(--effort-axis-inset) + (100% - 2 * var(--effort-axis-inset)) * var(--effort-progress));
   block-size: 100%;
-  background: var(--effort-fill);
+  background: hsl(var(--foreground));
   transition-property: inline-size, opacity;
 }
 
@@ -83,17 +74,15 @@
 
 .reasoning-effort-tick {
   --marker-size: 4px;
-  background: white;
-  mix-blend-mode: difference;
-  opacity: 0.24;
+  background: hsl(var(--muted-foreground));
 }
 
 .reasoning-effort-thumb {
   --marker-size: var(--effort-thumb-size);
   inset-inline-start: calc(100% * var(--effort-progress));
-  border: 1px solid #d9d9d9;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  border: 1px solid hsl(var(--muted-foreground));
+  background: hsl(var(--settings-surface));
+  box-shadow: 0 1px 2px hsl(var(--foreground) / 0.08);
   transition-property: inset-inline-start, scale;
 }
 
@@ -148,6 +137,6 @@
   .reasoning-effort-track { forced-color-adjust: none; }
   .reasoning-effort-lane { background: GrayText; box-shadow: none; }
   .reasoning-effort-fill { background: Highlight; }
-  .reasoning-effort-tick { background: Canvas; mix-blend-mode: normal; opacity: 1; }
+  .reasoning-effort-tick { background: Canvas; }
   .reasoning-effort-thumb { background: Canvas; border-color: Highlight; box-shadow: inset 0 0 0 1px Highlight; }
 }

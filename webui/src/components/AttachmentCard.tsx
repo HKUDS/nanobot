@@ -72,11 +72,11 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
 
 export function AttachmentTypeFace({ name, kind = "file" }: { name: string; kind?: UIMediaKind }) {
   const { t } = useTranslation();
-  const type = name.match(/\.(tar\.(?:gz|bz2|xz)|[a-z0-9]{1,12})$/i)?.[1].toUpperCase()
+  const type = name.match(/\.(tar\.(?:gz|bz2|xz)|[a-z0-9]{1,12})$/i)?.[1].toLowerCase()
     || t(kind === "image" ? "message.imageAttachment" : kind === "video" ? "message.videoAttachment" : "message.fileAttachment");
   const Icon = kind === "image" ? ImageLargeIcon : kind === "video" ? VideoLargeIcon : FileTextLargeIcon;
   return <span className="flex h-full w-full flex-col items-center justify-center gap-2" aria-hidden>
     <Icon className="h-7 w-7 text-muted-foreground" />
-    <span className="max-w-full truncate px-2 text-[10px] font-semibold tracking-wide text-muted-foreground">{type}</span>
+    <span className="max-w-full truncate px-2 text-ui-label text-muted-foreground">{type}</span>
   </span>;
 }
