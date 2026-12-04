@@ -2319,11 +2319,6 @@
   },
   "message": {
     "actions": "消息操作",
-    "triggerReceipt": {
-      "created": "已创建触发器",
-      "copyCommand": "复制命令",
-      "copied": "已复制"
-    },
     "streaming": "流式输出中",
     "delivery": {
       "waiting": "等待处理",
@@ -2726,7 +2721,9 @@
     "automationCountSingle": "1 个任务",
     "automationCount": "{{count}} 个任务",
     "excludeSession": "保留",
-    "excludeSessionAria": "从本次删除中移除「{{title}}」"
+    "excludeSessionAria": "从本次删除中移除「{{title}}」",
+    "triggerCreated": "已创建触发器：{{name}}",
+    "copyCommand": "复制命令"
   },
   "common": {
     "nameRequired": "请输入名称。",

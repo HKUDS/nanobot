@@ -2322,11 +2322,6 @@
   },
   "message": {
     "actions": "פעולות להודעה",
-    "triggerReceipt": {
-      "created": "הטריגר נוצר",
-      "copyCommand": "העתקת הפקודה",
-      "copied": "הועתק"
-    },
     "streaming": "התשובה מתקבלת בהדרגה",
     "delivery": {
       "waiting": "בהמתנה לעיבוד",
@@ -2734,7 +2729,9 @@
     "automationCountSingle": "אוטומציה אחת",
     "automationCount": "{{count}} אוטומציות",
     "excludeSession": "השארה",
-    "excludeSessionAria": "השארת {{title}} מחוץ למחיקה"
+    "excludeSessionAria": "השארת {{title}} מחוץ למחיקה",
+    "triggerCreated": "הטריגר נוצר: {{name}}",
+    "copyCommand": "העתקת הפקודה"
   },
   "common": {
     "nameRequired": "הזינו שם.",

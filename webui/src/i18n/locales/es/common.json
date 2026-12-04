@@ -2319,11 +2319,6 @@
   },
   "message": {
     "actions": "Acciones del mensaje",
-    "triggerReceipt": {
-      "created": "Activador creado",
-      "copyCommand": "Copiar comando",
-      "copied": "Copiado"
-    },
     "streaming": "transmitiendo",
     "delivery": {
       "waiting": "Pendiente de procesar",
@@ -2726,7 +2721,9 @@
     "automationCountSingle": "1 automatización",
     "automationCount": "{{count}} automatizaciones",
     "excludeSession": "Conservar",
-    "excludeSessionAria": "Quitar {{title}} de esta eliminación"
+    "excludeSessionAria": "Quitar {{title}} de esta eliminación",
+    "triggerCreated": "Activador creado: {{name}}",
+    "copyCommand": "Copiar comando"
   },
   "common": {
     "nameRequired": "Introduce un nombre.",

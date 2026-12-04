@@ -5,30 +5,49 @@ const MULTILINE_MESSAGE = "**Deploy #42** finished\nCheck [release notes](https:
 
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 390]) {
-    test(`local trigger receipt and detail dialog fit cleanly at ${width}px in ${theme}`, async ({ page, context }) => {
+    test(`local trigger toast, history replay, and detail dialog fit cleanly at ${width}px in ${theme}`, async ({ page, context }) => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       await page.setViewportSize({ width, height: 844 });
       await page.addInitScript((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
       await page.goto("/browser/fixture.html?case=local-trigger");
 
-      const receipt = page.locator("[data-trigger-receipt]");
-      await expect(receipt).toHaveCount(1);
-      await expect(receipt).toBeVisible();
-      await expect(receipt.getByText("Trigger created")).toBeVisible();
-      await expect(receipt.getByText("Release monitor")).toBeVisible();
-      await expect(receipt.getByText(/nanobot trigger/)).toHaveCount(0);
-      await expect(receipt.locator("pre, code")).toHaveCount(0);
-      await expect(receipt.getByText(/decoy-command/)).toHaveCount(0);
-
-      // /model and ordinary assistant Markdown messages keep their normal rendering.
+      // History replay must not show a toast or persistent receipt/blank assistant row.
+      await expect(page.locator(".toast-card")).toHaveCount(0);
+      await expect(page.getByText("/trigger Release monitor")).toBeVisible();
+      await expect(page.getByText(/decoy-command/)).toHaveCount(0);
+      await expect(page.getByText(/nanobot trigger/)).toHaveCount(0);
+      await expect(page.locator("[data-assistant-message]")).toHaveCount(3);
+      await expect(page.getByText("Usage: /trigger <name>")).toBeVisible();
       await expect(page.getByText(/Switched model preset to/)).toBeVisible();
       await expect(page.locator("strong", { hasText: "Normal reply" })).toBeVisible();
 
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      // Replay the native actionable creation toast on demand.
+      await page.getByRole("button", { name: "Replay trigger toast" }).click();
+      const toast = page.locator(".toast-card");
+      await expect(toast).toHaveCount(1);
+      await expect(toast).toHaveAttribute("data-toast-tone", "success");
+      const status = toast.getByRole("status");
+      await expect(status).toHaveText("Trigger created: Release monitor");
+      await expect(status.locator("span")).toHaveCount(1);
+      await expect(toast.getByText(/nanobot trigger/)).toHaveCount(0);
+      const copyButton = toast.getByRole("button", { name: "Copy command" });
+      await expect(copyButton).toBeVisible();
 
-      await receipt.getByRole("button", { name: "Copy command" }).click();
+      const toastGeometry = await toast.evaluate((card) => {
+        const rect = card.getBoundingClientRect();
+        return {
+          fitsViewport: rect.left >= 0 && rect.right <= window.innerWidth + 1,
+          pageOverflows: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+      expect(toastGeometry.fitsViewport).toBe(true);
+      expect(toastGeometry.pageOverflows).toBe(false);
+
+      await copyButton.click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(TRIGGER_COMMAND);
-      await expect(receipt.getByRole("button", { name: "Copied" })).toBeVisible();
+      await expect(page.locator(".toast-card")).toHaveCount(1);
+      await expect(page.locator(".toast-card")).toHaveAttribute("data-toast-tone", "success");
+      await expect(page.locator(".toast-card").getByRole("status")).toHaveText("Copied");
 
       // Empty trigger detail dialog shows empty state instead of command as message.
       await page.getByRole("button", { name: "Open empty trigger" }).click();
@@ -68,16 +87,22 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
-test("local trigger surfaces localize chrome while keeping names, messages, and commands verbatim", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 844 });
+test("local trigger toast and dialog localize chrome in zh-CN with one uniform interpolated toast message", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/browser/fixture.html?case=local-trigger&lang=zh-CN");
 
-  const receipt = page.locator("[data-trigger-receipt]");
-  await expect(receipt.getByText("已创建触发器")).toBeVisible();
-  await expect(receipt.getByText("Release monitor")).toBeVisible();
-  await expect(receipt.getByRole("button", { name: "复制命令" })).toBeVisible();
-  await expect(receipt.getByText(/nanobot trigger/)).toHaveCount(0);
-  await expect(receipt.locator("pre, code")).toHaveCount(0);
+  await expect(page.locator(".toast-card")).toHaveCount(0);
+  await page.getByRole("button", { name: "演示触发器创建提示" }).click();
+  const toast = page.locator(".toast-card");
+  await expect(toast).toHaveCount(1);
+  const status = toast.getByRole("status");
+  await expect(status).toHaveText("已创建触发器：Release monitor");
+  await expect(status.locator("span")).toHaveCount(1);
+  await expect(toast.getByText(/nanobot trigger/)).toHaveCount(0);
+  await toast.getByRole("button", { name: "复制命令" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(TRIGGER_COMMAND);
+  await expect(page.locator(".toast-card").getByRole("status")).toHaveText("已复制");
 
   await page.getByRole("button", { name: "Open empty trigger" }).click();
   const dialog = page.getByRole("dialog", { name: "Release monitor" });

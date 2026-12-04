@@ -202,7 +202,7 @@ describe("MessageBubble", () => {
     expect(answer).toHaveTextContent("Raw {preset}");
   });
 
-  it.each(["live", "history"] as const)("renders a localized trigger receipt with copyable command from %s command_result without parsing fallback text", async (source) => {
+  it.each(["live", "history"] as const)("hides structured %s trigger creation replies while keeping the user command, /model, and usage errors", async (source) => {
     const command = `nanobot trigger trg_release --workspace "/tmp/team's workspace" "message"`;
     const events: ThreadProjectionEvent[] = [
       { event: "user_message", chat_id: "triggers", text: "/trigger Release monitor", starts_turn: false, turn_id: "trg-turn", turn_seq: 1 },
@@ -259,41 +259,20 @@ describe("MessageBubble", () => {
       }
     }
 
-    const writeText = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValue(true);
-    try {
-      await act(() => setAppLanguage("en"));
-      const { container } = render(
-        <ToastProvider>
-          <ThreadMessages messages={projectWebuiThreadMessages(transcript.messages)} />
-        </ToastProvider>,
-      );
+    const visible = projectWebuiThreadMessages(transcript.messages);
+    expect(visible.map((message) => [message.role, message.content])).toEqual([
+      ["user", "/trigger Release monitor"],
+      ["assistant", "Switched model preset to `fast`."],
+      ["assistant", "Usage: /trigger <name>"],
+    ]);
 
-      const receipts = container.querySelectorAll("[data-trigger-receipt]");
-      expect(receipts).toHaveLength(1);
-      const receipt = receipts[0] as HTMLElement;
-      expect(within(receipt).getByText("Trigger created")).toBeVisible();
-      expect(within(receipt).getByText("Release monitor")).toBeVisible();
-      expect(within(receipt).queryByText(/nanobot trigger/)).not.toBeInTheDocument();
-      expect(receipt.querySelector("pre, code")).toBeNull();
-      expect(within(receipt).queryByText(/decoy/)).not.toBeInTheDocument();
-
-      // Keeps /model and fallback text-only /trigger replies unaffected.
-      expect(screen.getByText(/Switched model preset to/)).toBeVisible();
-      expect(screen.getByText("Usage: /trigger <name>")).toBeVisible();
-
-      const copyButton = within(receipt).getByRole("button", { name: "Copy command" });
-      fireEvent.click(copyButton);
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(command));
-      await waitFor(() => expect(within(receipt).getByRole("button", { name: "Copied" })).toBeVisible());
-
-      await act(() => setAppLanguage("zh-CN"));
-      expect(within(receipt).getByText("已创建触发器")).toBeVisible();
-      expect(within(receipt).getByText("Release monitor")).toBeVisible();
-      expect(within(receipt).queryByText(/nanobot trigger/)).not.toBeInTheDocument();
-    } finally {
-      writeText.mockRestore();
-      await act(() => setAppLanguage("en"));
-    }
+    const { container } = render(<ThreadMessages messages={visible} />);
+    expect(container.querySelectorAll("[data-assistant-message]")).toHaveLength(2);
+    expect(screen.getByText("/trigger Release monitor")).toBeVisible();
+    expect(screen.queryByText(/decoy/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/nanobot trigger/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Switched model preset to/)).toBeVisible();
+    expect(screen.getByText("Usage: /trigger <name>")).toBeVisible();
   });
 
   it.each([undefined, "TEXT"])("keeps Markdown after bang input unless render_as is literally text (%s)", async (render_as) => {

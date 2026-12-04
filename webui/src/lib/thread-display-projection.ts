@@ -1,4 +1,5 @@
 import { projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
+import { parseTriggerCommandResult } from "@/lib/command-result";
 import { withoutSubagentCreateActivity } from "@/lib/subagent-create-activity";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import { scrubSubagentUiMessages } from "@/lib/subagent-channel-display";
@@ -18,7 +19,8 @@ function prepareMessage(original: UIMessage): PreparedMessage {
   const message = scrubSubagentUiMessages([original])[0];
   const prepared = {
     message,
-    hidden: isSystemCommandTurnId(message.turnId),
+    hidden: isSystemCommandTurnId(message.turnId)
+      || (message.role === "assistant" && parseTriggerCommandResult(message.commandResult) !== null),
   };
   preparedMessages.set(original, prepared);
   return prepared;
@@ -105,9 +107,9 @@ export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessag
   return { forkBoundary: forkBoundaryMessageCount !== null && forkBoundaryMessageCount > 0,
     messages: filterThreadDisplayUnits(projectActivityTimeline(projectWebuiThreadMessages(messages)))
     .flatMap((unit) => unit.type === "message" ? [unit.message] : unit.messages)
-    .map(({ role, kind, renderAs, sideChannel, commandResult, activityKind, content, reasoning, images, media, traces,
+    .map(({ role, kind, renderAs, sideChannel, activityKind, content, reasoning, images, media, traces,
       toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage }) =>
-      ({ role, kind, renderAs, sideChannel, commandResult, activityKind, content, reasoning, images, media, traces,
+      ({ role, kind, renderAs, sideChannel, activityKind, content, reasoning, images, media, traces,
         toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage })) };
 }
 

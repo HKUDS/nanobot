@@ -2319,11 +2319,6 @@
   },
   "message": {
     "actions": "메시지 작업",
-    "triggerReceipt": {
-      "created": "트리거를 만들었습니다",
-      "copyCommand": "명령 복사",
-      "copied": "복사됨"
-    },
     "streaming": "생성 중",
     "delivery": {
       "waiting": "처리 대기 중",
@@ -2726,7 +2721,9 @@
     "automationCountSingle": "작업 1개",
     "automationCount": "작업 {{count}}개",
     "excludeSession": "유지",
-    "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외"
+    "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외",
+    "triggerCreated": "트리거를 만들었습니다: {{name}}",
+    "copyCommand": "명령 복사"
   },
   "common": {
     "nameRequired": "이름을 입력하세요.",

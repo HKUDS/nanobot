@@ -2319,11 +2319,6 @@
   },
   "message": {
     "actions": "Tindakan pesan",
-    "triggerReceipt": {
-      "created": "Pemicu dibuat",
-      "copyCommand": "Salin perintah",
-      "copied": "Disalin"
-    },
     "streaming": "sedang mengalir",
     "delivery": {
       "waiting": "Menunggu diproses",
@@ -2726,7 +2721,9 @@
     "automationCountSingle": "1 otomatisasi",
     "automationCount": "{{count}} otomatisasi",
     "excludeSession": "Simpan",
-    "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini"
+    "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini",
+    "triggerCreated": "Pemicu dibuat: {{name}}",
+    "copyCommand": "Salin perintah"
   },
   "common": {
     "nameRequired": "Masukkan nama.",

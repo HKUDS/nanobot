@@ -2319,11 +2319,6 @@
   },
   "message": {
     "actions": "Thao tác tin nhắn",
-    "triggerReceipt": {
-      "created": "Đã tạo trình kích hoạt",
-      "copyCommand": "Sao chép lệnh",
-      "copied": "Đã sao chép"
-    },
     "streaming": "đang truyền",
     "delivery": {
       "waiting": "Đang chờ xử lý",
@@ -2726,7 +2721,9 @@
     "automationCountSingle": "1 tác vụ",
     "automationCount": "{{count}} tác vụ",
     "excludeSession": "Giữ lại",
-    "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này"
+    "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này",
+    "triggerCreated": "Đã tạo trình kích hoạt: {{name}}",
+    "copyCommand": "Sao chép lệnh"
   },
   "common": {
     "nameRequired": "Nhập tên.",

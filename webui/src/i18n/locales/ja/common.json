@@ -2319,11 +2319,6 @@
   },
   "message": {
     "actions": "メッセージ操作",
-    "triggerReceipt": {
-      "created": "トリガーを作成しました",
-      "copyCommand": "コマンドをコピー",
-      "copied": "コピーしました"
-    },
     "streaming": "生成中",
     "delivery": {
       "waiting": "処理待ち",
@@ -2726,7 +2721,9 @@
     "automationCountSingle": "タスク 1 件",
     "automationCount": "タスク {{count}} 件",
     "excludeSession": "残す",
-    "excludeSessionAria": "「{{title}}」を削除対象から外す"
+    "excludeSessionAria": "「{{title}}」を削除対象から外す",
+    "triggerCreated": "トリガーを作成しました: {{name}}",
+    "copyCommand": "コマンドをコピー"
   },
   "common": {
     "nameRequired": "名前を入力してください。",

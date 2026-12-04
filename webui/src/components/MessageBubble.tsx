@@ -37,9 +37,7 @@ import { DiffViewportContext } from "@/components/thread/activity/DiffViewportCo
 import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
-import { TriggerCreatedReceipt } from "@/components/TriggerCreatedReceipt";
 import { UserMessageText } from "@/components/UserMessageText";
-import { parseTriggerCommandResult } from "@/lib/command-result";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
 import { HoverHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -465,10 +463,7 @@ export function MessageBubble({
   }
 
   const assistantContent = message.content;
-  const triggerReceipt = message.role === "assistant"
-    ? parseTriggerCommandResult(message.commandResult)
-    : null;
-  const empty = !triggerReceipt && assistantContent.trim().length === 0;
+  const empty = assistantContent.trim().length === 0;
   const media = message.media ?? [];
   const reasoning = message.role === "assistant" ? message.reasoning ?? "" : "";
   const reasoningStreaming = !!(message.role === "assistant" && message.reasoningStreaming);
@@ -491,9 +486,7 @@ export function MessageBubble({
       ) : empty && message.isStreaming ? null : (
         <InlineImageProvider>
           <div data-assistant-selectable={message.isStreaming ? undefined : "true"}>
-            {triggerReceipt ? (
-              <TriggerCreatedReceipt trigger={triggerReceipt.trigger} />
-            ) : message.renderAs === "text" ? (
+            {message.renderAs === "text" ? (
               <CodeBlock language="text" code={assistantContent} highlight={false} ansi={false} />
             ) : (
               /* A mode switch rebuilds Streamdown's subtree and moves the scroll anchor. */

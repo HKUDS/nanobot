@@ -1,16 +1,23 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { AutomationDetailDialog } from "@/components/settings/system/AutomationsSettings";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
+import { showTriggerCreatedToast } from "@/components/thread/trigger-created-toast";
 import { Button } from "@/components/ui/button";
-import { ToastProvider } from "@/components/ui/toast";
+import { ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
 import { currentLocale } from "@/i18n";
 import { parseWebuiThreadPayload } from "@/lib/api";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
-import type { SessionAutomationJob } from "@/lib/types";
+import type { SessionAutomationJob, TriggerCommandResultInfo } from "@/lib/types";
 
 const TRIGGER_COMMAND = `nanobot trigger trg_release --workspace "/tmp/team's workspace" "message"`;
+const TRIGGER_INFO: TriggerCommandResultInfo = {
+  id: "trg_release",
+  name: "Release monitor",
+  command: TRIGGER_COMMAND,
+};
 const MULTILINE_MESSAGE = "**Deploy #42** finished\nCheck [release notes](https://example.invalid/42)\n- status: ok";
 
 const THREAD_MESSAGES = projectWebuiThreadMessages(
@@ -30,19 +37,24 @@ const THREAD_MESSAGES = projectWebuiThreadMessages(
         {
           event: "message",
           chat_id: "local-trigger-chat",
-          text: "Fallback text that should not be parsed: decoy-command",
+          text: "Fallback text that should not render: decoy-command",
           render_as: "text",
           side_channel: true,
           turn_id: "trg-1",
           turn_seq: 2,
           command_result: {
             command: "/trigger",
-            trigger: {
-              id: "trg_release",
-              name: "Release monitor",
-              command: TRIGGER_COMMAND,
-            },
+            trigger: TRIGGER_INFO,
           },
+        },
+        {
+          event: "message",
+          chat_id: "local-trigger-chat",
+          text: "Usage: /trigger <name>",
+          render_as: "text",
+          side_channel: true,
+          turn_id: "usage-1",
+          turn_seq: 1,
         },
         {
           event: "message",
@@ -98,7 +110,9 @@ const POPULATED_TRIGGER_JOB: SessionAutomationJob = {
   origin: { channel: "websocket", session_key: "websocket:local-trigger-chat" },
 };
 
-export function LocalTriggerFixture() {
+function LocalTriggerFixtureContent() {
+  const { t, i18n } = useTranslation();
+  const showToast = useToast();
   const [selectedJob, setSelectedJob] = useState<SessionAutomationJob | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -107,30 +121,52 @@ export function LocalTriggerFixture() {
     setOpen(true);
   };
 
+  const isZh = (i18n.resolvedLanguage ?? i18n.language).startsWith("zh");
+  const replayToastLabel = isZh ? "演示触发器创建提示" : "Replay trigger toast";
+
   return (
-    <ToastProvider>
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6" aria-label="Local trigger preview">
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={() => openDialog(EMPTY_TRIGGER_JOB)}>
-            Open empty trigger
-          </Button>
-          <Button type="button" variant="secondary" size="sm" onClick={() => openDialog(POPULATED_TRIGGER_JOB)}>
-            Open populated trigger
-          </Button>
-        </div>
-        <ThreadMessages messages={THREAD_MESSAGES} isStreaming={false} />
-        <AutomationDetailDialog
-          job={selectedJob}
-          open={open}
-          locale={currentLocale()}
-          actionKey={null}
-          error={null}
-          onOpenChange={setOpen}
-          onAction={() => {}}
-          onRequestEdit={() => {}}
-          onRequestDelete={() => {}}
-        />
-      </main>
+    <main
+      className="relative mx-auto min-h-dvh max-w-3xl space-y-6 px-4 pb-6 pt-16 sm:px-6"
+      aria-label="Local trigger preview"
+    >
+      <ThreadToastViewport />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          data-replay-trigger-toast
+          onClick={() => showTriggerCreatedToast(showToast, TRIGGER_INFO, (key, values) => t(key, values))}
+        >
+          {replayToastLabel}
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={() => openDialog(EMPTY_TRIGGER_JOB)}>
+          Open empty trigger
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={() => openDialog(POPULATED_TRIGGER_JOB)}>
+          Open populated trigger
+        </Button>
+      </div>
+      <ThreadMessages messages={THREAD_MESSAGES} isStreaming={false} />
+      <AutomationDetailDialog
+        job={selectedJob}
+        open={open}
+        locale={currentLocale()}
+        actionKey={null}
+        error={null}
+        onOpenChange={setOpen}
+        onAction={() => {}}
+        onRequestEdit={() => {}}
+        onRequestDelete={() => {}}
+      />
+    </main>
+  );
+}
+
+export function LocalTriggerFixture() {
+  return (
+    <ToastProvider scopeKey="local-trigger-preview">
+      <LocalTriggerFixtureContent />
     </ToastProvider>
   );
 }

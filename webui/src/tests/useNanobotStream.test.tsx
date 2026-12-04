@@ -1,13 +1,17 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { userPromptAnchors } from "@/components/thread/promptNavigation";
 import { execSessionCommands } from "@/components/thread/activity/exec-session-model";
+import { ToastProvider } from "@/components/ui/toast";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
+import { setAppLanguage } from "@/i18n";
 import { normalizeActivityTimeline } from "@/lib/activity-timeline";
+import * as clipboard from "@/lib/clipboard";
 import { composerUsageSnapshots } from "@/lib/model-request";
+import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { NanobotClient, StreamError } from "@/lib/nanobot-client";
 import type {
@@ -4072,4 +4076,161 @@ it("projects active model usage without ending the turn and ignores late usage a
       context_tokens: 999, request_count: 2 } }));
   expect(result.current.isStreaming).toBe(false);
   expect(composerUsageSnapshots(result.current.messages, result.current.modelRequests).at(-1)?.usage?.context_tokens).toBe(105000);
+});
+
+describe("local trigger creation toast", () => {
+  const withToast = (client: NanobotClient) =>
+    function Wrapper({ children }: { children: ReactNode }) {
+      return (
+        <ClientProvider client={client} token="test-token">
+          <ToastProvider>{children}</ToastProvider>
+        </ClientProvider>
+      );
+    };
+
+  it("toasts once for a live originating trigger creation, copies exact command with success/failure feedback, and hides the structured reply", async () => {
+    const fake = fakeClient();
+    const chatId = "chat-trigger-live";
+    const command = `nanobot trigger trg_1 --workspace "/tmp/team's workspace" "message"`;
+    const copySpy = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    try {
+      await act(() => setAppLanguage("en"));
+      const { result } = renderHook(() => useNanobotStream(chatId, EMPTY_MESSAGES), {
+        wrapper: withToast(fake.client as unknown as NanobotClient),
+      });
+
+      act(() => {
+        result.current.send("/trigger Release monitor", undefined, { sideChannel: true });
+      });
+      const turnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
+      expect(turnId).toBeTruthy();
+
+      const receiptEvent: InboundEvent = {
+        event: "message",
+        chat_id: chatId,
+        turn_id: turnId,
+        turn_seq: 2,
+        side_channel: true,
+        render_as: "text",
+        text: `Fallback text\n${command}`,
+        command_result: {
+          command: "/trigger",
+          trigger: { id: "trg_1", name: "Release monitor", command },
+        },
+      };
+
+      // First delivery toasts once; duplicate frame for same turn must not toast again.
+      act(() => {
+        fake.emit(chatId, receiptEvent);
+        fake.emit(chatId, receiptEvent);
+      });
+
+      expect(screen.getAllByRole("status")).toHaveLength(1);
+      expect(screen.getByRole("status")).toHaveTextContent("Trigger created: Release monitor");
+      expect(screen.queryByText(/nanobot trigger/)).not.toBeInTheDocument();
+
+      // Visible projection keeps the user command and hides the structured creation reply.
+      const visible = projectWebuiThreadMessages(result.current.messages);
+      expect(visible.map((m) => [m.role, m.content])).toEqual([["user", "/trigger Release monitor"]]);
+
+      // Action copies exact backend command and shows existing Copied feedback.
+      fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+      await waitFor(() => expect(copySpy).toHaveBeenNthCalledWith(1, command));
+      expect(await screen.findByRole("status")).toHaveTextContent("Copied");
+
+      // Second trigger tests localized zh-CN message and clipboard failure error feedback.
+      await act(() => setAppLanguage("zh-CN"));
+      act(() => {
+        result.current.send("/trigger Release monitor", undefined, { sideChannel: true });
+      });
+      const secondTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
+      act(() => {
+        fake.emit(chatId, {
+          ...receiptEvent,
+          turn_id: secondTurnId,
+        });
+      });
+      expect(screen.getByText("已创建触发器：Release monitor")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "复制命令" }));
+      await waitFor(() => expect(copySpy).toHaveBeenNthCalledWith(2, command));
+      expect(await screen.findByRole("alert")).toHaveTextContent("复制失败，请重试。");
+    } finally {
+      copySpy.mockRestore();
+      await act(() => setAppLanguage("en"));
+    }
+  });
+
+  it("does not toast on foreign turns or history replay while still hiding the structured creation reply and retaining errors", async () => {
+    const { client, receive } = createStreamClient();
+    const chatId = "chat-trigger-replay";
+    const command = `nanobot trigger trg_replay "message"`;
+    const historyEvents = [
+      { event: "user_message", chat_id: chatId, turn_id: "hist-1", turn_seq: 1, starts_turn: false, text: "/trigger Old watcher" },
+      {
+        event: "message",
+        chat_id: chatId,
+        turn_id: "hist-1",
+        turn_seq: 2,
+        side_channel: true,
+        render_as: "text",
+        text: `Created Old watcher\n${command}`,
+        command_result: {
+          command: "/trigger",
+          trigger: { id: "trg_replay", name: "Old watcher", command },
+        },
+      },
+      { event: "user_message", chat_id: chatId, turn_id: "hist-2", turn_seq: 1, starts_turn: false, text: "/trigger" },
+      {
+        event: "message",
+        chat_id: chatId,
+        turn_id: "hist-2",
+        turn_seq: 2,
+        side_channel: true,
+        render_as: "text",
+        text: "Usage: /trigger <name>",
+      },
+    ];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      schemaVersion: 3,
+      projection: "events",
+      events: historyEvents,
+    })));
+    try {
+      const { result, unmount } = renderHook(
+        () => useNanobotStream(chatId, EMPTY_MESSAGES, false, undefined, undefined, undefined, { key: `websocket:${chatId}` }),
+        { wrapper: withToast(client) },
+      );
+      await waitFor(() => expect(result.current.history.loading).toBe(false));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+      // A live broadcast from another tab/request must also not toast here.
+      act(() => {
+        receive({
+          event: "message",
+          chat_id: chatId,
+          turn_id: "foreign-turn",
+          turn_seq: 1,
+          side_channel: true,
+          render_as: "text",
+          text: `Created Foreign\n${command}`,
+          command_result: {
+            command: "/trigger",
+            trigger: { id: "trg_foreign", name: "Foreign", command },
+          },
+        });
+      });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+      const visible = projectWebuiThreadMessages(result.current.messages);
+      expect(visible.map((m) => [m.role, m.content])).toEqual([
+        ["user", "/trigger Old watcher"],
+        ["user", "/trigger"],
+        ["assistant", "Usage: /trigger <name>"],
+      ]);
+      unmount();
+    } finally {
+      client.close();
+      vi.unstubAllGlobals();
+    }
+  });
 });
