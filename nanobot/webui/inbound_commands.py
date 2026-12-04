@@ -254,11 +254,10 @@ class WebUICommandRouter:
         connections = tuple(self._webui_connections)
         if not connections:
             return
-        send_raw = getattr(self._transport, "webui_send_raw", None)
-        if len(connections) > 1 and callable(send_raw):
+        if len(connections) > 1:
             raw = json.dumps({"event": event, **fields}, ensure_ascii=False, separators=(",", ":"))
             for connection in connections:
-                await send_raw(connection, raw)
+                await self._transport.webui_send_raw(connection, raw)
             return
         for connection in connections:
             await self._transport.webui_send_event(connection, event, **fields)

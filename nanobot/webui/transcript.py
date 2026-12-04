@@ -1801,6 +1801,11 @@ def _prompt_view_snapshot(
     return view, revision
 
 
+def transcript_page_budget() -> tuple[int, int]:
+    """Return the active (max_records, max_bytes) budget for transcript page caching."""
+    return (_MAX_TRANSCRIPT_PAGE_RECORDS, _MAX_TRANSCRIPT_PAGE_BYTES)
+
+
 class PromptIndexResponse(TypedDict):
     prompts: Sequence[PromptSummary]
     replaceFrom: int

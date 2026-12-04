@@ -7,12 +7,13 @@ import binascii
 import hashlib
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, NamedTuple, NotRequired, TypedDict, cast
 
-from nanobot.session.display_history import HistoryReader
+from nanobot.session.display_history import HistoryFact, HistoryReader, HistoryTurn
 from nanobot.session.history_graph import graph_size_adjustment
-from nanobot.webui.history import turn_record_page
+from nanobot.webui.history import records_from_entries, turn_record_page
 
 WEBUI_REPLAY_IDENTITY_KEY = "_webui_replay_identity"
 
@@ -329,20 +330,24 @@ def select_transcript_page(
     lower = min(after_cursor.turn, total_turns) if after_cursor is not None else 0
     selected: list[_TranscriptTurnRef] = []
     event_count = record_count = byte_count = 0
-    turns_iter = history.turns(before=upper, after=lower, reverse=not forward)
+    turns_iter: Iterator[HistoryTurn] = history.turns(before=upper, after=lower, reverse=not forward)
     # Pre-select candidate full turns and fetch their entries in a single SQL query
     # instead of issuing 2 SQL queries per turn (N+1).
-    batched_entries: dict[int, list[tuple[int, Any, int]]] = {}
-    batch_reader = getattr(history, "read_turns_entries_batch", None)
-    if batch_reader is not None and not (after_cursor is not None and after_cursor.position > 0) and not (before_cursor is not None and before_cursor.position > 0):
-        candidate_refs = []
+    batched_entries: dict[int, list[tuple[int, HistoryFact, int]]] = {}
+    raw_batch_reader: object = getattr(history, "read_turns_entries_batch", None)
+    if callable(raw_batch_reader) and not (after_cursor is not None and after_cursor.position > 0) and not (before_cursor is not None and before_cursor.position > 0):
+        batch_reader = cast(
+            Callable[[int, int], dict[int, list[tuple[int, HistoryFact, int]]]],
+            raw_batch_reader,
+        )
+        candidate_refs: list[HistoryTurn] = []
         est_records = 0
         est_bytes = 0
         # Most turns contain 2-5 records (input + activity + answer + completion).
         # Cap prefetch to ~page_limit * 2 records so we fetch just enough turns in 1 query
         # without decoding dozens of extra turns past page_limit.
         prefetch_record_cap = min(max_records, max(page_limit * 2, 48))
-        remaining_first_ref = None
+        remaining_first_ref: HistoryTurn | None = None
         for ref in turns_iter:
             if (
                 est_records + ref.record_count > prefetch_record_cap
@@ -359,7 +364,7 @@ def select_transcript_page(
             batched_entries = batch_reader(min_ord, max_ord + 1)
             last_ord = candidate_refs[-1].ordinal
             if forward:
-                def _turn_stream():
+                def _turn_stream() -> Iterator[HistoryTurn]:
                     yield from candidate_refs
                     if remaining_first_ref is not None:
                         yield remaining_first_ref
@@ -367,7 +372,7 @@ def select_transcript_page(
                     else:
                         yield from history.turns(before=upper, after=last_ord + 1, reverse=False)
             else:
-                def _turn_stream():
+                def _turn_stream() -> Iterator[HistoryTurn]:
                     yield from candidate_refs
                     if remaining_first_ref is not None:
                         yield remaining_first_ref
@@ -376,14 +381,15 @@ def select_transcript_page(
                         yield from history.turns(before=last_ord, after=lower, reverse=True)
             turns_iter = _turn_stream()
         elif remaining_first_ref is not None:
+            first_overflow = remaining_first_ref
             if forward:
-                def _turn_stream():
-                    yield remaining_first_ref
-                    yield from history.turns(before=upper, after=remaining_first_ref.ordinal + 1, reverse=False)
+                def _turn_stream() -> Iterator[HistoryTurn]:
+                    yield first_overflow
+                    yield from history.turns(before=upper, after=first_overflow.ordinal + 1, reverse=False)
             else:
-                def _turn_stream():
-                    yield remaining_first_ref
-                    yield from history.turns(before=remaining_first_ref.ordinal, after=lower, reverse=True)
+                def _turn_stream() -> Iterator[HistoryTurn]:
+                    yield first_overflow
+                    yield from history.turns(before=first_overflow.ordinal, after=lower, reverse=True)
             turns_iter = _turn_stream()
         else:
             turns_iter = iter(())
@@ -407,10 +413,8 @@ def select_transcript_page(
         remaining_bytes = max_bytes - byte_count
         batch_turn = batched_entries.get(ref.ordinal) if not requested_partial else None
         if batch_turn is not None:
-            from nanobot.webui.history import _records_from_entries
-
             ordered = list(reversed(batch_turn)) if not forward else batch_turn
-            picked: list[tuple[int, Any]] = []
+            picked: list[tuple[int, HistoryFact]] = []
             used = 0
             allow_oversized = not selected
             for position, fact, size in ordered:
@@ -427,7 +431,7 @@ def select_transcript_page(
             else:
                 if not forward:
                     picked.reverse()
-                turn = _records_from_entries(history, ref.ordinal, picked)
+                turn = records_from_entries(history, ref.ordinal, picked)
                 first_position = picked[0][0]
                 end_position = picked[-1][0] + 1
                 source_bytes = used

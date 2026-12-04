@@ -94,11 +94,11 @@ def remember_webui_project(path: Path) -> None:
 
 
 _WORKSPACE_STATE_CACHE_LOCK = threading.Lock()
-_WORKSPACE_STATE_CACHE: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
+_workspace_state_cache: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
 
 
 def read_webui_workspace_state() -> dict[str, Any]:
-    global _WORKSPACE_STATE_CACHE
+    global _workspace_state_cache
     path = webui_workspace_state_path()
     try:
         stat = path.stat()
@@ -109,8 +109,8 @@ def read_webui_workspace_state() -> dict[str, Any]:
         return default_webui_workspace_state()
     cache_key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
     with _WORKSPACE_STATE_CACHE_LOCK:
-        if _WORKSPACE_STATE_CACHE is not None and _WORKSPACE_STATE_CACHE[0] == cache_key:
-            return copy.deepcopy(_WORKSPACE_STATE_CACHE[1])
+        if _workspace_state_cache is not None and _workspace_state_cache[0] == cache_key:
+            return copy.deepcopy(_workspace_state_cache[1])
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
@@ -119,7 +119,7 @@ def read_webui_workspace_state() -> dict[str, Any]:
         return default_webui_workspace_state()
     normalized = normalize_webui_workspace_state(raw)
     with _WORKSPACE_STATE_CACHE_LOCK:
-        _WORKSPACE_STATE_CACHE = (cache_key, copy.deepcopy(normalized))
+        _workspace_state_cache = (cache_key, copy.deepcopy(normalized))
     return normalized
 
 

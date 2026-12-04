@@ -292,7 +292,7 @@ _THREAD_CACHE_LOCK = threading.Lock()
 _THREAD_CACHE_MAX_ENTRIES = 64
 _THREAD_CACHE_MAX_BYTES = 16 * 1024 * 1024
 _THREAD_ENCODED_CACHE: OrderedDict[_ThreadCacheKey, tuple[bytes, list[tuple[str, str]]]] = OrderedDict()
-_THREAD_CACHE_BYTES = 0
+_thread_cache_bytes = 0
 
 
 def _get_cached_thread_bytes(
@@ -310,21 +310,21 @@ def _put_cached_thread_bytes(
     body: bytes,
     extra_headers: list[tuple[str, str]],
 ) -> None:
-    global _THREAD_CACHE_BYTES
+    global _thread_cache_bytes
     if len(body) > _THREAD_CACHE_MAX_BYTES // 4:
         return
     with _THREAD_CACHE_LOCK:
         existing = _THREAD_ENCODED_CACHE.pop(key, None)
         if existing is not None:
-            _THREAD_CACHE_BYTES -= len(existing[0])
+            _thread_cache_bytes -= len(existing[0])
         _THREAD_ENCODED_CACHE[key] = (body, extra_headers)
-        _THREAD_CACHE_BYTES += len(body)
+        _thread_cache_bytes += len(body)
         while (
             len(_THREAD_ENCODED_CACHE) > _THREAD_CACHE_MAX_ENTRIES
-            or _THREAD_CACHE_BYTES > _THREAD_CACHE_MAX_BYTES
+            or _thread_cache_bytes > _THREAD_CACHE_MAX_BYTES
         ):
             _, (evicted, _) = _THREAD_ENCODED_CACHE.popitem(last=False)
-            _THREAD_CACHE_BYTES -= len(evicted)
+            _thread_cache_bytes -= len(evicted)
 
 
 def _encode_thread_response(data: dict[str, Any], *, graph_references: bool, **kwargs: Any) -> Response:
@@ -1157,7 +1157,7 @@ class GatewayHTTPHandler:
                     cached_headers.append(("Vary", "Accept-Encoding"))
                     if response.headers.get("Content-Encoding") == "gzip":
                         cached_headers.append(("Content-Encoding", "gzip"))
-                    _put_cached_thread_bytes(prepared.cache_key, response.body, cached_headers)
+                    _put_cached_thread_bytes(prepared.cache_key, bytes(response.body), cached_headers)
             else:
                 response = prepared
         finally:
@@ -1275,15 +1275,16 @@ class GatewayHTTPHandler:
             if _etag_matches(_case_insensitive_header(request.headers, "If-None-Match"), etag):
                 return _http_response(b"", status=304, extra_headers=[*_NO_STORE_HEADERS, ("ETag", etag)])
             if active_turn_id is None and build_webui_thread_response is _DEFAULT_BUILD_WEBUI_THREAD_RESPONSE:
-                from nanobot.webui import transcript as _transcript_mod
+                from nanobot.webui.transcript import transcript_page_budget
 
                 want_gzip = _accepts_gzip(_combined_list_header(request.headers, "Accept-Encoding"))
+                max_page_records, max_page_bytes = transcript_page_budget()
                 thread_cache_key = (
                     str(history.storage_path),
                     revision,
                     want_gzip,
-                    _transcript_mod._MAX_TRANSCRIPT_PAGE_RECORDS,
-                    _transcript_mod._MAX_TRANSCRIPT_PAGE_BYTES,
+                    max_page_records,
+                    max_page_bytes,
                 )
                 cached_entry = _get_cached_thread_bytes(thread_cache_key)
                 if cached_entry is not None:
@@ -1800,11 +1801,11 @@ _STATIC_CACHE_LOCK = threading.Lock()
 _STATIC_CACHE_MAX_ENTRIES = 256
 _STATIC_CACHE_MAX_BYTES = 32 * 1024 * 1024
 _STATIC_CACHE: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
-_STATIC_CACHE_BYTES = 0
+_static_cache_bytes = 0
 
 
 def _read_static_bytes_cached(path: Path, mtime_ns: int, size: int) -> bytes:
-    global _STATIC_CACHE_BYTES
+    global _static_cache_bytes
     key = (str(path), mtime_ns, size)
     with _STATIC_CACHE_LOCK:
         cached = _STATIC_CACHE.get(key)
@@ -1816,13 +1817,13 @@ def _read_static_bytes_cached(path: Path, mtime_ns: int, size: int) -> bytes:
         with _STATIC_CACHE_LOCK:
             if key not in _STATIC_CACHE:
                 _STATIC_CACHE[key] = data
-                _STATIC_CACHE_BYTES += len(data)
+                _static_cache_bytes += len(data)
                 while (
                     len(_STATIC_CACHE) > _STATIC_CACHE_MAX_ENTRIES
-                    or _STATIC_CACHE_BYTES > _STATIC_CACHE_MAX_BYTES
+                    or _static_cache_bytes > _STATIC_CACHE_MAX_BYTES
                 ):
                     _, evicted = _STATIC_CACHE.popitem(last=False)
-                    _STATIC_CACHE_BYTES -= len(evicted)
+                    _static_cache_bytes -= len(evicted)
     return data
 
 

@@ -101,7 +101,7 @@ def record_from_fact(fact: HistoryFact, key: str, *, expand_graphs: bool = True)
     return record
 
 
-def _records_from_entries(
+def records_from_entries(
     history: HistoryReader, ordinal: int, entries: Sequence[tuple[int, HistoryFact]],
 ) -> list[dict[str, Any]]:
     return [{**record_from_fact(fact, history.key, expand_graphs=False),
@@ -118,7 +118,7 @@ def turn_record_page(
                                    allow_oversized=allow_oversized)
     if not page.entries:
         return [], start, start, 0
-    return (_records_from_entries(history, ordinal, page.entries), page.entries[0][0],
+    return (records_from_entries(history, ordinal, page.entries), page.entries[0][0],
             page.entries[-1][0] + 1, page.source_bytes)
 
 

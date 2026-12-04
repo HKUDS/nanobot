@@ -217,11 +217,11 @@ def normalize_webui_sidebar_state(raw: Any) -> dict[str, Any]:
 
 
 _SIDEBAR_STATE_CACHE_LOCK = threading.Lock()
-_SIDEBAR_STATE_CACHE: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
+_sidebar_state_cache: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
 
 
 def read_webui_sidebar_state() -> dict[str, Any]:
-    global _SIDEBAR_STATE_CACHE
+    global _sidebar_state_cache
     path = webui_sidebar_state_path()
     try:
         stat = path.stat()
@@ -232,8 +232,8 @@ def read_webui_sidebar_state() -> dict[str, Any]:
         return default_webui_sidebar_state()
     cache_key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
     with _SIDEBAR_STATE_CACHE_LOCK:
-        if _SIDEBAR_STATE_CACHE is not None and _SIDEBAR_STATE_CACHE[0] == cache_key:
-            return copy.deepcopy(_SIDEBAR_STATE_CACHE[1])
+        if _sidebar_state_cache is not None and _sidebar_state_cache[0] == cache_key:
+            return copy.deepcopy(_sidebar_state_cache[1])
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
@@ -242,7 +242,7 @@ def read_webui_sidebar_state() -> dict[str, Any]:
         return default_webui_sidebar_state()
     normalized = normalize_webui_sidebar_state(raw)
     with _SIDEBAR_STATE_CACHE_LOCK:
-        _SIDEBAR_STATE_CACHE = (cache_key, copy.deepcopy(normalized))
+        _sidebar_state_cache = (cache_key, copy.deepcopy(normalized))
     return normalized
 
 

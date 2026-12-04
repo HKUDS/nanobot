@@ -148,11 +148,10 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
 
     config.bind_source_path(path)
     _apply_ssrf_whitelist(config)
-    if cache_key is not None:
-        with _CONFIG_CACHE_LOCK:
-            if len(_CONFIG_CACHE) >= _CONFIG_CACHE_MAX:
-                _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
-            _CONFIG_CACHE[cache_key] = config.model_copy(deep=True)
+    with _CONFIG_CACHE_LOCK:
+        if len(_CONFIG_CACHE) >= _CONFIG_CACHE_MAX:
+            _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
+        _CONFIG_CACHE[cache_key] = config.model_copy(deep=True)
     return config, False
 
 
