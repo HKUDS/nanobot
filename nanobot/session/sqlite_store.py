@@ -525,24 +525,41 @@ class SqliteSessionStore:
                 db.execute("UPDATE sessions SET updated_at=? WHERE key=?", (updated_at.isoformat(), key))
 
     def read_origin_summary(self, key: str) -> tuple[dict[str, Any], str] | None:
-        """Read precomputed (metadata, preview) for a session without loading its messages."""
+        """Read (metadata, preview) for a session from canonical messages without loading the full transcript."""
         with self.transaction(write=False) as db:
             row = db.execute(
-                """SELECT sessions.metadata AS metadata,
-                          coalesce(
-                              nullif(head.user_preview, ''),
-                              nullif(head.preview, ''),
-                              sessions.preview,
-                              ''
-                          ) AS preview
-                   FROM sessions
-                   LEFT JOIN history_heads AS head ON head.session_key = sessions.key
-                   WHERE sessions.key = ?""",
+                "SELECT metadata FROM sessions WHERE key = ?",
                 (key,),
             ).fetchone()
             if row is None:
                 return None
-            return _object(row["metadata"]), str(row["preview"] or "")
+            metadata = _object(row["metadata"])
+            preview = ""
+            fallback_preview = ""
+            cursor = db.execute(
+                """SELECT record FROM messages
+                   WHERE session_key = ?
+                     AND (typeof(record) = 'blob' OR json_extract(record, '$.role') IN ('user', 'assistant'))
+                   ORDER BY position""",
+                (key,),
+            )
+            try:
+                for (raw_record,) in cursor:
+                    message = _object(raw_record)
+                    if is_hidden_history_message(message):
+                        continue
+                    text = message_preview_text(message)
+                    if not text:
+                        continue
+                    role = message.get("role")
+                    if role == "user":
+                        preview = text
+                        break
+                    if not fallback_preview and role == "assistant":
+                        fallback_preview = text
+            finally:
+                cursor.close()
+            return metadata, (preview or fallback_preview)
 
     def read_version(self, key: str) -> tuple[str, int] | None:
         """Read the committed lifecycle and revision without decoding history or metadata."""
