@@ -183,6 +183,9 @@ def provider_login(
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Authenticate with an OAuth provider."""
+    from nanobot.cli.runtime_config import resolve_launch_selectors
+
+    config, _ = resolve_launch_selectors(config, None)
     spec = _run_oauth_command("Login", _LOGIN_HANDLERS, provider, config)
     if set_main or model:
         _set_oauth_provider_as_main(spec.name, model=model, config_path=config)
@@ -197,6 +200,9 @@ def provider_logout(
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Log out from an OAuth provider."""
+    from nanobot.cli.runtime_config import resolve_launch_selectors
+
+    config, _ = resolve_launch_selectors(config, None)
     _run_oauth_command("Logout", _LOGOUT_HANDLERS, provider, config)
 
 

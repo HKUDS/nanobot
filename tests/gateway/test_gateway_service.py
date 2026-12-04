@@ -214,3 +214,28 @@ def test_auto_manager_rejects_windows_services(tmp_path):
 
     assert result.ok is False
     assert result.message == "unsupported_service_manager:windows"
+
+
+def test_launchd_install_places_home_service_logs_under_selected_home(tmp_path):
+    installer = GatewayServiceInstaller(platform_name="Darwin", home=tmp_path)
+    instance_home = tmp_path / "work-home"
+
+    result = installer.install(
+        GatewayServiceOptions(
+            start=GatewayStartOptions(
+                home=str(instance_home),
+                port=18790,
+                auto_gateway_port=True,
+                config_path=str(instance_home / "config.json"),
+            ),
+            name="nanobot-work",
+            python_executable="/venv/bin/python",
+        ),
+        dry_run=True,
+    )
+
+    assert result.ok is True
+    assert result.content is not None
+    payload = plistlib.loads(result.content.encode("utf-8"))
+    assert payload["StandardOutPath"] == str(instance_home / "logs" / "nanobot-work.launchd.log")
+    assert payload["StandardErrorPath"] == str(instance_home / "logs" / "nanobot-work.launchd.err.log")

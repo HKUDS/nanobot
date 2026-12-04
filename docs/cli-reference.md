@@ -34,7 +34,7 @@ python -m nanobot --version
 
 `python -m nanobot ...` is useful when the package is installed but the `nanobot` script is not on `PATH`.
 
-`--home <directory>` is a global option; place it before the subcommand. It selects `<directory>/config.json` and the default `<directory>/workspace/`. Explicit `--config` and workspace settings still apply. See [Multiple Instances](./multiple-instances.md) for runtime data locations and port selection. `-h` and `--help` display help.
+`--home <directory>` is a global option; place it before the subcommand. It identifies one instance and supplies the default config (`<directory>/config.json`) and workspace (`<directory>/workspace/`). `--config` and `--workspace` override those defaults without changing which gateway `--home` manages. See [Multiple Instances](./multiple-instances.md) for runtime data locations and port selection. `-h` and `--help` display help.
 
 ### Coexisting with Nanobot Desktop
 
@@ -168,7 +168,7 @@ Interactive mode exits with `exit`, `quit`, `/exit`, `/quit`, `:q`, or `Ctrl+D`.
 | `nanobot webui --dev` | Start the gateway and Vite together at `http://127.0.0.1:5173`, with live frontend updates |
 | `nanobot webui --no-open` | Prepare and start the WebUI without opening a browser |
 | `nanobot webui --no-dock` | Suppress the macOS Dock icon; detached mode remembers this choice until the next WebUI launch |
-| `nanobot webui --port <port>` | Set the WebUI/WebSocket port |
+| `nanobot webui --port <port>` | Require this WebUI/WebSocket port (optional with `--home`) |
 | `nanobot webui --gateway-port <port>` | Override the gateway health port |
 | `nanobot webui --yes` | Apply safe localhost WebUI defaults without confirmation; configure provider credentials in **Settings → Models** |
 

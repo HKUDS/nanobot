@@ -10,6 +10,7 @@ import typer
 from loguru import logger
 from rich.console import Console
 
+from nanobot.cli.runtime_config import resolve_launch_selectors
 from nanobot.config.schema import Config
 from nanobot.gateway import (
     GatewayAlreadyRunningError,
@@ -97,6 +98,7 @@ def create_gateway_app(
         workspace: str | None,
         config: str | None,
         loaded_config: Config | None = None,
+        webui_port: int | None = None,
     ) -> GatewayStartOptions:
         cfg = loaded_config or load_runtime_config(config, workspace)
         return instance_for_selectors(
@@ -105,6 +107,8 @@ def create_gateway_app(
         ).start_options(
             port=port if port is not None else cfg.gateway.port,
             verbose=verbose,
+            auto_gateway_port=port is None,
+            webui_port=webui_port,
         )
 
     def print_status(status: GatewayStatus) -> None:
@@ -114,6 +118,8 @@ def create_gateway_app(
             console.print(f"PID: {status.pid}")
         if status.port is not None:
             console.print(f"Port: {status.port}")
+        if status.webui_port is not None:
+            console.print(f"WebUI Port: {status.webui_port}")
         if status.started_at is not None:
             console.print(f"Started At: {status.started_at}")
         if status.running:
@@ -145,6 +151,7 @@ def create_gateway_app(
         config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
         foreground: bool = typer.Option(False, "--foreground", help="Run in the foreground"),
         background: bool = typer.Option(False, "--background", help="Start as a background process"),
+        webui_port: int | None = typer.Option(None, "--webui-port", min=1, max=65535, hidden=True),
     ) -> None:
         """Start the nanobot gateway."""
         if ctx.invoked_subcommand is not None:
@@ -158,6 +165,7 @@ def create_gateway_app(
         if foreground and background:
             console.print("[red]Error: --foreground and --background cannot be used together.[/red]")
             raise typer.Exit(1)
+        config, workspace = resolve_launch_selectors(config, workspace)
         if background:
             cfg = load_runtime_config(config, workspace)
             if validate_startup_config is not None:
@@ -172,6 +180,7 @@ def create_gateway_app(
                     workspace=workspace,
                     config=config,
                     loaded_config=cfg,
+                    webui_port=webui_port,
                 )
             )
             if (
@@ -242,6 +251,7 @@ def create_gateway_app(
                 webui_bundle_mode=interactive_build_mode(),
                 unconfigured_provider_error=unconfigured_provider_error,
                 gateway_instance=instance,
+                **({"webui_port": webui_port} if webui_port is not None else {}),
             )
         except GatewayAlreadyRunningError as exc:
             console.print("[yellow]Gateway is already running.[/yellow]")
@@ -300,15 +310,31 @@ def create_gateway_app(
         timeout: int = typer.Option(20, "--timeout", help="Restart timeout in seconds"),
     ) -> None:
         """Restart the background gateway."""
+        from nanobot.config.home import get_selected_home_path
+
+        runtime = runtime_for_instance(workspace=workspace, config=config)
+        webui_port: int | None = None
+        if get_selected_home_path() is not None:
+            current = runtime.status()
+            if current.running:
+                config = config or current.config_path
+                workspace = workspace or current.workspace
+                if "--webui-port" in current.command:
+                    index = current.command.index("--webui-port")
+                    raw_port = current.command[index + 1] if index + 1 < len(current.command) else ""
+                    webui_port = int(raw_port) if raw_port.isdigit() else current.webui_port
+                if port is None and "--port" in current.command:
+                    port = current.port
+        config, workspace = resolve_launch_selectors(config, workspace)
         cfg = load_runtime_config(config, workspace)
         if validate_startup_config is not None:
             validate_startup_config(cfg)
         if prepare_webui_bundle is not None:
             prepare_webui_bundle(cfg, interactive_build_mode())
-        runtime = runtime_for_instance(workspace=workspace, config=config)
         result = runtime.restart(
             start_options(
                 port=port,
+                webui_port=webui_port,
                 verbose=verbose,
                 workspace=workspace,
                 config=config,
@@ -355,6 +381,7 @@ def create_gateway_app(
         dry_run: bool = typer.Option(False, "--dry-run", help="Print generated service without installing"),
     ) -> None:
         """Install a systemd user service or macOS LaunchAgent for the gateway."""
+        config, workspace = resolve_launch_selectors(config, workspace)
         options = GatewayServiceOptions(
             start=start_options(port=port, verbose=verbose, workspace=workspace, config=config),
             name=name,

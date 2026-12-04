@@ -21,6 +21,7 @@ from nanobot.cli.runtime_config import (
     _provider_setup_error,
 )
 from nanobot.config.schema import Config
+from nanobot.config.selectors import require_home_selectors
 from nanobot.security.network import is_loopback_host
 from nanobot.webui.build import (
     BuildMode,
@@ -30,7 +31,7 @@ from nanobot.webui.build import (
 )
 
 if TYPE_CHECKING:
-    from nanobot.gateway.runtime import GatewayRuntime
+    from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime, GatewayWebUI
 
 __all__ = [
     "_attach_to_background_gateway",
@@ -42,10 +43,12 @@ __all__ = [
     "_gateway_instance_command",
     "_host_for_local_browser",
     "_launch_browser",
+    "_local_http_url",
     "_open_webui_browser",
     "_prepare_webui_bundle_for_gateway",
     "_print_foreground_port_conflict",
     "_print_webui_ready",
+    "_ready_home_webui",
     "_resolve_webui_config_path",
     "_start_gateway_log_cursor",
     "_tcp_endpoint_reachable",
@@ -334,8 +337,22 @@ def _host_for_local_browser(host: str) -> str:
     return host
 
 
+def _ready_home_webui(runtime: "GatewayRuntime", instance: "GatewayInstance") -> "GatewayWebUI | None":
+    """Check the verified owner's selectors again; the gateway may have changed during startup."""
+    assert instance.home is not None
+    endpoint = runtime.wait_for_home_webui()
+    if endpoint is not None:
+        require_home_selectors(instance.home, instance.config_path, instance.workspace,
+                               (endpoint.config_path, endpoint.workspace))
+    return endpoint
+
+
+def _local_http_url(host: str, port: int) -> str:
+    return f"http://{_host_for_local_browser(host)}:{port}"
+
+
 def _gateway_health_url(host: str, port: int) -> str:
-    return f"http://{_host_for_local_browser(host)}:{port}/health"
+    return f"{_local_http_url(host, port)}/health"
 
 
 def _gateway_health_bind_note(host: str) -> str:
@@ -348,13 +365,13 @@ def webui_bootstrap_secret(config: Config) -> str:
     return str(ws_cfg.get("tokenIssueSecret") or ws_cfg.get("token") or "").strip()
 
 
-def _webui_browser_url(config: Config) -> str:
+def _webui_browser_url(config: Config, *, host: str | None = None, port: int | None = None) -> str:
     from urllib.parse import quote
 
     ws_cfg = _webui_config_dict(config)
-    host = _host_for_local_browser(str(ws_cfg.get("host") or "127.0.0.1"))
-    port = int(ws_cfg.get("port") or 8765)
-    base_url = f"http://{host}:{port}"
+    host = host or str(ws_cfg.get("host") or "127.0.0.1")
+    port = port or int(ws_cfg.get("port") or 8765)
+    base_url = _local_http_url(host, port)
     secret = webui_bootstrap_secret(config)
     if not secret:
         return base_url
@@ -437,28 +454,46 @@ def _tcp_endpoint_reachable(host: str, port: int, *, timeout_s: float = 0.25) ->
         return False
 
 
-def _gateway_health_ready(host: str, port: int, *, timeout_s: float = 0.4) -> bool:
+def _gateway_health_ready(
+    host: str,
+    port: int,
+    *,
+    timeout_s: float = 0.4,
+    expected_instance_id: str | None = None,
+) -> bool:
+    import http.client
     import json
-    import urllib.error
-    import urllib.request
+    from typing import cast
 
-    browser_host = _host_for_local_browser(host)
+    connect_host = _host_for_local_browser(host).strip("[]")
+    connection = http.client.HTTPConnection(connect_host, port, timeout=timeout_s)
     try:
-        with urllib.request.urlopen(
-            f"http://{browser_host}:{port}/health",
-            timeout=timeout_s,
-        ) as response:
-            if response.status != 200:
-                return False
-            body = response.read(1024)
-    except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+        connection.request("GET", "/health")
+        response = connection.getresponse()
+        body = response.read(4097)
+    except (OSError, http.client.HTTPException, TimeoutError, ValueError):
         return False
+    finally:
+        connection.close()
 
+    if response.status != 200 or len(body) > 4096:
+        return False
     try:
-        payload = json.loads(body.decode("utf-8"))
+        raw_payload = cast(object, json.loads(body.decode("utf-8")))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return False
-    return payload.get("status") == "ok"
+    if not isinstance(raw_payload, dict):
+        return False
+    payload = cast(dict[str, object], raw_payload)
+    if payload.get("status") != "ok":
+        return False
+    if expected_instance_id is not None:
+        raw_runtime = payload.get("runtime")
+        runtime = cast(dict[str, object], raw_runtime) if isinstance(raw_runtime, dict) else None
+        instance_id = runtime.get("instance_id") if runtime is not None else None
+        if isinstance(instance_id, str) and instance_id != expected_instance_id:
+            return False
+    return True
 
 
 def _webui_endpoint_reachable(url: str, *, timeout_s: float = 0.25) -> bool:
@@ -678,8 +713,13 @@ def _gateway_instance_command(
 ) -> str:
     import shlex
 
+    from nanobot.config.home import get_selected_home_path
+
+    home = get_selected_home_path()
+    if home is not None:
+        return shlex.join(["nanobot", "--home", str(home), "gateway", subcommand])
     parts = ["nanobot", "gateway", subcommand, "--config", str(config_path)]
     if workspace:
         workspace_path = str(Path(workspace).expanduser().resolve(strict=False))
         parts.extend(["--workspace", workspace_path])
-    return " ".join(shlex.quote(part) for part in parts)
+    return shlex.join(parts)

@@ -554,3 +554,31 @@ def test_gateway_uninstall_service_uses_service_installer(tmp_path):
     assert "Gateway service uninstall dry run" in result.stdout
     assert service.uninstalled_name == "custom-gateway"
     assert service.uninstall_manager == "systemd"
+
+
+def test_home_gateway_restart_preserves_pinned_webui_port(monkeypatch, tmp_path: Path) -> None:
+    from nanobot.config import home as instance_home
+
+    selected = tmp_path / "work"
+    selected.mkdir()
+    monkeypatch.setattr(instance_home, "_home_path", selected)
+    app, fake_runtime, _service, _calls, _prepare_calls = _test_app(tmp_path)
+    fake_runtime.status_value = GatewayStatus(
+        running=True,
+        pid=12345,
+        state_path=selected / "run" / "gateway.json",
+        log_path=selected / "logs" / "gateway.log",
+        port=18799,
+        webui_port=8766,
+        reason="running",
+        launch_mode="background",
+        lifetime="explicit",
+        command=("python", "-m", "nanobot", "--home", str(selected), "gateway", "--foreground", "--webui-port", "8766"),
+    )
+
+    result = runner.invoke(app, ["gateway", "restart"])
+
+    assert result.exit_code == 0, result.output
+    assert fake_runtime.restarted_options is not None
+    assert fake_runtime.restarted_options.webui_port == 8766
+    assert fake_runtime.restarted_options.auto_gateway_port is True

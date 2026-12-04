@@ -239,6 +239,22 @@ def test_custom_instance_round_trips_the_same_child_selectors(tmp_path: Path) ->
     assert parent.paths.state_path.name.startswith("gateway.")
 
 
+@pytest.mark.parametrize("operation", ["start_background", "start_on_demand", "restart"])
+def test_live_home_selector_mismatch_does_not_replace_or_promote_gateway(tmp_path, operation):
+    paths = _paths(tmp_path)
+    runtime = GatewayRuntime(paths=paths, popen=lambda *_args, **_kwargs: pytest.fail("unexpected child"))
+    active = GatewayStartOptions(home=str(tmp_path), config_path=str(tmp_path / "external.json"), port=18790)
+    new = GatewayStartOptions(home=str(tmp_path), workspace=str(tmp_path / "project"), port=18790)
+    with runtime.foreground_instance(active):
+        lease = GatewayClientLease(runtime, kind="test")
+        lease.mark_ephemeral()
+        before = paths.state_path.read_bytes()
+        result = getattr(runtime, operation)(new)
+        assert not result.ok and "different --config or --workspace" in result.message
+        assert paths.state_path.read_bytes() == before
+        assert lease.snapshot().auto_stop
+
+
 def test_start_background_writes_state_and_child_command(tmp_path, monkeypatch):
     calls: list[dict] = []
 

@@ -28,7 +28,7 @@ from nanobot.agent.tools.web_config import (
     WebSearchConfig as WebSearchConfig,
 )
 from nanobot.agent.tools.web_config import WebToolsConfig
-from nanobot.config.home import get_default_workspace
+from nanobot.config.home import get_default_workspace, get_selected_home_path
 from nanobot.config.network import NetworkConfig, migrate_legacy_proxy_config
 from nanobot.config.timezone import detect_system_timezone
 from nanobot.config_base import Base
@@ -517,7 +517,7 @@ class _ExecRuntimeConfigSource(PydanticBaseSettingsSource):
 class Config(BaseSettings):
     """Root configuration for nanobot."""
 
-    _source_path: Path | None = PrivateAttr(default=None)
+    _runtime_data_dir: Path | None = PrivateAttr(default_factory=get_selected_home_path)
 
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
@@ -563,13 +563,15 @@ class Config(BaseSettings):
         return config
 
     def bind_source_path(self, path: Path) -> None:
-        """Record the config file that owns instance-level runtime data."""
-        self._source_path = path.expanduser().resolve(strict=False)
+        """Bind runtime data to this invocation even if the CLI later switches home."""
+        from nanobot.config.paths import resolve_data_dir
+
+        self._runtime_data_dir = resolve_data_dir(path.expanduser().resolve(strict=False))
 
     @property
     def runtime_data_dir(self) -> Path | None:
-        """Return the active instance data directory when loaded from a config path."""
-        return self._source_path.parent if self._source_path is not None else None
+        """Return the selected home or the legacy source config directory."""
+        return self._runtime_data_dir
 
     @model_validator(mode="after")
     def _validate_model_preset(self) -> "Config":

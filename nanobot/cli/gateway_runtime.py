@@ -43,6 +43,7 @@ from nanobot.cli.webui_support import (
 )
 from nanobot.config.paths import get_data_dir, is_default_workspace
 from nanobot.config.schema import Config
+from nanobot.gateway.home_endpoints import HomeEndpoints, ListenerSpec, reserve_home_endpoints
 from nanobot.gateway.runtime import GatewayHealthIdentity, GatewayInstance, GatewayRuntime
 from nanobot.installation_lock import installation_access
 from nanobot.security.network import is_loopback_host
@@ -290,7 +291,7 @@ def _print_gateway_health_endpoint(host: str, port: int) -> None:
     )
 
 
-def _gateway_readiness_payload(channels: Any) -> tuple[bool, dict[str, object]]:
+def _gateway_readiness_payload(channels: Any, *, require_websocket: bool = False) -> tuple[bool, dict[str, object]]:
     channel_status: dict[str, Any] = {}
     get_status = getattr(channels, "get_status", None)
     if callable(get_status):
@@ -302,7 +303,7 @@ def _gateway_readiness_payload(channels: Any) -> tuple[bool, dict[str, object]]:
             logger.exception("Gateway readiness could not read channel status")
 
     websocket = channel_status.get("websocket")
-    websocket_required = websocket is not None or "websocket" in getattr(
+    websocket_required = require_websocket or websocket is not None or "websocket" in getattr(
         channels,
         "enabled_channels",
         (),
@@ -383,6 +384,7 @@ def _run_gateway(
     config: Config,
     *,
     port: int | None = None,
+    webui_port: int | None = None,
     verbose: bool = False,
     open_browser_url: str | None = None,
     open_browser_ready_url: str | None = None,
@@ -399,14 +401,33 @@ def _run_gateway(
     from nanobot.config.loader import get_config_path
     from nanobot.update_profiles import record_gateway_profile
 
+    auto_gateway_port = port is None
     port = port if port is not None else config.gateway.port
     instance = gateway_instance or GatewayInstance.resolve(config_path=get_config_path())
     gateway_runtime = GatewayRuntime(paths=instance.paths)
-    with installation_access(allow_incomplete=update_startup is not None):
+    with installation_access(allow_incomplete=update_startup is not None), ExitStack() as sockets:
         if update_startup is not None:
             update_startup.validate_installation()
+        endpoints = None
+        if instance.home is not None:
+            from nanobot.channels.websocket.runtime import WebSocketConfig
+
+            ws = WebSocketConfig.model_validate(getattr(config.channels, "websocket", None) or {})
+            webui = (ListenerSpec(ws.host, webui_port if webui_port is not None else ws.port, pinned=webui_port is not None)
+                     if ws.enabled and not ws.unix_socket_path else None)
+            health = (ListenerSpec(config.gateway.host, port, pinned=not auto_gateway_port)
+                      if health_server_enabled else None)
+            try:
+                endpoints = sockets.enter_context(reserve_home_endpoints(health=health, webui=webui))
+            except OSError as exc:
+                console.print(f"Gateway listener bind failed: {exc}", style="red", markup=False)
+                raise typer.Exit(1) from exc
+            if endpoints.health is not None:
+                port = int(endpoints.health.getsockname()[1])
+        options = instance.start_options(port=port, verbose=verbose, auto_gateway_port=auto_gateway_port,
+                                         webui_port=webui_port)
         with (
-            gateway_runtime.foreground_instance(instance.start_options(port=port, verbose=verbose)),
+            gateway_runtime.foreground_instance(options),
             record_gateway_profile(instance, gateway_runtime, data_dir=get_data_dir(),
                                    workspace=config.workspace_path, port=port, verbose=verbose,
                                    grant=update_startup.grant if update_startup else None,
@@ -416,6 +437,7 @@ def _run_gateway(
                 update_startup.validate_profile(profile)
             _run_claimed_gateway(
                 config, port=port, gateway_instance=instance, gateway_runtime=gateway_runtime,
+                endpoints=endpoints,
                 health_identity=profile.health_identity, update_startup=update_startup,
                 update_profile=profile,
                 open_browser_url=open_browser_url, open_browser_ready_url=open_browser_ready_url,
@@ -446,6 +468,7 @@ def _run_claimed_gateway(
     webui_dev_server: WebUIDevServer | None,
     update_startup: "GatewayStartup | None" = None,
     update_profile: "ProfileReceipt | None" = None,
+    endpoints: HomeEndpoints | None = None,
 ) -> None:
     from nanobot.agent.model_presets import load_model_preset_catalog
     from nanobot.agent.tools.message import MessageTool
@@ -479,16 +502,28 @@ def _run_claimed_gateway(
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.recovery import RecoveryCoordinator
 
-    webui_url = _webui_browser_url(config)
-    gateway_host_for_browser = _host_for_local_browser(config.gateway.host)
-    if health_server_enabled and _tcp_endpoint_reachable(gateway_host_for_browser, port):
+    health_socket = endpoints.health if endpoints else None
+    webui_socket = endpoints.webui if endpoints else None
+    health_host = health_socket.getsockname()[0] if health_socket else config.gateway.host
+    advertised_webui = None
+    if webui_socket is not None:
+        ws_host, ws_port = webui_socket.getsockname()[:2]
+        advertised_webui = (ws_host, ws_port, health_identity)
+        webui_url = _webui_browser_url(config, host=ws_host, port=ws_port)
+        console.print(f"WebUI: {_webui_display_url(webui_url)}", style="cyan", markup=False)
+        if open_browser_url:
+            open_browser_url = webui_url
+            open_browser_ready_url = _webui_display_url(webui_url)
+    else:
+        webui_url = _webui_browser_url(config)
+    if endpoints is None and health_server_enabled and _tcp_endpoint_reachable(_host_for_local_browser(health_host), port):
         _print_foreground_port_conflict(
             webui_url=webui_url,
             gateway_host=config.gateway.host,
             gateway_port=port,
         )
         raise typer.Exit(1)
-    if _webui_channel_enabled(config) and _webui_endpoint_reachable(webui_url):
+    if endpoints is None and _webui_channel_enabled(config) and _webui_endpoint_reachable(webui_url):
         _print_foreground_port_conflict(
             webui_url=webui_url,
             gateway_host=config.gateway.host,
@@ -756,6 +791,7 @@ def _run_claimed_gateway(
         webui_cron_pending_job_ids=agent.pending_cron_job_ids_for_session,
         webui_local_trigger_pending_ids=agent.pending_local_trigger_ids_for_session,
         webui_static_dist=webui_static_dist,
+        webui_socket=webui_socket,
         webui_runtime_surface=webui_runtime_surface,
         webui_runtime_capabilities=webui_runtime_capabilities,
         webui_mcp_runtime_snapshot=mcp_provider.runtime_snapshot,
@@ -802,6 +838,7 @@ def _run_claimed_gateway(
         import json as _json
 
         connection_slots = asyncio.Semaphore(_GATEWAY_HEALTH_MAX_CONNECTIONS)
+        binding_home = gateway_instance.home if update_startup is None else None
 
         async def handle(
             reader: asyncio.StreamReader,
@@ -826,7 +863,10 @@ def _run_claimed_gateway(
                         method, path = parts[0], parts[1]
 
                     if method == "GET" and path == "/health":
-                        ready, payload = _gateway_readiness_payload(channels)
+                        ready, payload = _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)
+                        if binding_home is not None:
+                            ready = False
+                            payload.update(ready=False, status="degraded")
                         payload["runtime"] = asdict(health_identity)
                         payload["maintenance"] = bus.admission.paused
                         body = _json.dumps(payload)
@@ -851,9 +891,19 @@ def _run_claimed_gateway(
                 finally:
                     writer.close()
 
-        server = await asyncio.start_server(handle, host, health_port)
+        server = (await asyncio.start_server(handle, sock=health_socket) if health_socket is not None
+                  else await asyncio.start_server(handle, host, health_port))
         _print_gateway_health_endpoint(host, health_port)
         async with server:
+            # A PID claim (or even a reserved port) isn't a successful launch.
+            # Publish before reporting ready, even when nobody polls /health.
+            if binding_home is not None:
+                from nanobot.config.selectors import remember_home_selectors
+
+                while not _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)[0]:
+                    await asyncio.sleep(0.1)
+                remember_home_selectors(binding_home, gateway_instance.config_path, gateway_instance.workspace)
+                binding_home = None
             await server.serve_forever()
     from nanobot.cron.types import CronJob, CronPayload, CronSchedule
     dream_cfg = config.agents.defaults.dream
@@ -1032,7 +1082,7 @@ def _run_claimed_gateway(
                 ))
             if health_server_enabled:
                 tasks.append(asyncio.create_task(
-                    _health_server(config.gateway.host, port),
+                    _health_server(health_host, port),
                     name="nanobot-health-server",
                 ))
             if open_browser_url:
@@ -1098,5 +1148,5 @@ def _run_claimed_gateway(
 
     with webui_turn_coordinator.connected():
         if health_server_enabled:
-            gateway_runtime.publish_health_host(config.gateway.host)
+            gateway_runtime.publish_health_host(health_host, webui=advertised_webui)
         asyncio.run(run())
