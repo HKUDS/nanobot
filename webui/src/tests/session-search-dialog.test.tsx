@@ -1,6 +1,6 @@
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SessionSearchDialog } from "@/components/SessionSearchDialog";
@@ -9,6 +9,8 @@ import { setAppLanguage } from "@/i18n";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { ChatSummary, UIMessage } from "@/lib/types";
+
+const waitForSearch = () => waitFor(() => expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "false"));
 
 function session(index: number): ChatSummary {
   return {
@@ -27,12 +29,12 @@ describe("SessionSearchDialog", () => {
     const onSelect = vi.fn();
     render(<SessionSearchDialog open sessions={Array.from({ length: 1000 }, (_, i) => session(i))}
       activeKey={null} loading={false} onOpenChange={() => {}} onSelect={onSelect} />);
-    expect(screen.getAllByRole("button").length).toBeLessThanOrEqual(24);
+    expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button").length).toBeLessThanOrEqual(24);
     const input = screen.getByRole("textbox", { name: "Search" });
     for (let i = 0; i < 40; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("websocket:chat-40");
-    expect(screen.getAllByRole("button").length).toBeLessThanOrEqual(24);
+    expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button").length).toBeLessThanOrEqual(24);
   });
   afterEach(() => {
     cleanup();
@@ -40,7 +42,7 @@ describe("SessionSearchDialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("shares keyboard rotation and dismissal with the body portal without losing a draft", () => {
+  it("shares keyboard rotation and dismissal with the body portal without losing a draft", async () => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({
       matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     })));
@@ -77,6 +79,7 @@ describe("SessionSearchDialog", () => {
       });
       expect(root).not.toHaveClass("short-visual-viewport");
       fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "Chat 2" } });
+      await waitForSearch();
       expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button")).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: /Chat 2/ }));
       expect(onSelect).toHaveBeenCalledOnce();
@@ -120,7 +123,7 @@ describe("SessionSearchDialog", () => {
     expect(screen.getByText("Model chat")).toBeInTheDocument();
   });
 
-  it("finds loaded session handles with or without @ and selects the matching session without requests", () => {
+  it("finds loaded session handles with or without @ and selects the matching session without requests", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     const onSelect = vi.fn();
@@ -132,10 +135,12 @@ describe("SessionSearchDialog", () => {
     const input = screen.getByRole("textbox", { name: "Search" });
     for (const query of ["@betu", "betu", "@BETU", "@be", "etu"]) {
       fireEvent.change(input, { target: { value: query } });
+      await waitForSearch();
       expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button")).toHaveLength(1);
       expect(screen.getByText("Chat 1")).toBeInTheDocument();
     }
     fireEvent.change(input, { target: { value: "@mira" } });
+    await waitForSearch();
     expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button")).toHaveLength(1);
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
     fireEvent.keyDown(input, { key: "Enter" });
@@ -161,20 +166,25 @@ describe("SessionSearchDialog", () => {
     const input = screen.getByRole("textbox", { name: "Search" });
     for (const query of ["权限", "full access", "25%", "session_history.py"]) {
       fireEvent.change(input, { target: { value: query } });
+      await waitForSearch();
       expect(screen.getByText("Chat 1")).toBeInTheDocument();
       expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
-      expect(screen.getByText(/权限配置 Full Access/).textContent!.length).toBeLessThanOrEqual(162);
+      expect(screen.getByText((_, node) => node?.tagName === "SPAN" && !!node.textContent?.includes("权限配置 Full Access")).textContent!.length).toBeLessThanOrEqual(162);
     }
     fireEvent.change(input, { target: { value: "uncached server content" } });
-    expect(screen.getByText("No matching topics.")).toBeInTheDocument();
+    await waitForSearch();
+    expect(screen.getByText("No matching topics")).toBeInTheDocument();
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    expect(within(screen.getByTestId("session-search-scroll")).queryByRole("button")).toBeNull();
     await user.tab();
-    expect(within(screen.getByTestId("session-search-scroll")).getByRole("button", { name: "Clear search" })).toHaveFocus();
+    expect(clear).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
     expect(screen.getByText("Chat 2")).toBeVisible();
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "权限" } });
+    await waitForSearch();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("websocket:chat-1");
     expect(fetch).not.toHaveBeenCalled();
@@ -190,16 +200,19 @@ describe("SessionSearchDialog", () => {
       messageCache={cache} onOpenChange={() => {}} onSelect={() => {}} />);
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "typo" } });
-    expect(screen.getByText("Model preset `typo` not found.")).toBeVisible();
+    await waitForSearch();
+    expect(screen.getByText((_, node) => node?.tagName === "SPAN" && node.textContent === "Model preset `typo` not found.")).toBeVisible();
     await act(() => setAppLanguage("zh-CN"));
-    expect(screen.getByText("Model preset `typo` not found.")).toBeVisible();
+    expect(screen.getByText((_, node) => node?.tagName === "SPAN" && node.textContent === "Model preset `typo` not found.")).toBeVisible();
     fireEvent.change(input, { target: { value: "找不到模型预设" } });
+    await waitForSearch();
     expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: "not found" } });
+    await waitForSearch();
     expect(screen.getByText("Chat 1")).toBeVisible();
   });
 
-  it("updates an open query for streamed messages and cache eviction without duplicate sessions", () => {
+  it("updates an open query for streamed messages and cache eviction without duplicate sessions", async () => {
     const cache = new ThreadMessageCache(() => false, 100_000, 1);
     const body = (content: string): UIMessage => ({ id: "answer", role: "assistant", content, createdAt: 1 });
     cache.set("chat-1", new ThreadTranscript([body("Cached needle")]).save());
@@ -207,6 +220,7 @@ describe("SessionSearchDialog", () => {
       activeKey={null} loading={false} messageCache={cache}
       onOpenChange={() => {}} onSelect={() => {}} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "needle" } });
+    await waitForSearch();
     expect(screen.getByText("Chat 1")).toBeInTheDocument();
     act(() => cache.setLoadedMessages("chat-2", [[body("Streaming needle"), body("Another needle")]]));
     expect(screen.getAllByText("Chat 2")).toHaveLength(1);
@@ -268,7 +282,7 @@ describe("SessionSearchDialog", () => {
     });
   });
 
-  it("filters sessions with in:project and is:status search syntax", () => {
+  it("filters sessions with in:project and is:status search syntax", async () => {
     const onSelect = vi.fn();
     render(
       <SessionSearchDialog
@@ -307,22 +321,27 @@ describe("SessionSearchDialog", () => {
     expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "in:beta" } });
+    await waitForSearch();
     expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
     expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "in:beta is:all" } });
+    await waitForSearch();
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
     expect(screen.getByText("Chat 3")).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "in:beta is:archived" } });
+    await waitForSearch();
     expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
     expect(screen.getByText("Chat 3")).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "in:beta is:live" } });
+    await waitForSearch();
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
     expect(screen.getByText("Chat 3")).toBeInTheDocument();
     fireEvent.change(input, { target: { value: "is:running" } });
+    await waitForSearch();
     expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
     expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();

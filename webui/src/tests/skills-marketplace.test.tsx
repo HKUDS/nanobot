@@ -75,30 +75,30 @@ describe("useSkills", () => {
     });
     await act(async () => { rejectInitial(new Error("Offline")); });
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load skills.");
-    expect(screen.queryByText("No skills are available.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No skills are available")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.getByRole("status", { name: "Loading skills" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(async () => { resolveRetry({ skills: [] }); });
-    expect(screen.getByText("No skills are available.")).toBeInTheDocument();
+    expect(screen.getByText("No skills are available")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "All 0" })).toBeChecked();
 
     act(() => { requestSkillsRefresh(); });
-    expect(screen.getByText("No skills are available.")).toBeInTheDocument();
+    expect(screen.getByText("No skills are available")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading skills" })).not.toBeInTheDocument();
     await act(async () => {
       resolveRefresh({ skills: [{
         name: "weather", description: "Get the weather.", source: "builtin", available: true,
       }] });
     });
-    expect(screen.getByText("No matching skills.")).toBeInTheDocument();
+    expect(screen.getByText("No matching skills")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Search installed skills" }), {
       target: { value: "" },
     });
     expect(screen.getByRole("button", { name: "Open details for weather" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "Disabled 0" }));
-    expect(screen.getByText("No matching skills.")).toBeInTheDocument();
+    expect(screen.getByText("No matching skills")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "Enabled 1" }));
     expect(screen.getByRole("button", { name: "Open details for weather" })).toBeInTheDocument();
     expect(fetchSkills).toHaveBeenCalledTimes(3);

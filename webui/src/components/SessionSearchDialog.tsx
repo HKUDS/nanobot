@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Search, X } from "@/icons";
+import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -145,9 +145,11 @@ export function SessionSearchDialog({
     messageCache?.getRevision ?? noRevision,
   );
   const normalizedQuery = query.trim().toLowerCase();
-  const searchQuery = useDeferredValue(normalizedQuery);
+  const search = useSettledSearch(normalizedQuery);
+  const searchQuery = search.query;
+  const highlightTerms = useMemo(() => parseSessionSearchQuery(searchQuery).terms, [searchQuery]);
   const searchRevision = useDeferredValue(messageRevision);
-  const searchPending = searchQuery !== normalizedQuery || searchRevision !== messageRevision;
+  const searchPending = search.pending || searchQuery !== normalizedQuery || searchRevision !== messageRevision;
 
   const archivedSet = useMemo(() => new Set(archivedKeys), [archivedKeys]);
   const runningSet = useMemo(() => new Set(runningChatIds), [runningChatIds]);
@@ -331,7 +333,7 @@ export function SessionSearchDialog({
     }
   };
 
-  const emptyLabel = normalizedQuery
+  const emptyLabel = searchQuery
     ? t("sidebar.noSearchResults")
     : t("chat.noSessions");
 
@@ -342,8 +344,9 @@ export function SessionSearchDialog({
       <DialogContent
         ref={contentRef}
         placement="top"
-        {...(!open ? { inert: "" } : {})}
         showCloseButton={false}
+        {...(!open ? { inert: "" } : {})}
+        onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
         overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -365,31 +368,10 @@ export function SessionSearchDialog({
         </DialogDescription>
 
         {/* Search Input */}
-        <div className="session-search-input flex h-[52px] shrink-0 items-center gap-3 border-b border-border/45 px-4 dark:border-white/[0.07]">
-          <Search
-            className="h-4 w-4 shrink-0 text-muted-foreground/70"
-            aria-hidden
-          />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={placeholderText}
-            aria-label={t("sidebar.searchAria")}
-            className="h-full min-w-0 flex-1 bg-transparent text-reading text-foreground outline-none placeholder:text-foreground"
-          />
-          {query ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={t("common.clearSearch")}
-              onClick={() => clearSearch(!isCoarsePointer())}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground/65 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
-          ) : null}
-        </div>
+        <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText}
+          value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
+          hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
+        <SearchSummary query={searchQuery} pending={searchPending || loading} count={itemCount} />
 
         {/* Virtualized Results */}
         <div
@@ -404,22 +386,11 @@ export function SessionSearchDialog({
         >
           <section>
             {loading && sessions.length === 0 ? (
-              <div className="px-2 py-7 text-ui text-muted-foreground">
+              <div className="px-2 py-7 text-center text-ui text-muted-foreground">
                 {t("chat.loading")}
               </div>
             ) : sessionResults.length === 0 ? (
-              <div className="px-2 py-7 text-ui text-muted-foreground">
-                <p>{emptyLabel}</p>
-                {normalizedQuery && (
-                  <button
-                    type="button"
-                    onClick={() => clearSearch(true)}
-                    className="mt-1 inline-flex min-h-11 items-center rounded-md text-foreground underline underline-offset-4"
-                  >
-                    {t("common.clearSearch")}
-                  </button>
-                )}
-              </div>
+              <p className="px-2 py-7 text-center text-ui text-muted-foreground">{emptyLabel}</p>
             ) : (
               <ul className={cn(itemCount > 6 && "pb-3")}>
                 <li aria-hidden style={{ height: windowStart * rowHeight }} />
@@ -458,10 +429,10 @@ export function SessionSearchDialog({
                               <SessionStatusDot state={result.attention} className="self-center" />
                             ) : null}
                             <span className={cn("min-w-0 truncate text-control-label", result.archived && "text-muted-foreground/75")}>
-                              {title}
+                              <SearchMark text={title} query={highlightTerms} />
                             </span>
                             <span className="max-w-[7rem] shrink-0 truncate text-caption text-muted-foreground/60">
-                              {result.projectName}
+                              <SearchMark text={result.projectName} query={highlightTerms} />
                             </span>
                             <MutedHandleBadge handle={session.handle} className="hidden sm:inline" />
                             {result.automationCount > 0 ? (
@@ -491,7 +462,7 @@ export function SessionSearchDialog({
 
                         {showPreview ? (
                           <span className="mt-0.5 block w-full truncate text-caption text-muted-foreground/75">
-                            {preview}
+                            <SearchMark text={preview} query={highlightTerms} />
                           </span>
                         ) : null}
                       </button>

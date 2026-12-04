@@ -172,8 +172,13 @@ describe("remote instance UX", () => {
     fireEvent.click(server);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(i18n.t("remote.errors.same_instance"));
-    if (surface === "toast") expect(alert.closest("[data-toast-tone]")).toHaveAttribute("data-toast-tone", "error");
-    else expect(within(directory).getByRole("alert")).toBe(alert);
+    if (surface === "toast") {
+      expect(alert.closest("[data-toast-tone]")).toHaveAttribute("data-toast-tone", "error");
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(mocks.request).toHaveBeenCalledTimes(1);
+    } else expect(within(directory).getByRole("alert")).toBe(alert);
     expect(server).toBeEnabled();
     expect(readSelectedRemote()).toBeNull();
   });
@@ -201,10 +206,15 @@ describe("remote instance UX", () => {
     const input = await screen.findByRole("textbox", { name: "Name" });
     expect(input).toHaveValue("Team server");
     expect(input).toHaveAccessibleName("Name");
-    expect(within(screen.getByRole("dialog")).queryByText("Name", { exact: true })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("Name", { exact: true })).toBeVisible();
     expect(input).toHaveFocus();
     expect(input).toHaveAttribute("maxlength", "64");
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    expect(input.closest("form")).toHaveAttribute("novalidate");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a name.");
+    expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: "  腾讯云 nanobot  " } });
     fireEvent.submit(input.closest("form")!);
     expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);
@@ -243,7 +253,7 @@ describe("remote instance UX", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const input = await screen.findByRole("textbox", { name: "Name" });
     fireEvent.change(input, { target: { value: "   " } });
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
     fireEvent.submit(input.closest("form")!);
     expect(mocks.request).not.toHaveBeenCalled();
     let rejectRename!: (reason: Error) => void;
@@ -673,7 +683,10 @@ describe("remote instance UX", () => {
     ] });
     await addAndInspect();
     await screen.findByText("SSH connected");
-    expect(screen.getByRole("button", { name: "Open nanobot" })).toBeDisabled();
+    const requests = mocks.request.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Open nanobot" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Select a nanobot location");
+    expect(mocks.request).toHaveBeenCalledTimes(requests);
     fireEvent.click(screen.getByRole("radio", { name: /nanobot-two.service/ }));
     expect(screen.getByRole("button", { name: "Open nanobot" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Open nanobot" }));
@@ -1182,7 +1195,9 @@ describe("remote instance UX", () => {
     expect(host).toHaveFocus();
     expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Connect to remote nanobot", hidden: true })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(host).toBeInvalid(); // Native required-field feedback precedes submit.
+    expect(mocks.request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add connection" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Connect to remote nanobot" })).toHaveFocus();

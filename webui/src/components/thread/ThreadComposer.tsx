@@ -48,7 +48,7 @@ import { useTranslation } from "react-i18next";
 import { commandLabel } from "../../../../packages/client-events/command-result";
 
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { AttachmentCard, AttachmentTypeFace, attachmentCardActionClassName } from "@/components/AttachmentCard";
 import { ComposerActionIcon, type ComposerActionState } from "@/components/thread/ComposerActionIcon";
 import {
@@ -252,7 +252,7 @@ function VoiceRecordingMeter({
         {levels.map((height, index) => (
           <span
             key={index}
-            className="w-[2px] rounded-full bg-current opacity-85 transition-[height] duration-75 ease-linear motion-reduce:transition-none"
+            className="w-[2px] rounded-full bg-current opacity-85"
             style={{ height }}
           />
         ))}
@@ -527,10 +527,6 @@ export function ThreadComposer({
     start: number;
     end: number;
   } | null>(null);
-  const showToast = useToast();
-  const reportError = useCallback((message: string) => {
-    showToast?.({ message, tone: "error", dedupeKey: message });
-  }, [showToast]);
   const [sendPending, setSendPending] = useState(false);
   const [modelSwitchPending, setModelSwitchPending] = useState(false);
   const [pathInspection, setPathInspection] = useState<{
@@ -549,6 +545,12 @@ export function ThreadComposer({
   const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, []);
+  const beginError = useToastAttempt(`${draftKey}:${scopeIdentity}`);
+  const beginPresetError = useToastAttempt(onInspectImagePreset);
+  const reportError = useCallback((message: string) => {
+    beginError().show?.({ message, tone: "error", dedupeKey: message,
+      action: { label: t("message.editMessage"), run: focusTextarea } });
+  }, [beginError, focusTextarea, t]);
   const maxAttachments = ingressLimits?.attachments.max_count
     ?? MAX_ATTACHMENTS_PER_MESSAGE;
   const maxFileBytes = ingressLimits?.attachments.max_file_bytes ?? MAX_ATTACHMENT_BYTES;
@@ -564,7 +566,7 @@ export function ThreadComposer({
         : reason === "empty_file"
           ? "Empty files cannot be attached"
           : reason === "total_too_large"
-            ? "Attachments are too large together — remove some or use smaller files"
+            ? "The attachments exceed the total size limit. Remove some or use smaller files."
             : "Unsupported file type";
       return t(key, { max: maxAttachments, defaultValue: fallback });
     },
@@ -610,7 +612,8 @@ export function ThreadComposer({
 
   const validatePrompt = useCallback((prompt: QueuedPromptContent): boolean => {
     if (imageInputBlocked && prompt.images?.some(({ kind }) => kind === "image")) {
-      showToast?.({
+      beginPresetError().show?.({
+        dedupeKey: "composer-image-preset",
         message: t("errors.modelRequestFailed.imageInputTitle"),
         tone: "error",
         action: onInspectImagePreset
@@ -622,7 +625,7 @@ export function ThreadComposer({
     const error = queuedPromptError(prompt);
     if (error) reportError(error);
     return error === null;
-  }, [imageInputBlocked, onInspectImagePreset, queuedPromptError, reportError, showToast, t]);
+  }, [imageInputBlocked, onInspectImagePreset, queuedPromptError, reportError, beginPresetError, t]);
 
   const {
     snapshot: queueSnapshot,
@@ -2143,7 +2146,7 @@ export function ThreadComposer({
         )}
         <div
           className={cn(
-            "thread-composer-footer flex flex-nowrap items-center px-[var(--composer-footer-inset)] motion-safe:transition-[padding-bottom] motion-safe:[transition-duration:220ms] motion-safe:ease-in-out",
+            "thread-composer-footer flex flex-nowrap items-center px-[var(--composer-footer-inset)]",
             isHero
               ? cn(
                   "gap-x-1.5",

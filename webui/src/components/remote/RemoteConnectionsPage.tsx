@@ -240,6 +240,8 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
   };
 
   const save = async () => {
+    if (busy) return;
+    if (locationStep && !form.config_path.trim()) { setErrorCode("location_required"); return; }
     const attempt = ++operation.current;
     setBusy("save"); setErrorCode("");
     try {
@@ -270,7 +272,9 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
     finally { if (mounted.current) setBusy(""); }
   };
   const rename = async () => {
-    if (!renaming || busy || !name.trim() || name.trim() === renaming.name) return;
+    if (!renaming || busy) return;
+    if (!name.trim()) { setRenameError(t("common.nameRequired", "Enter a name.")); nameInput.current?.focus(); return; }
+    if (name.trim() === renaming.name) { setRenaming(null); return; }
     setBusy("rename"); setRenameError(""); setRenaming(null);
     try {
       await connections.rename(renaming.id, name.trim());
@@ -289,7 +293,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
   };
   const pageError = error || (directoryError ? t("remote.errors.directory_unavailable") : "");
   const nanobotError = /^(config_|runtime_user_|webui_|remote_auth_|remote_unreachable|incompatible_gateway|python_|probe_failed)/.test(errorCode);
-  const locationStep = !!inspection || manualLocation || nanobotError;
+  const locationStep = !!inspection || manualLocation || nanobotError || errorCode === "location_required";
   const openingProfile = !editorOpen && !fingerprint && !removing && !disconnecting
     ? directory?.profiles.find((profile) => profile.id === busy) : null;
   const editorAction = editing ? "remote.save" : locationStep ? "remote.setup.openNanobot" : "remote.connect";
@@ -395,15 +399,18 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
           <DialogTitle>{t("remote.rename.title")}</DialogTitle>
           <DialogDescription>{t("remote.rename.hint")}</DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
-          <Input ref={nameInput} id={nameId} value={name} maxLength={64} required disabled={!!busy}
-            aria-label={t("remote.rename.name")}
-            aria-invalid={!!renameError} aria-describedby={renameError ? `${nameId}-error` : undefined}
-            onChange={(event) => { setName(event.target.value); setRenameError(""); }} />
-          {renameError && <p id={`${nameId}-error`} role="alert" className="text-[13px] leading-5 text-foreground">{renameError}</p>}
+        <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
+          <div className="space-y-1.5">
+            <label htmlFor={nameId} className="block text-xs font-medium text-foreground">{t("remote.rename.name")}</label>
+            <Input ref={nameInput} id={nameId} value={name} maxLength={64} required disabled={!!busy}
+              aria-label={t("remote.rename.name")}
+              aria-invalid={!!renameError} aria-describedby={renameError ? `${nameId}-error` : undefined}
+              onChange={(event) => { setName(event.target.value); setRenameError(""); }} />
+            {renameError && <p id={`${nameId}-error`} role="alert" className="text-xs leading-5 text-destructive">{renameError}</p>}
+          </div>
           <div className="remote-dialog-actions">
             <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setRenaming(null)}>{t("common.cancel")}</Button>
-            <Button type="submit" disabled={!!busy || !name.trim() || name.trim() === renaming?.name} aria-busy={!!busy}>
+            <Button type="submit" disabled={!!busy} aria-busy={!!busy}>
               {busy && <LoadingRing className="mr-2 h-4 w-4" />}{t(busy ? "remote.saving" : "remote.save")}
             </Button>
           </div>
@@ -465,7 +472,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
             <Button variant="ghost" onClick={closeEditor}>{t("common.cancel")}</Button>
             <Button className="col-span-2 h-auto min-h-10 whitespace-normal" disabled={!!busy} aria-busy={!!busy} onClick={() => { void trustHost(); }}>{busy && <LoadingRing className="mr-2 h-4 w-4 shrink-0" />}{t("remote.verifyConnect")}</Button>
           </div>
-        </> : <form onSubmit={(event) => { event.preventDefault(); if (!busy && form.host.trim() && (!locationStep || form.config_path.trim())) void save(); }} className="flex min-h-0 flex-col gap-4">
+        </> : <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex min-h-0 flex-col gap-4">
           <div className="-mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1">
           {!editing && <ol aria-label={t("remote.setup.progress")} className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <li aria-current={!locationStep ? "step" : undefined} className={cn("flex items-center gap-1.5", !locationStep && "text-foreground")}>
@@ -504,7 +511,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
             <button type="button" disabled={!!busy} aria-expanded={sshOptions} aria-controls={optionsId}
               className="flex min-h-9 items-center gap-2 rounded-xl text-[13px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => setSSHOptions(!sshOptions)}>
-              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", sshOptions && "rotate-180")} />{t("remote.connectionOptions")}
+              <ChevronDown className={cn("h-3.5 w-3.5 motion-safe:transition-transform", sshOptions && "rotate-180")} />{t("remote.connectionOptions")}
             </button>
             <DisclosureContent id={optionsId} open={sshOptions} className="space-y-3 pb-1 pt-3">
             <RemoteField label={t("remote.ssh_config")} value={form.ssh_config} placeholder="~/.ssh/config" disabled={!!busy} onChange={(ssh_config) => setForm({ ...form, ssh_config })} action={filePicker("ssh_config")} />
@@ -516,7 +523,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
             </DisclosureContent>
             </div>
           </>}
-          {(editing || manualLocation || nanobotError) && <div className="space-y-3">
+          {(editing || manualLocation || nanobotError || (errorCode === "location_required" && !inspection)) && <div className="space-y-3">
             <RemoteField label={t("remote.config_path")} value={form.config_path} disabled={!!busy} onChange={(config_path) => setForm({ ...form, config_path })} />
             <RemoteField label={t("remote.runtime_user")} value={form.runtime_user} disabled={!!busy} onChange={(runtime_user) => setForm({ ...form, runtime_user })} />
             <p className="text-xs leading-5 text-muted-foreground">{t("remote.setup.locationHint")}</p>
@@ -530,7 +537,7 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
           {busy.startsWith("pick-") && <p role="status" className="text-xs text-muted-foreground">{t("remote.setup.pickingFile")}</p>}
           <div className="remote-dialog-actions">
             <Button type="button" variant="ghost" onClick={closeEditor}>{t("common.cancel")}</Button>
-            <Button type="submit" className="min-w-0" aria-label={t(editorLabel)} aria-busy={!!busy} disabled={!!busy || !form.host.trim() || (locationStep && !form.config_path.trim())}>
+            <Button type="submit" className="min-w-0" aria-label={t(editorLabel)} aria-busy={!!busy} disabled={!!busy}>
               {busy && !busy.startsWith("pick-") && <LoadingRing className="mr-2 h-4 w-4 shrink-0" />}
               <span role={busy && !busy.startsWith("pick-") ? "status" : undefined} className="min-w-0">{t(editorLabel)}</span>
             </Button>

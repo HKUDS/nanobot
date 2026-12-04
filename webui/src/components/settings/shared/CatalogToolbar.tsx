@@ -1,21 +1,14 @@
-import { useId, type ComponentPropsWithRef, type ReactNode } from "react";
-import { Search } from "@/icons";
-
-import { SearchInput } from "@/components/ui/input";
+import { useId, type ComponentProps, type ReactNode } from "react";
+import { IconSearchField } from "@/components/ui/search";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { SETTINGS_SEARCH_INPUT_CLASS } from "@/components/settings/shared/SettingsControls";
 import { cn } from "@/lib/utils";
 
-type CatalogSearchProps = Omit<ComponentPropsWithRef<typeof SearchInput>, "className">;
+type CatalogSearchProps = Omit<ComponentProps<typeof IconSearchField>, "className" | "containerClassName">;
 
 export function CatalogSearch(props: CatalogSearchProps) {
-  return (
-    <div className="catalog-search">
-      <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-      <SearchInput aria-label={props.placeholder} {...props}
-        className={cn("h-9 rounded-control ps-9 text-ui-label", SETTINGS_SEARCH_INPUT_CLASS)} />
-    </div>
-  );
+  return <IconSearchField {...props} containerClassName="catalog-search"
+    className={cn("h-9 rounded-control text-ui-label", SETTINGS_SEARCH_INPUT_CLASS)} />;
 }
 
 export function CatalogToolbar({ search, children }: { search?: CatalogSearchProps; children: ReactNode }) {

@@ -9,6 +9,21 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await page.getByRole("button", { name: "Search", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Search", exact: true });
     const input = dialog.getByRole("textbox", { name: "Search", exact: true });
+    await input.fill("no-such-topic");
+    const empty = dialog.getByText("No matching topics", { exact: true });
+    await expect(empty).toBeVisible();
+    const clearButton = dialog.getByRole("button", { name: "Clear search" });
+    await expect(clearButton).toHaveCount(1);
+    const offset = await empty.evaluate(node => {
+      const area = node.closest('[data-testid="session-search-scroll"]')!.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      const line = text.getBoundingClientRect();
+      return [line.x + line.width / 2 - area.x - area.width / 2, line.y + line.height / 2 - area.y - area.height / 2];
+    });
+    for (const pixels of offset) expect(Math.abs(pixels)).toBeLessThanOrEqual(2);
+    await clearButton.click();
+    await expect(dialog.getByText("Topic 0", { exact: true })).toBeVisible();
     await input.fill("权限");
     await expect(dialog.getByRole("button").filter({ hasText: /Topic/ })).toHaveCount(1);
     await expect(dialog.getByText("Topic 1", { exact: true })).toBeVisible();

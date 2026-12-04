@@ -55,7 +55,7 @@ import {
   workbenchTabForPane,
   type WorkbenchState,
 } from "@/components/workbench/workbench-model";
-import { ToastProvider, useToast, type ToastNotice } from "@/components/ui/toast";
+import { ToastProvider, useToast, type ToastController, type ToastNotice } from "@/components/ui/toast";
 import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToastDetails";
 
 import { useLocalGateway } from "@/hooks/useLocalGateway";
@@ -217,7 +217,7 @@ function AuthForm({ onSecret }: {
       <div className="flex flex-1 shrink-0 items-center justify-center px-4 pb-14 pt-6 sm:px-6 sm:pb-20">
         <section
           aria-labelledby="webui-auth-title"
-          className="w-full max-w-[27rem] rounded-modal border border-border/70 bg-muted/55 px-6 pb-6 pt-12 [background-image:radial-gradient(ellipse_at_50%_0%,hsl(var(--usage-token)/0.18),transparent_66%)] sm:px-12 sm:pb-8 sm:pt-14"
+          className="w-full max-w-[27rem] rounded-modal border border-border/70 bg-muted/55 px-6 pb-6 pt-12 sm:px-12 sm:pb-8 sm:pt-14"
         >
           <div className="text-center">
             <div className="mx-auto mb-7 grid h-24 w-24 place-items-center rounded-full bg-gradient-to-b from-card to-card/35 shadow-[0_16px_28px_hsl(var(--foreground)/0.10)] dark:shadow-[0_16px_28px_rgba(0,0,0,0.28)]">
@@ -1247,9 +1247,11 @@ function Shell({
       ? current.pinned_keys.filter(pin => pin !== key) : [...current.pinned_keys, key] }));
   }, [updateSidebarState]);
 
-  const renameIntents = useRef(new Map<string, symbol>());
+  type RenameIntent = { notice?: ToastController };
+  const renameIntents = useRef(new Map<string, RenameIntent>());
   const onRequestRename = useCallback(async (key: string, title: string) => {
-    const intent = Symbol();
+    renameIntents.current.get(key)?.notice?.dismiss();
+    const intent: RenameIntent = {};
     renameIntents.current.set(key, intent);
     const isLatest = () => renameIntents.current.get(key) === intent;
     const release = () => { if (isLatest()) renameIntents.current.delete(key); };
@@ -1258,10 +1260,10 @@ function Shell({
       release();
     } catch {
       if (!isLatest()) return;
-      showToast({
+      intent.notice = showToast({
         tone: "error", message: t("chat.renameFailed"), detail: title,
         action: { label: t("common.retry"), run: () => { if (isLatest()) void onRequestRename(key, title); } },
-        onExpire: release,
+        secondaryAction: { label: t("common.dismiss"), run: release },
       });
     }
   }, [saveSessionTitle, showToast, t]);

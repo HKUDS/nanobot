@@ -754,28 +754,22 @@ describe("App layout", () => {
     expect(reads()).toHaveLength(1);
   });
 
-  it("preserves a thread toast's remaining time while Settings hides the chat", async () => {
+  it("keeps an attachment error available to dismiss after returning from Settings", async () => {
     mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
     render(<App />);
     await act(async () => { await import("@/components/thread/ThreadShell"); });
     const composer = await screen.findByRole("textbox", { name: /^Message / });
     const topBar = getTopBar();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     fireEvent.change(composer.closest("form")!.querySelector('input[type="file"]')!, {
       target: { files: [new File([], "empty.csv", { type: "text/csv" })] },
     });
     const notice = screen.getByText("Empty files cannot be attached");
     expect(notice).toBeVisible();
-    await advance(1_000);
     fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
     await act(async () => { await import("@/components/settings/SettingsView"); });
-    await advance(4_000);
     fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
-    expect(notice).toBeVisible();
-    await advance(1_999);
-    expect(notice).toBeVisible();
-    await advance(1);
+    await waitFor(() => expect(notice).toBeVisible());
+    fireEvent.click(within(notice.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Dismiss" }));
     expect(notice).not.toBeInTheDocument();
   });
 
@@ -1769,26 +1763,42 @@ describe("App layout", () => {
       last_action: { name: "custom-skill", enabled: false, deleted: true },
     });
 
+    window.history.replaceState(null, "", "#/apps?section=skills");
     render(<App />);
-
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Apps" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Skills" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Open details for custom-skill" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Open details for custom-skill" }, { timeout: 10_000 }));
     expect(await screen.findByRole("heading", { name: "custom-skill" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("heading", { name: "Delete custom-skill?" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Delete skill" }));
+    const confirmation = () => screen.getByRole("textbox", { name: "Type custom-skill to confirm deletion." });
+    const submit = () => screen.getByRole("button", { name: "Delete skill" });
+    expect(confirmation()).toHaveFocus();
+    for (const value of ["", "Custom-skill", "custom-skill "]) {
+      fireEvent.change(confirmation(), { target: { value } });
+      expect(submit()).toBeDisabled();
+      fireEvent.click(submit());
+    }
+    fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
+    expect(submit()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const deleteButton = await screen.findByRole("button", { name: "Delete" });
+    await waitFor(() => expect(deleteButton).toHaveFocus());
+    fireEvent.click(deleteButton);
+    expect(confirmation()).toHaveValue("");
+    expect(submit()).toBeDisabled();
+    expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toHaveLength(0);
+    fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
+    fireEvent.click(submit());
+    expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toEqual([
+      ["skill.delete", { name: "custom-skill" }, 20_000],
+    ]);
 
     await waitFor(() => {
       expect(
         screen.queryByRole("button", { name: "Open details for custom-skill" }),
       ).not.toBeInTheDocument();
     });
-    expect(screen.getByText("No skills are available.")).toBeInTheDocument();
+    expect(screen.getByText("No skills are available")).toBeInTheDocument();
   });
 
   it("discovers and installs a skill from skills.sh", async () => {
@@ -3040,15 +3050,20 @@ describe("App layout", () => {
     await act(async () => { failRename(new Error("Disk full")); });
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save the name. Try again.");
     expect(getDrawerButton(drawer, "Existing chat")).toBeVisible();
+    setSidebarStateSpy.mockRejectedValueOnce(new Error("Still full"));
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await findDrawerButton(drawer, "Renamed topic")).toBeInTheDocument();
-    expect(persisted.state?.title_overrides["websocket:chat-a"]).toBe("Renamed topic");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Renamed topic");
+    const replacement = await startRename();
+    await user.clear(replacement);
+    await user.type(replacement, "Final title{Enter}");
+    await waitFor(() => expect(persisted.state?.title_overrides["websocket:chat-a"]).toBe("Final title"));
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(window.location.hash).toBe(route);
     expect(drawer).not.toHaveAttribute("aria-hidden", "true");
     firstRender.unmount();
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    expect(await findDrawerButton(await openOverview(), "Renamed topic")).toBeInTheDocument();
+    expect(await findDrawerButton(await openOverview(), "Final title")).toBeInTheDocument();
   });
 
   it.each([false, true])("uses renamed topic titles in mention candidates and sends across reloads (split=%s)", async (split) => {
@@ -4042,14 +4057,14 @@ describe("App layout", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "is:archived" },
     });
-    expect(within(dialog).getByText("Travel ideas")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Travel ideas")).toBeInTheDocument();
     expect(within(dialog).queryByText("Q2 roadmap")).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "planning" },
     });
 
-    expect(within(dialog).getByText("Q2 roadmap")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Q2 roadmap")).toBeInTheDocument();
     expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
     expect(within(drawer).queryByText("Travel ideas")).not.toBeInTheDocument();
 
@@ -4057,10 +4072,11 @@ describe("App layout", () => {
       target: { value: "road q2" },
     });
 
-    expect(within(dialog).getByText("Q2 roadmap")).toBeInTheDocument();
+    const result = (await within(dialog).findByText("road", { selector: "mark" })).closest("button")!;
+    expect(result).toHaveTextContent("Q2 roadmap");
     expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: /Q2 roadmap/ }));
+    fireEvent.click(result);
 
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument(),
@@ -4571,10 +4587,10 @@ describe("App layout", () => {
 
     const textbox = within(dialog).getByRole("textbox", { name: "Search" });
     fireEvent.change(textbox, { target: { value: "missing" } });
-    expect(within(dialog).queryByText("Existing chat")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByText("Existing chat")).not.toBeInTheDocument());
 
     fireEvent.change(textbox, { target: { value: "existing" } });
-    expect(within(dialog).getByText("Existing chat")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: /Existing chat/ })).toBeVisible();
 
     fireEvent.keyDown(textbox, { key: "Enter" });
     await waitFor(() =>
@@ -4708,7 +4724,7 @@ describe("App layout", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "hidden" },
     });
-    expect(within(dialog).getByText("Hidden target")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: /Hidden target/ })).toBeVisible();
   });
 
   it("opens a blank start page without creating an empty chat", async () => {

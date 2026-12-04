@@ -307,6 +307,7 @@
       "ssh_config_invalid": "O OpenSSH não conseguiu ler as configurações de conexão. Verifique a configuração SSH selecionada no terminal.",
       "ssh_forwarding_denied": "O SSH conectou, mas o servidor bloqueou o encaminhamento de portas. Peça ao administrador que permita o encaminhamento para a porta de loopback do nanobot.",
       "probe_failed": "O SSH conectou, mas não conseguiu verificar o nanobot. Confirme se esta conta pode executar comandos Python não interativos.",
+      "location_required": "Selecione o local do nanobot ou insira o caminho da configuração.",
       "invalid_ssh_command": "Use um alias, usuário@servidor ou ssh com -p, -i, -F e -l. Coloque caminhos com espaços entre aspas. Adicione outras opções à configuração SSH; comandos remotos não são compatíveis.",
       "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
       "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
@@ -436,7 +437,7 @@
     "newChat": "Novo tópico",
     "searchAria": "Buscar",
     "searchPlaceholder": "Buscar no conteúdo carregado",
-    "noSearchResults": "Nenhum tópico encontrado.",
+    "noSearchResults": "Nenhum tópico encontrado",
     "settings": "Configurações",
     "language": {
       "label": "Idioma",
@@ -446,7 +447,7 @@
     "automations": "Automações"
   },
   "settings": {
-    "timezoneNoMatches": "Nenhum fuso horário encontrado.",
+    "timezoneNoMatches": "Nenhum fuso horário encontrado",
     "configure": "Configurar",
     "exit": {
       "title": "Reiniciar o nanobot antes de sair das configurações?",
@@ -457,6 +458,7 @@
       "useProxy": "Usar proxy",
       "useProxyHelp": "Usa o proxy compartilhado dos ajustes avançados.",
       "configureProxy": "Configurar proxy",
+      "addressRequired": "Insira um endereço de proxy.",
       "sharedProxyScope": "Compartilhado por todos os recursos com proxy ativado.",
       "authentication": "Autenticação (opcional)",
       "username": "Usuário",
@@ -765,7 +767,7 @@
       "restart": "Reiniciar nanobot",
       "restartHelp": "Reinicie para aplicar as alterações. Os argumentos de linha de comando e as variáveis de ambiente podem ter prioridade.",
       "search": "Buscar uma configuração avançada",
-      "noResults": "Nenhuma configuração correspondente.",
+      "noResults": "Nenhuma configuração correspondente",
       "pending": "Alterações não salvas",
       "idleCompaction": {
         "label": "Compactação automática por inatividade",
@@ -879,6 +881,7 @@
       "disabled": "Desabilitado",
       "noPresets": "Ainda não há predefinições de modelo",
       "removeBeforeDelete": "Não é possível excluir o modelo principal",
+      "checkPresetFields": "Verifique o nome da predefinição, o provedor, o modelo, os limites de tokens e a temperatura.",
       "providerSetupRequired": "Configuração do provedor necessária",
       "deletePresetTitle": "Excluir predefinição de modelo?",
       "deletePresetHelp": "A predefinição “{{name}}” será excluída e removida da ordem de chamada. As credenciais do provedor serão mantidas.",
@@ -887,7 +890,7 @@
       "loadingModels": "Carregando modelos",
       "searchCatalog": "Pesquise o catálogo do provedor para escolher um modelo.",
       "availableCount": "Modelos disponíveis: {{count}}",
-      "noModelResults": "Nenhum modelo correspondente.",
+      "noModelResults": "Nenhum modelo correspondente",
       "unsupportedModelList": "Digite o ID do modelo manualmente.",
       "providerNotConfigured": "Configure este provedor antes de carregar modelos.",
       "autoProviderCustomOnly": "Digite um ID de modelo para usar a seleção automática de provedor."
@@ -1005,6 +1008,8 @@
       "transcriptionProviderStatus": "Status da configuração",
       "transcriptionModel": "Modelo",
       "transcriptionLanguage": "Idioma",
+      "voiceDuration": "Duração máxima (segundos)",
+      "voiceUpload": "Tamanho máximo de upload (MB)",
       "voiceLimits": "Limites"
     },
     "help": {
@@ -1054,7 +1059,7 @@
     "timezone": {
       "select": "Selecionar fuso horário",
       "search": "Buscar fuso horário",
-      "empty": "Nenhum fuso horário correspondente."
+      "empty": "Nenhum fuso horário correspondente"
     },
     "cliApps": {
       "statusInstalled": "Instalado",
@@ -1113,6 +1118,9 @@
       "timeout": "Tempo limite de chamada (segundos)",
       "advancedOptions": "Opções avançadas",
       "hideAdvanced": "Ocultar opções avançadas",
+      "enterUrl": "Insira a URL do servidor.",
+      "enterCommand": "Insira o comando do servidor.",
+      "enterImportConfig": "Insira uma configuração JSON com pelo menos um servidor MCP.",
       "saveCustom": "Salvar servidor",
       "configImport": "Importar mcp.json",
       "importConfig": "Importar",
@@ -1121,7 +1129,7 @@
       "toolsFound_other": "{{count}} ferramentas",
       "toolsFound": "{{count}} ferramentas",
       "loading": "Carregando predefinições MCP",
-      "empty": "Nenhuma predefinição MCP corresponde a este filtro.",
+      "empty": "Nenhuma predefinição MCP corresponde a este filtro",
       "openDocs": "Abrir documentação",
       "test": "Testar",
       "remove": "Remover",
@@ -1368,11 +1376,14 @@
       "providerGroupLocal": "Local",
       "title": "Provedores",
       "searchPlaceholder": "Buscar provedores",
-      "noMatches": "Nenhum provedor corresponde a esta busca.",
+      "noMatches": "Nenhum provedor corresponde a esta busca",
       "addOwnProvider": "Adicionar provedor",
       "addProvider": "Adicionar provedor",
       "backToProviders": "Voltar aos provedores",
       "customProvider": "Personalizado",
+      "enterApiKey": "Insira uma chave de API.",
+      "enterApiUrl": "Insira a URL da API do provedor.",
+      "enterConfiguration": "Insira uma credencial ou configure uma opção do provedor.",
       "customProviderName": "Nome",
       "customProviderNamePlaceholder": "Meu provedor de modelos",
       "saveProvider": "Salvar provedor",
@@ -1466,7 +1477,7 @@
       "catalog": "Canais",
       "help": "Ajuda",
       "loading": "Carregando canais",
-      "empty": "Nenhum canal corresponde a este filtro.",
+      "empty": "Nenhum canal corresponde a este filtro",
       "restartRequired": "Reinicie o nanobot para aplicar o suporte de canais atualizado.",
       "restartBeforeInstall": "Reinicie o nanobot antes de instalar outro canal.",
       "requires": "Requer: {{requirements}}",
@@ -1805,7 +1816,7 @@
       "filterAll": "Todas",
       "filterEnabled": "Ativadas",
       "filterDisabled": "Desativadas",
-      "noMatching": "Nenhuma habilidade correspondente.",
+      "noMatching": "Nenhuma habilidade correspondente",
       "loading": "Carregando habilidades",
       "catalogLoadFailed": "Não foi possível carregar as habilidades.",
       "retry": "Tentar novamente",
@@ -1823,6 +1834,7 @@
       "deleteDescription": "Remova esta habilidade do espaço de trabalho atual.",
       "deleteAction": "Excluir",
       "deleteFailed": "Não foi possível excluir esta habilidade.",
+      "deleteConfirmName": "Digite {{name}} para confirmar a exclusão.",
       "deleteConfirmTitle": "Excluir {{name}}?",
       "deleteConfirmDescription": "Exclua os arquivos da habilidade do espaço. Não é possível desfazer.",
       "deleteConfirmAction": "Excluir habilidade",
@@ -1860,7 +1872,7 @@
       "marketplaceNoTrend": "Ainda sem tendência",
       "marketplaceTrendLabel": "Tendência de instalações em 8 semanas",
       "featured": "Habilidades",
-      "empty": "Nenhuma habilidade disponível.",
+      "empty": "Nenhuma habilidade disponível",
       "sourceWorkspace": "Personalizada",
       "sourceBuiltin": "Integrada",
       "statusAvailable": "Disponível",
@@ -1893,7 +1905,7 @@
     "fallbackTitle": "Tópico {{id}}",
     "forkTitle": "Bifurcação: {{title}}",
     "loading": "Carregando",
-    "noSessions": "Nenhuma sessão ainda.",
+    "noSessions": "Nenhuma sessão ainda",
     "showMore": "Mostrar mais {{count}}",
     "collapsed": "{{count}} tópicos ocultos",
     "showLess": "Mostrar menos",
@@ -2270,7 +2282,7 @@
         "magic_mismatch": "O arquivo não parece uma imagem real",
         "decode_failed": "Não foi possível decodificar esta imagem",
         "too_large": "O arquivo ({{size}}) excede o limite de upload de {{max}}",
-        "total_too_large": "Os anexos são grandes demais em conjunto — remova alguns ou use arquivos menores",
+        "total_too_large": "Os anexos excedem o limite de tamanho total. Remova alguns ou use arquivos menores.",
         "io": "Não foi possível ler este arquivo"
       },
       "workspace": {
@@ -2296,7 +2308,7 @@
       "open": "Navegação de mensagens",
       "title": "Minhas mensagens",
       "search": "Buscar mensagens",
-      "noResults": "Nenhuma mensagem correspondente.",
+      "noResults": "Nenhuma mensagem correspondente",
       "jumpTo": "Ir à mensagem: {{label}}",
       "railAria": "Navegação das minhas mensagens"
     }
@@ -2708,10 +2720,15 @@
     "excludeSessionAria": "Remover {{title}} desta exclusão"
   },
   "common": {
+    "nameRequired": "Insira um nome.",
+    "noChanges": "Não há alterações para salvar.",
+    "enterField": "Preencha o campo {{field}}.",
+    "checkFields": "Verifique as configurações antes de salvar.",
     "all": "Todos",
     "moreActions": "Mais ações",
     "back": "Voltar",
     "clearFilter": "Limpar filtro",
+    "searchResultCount": "Resultados: {{count}}",
     "clearSearch": "Limpar busca",
     "noMatches": "Nenhum resultado",
     "clear": "Limpar",
@@ -2780,7 +2797,7 @@
       "drives": "Dispositivos e unidades",
       "localDisk": "Disco local",
       "drive": "Unidade",
-      "noDrives": "Nenhuma unidade encontrada.",
+      "noDrives": "Nenhuma unidade encontrada",
       "suggestions": "Pastas sugeridas",
       "favorites": "Favoritos",
       "recent": "Projetos recentes",
@@ -2801,7 +2818,7 @@
       "filter": "Filtrar pastas",
       "pathNotFound": "Nenhuma pasta correspondente. Verifique o caminho.",
       "empty": "Sem subpastas",
-      "noMatches": "Nenhuma pasta correspondente.",
+      "noMatches": "Nenhuma pasta correspondente",
       "retry": "Tentar novamente",
       "cancel": "Cancelar",
       "switchDirectory": "Trocar diretório"

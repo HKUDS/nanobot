@@ -1,3 +1,4 @@
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
@@ -12,7 +13,6 @@ import {
   Pencil,
   Pin,
   PinOff,
-  Search,
   Trash2,
   Ungroup,
   X,
@@ -202,15 +202,18 @@ export function MissionControlView({
     return intelligence.archived.filter((item) => item.project.id === projectFilter);
   }, [intelligence.archived, projectFilter]);
 
+  const archiveInput = useRef<HTMLInputElement>(null);
+  const archiveSearch = useSettledSearch(doneFilter);
+  const clearArchiveSearch = () => { setDoneFilter(""); archiveInput.current?.focus(); };
   const filteredArchived = useMemo(() => {
-    const needle = doneFilter.trim().toLowerCase();
+    const needle = archiveSearch.query.trim().toLowerCase();
     if (!needle) return projectScopedArchived;
     return projectScopedArchived.filter((item) => (
       item.title.toLowerCase().includes(needle)
       || item.project.name.toLowerCase().includes(needle)
       || (item.session.handle?.name.toLowerCase().includes(needle) ?? false)
     ));
-  }, [doneFilter, projectScopedArchived]);
+  }, [archiveSearch.query, projectScopedArchived]);
 
   const selectableSessions = useMemo(
     () => [...liveNowItems, ...visibleProjects.flatMap((group) => group.openSessions)],
@@ -779,35 +782,22 @@ export function MissionControlView({
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
                   <span>{t("common.back")}</span>
                 </button>
-                <div className="relative max-w-xs flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/55" aria-hidden />
-                  <input
-                    value={doneFilter}
-                    onChange={(event) => setDoneFilter(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape" && doneFilter) {
-                        event.preventDefault();
-                        setDoneFilter("");
+                <div className="flex min-w-0 max-w-xs flex-1 items-center">
+                  <IconSearchField inputRef={archiveInput} value={doneFilter} {...archiveSearch.inputProps} placeholder={t("missionControl.filterArchived")}
+                    onChange={event => setDoneFilter(event.target.value)}
+                    onClear={clearArchiveSearch} clearLabel={t("common.clearFilter")}
+                    onKeyDown={event => {
+                      if (!event.nativeEvent.isComposing && event.key === "Escape" && doneFilter) {
+                        event.preventDefault(); clearArchiveSearch();
                       }
-                    }}
-                    placeholder={t("missionControl.filterArchived")}
-                    className="h-8 w-full rounded-lg border border-border/50 bg-foreground/[0.025] pl-8 pr-7 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/55 focus:border-foreground/30 focus:bg-background dark:border-white/[0.08] dark:bg-white/[0.03] dark:focus:border-white/25 dark:focus:bg-background"
-                  />
-                  {doneFilter ? (
-                    <button
-                      type="button"
-                      aria-label={t("common.clearFilter")}
-                      onClick={() => setDoneFilter("")}
-                      className="absolute right-1.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground/55 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-                    >
-                      <X className="h-3 w-3" aria-hidden />
-                    </button>
-                  ) : null}
+                    }} className="h-8 rounded-lg text-ui-label" />
+                  <SearchSummary query={archiveSearch.query} pending={archiveSearch.pending} count={filteredArchived.length} />
                 </div>
               </div>
               {filteredArchived.length > 0 ? (
                 <button
                   type="button"
+                  disabled={archiveSearch.pending}
                   onClick={() => onArchiveMany(filteredArchived.map((item) => item.session.key), false)}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted-foreground/70 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
                 >
@@ -819,7 +809,7 @@ export function MissionControlView({
 
             {filteredArchived.length === 0 ? (
               <div className="py-16 text-center text-[13.5px] text-muted-foreground/70">
-                {doneFilter.trim()
+                {archiveSearch.query.trim()
                   ? t("common.noMatches")
                   : t("missionControl.noArchivedSessions")}
               </div>
@@ -838,9 +828,9 @@ export function MissionControlView({
                       className="flex min-w-0 flex-1 items-baseline gap-2.5 text-left"
                     >
                       <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground/75 transition-colors group-hover:text-foreground">
-                        {item.title}
+                        <SearchMark text={item.title} query={archiveSearch.query} />
                       </span>
-                      <span className="shrink-0 text-[12px] text-muted-foreground/50">{item.project.name}</span>
+                      <span className="shrink-0 text-[12px] text-muted-foreground/50"><SearchMark text={item.project.name} query={archiveSearch.query} /></span>
                       {item.automationCount ? (
                         <span className="inline-flex shrink-0 self-center">
                           <AutomationProtectedBadge count={item.automationCount} />
@@ -852,7 +842,7 @@ export function MissionControlView({
                       <span className="text-[12px] tabular-nums text-muted-foreground/55 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0">
                         <SessionAge updatedMs={item.updatedMs} locale={i18n.resolvedLanguage} />
                       </span>
-                      <div className="flex items-center gap-0.5 transition-all duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:translate-x-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:translate-x-0 media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:translate-x-0 media-hover:group-focus-within:opacity-100">
+                      <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100">
                         <button
                           type="button"
                           aria-label={t("missionControl.restoreNamed", { title: item.title })}
@@ -1045,7 +1035,7 @@ function GroupSessionRow({
             </span>
           </span>
           {onDetachPane || onRename || onDissolve ? (
-            <div className="flex items-center transition-all duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:translate-x-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:translate-x-0 media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:translate-x-0 media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:translate-x-0 media-hover:group-has-[[data-state=open]]:opacity-100">
+            <div className="flex items-center transition-opacity duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:opacity-100">
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -1243,7 +1233,7 @@ function SessionRows({
               <span
                 aria-hidden
                 className={cn(
-                  "inline-flex size-3.5 items-center justify-center rounded-full border transition-all duration-150 group-active/check:scale-95 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
+                  "inline-flex size-3.5 items-center justify-center rounded-full border transition-colors duration-150 group-focus-visible/check:ring-2 group-focus-visible/check:ring-foreground/30 group-focus-visible/check:ring-offset-1",
                   isSelected
                     ? "border-foreground bg-foreground text-background"
                     : "border-foreground/25 bg-transparent text-transparent group-hover/check:border-foreground/55 group-hover/check:bg-foreground/[0.04] group-hover/check:text-foreground/65 dark:border-white/25 dark:group-hover/check:border-white/55",
@@ -1251,8 +1241,8 @@ function SessionRows({
               >
                 <Check
                   className={cn(
-                    "size-3 transition-transform duration-150",
-                    isSelected ? "scale-100" : "scale-75 group-hover/check:scale-100",
+                    "size-3 transition-transform duration-150 motion-reduce:transition-none",
+                    isSelected ? "scale-100" : "motion-safe:scale-75 motion-safe:group-hover/check:scale-100",
                   )}
                 />
               </span>
@@ -1263,7 +1253,7 @@ function SessionRows({
             <li key={item.session.key} data-archive-row={item.session.key}>
               <div
                 className={cn(
-                  "group relative -mx-3 flex h-11 items-center gap-3 rounded-xl px-3 transition-all duration-150 hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]",
+                  "group relative -mx-3 flex h-11 items-center gap-3 rounded-xl px-3 transition-colors duration-150 hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]",
                   isSelected && "bg-foreground/[0.038]",
                   isRecentlyGrouped && "zen-row-grouped",
                 )}
@@ -1271,11 +1261,11 @@ function SessionRows({
                 {/* Left slot: 16px box aligns SessionStatusDot and selection circle on the exact same optical axis */}
                 <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
                   {showStatus ? (
-                    <span className="absolute inset-0 inline-flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
+                    <span className="absolute inset-0 inline-flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0 group-focus-within:transition-none">
                       <SessionStatusDot state={item.attention} size="md" />
                     </span>
                   ) : null}
-                  <div className={cn("flex items-center justify-center", showStatus && "pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100")}>
+                  <div className={cn("flex items-center justify-center", showStatus && "pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:transition-none")}>
                     {selectCircle}
                   </div>
                 </div>
@@ -1340,7 +1330,7 @@ function SessionRows({
                       )}
                     </span>
 
-                    <div className="flex items-center gap-0.5 transition-all duration-150 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 media-hover:translate-x-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:translate-x-0 media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:translate-x-0 media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:translate-x-0 media-hover:group-has-[[data-state=open]]:opacity-100">
+                    <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:opacity-100">
                       {canArchive ? (
                         <HoverHint content={t("chat.archive")} side="top">
                           <button

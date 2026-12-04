@@ -1,3 +1,4 @@
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { DisclosureContent } from "@/components/ui/disclosure";
@@ -189,6 +190,8 @@ export function ProviderOAuthLoginDialog({
   const expectsCallbackUrl = flow?.completion_input === "callback_url";
   const isDeviceCode = flow?.completion_input === "device_code";
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [attemptedFlow, setAttemptedFlow] = useState<typeof flow>(null);
+  const missingResponse = Boolean(flow && attemptedFlow === flow && !authorizationResponse.trim());
   const inputId = expectsCallbackUrl ? "provider-oauth-callback" : "provider-oauth-code";
   const inputLabel = expectsCallbackUrl
     ? t("settings.oauth.callbackUrl")
@@ -206,6 +209,8 @@ export function ProviderOAuthLoginDialog({
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
+            if (completing || isDeviceCode || !flow) return;
+            if (!authorizationResponse.trim()) { setAttemptedFlow(flow); document.getElementById(inputId)?.focus(); return; }
             onComplete();
           }}
         >
@@ -269,7 +274,7 @@ export function ProviderOAuthLoginDialog({
             </label>
             {expectsCallbackUrl ? (
               <Textarea
-                id={inputId}
+                id={inputId} aria-invalid={missingResponse} aria-describedby={missingResponse ? `${inputId}-error` : undefined}
                 value={authorizationResponse}
                 onChange={(event) => onAuthorizationResponseChange(event.target.value)}
                 placeholder={t("settings.oauth.callbackUrlPlaceholder")}
@@ -280,7 +285,7 @@ export function ProviderOAuthLoginDialog({
               />
             ) : (
               <Input
-                id={inputId}
+                id={inputId} aria-invalid={missingResponse} aria-describedby={missingResponse ? `${inputId}-error` : undefined}
                 value={authorizationResponse}
                 onChange={(event) => onAuthorizationResponseChange(event.target.value)}
                 placeholder={inputLabel}
@@ -290,6 +295,7 @@ export function ProviderOAuthLoginDialog({
               />
             )}
           </div>}
+          {missingResponse && <p id={`${inputId}-error`} role="alert" className="text-xs leading-5 text-destructive">{t("common.enterField", { field: inputLabel, defaultValue: "Enter {{field}}." })}</p>}
           {error ? (
             <p
               role="alert"
@@ -307,7 +313,7 @@ export function ProviderOAuthLoginDialog({
                 ? t("settings.oauth.openChatGPT")
                 : t("settings.oauth.signIn")}
             </Button>
-            {!isDeviceCode ? <Button type="submit" disabled={!authorizationResponse.trim() || completing}>
+            {!isDeviceCode ? <Button type="submit" disabled={completing}>
               {completing ? t("settings.oauth.signingIn") : t("settings.oauth.finishSignIn")}
             </Button> : null}
           </DialogFooter>
@@ -653,6 +659,9 @@ export function ProvidersSettings({
   };
   const renderProviderForm = (provider: SettingsPayload["providers"][number]) => {
     const form = providerForms[provider.name] ?? providerFormFromRow(provider);
+    const savedForm = providerFormFromRow(provider);
+    const unchanged = provider.configured && (Object.keys(savedForm) as Array<keyof ProviderForm>).every(key =>
+      key === "api" ? JSON.stringify(form.api) === JSON.stringify(savedForm.api) : form[key] === savedForm[key]);
     const saving = providerSaving === provider.name;
     const isOauthProvider = provider.auth_type === "oauth";
     const oauthAuthenticated = provider.configured;
@@ -793,13 +802,13 @@ export function ProvidersSettings({
                     {t("settings.actions.cancel")}
                   </Button>
                   {supportsOauthAdvancedSettings ? (
-                    <Button size="sm" variant="outline" onClick={() => saveProvider(provider.name)}
-                      disabled={saving || !oauthSettingsDirty} className="rounded-full">
+                    <SettingsSaveButton size="sm" variant="outline" onSave={() => saveProvider(provider.name)}
+                      disabled={saving} reason={!oauthSettingsDirty && t("common.noChanges", "No changes to save.")} className="rounded-full">
                       {oauthSettingsSaving ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
                       {oauthSettingsSaving
                         ? t("settings.actions.saving")
                         : tx("settings.providers.saveProvider", "Save provider")}
-                    </Button>
+                    </SettingsSaveButton>
                   ) : null}
                 </div>
               </>
@@ -878,16 +887,13 @@ export function ProvidersSettings({
                   >
                     {t("settings.actions.cancel")}
                   </Button>
-                  <Button
+                  <SettingsSaveButton
                     size="sm"
                     variant="outline"
-                    onClick={() => saveProvider(provider.name)}
-                    disabled={
-                      saving
-                      || missingRequiredApiKey
-                      || missingOptionalCredential
-                      || (provider.is_custom && !form.displayName.trim())
-                    }
+                    onSave={() => saveProvider(provider.name)} disabled={saving}
+                    reason={unchanged ? t("common.noChanges", "No changes to save.") : missingRequiredApiKey ? t("settings.providers.enterApiKey", "Enter an API key.")
+                      : missingOptionalCredential ? t("settings.providers.enterConfiguration", "Enter a credential or configure a provider setting.")
+                      : provider.is_custom && !form.displayName.trim() && t("common.nameRequired", "Enter a name.")}
                     className="rounded-full"
                   >
                     {saving
@@ -895,7 +901,7 @@ export function ProvidersSettings({
                       : provider.configured
                         ? tx("settings.providers.saveProvider", "Save provider")
                         : tx("settings.providers.addProvider", "Add provider")}
-                  </Button>
+                  </SettingsSaveButton>
                 </div>
               </>
             )}
@@ -978,21 +984,18 @@ export function ProvidersSettings({
           >
             {t("settings.actions.cancel")}
           </Button>
-          <Button
+          <SettingsSaveButton
             size="sm"
             variant="outline"
-            onClick={saveCustomProvider}
-            disabled={
-              customProviderSaving ||
-              !customProviderDraft.name.trim() ||
-              !customProviderDraft.apiBase.trim()
-            }
+            onSave={saveCustomProvider} disabled={customProviderSaving}
+            reason={!customProviderDraft.name.trim() ? t("common.nameRequired", "Enter a name.")
+              : !customProviderDraft.apiBase.trim() && t("settings.providers.enterApiUrl", "Enter the provider API URL.")}
             className="rounded-full"
           >
             {customProviderSaving
               ? t("settings.actions.saving")
               : tx("settings.providers.addProvider", "Add provider")}
-          </Button>
+          </SettingsSaveButton>
         </div>
       </div>
   ) : null;

@@ -2,6 +2,11 @@
 @layer base {
   :root {
     color-scheme: light;
+    --font-reading: "Open Sans", sans-serif;
+    /* Media controls and theme samples must remain legible in either app theme. */
+    --media-paper: hsl(40 12% 98%);
+    --media-ink: hsl(240 4% 10%);
+    --sample-night: hsl(240 3% 19%);
     --content-link: #207781;
     --content-link-hover: #1b636e;
     --web-activity-link-hover: #164f58;

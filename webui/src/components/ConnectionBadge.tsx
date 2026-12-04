@@ -46,7 +46,7 @@ export function ConnectionBadge({ status, className }: { status: ConnectionStatu
       >
         <span className="relative flex h-2 w-2" aria-hidden>
           {pulsing && (
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-75" />
+            <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-current opacity-75" />
           )}
           <span className="relative inline-flex h-2 w-2 rounded-full bg-current" />
         </span>

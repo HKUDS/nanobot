@@ -44,7 +44,7 @@ export function VersionCheckRowView({
   const previewHint = canChangeChannel ? t("updates.channel.hint") : `${t("updates.channel.hint")} ${t("updates.blocked.permission")}`;
   const refreshIconButton = <HoverHint content={checkLabel}>
     <Button size="icon" variant="ghost" aria-label={checkLabel} onClick={onCheck} disabled={changingChannel}
-      className="h-8 w-8 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
+      className="touch-target-48 h-8 w-8 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
       <RefreshCw className="h-3.5 w-3.5" aria-hidden />
     </Button>
   </HoverHint>;

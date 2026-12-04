@@ -1,3 +1,4 @@
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import "./preset-name.css";
 import { LoadingRing } from "@/components/ui/loading-ring";
 
@@ -767,24 +768,21 @@ export function ModelsSettings({
             ) : null}
           </div>
         ) : null}
-        <div className="flex items-center justify-end gap-3">
-          <Button
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <SettingsSaveButton
             size="sm"
             variant="outline"
             className="rounded-full"
-            disabled={
-              (!creating && !dirty) ||
-              !selectedProviderConfigured ||
-              modelFieldsMissing ||
-              saving ||
-              orderSaving
-            }
-            onClick={onSave}
+            disabled={saving || orderSaving || creatingSaving}
+            reason={presetNameError || (!creating && !dirty ? t("common.noChanges", "No changes to save.")
+              : !selectedProviderConfigured ? t("settings.models.providerSetupRequired")
+              : modelFieldsMissing && t("settings.models.checkPresetFields", "Check the preset name, provider, model, token limits, and temperature."))}
+            onSave={onSave}
           >
             {saving || creatingSaving
               ? tx("settings.actions.saving", "Saving...")
               : tx("settings.actions.savePreset", "Save")}
-          </Button>
+          </SettingsSaveButton>
         </div>
       </div>
     </div>
@@ -931,7 +929,7 @@ export function ModelsSettings({
                           </button>
                           </TruncatedLabelsHint>
                           <Button type="button" variant="link" size="sm"
-                            className="h-auto px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline"
+                            className="[@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:min-w-12 h-auto px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline"
                             disabled={!preset}
                             onClick={() => preset && selectPreset(preset, key)}>
                             <span className="sr-only sm:not-sr-only">{t("settings.configure")}</span>

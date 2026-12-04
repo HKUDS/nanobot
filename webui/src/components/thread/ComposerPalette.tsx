@@ -97,7 +97,7 @@ const SKILL_SOURCE_META: Record<SkillSourceBucket, { sourceKey: string; groupKey
 
 const groupHeaderClass = "px-2.5 pb-1 pt-1 text-[11px] font-medium tracking-normal text-muted-foreground/75";
 const badgeClass =
-  "inline-flex shrink-0 items-center rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-muted-foreground dark:bg-white/[0.08]";
+  "inline-flex shrink-0 items-center rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-ui-label font-medium leading-none text-muted-foreground dark:bg-white/[0.08]";
 
 export function skillSourceBucket(source: string): SkillSourceBucket {
   return source === "workspace" || source === "builtin" ? source : "other";
@@ -156,7 +156,7 @@ function PaletteKeyHint({ text }: { text: string }) {
   if (separator < 0) return <span className="text-[11px] text-muted-foreground/70">{text}</span>;
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
-      <kbd className="rounded-[5px] border border-border/75 bg-background/90 px-1.5 py-[1px] font-sans text-[10px] font-medium leading-4 text-foreground/75 shadow-[0_1px_0_rgba(15,23,42,0.06)] dark:border-white/[0.10] dark:bg-white/[0.06] dark:shadow-none">
+      <kbd className="rounded-[5px] border border-border/75 bg-background/90 px-1.5 py-[1px] font-sans text-ui-label font-medium leading-4 text-foreground/75 shadow-sm dark:border-white/[0.10] dark:bg-white/[0.06] dark:shadow-none">
         {text.slice(0, separator)}
       </kbd>
       <span>{text.slice(separator + 1)}</span>
@@ -620,7 +620,7 @@ export function CliAppMentionPalette({
                     <HighlightedText text={candidate.displayName} query={query} />
                   </span>
                   {kind !== "session" ? (
-                    <span className={cn("ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold leading-none tracking-normal", kind === "cli" ? "bg-orange-500/10 text-orange-600 dark:text-orange-300" : "bg-[var(--mcp-badge-bg)] text-[color:var(--mcp-badge-fg)]")}>
+                    <span className={cn("ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-ui-label font-semibold leading-none tracking-normal", kind === "cli" ? "bg-orange-500/10 text-orange-600 dark:text-orange-300" : "bg-[var(--mcp-badge-bg)] text-[color:var(--mcp-badge-fg)]")}>
                       {typeLabel}
                     </span>
                   ) : null}

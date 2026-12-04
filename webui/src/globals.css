@@ -76,7 +76,7 @@
   .text-reading-small,
   .text-composer,
   .markdown-content {
-    font-family: "Open Sans", sans-serif;
+    font-family: var(--font-reading);
   }
 
   :where(button, select, label, legend, summary, nav, [role="button"], [role="menu"],
@@ -113,6 +113,11 @@
      on its own typography; this is not a blanket rule for every input. */
   .touch-text-input {
     font-size: max(16px, 1rem);
+  }
+
+  .touch-target-48 {
+    min-width: 3rem;
+    min-height: 3rem;
   }
 
   .touch-target {

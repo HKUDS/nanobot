@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import html
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from nanobot.channels.registry import load_channel_plugin
 from nanobot.channels.validation import validate_channel_config
 from nanobot.pairing import approve_code, deny_code, list_pending
 from nanobot.pairing.events import PairingChanged
+from nanobot.utils.oauth_page import oauth_result_page
 from nanobot.webui import settings_capabilities as capability_domain
 from nanobot.webui import settings_contracts as contracts
 from nanobot.webui import settings_models as model_domain
@@ -662,19 +662,7 @@ class WebUISettingsRouter:
         status: int = 200,
     ) -> Response:
         title = "Authorization received" if ok else "Connection failed"
-        safe_title = html.escape(title)
-        safe_message = html.escape(message)
-        close_script = "<script>setTimeout(() => window.close(), 700)</script>" if ok else ""
-        body = (
-            "<!doctype html><html><head><meta charset='utf-8'>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>{safe_title}</title><style>"
-            "body{font:16px system-ui;margin:0;min-height:100vh;display:grid;place-items:center;"
-            "background:#f7f7f6;color:#171717}.card{max-width:34rem;margin:2rem;padding:2rem;"
-            "border:1px solid #ddd;border-radius:16px;background:white}h1{font-size:1.35rem}"
-            "p{line-height:1.55;color:#555}</style></head><body><main class='card'>"
-            f"<h1>{safe_title}</h1><p>{safe_message}</p></main>{close_script}</body></html>"
-        ).encode("utf-8")
+        body = oauth_result_page(title, message, close_window=ok).encode("utf-8")
         return _http_response(
             body,
             status=status,

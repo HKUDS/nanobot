@@ -42,34 +42,26 @@ export const SidebarPanel = forwardRef<HTMLElement, SidebarPanelProps>(function 
 const SidebarPanelContent = forwardRef<HTMLElement, SidebarPanelProps>(function SidebarPanelContent({
   width, isClosing = false, floating = false, header, contentClassName, className, style, children, ...props
 }, forwardedRef) {
-  const panel = useRef<HTMLElement | null>(null);
   const [entered, setEntered] = useState(false);
   const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
-  const setPanel = useCallback((node: HTMLElement | null) => {
-    panel.current = node;
-    if (typeof forwardedRef === "function") forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
-  }, [forwardedRef]);
   useLayoutEffect(() => {
-    // Commit the outgoing slot width before transitioning to the replacement width.
-    panel.current?.getBoundingClientRect();
+    // Let the content paint its entry frame at its final layout width.
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setEntered(true)); });
     return () => cancelAnimationFrame(frame);
   }, []);
-  return <aside {...props} ref={setPanel} data-closing={isClosing || undefined}
+  return <aside {...props} ref={forwardedRef} data-closing={isClosing || undefined}
     aria-hidden={isClosing ? true : props["aria-hidden"]}
     {...(isClosing ? { inert: "" } : {})}
     style={{
       "--file-preview-width": `${width}px`,
-      "--file-preview-slot-width": isClosing ? "0px" : !entered ? "var(--sidebar-enter-width, 0px)" : `${width}px`,
-      "--file-preview-mobile-width": isClosing ? "0px" : !entered ? "var(--sidebar-enter-mobile-width, 0px)" : "100%",
+      "--file-preview-slot-width": isClosing ? "0px" : `${width}px`,
       ...style,
     } as CSSProperties}
-    className={cn("file-preview-pane z-30 min-h-0 w-[var(--file-preview-mobile-width)] overflow-hidden duration-300 [transition-timing-function:cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none",
-      entered ? "transition-[width]" : "transition-none",
+    className={cn("file-preview-pane z-30 min-h-0 w-full overflow-hidden transition-none",
       floating ? "fixed inset-y-2 right-2 max-w-[420px]" : "absolute inset-y-0 right-0", isClosing && "pointer-events-none", className)}>
     <div className={cn("file-preview-content absolute top-[var(--sidebar-top-inset,0.5rem)] bottom-2 right-2 flex min-h-0 w-[calc(100cqw-1rem)] flex-col pb-[env(safe-area-inset-bottom)] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
       floating && "w-[calc(min(420px,100vw)-1rem)]",
+      isClosing && "duration-300",
       !entered || isClosing ? "translate-x-2 opacity-0" : "translate-x-0 opacity-100", contentClassName)}>
       {header && <div className="flex min-h-10 shrink-0 items-center gap-1 border-b border-border/40 px-2 pt-2">
         {header}

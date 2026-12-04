@@ -340,15 +340,23 @@ describe("Runtime configuration settings", () => {
     expect(group.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://proxy:8080");
   });
 
-  it("keeps an existing timezone alias selectable and accepts only listed search results", () => {
+  it("keeps an existing timezone alias selectable and accepts only listed search results", async () => {
     const onChange = vi.fn();
     render(<TimezonePicker value="Asia/Calcutta" aria-label="Timezone" onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Timezone" }));
     const search = screen.getByRole("combobox", { name: "Search" });
     fireEvent.change(search, { target: { value: "invalid timezone" } });
-    expect(screen.getByRole("status")).toHaveTextContent("No matching timezones.");
+    const empty = await screen.findByText("No matching timezones");
+    expect(empty).toBeVisible();
+    expect(empty).toHaveClass("text-center");
+    expect(screen.getByRole("status")).toHaveTextContent("Results: 0");
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
+    const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
+    expect(clearButtons).toHaveLength(1);
+    fireEvent.click(clearButtons[0]);
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
     fireEvent.change(search, { target: { value: "Asia/Calcutta" } });
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith("Asia/Calcutta");

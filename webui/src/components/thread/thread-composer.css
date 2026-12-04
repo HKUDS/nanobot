@@ -7,6 +7,8 @@
 }
 
 .subagent-task-dock {
+  /* Reveal the translated drawer above its fixed seam without resizing the tree. */
+  clip-path: inset(-100dvh -1px 0);
   --subagent-handle-inset: var(--radius-panel);
   width: calc(100% - 0.5rem - 2 * var(--subagent-handle-inset));
   max-width: calc(var(--composer-content-width, 49.5rem) - 2 * var(--subagent-handle-inset));
@@ -331,17 +333,6 @@
       max-inline-size: none;
       margin-inline-start: 0;
       pointer-events: auto;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .thread-composer-collapsible .thread-composer-input {
-        transition: inline-size 220ms ease-out;
-      }
-      .thread-composer-collapsible .thread-composer-footer {
-        transition: margin-block-start 220ms ease-out;
-      }
-      .thread-composer-collapsible .thread-composer-footer-primary {
-        transition: flex-grow 220ms ease-out;
-      }
     }
   }
 }

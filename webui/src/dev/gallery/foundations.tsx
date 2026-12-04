@@ -4,7 +4,8 @@ import { Plus } from "@/icons";
 
 import { Button } from "@/components/ui/button";
 import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
-import { Input, SearchInput } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { IconSearchField } from "@/components/ui/search";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -53,7 +54,7 @@ function Inputs() {
   const { t } = useGalleryTranslation();
   return <div className="grid gap-5 sm:grid-cols-2">
     <Sample label={t("settings.values.default", { ns: "common" })}><Input aria-label={t("controls.input.name")} placeholder={t("controls.input.projectName")} /></Sample>
-    <Sample label={t("controls.input.search")}><SearchInput aria-label={t("controls.input.searchName")} placeholder={t("controls.input.searchProjects")} /></Sample>
+    <Sample label={t("controls.input.search")}><IconSearchField type="search" aria-label={t("controls.input.searchName")} placeholder={t("controls.input.searchProjects")} /></Sample>
     <Sample label={t("controls.input.invalid")}><Input aria-label={t("controls.input.invalidName")} aria-invalid="true" aria-describedby="gallery-input-error" defaultValue="" />
       <p id="gallery-input-error" className="text-xs text-destructive">{t("controls.input.required")}</p></Sample>
     <Sample label={t("settings.values.disabled", { ns: "common" })}><Input aria-label={t("controls.input.disabledName")} disabled value={t("controls.common.unavailable")} /></Sample>
@@ -307,9 +308,9 @@ export const foundationExamples: ComponentExample[] = [
     description: "controls.button.description",
     options: "controls.button.options",
     code: '<Button variant="destructive" size="sm" onClick={removeItem}>Remove</Button>' },
-  { title: "controls.input.title", files: ["input"], Preview: Inputs,
+  { title: "controls.input.title", files: ["input", "search"], Preview: Inputs,
     description: "controls.input.description", options: "controls.input.options",
-    code: '<Input aria-label="Project name" value={name} onChange={event => setName(event.target.value)} />' },
+    code: '<Input aria-label="Project name" value={name} onChange={event => setName(event.target.value)} />\n<IconSearchField type="search" placeholder="Search projects" />' },
   { title: "controls.textarea.title", files: ["textarea"], Preview: Textareas,
     description: "controls.textarea.description", options: "controls.textarea.options", code: '<Textarea aria-label="Notes" value={notes} onChange={event => setNotes(event.target.value)} />' },
   { title: "controls.toggle.title", files: ["toggle-button"], Preview: Switches,

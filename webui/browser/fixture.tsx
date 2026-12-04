@@ -200,6 +200,11 @@ async function loadFixture() {
       const { RailFixture } = await import("./rail-fixture");
       return withClient(<RailFixture />, ["webui.prompt-navigation.v1"]);
     }
+    case "settings-interactions": {
+      const { SettingsInteractionsFixture, installSettingsInteractionApi } = await import("./settings-interactions-fixture");
+      installSettingsInteractionApi();
+      return withClient(<SettingsInteractionsFixture />);
+    }
     case "settings-icon": {
       const [{ Button }, { SettingsIcon }] = await Promise.all([
         import("@/components/ui/button"),

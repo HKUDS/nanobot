@@ -1080,12 +1080,22 @@ describe("MessageBubble", () => {
     const copy = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValue(false);
     try {
       const message: UIMessage = { id: "copy-failed", role: "assistant", content: "A reply", createdAt: 1 };
-      render(<MessageBlockMenuActions message={message} />, { wrapper: ToastProvider });
+      const { rerender } = render(<MessageBlockMenuActions message={message} />, { wrapper: ToastProvider });
       fireEvent.click(screen.getByRole("button", { name: "Copy" }));
       const alert = await screen.findByRole("alert");
       expect(alert.closest("[data-toast-tone=error]")).not.toBeNull();
       expect(alert).toHaveTextContent("Could not copy. Please try again.");
-      expect(screen.getByRole("button", { name: "Copy" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(copy.mock.calls).toEqual([["A reply"], ["A reply"]]);
+      copy.mockResolvedValueOnce(true);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeEnabled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+      expect(await screen.findByRole("alert")).toBeVisible();
+      rerender(<MessageBlockMenuActions message={{ ...message, content: "A different reply" }} />);
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     } finally {
       copy.mockRestore();
     }
@@ -1418,7 +1428,7 @@ describe("MessageBubble", () => {
       vi.useFakeTimers();
       fireEvent.pointerMove(references[1].parentElement!);
       await act(async () => {
-        vi.advanceTimersByTime(500);
+        vi.advanceTimersByTime(900);
       });
       const tooltip = screen.getByRole("tooltip");
       expect(tooltip).toHaveTextContent(

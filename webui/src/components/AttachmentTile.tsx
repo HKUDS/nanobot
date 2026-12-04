@@ -60,7 +60,7 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
           preload="metadata"
           onError={() => setFailedUrl(videoUrl)}
           className={cn(
-            "block w-full bg-black",
+            "block w-full bg-[var(--media-ink)]",
             variant === "compact" ? "max-h-40" : "max-h-[26rem]",
           )}
           aria-label={attachment.name ? `${t("message.videoAttachment", { defaultValue: "Video attachment" })}: ${attachment.name}` : t("message.videoAttachment", { defaultValue: "Video attachment" })}

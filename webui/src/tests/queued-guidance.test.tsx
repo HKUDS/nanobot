@@ -140,7 +140,7 @@ describe("merged waiting messages", () => {
 
   it.each([
     { policy: { max_count: 1 }, error: "Max 1 attachments per message" },
-    { policy: { max_total_bytes: 9 }, error: "Attachments are too large together" },
+    { policy: { max_total_bytes: 9 }, error: "The attachments exceed the total size limit" },
   ])("retains both pending and current attachments when merging exceeds $policy", async ({ policy, error }) => {
     Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:queued-test") });
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
@@ -168,8 +168,8 @@ describe("merged waiting messages", () => {
     render(<ThreadComposer onSend={onSend} pendingQueueKey="chat-a" ingressLimits={limits({ max_count: 1 })} />, { wrapper: ToastProvider });
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getByText("Max 1 attachments per message")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Max 1 attachments per message");
+    fireEvent.click(within(screen.getByRole("group", { name: "Waiting to send" })).getByRole("button", { name: "Edit message" }));
     expect(screen.getByLabelText("Message input")).toHaveValue("1\n2");
     expect(screen.getAllByTestId("composer-chip")).toHaveLength(2);
     fireEvent.click(within(screen.getAllByTestId("composer-chip")[0]).getByRole("button", { name: "Remove attachment" }));

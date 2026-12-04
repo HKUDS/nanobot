@@ -22,7 +22,7 @@ it("delays the first hover, skips the wait on a quick switch, and resets after a
   };
 
   fireEvent.pointerMove(first, mouse);
-  act(() => vi.advanceTimersByTime(499));
+  act(() => vi.advanceTimersByTime(899));
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   act(() => vi.advanceTimersByTime(1));
   expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
@@ -34,7 +34,7 @@ it("delays the first hover, skips the wait on a quick switch, and resets after a
   act(() => vi.advanceTimersByTime(500));
   fireEvent.pointerMove(first, mouse);
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-  act(() => vi.advanceTimersByTime(500));
+  act(() => vi.advanceTimersByTime(900));
   expect(screen.getByRole("tooltip")).toHaveTextContent("First help");
 });
 

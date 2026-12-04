@@ -85,7 +85,7 @@ export function PairingCodePopup({
         "w-[min(calc(100vw-2rem),24rem)] rounded-modal",
         floatingSurfaceElevationClassName,
         "p-4",
-        "animate-in fade-in-0 slide-in-from-top-2 duration-200",
+        "motion-safe:animate-in fade-in-0 slide-in-from-top-2 duration-200",
       )}
     >
       <div className="flex items-start gap-3">

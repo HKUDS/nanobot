@@ -92,7 +92,7 @@ describe("Settings system domains", () => {
 
     const open = screen.getByRole("button", { name: "Open" });
     for (const attempts of [1, 2]) {
-      fireEvent.click(open);
+      fireEvent.click(attempts === 1 ? open : screen.getByRole("button", { name: "Retry" }));
       await waitFor(() => expect(open).toBeEnabled());
       expect(openLogs).toHaveBeenCalledTimes(attempts);
       expect(screen.getByRole("alert")).toHaveTextContent("Could not open logs folder.");
@@ -104,7 +104,8 @@ describe("Settings system domains", () => {
     await waitFor(() => expect(exportButton).toBeEnabled());
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toContain("Could not export diagnostics.");
     expect(screen.getAllByText("Could not export diagnostics.")).toHaveLength(1);
-    fireEvent.click(exportButton);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     fireEvent.click(await screen.findByRole("button", { name: "Diagnostics" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Diagnostics exported to /diagnostics/report.zip.");
   });
@@ -215,6 +216,7 @@ describe("Settings system domains", () => {
     expect(screen.getByRole("heading", { name: "Separate plugin" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Managed plugin" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "separate" } });
+    expect(await screen.findByText("Separate", { selector: "mark" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Separate plugin" })).toBeVisible();
     await selectToolType("CLI Apps");
     expect(screen.queryByRole("heading", { name: "AnyGen" })).not.toBeInTheDocument();

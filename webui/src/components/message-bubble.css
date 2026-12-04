@@ -1,8 +1,5 @@
 @layer utilities {
   @media (prefers-reduced-motion: no-preference) {
-    .expandable-text {
-      transition: height 240ms cubic-bezier(0.4, 0, 0.2, 1);
-    }
     .user-message-stack {
       transition: opacity 180ms ease-out;
     }

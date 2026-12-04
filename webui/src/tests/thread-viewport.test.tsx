@@ -1742,7 +1742,7 @@ describe("ThreadViewport", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search messages" }), {
       target: { value: "message 4" },
     });
-    expect(within(dialog).queryByText("message 1")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByText("message 1")).not.toBeInTheDocument());
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Jump to message: message 4" }));
 
@@ -1758,7 +1758,9 @@ describe("ThreadViewport", () => {
     fireEvent.click(screen.getByRole("button", { name: "Message navigation" }));
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search messages" }), { target: { value: "message 20" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Jump to message: message 20" }));
+    const result = await within(dialog).findByRole("button", { name: "Jump to message: message 20" });
+    expect(within(result).getByText("message 20", { selector: "mark" })).toBeVisible();
+    fireEvent.click(result);
 
     await waitFor(() => expect(screen.getByText("message 20")).toBeInTheDocument());
   });

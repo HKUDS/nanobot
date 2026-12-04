@@ -228,7 +228,7 @@ function OverviewListRow({
           {value}
         </span>
         <ChevronRight
-          className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5"
+          className="h-4 w-4 shrink-0 text-muted-foreground/60"
           aria-hidden
         />
       </span>

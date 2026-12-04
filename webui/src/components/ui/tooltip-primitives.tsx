@@ -10,7 +10,7 @@ const HasTooltipProvider = React.createContext(false);
 function TooltipProvider({ children, delayDuration, disableHoverableContent }: Omit<React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Provider>, "skipDelayDuration">) {
   return (
     <HasTooltipProvider.Provider value>
-      <TooltipPrimitive.Provider delayDuration={delayDuration ?? 500} disableHoverableContent={disableHoverableContent}>
+      <TooltipPrimitive.Provider delayDuration={delayDuration ?? 900} disableHoverableContent={disableHoverableContent}>
         {children}
       </TooltipPrimitive.Provider>
     </HasTooltipProvider.Provider>

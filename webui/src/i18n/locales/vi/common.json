@@ -307,6 +307,7 @@
       "ssh_config_invalid": "OpenSSH không đọc được thiết lập kết nối. Hãy kiểm tra cấu hình SSH đã chọn trong terminal.",
       "ssh_forwarding_denied": "Đã đăng nhập SSH nhưng máy chủ chặn chuyển tiếp cổng. Hãy nhờ quản trị viên cho phép chuyển tiếp đến cổng loopback của nanobot.",
       "probe_failed": "Đã đăng nhập SSH nhưng không chạy được bước kiểm tra nanobot. Hãy xác nhận tài khoản này chạy được lệnh Python không tương tác.",
+      "location_required": "Chọn vị trí của nanobot hoặc nhập đường dẫn đến tệp cấu hình của nanobot.",
       "invalid_ssh_command": "Dùng bí danh, người_dùng@máy_chủ hoặc ssh với -p, -i, -F và -l. Đặt đường dẫn có dấu cách trong dấu nháy. Các tùy chọn khác cần đặt trong cấu hình SSH; không hỗ trợ lệnh từ xa.",
       "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
       "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
@@ -436,7 +437,7 @@
     "newChat": "Chủ đề mới",
     "searchAria": "Tìm kiếm",
     "searchPlaceholder": "Tìm trong nội dung đã tải",
-    "noSearchResults": "Không có chủ đề phù hợp.",
+    "noSearchResults": "Không có chủ đề phù hợp",
     "settings": "Cài đặt",
     "language": {
       "label": "Ngôn ngữ",
@@ -446,7 +447,7 @@
     "automations": "Tự động hóa"
   },
   "settings": {
-    "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp.",
+    "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp",
     "configure": "Cấu hình",
     "exit": {
       "title": "Khởi động lại nanobot trước khi rời phần cài đặt?",
@@ -457,6 +458,7 @@
       "useProxy": "Dùng proxy",
       "useProxyHelp": "Dùng proxy chung trong phần Nâng cao.",
       "configureProxy": "Cấu hình proxy",
+      "addressRequired": "Nhập địa chỉ proxy.",
       "sharedProxyScope": "Dùng chung cho mọi tính năng đã bật proxy.",
       "authentication": "Xác thực (tùy chọn)",
       "username": "Tên người dùng",
@@ -765,7 +767,7 @@
       "restart": "Khởi động lại nanobot",
       "restartHelp": "Khởi động lại để áp dụng thay đổi. Tham số dòng lệnh và biến môi trường có thể được ưu tiên.",
       "search": "Tìm cài đặt nâng cao",
-      "noResults": "Không có cài đặt phù hợp.",
+      "noResults": "Không có cài đặt phù hợp",
       "pending": "Thay đổi chưa lưu",
       "idleCompaction": {
         "label": "Tự động nén khi không hoạt động",
@@ -947,6 +949,8 @@
       "transcriptionProviderStatus": "Trạng thái thiết lập",
       "transcriptionModel": "Mô hình chuyển giọng nói",
       "transcriptionLanguage": "Ngôn ngữ",
+      "voiceDuration": "Thời lượng tối đa (giây)",
+      "voiceUpload": "Kích thước tải lên tối đa (MB)",
       "voiceLimits": "Giới hạn"
     },
     "help": {
@@ -1156,11 +1160,14 @@
       "providerGroupLocal": "Cục bộ",
       "title": "Nhà cung cấp",
       "searchPlaceholder": "Tìm nhà cung cấp",
-      "noMatches": "Không có nhà cung cấp phù hợp.",
+      "noMatches": "Không có nhà cung cấp phù hợp",
       "addOwnProvider": "Thêm nhà cung cấp",
       "addProvider": "Thêm nhà cung cấp",
       "backToProviders": "Quay lại danh sách nhà cung cấp",
       "customProvider": "Tùy chỉnh",
+      "enterApiKey": "Nhập khóa API.",
+      "enterApiUrl": "Nhập URL API của nhà cung cấp.",
+      "enterConfiguration": "Nhập thông tin xác thực hoặc thiết lập một tùy chọn của nhà cung cấp.",
       "customProviderName": "Tên",
       "customProviderNamePlaceholder": "Nhà cung cấp mô hình của tôi",
       "saveProvider": "Lưu nhà cung cấp",
@@ -1249,6 +1256,7 @@
       "disabled": "Đã tắt",
       "noPresets": "Chưa có cấu hình mô hình đặt trước",
       "removeBeforeDelete": "Không thể xóa mô hình chính",
+      "checkPresetFields": "Kiểm tra tên cấu hình đặt trước, nhà cung cấp, mô hình, giới hạn token và nhiệt độ.",
       "providerSetupRequired": "Cần cấu hình nhà cung cấp",
       "deletePresetTitle": "Xóa cấu hình mô hình đặt trước?",
       "deletePresetHelp": "Cấu hình đặt trước “{{name}}” sẽ bị xóa và loại khỏi thứ tự gọi. Thông tin xác thực của nhà cung cấp vẫn được giữ lại.",
@@ -1257,7 +1265,7 @@
       "loadingModels": "Đang tải mô hình",
       "searchCatalog": "Tìm trong danh mục nhà cung cấp để chọn mô hình.",
       "availableCount": "Mô hình khả dụng: {{count}}",
-      "noModelResults": "Không có mô hình phù hợp.",
+      "noModelResults": "Không có mô hình phù hợp",
       "unsupportedModelList": "Nhập ID mô hình thủ công.",
       "providerNotConfigured": "Hãy cấu hình nhà cung cấp này trước khi tải mô hình.",
       "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp."
@@ -1265,7 +1273,7 @@
     "timezone": {
       "select": "Chọn múi giờ",
       "search": "Tìm múi giờ",
-      "empty": "Không có múi giờ phù hợp."
+      "empty": "Không có múi giờ phù hợp"
     },
     "cliApps": {
       "statusInstalled": "Đã cài",
@@ -1324,6 +1332,9 @@
       "timeout": "Thời hạn gọi (giây)",
       "advancedOptions": "Tùy chọn nâng cao",
       "hideAdvanced": "Ẩn tùy chọn nâng cao",
+      "enterUrl": "Nhập URL máy chủ.",
+      "enterCommand": "Nhập lệnh máy chủ.",
+      "enterImportConfig": "Nhập cấu hình JSON có ít nhất một máy chủ MCP.",
       "saveCustom": "Lưu máy chủ",
       "configImport": "Nhập mcp.json",
       "importConfig": "Nhập",
@@ -1332,7 +1343,7 @@
       "toolsFound_other": "{{count}} công cụ",
       "toolsFound": "{{count}} công cụ",
       "loading": "Đang tải cấu hình đặt trước MCP",
-      "empty": "Không có cấu hình đặt trước MCP nào khớp bộ lọc này.",
+      "empty": "Không có cấu hình đặt trước MCP nào khớp bộ lọc này",
       "openDocs": "Mở tài liệu",
       "test": "Kiểm tra",
       "remove": "Xóa",
@@ -1466,7 +1477,7 @@
       "catalog": "Kênh",
       "help": "Trợ giúp",
       "loading": "Đang tải kênh",
-      "empty": "Không có kênh nào phù hợp.",
+      "empty": "Không có kênh nào phù hợp",
       "restartRequired": "Khởi động lại nanobot để áp dụng hỗ trợ kênh đã cập nhật.",
       "restartBeforeInstall": "Khởi động lại nanobot trước khi cài đặt kênh khác.",
       "requires": "Yêu cầu: {{requirements}}",
@@ -1805,7 +1816,7 @@
       "filterAll": "Tất cả",
       "filterEnabled": "Đã bật",
       "filterDisabled": "Đã tắt",
-      "noMatching": "Không có kỹ năng phù hợp.",
+      "noMatching": "Không có kỹ năng phù hợp",
       "loading": "Đang tải kỹ năng",
       "catalogLoadFailed": "Không thể tải kỹ năng.",
       "retry": "Thử lại",
@@ -1823,6 +1834,7 @@
       "deleteDescription": "Xóa kỹ năng này khỏi vùng làm việc hiện tại.",
       "deleteAction": "Xóa",
       "deleteFailed": "Không thể xóa kỹ năng này.",
+      "deleteConfirmName": "Nhập {{name}} để xác nhận xóa.",
       "deleteConfirmTitle": "Xóa {{name}}?",
       "deleteConfirmDescription": "Xóa tệp kỹ năng khỏi vùng làm việc. Không thể hoàn tác.",
       "deleteConfirmAction": "Xóa kỹ năng",
@@ -1860,7 +1872,7 @@
       "marketplaceNoTrend": "Chưa có xu hướng",
       "marketplaceTrendLabel": "Xu hướng lượt cài đặt trong 8 tuần",
       "featured": "Kỹ năng",
-      "empty": "Không có kỹ năng nào khả dụng.",
+      "empty": "Không có kỹ năng nào khả dụng",
       "sourceWorkspace": "Tùy chỉnh",
       "sourceBuiltin": "Tích hợp",
       "statusAvailable": "Khả dụng",
@@ -1893,7 +1905,7 @@
     "fallbackTitle": "Chủ đề {{id}}",
     "forkTitle": "Nhánh: {{title}}",
     "loading": "Đang tải",
-    "noSessions": "Chưa có phiên nào.",
+    "noSessions": "Chưa có phiên nào",
     "showMore": "Hiển thị thêm {{count}}",
     "collapsed": "Đã thu gọn {{count}} chủ đề",
     "showLess": "Thu gọn",
@@ -2255,7 +2267,7 @@
         "magic_mismatch": "Tệp này không phải là một ảnh thực",
         "decode_failed": "Không thể giải mã ảnh này",
         "too_large": "Tệp có dung lượng {{size}}, vượt giới hạn tải lên {{max}}",
-        "total_too_large": "Tổng dung lượng tệp đính kèm quá lớn — hãy xóa bớt hoặc dùng tệp nhỏ hơn",
+        "total_too_large": "Tổng dung lượng tệp đính kèm quá lớn. Hãy xóa bớt hoặc dùng tệp nhỏ hơn.",
         "io": "Không thể đọc tệp này"
       },
       "mentions": {
@@ -2296,7 +2308,7 @@
       "open": "Điều hướng tin nhắn",
       "title": "Tin nhắn của tôi",
       "search": "Tìm tin nhắn",
-      "noResults": "Không có tin nhắn phù hợp.",
+      "noResults": "Không có tin nhắn phù hợp",
       "jumpTo": "Đến tin nhắn: {{label}}",
       "railAria": "Điều hướng tin nhắn của tôi"
     }
@@ -2708,10 +2720,15 @@
     "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này"
   },
   "common": {
+    "nameRequired": "Nhập tên.",
+    "noChanges": "Không có thay đổi nào để lưu.",
+    "enterField": "Điền vào trường {{field}}.",
+    "checkFields": "Kiểm tra cài đặt trước khi lưu.",
     "all": "Tất cả",
     "moreActions": "Thao tác khác",
     "back": "Quay lại",
     "clearFilter": "Xóa bộ lọc",
+    "searchResultCount": "Kết quả: {{count}}",
     "clearSearch": "Xóa tìm kiếm",
     "noMatches": "Không có kết quả phù hợp",
     "clear": "Xóa",
@@ -2780,7 +2797,7 @@
       "drives": "Thiết bị và ổ đĩa",
       "localDisk": "Ổ đĩa cục bộ",
       "drive": "Ổ đĩa",
-      "noDrives": "Không tìm thấy ổ đĩa.",
+      "noDrives": "Không tìm thấy ổ đĩa",
       "suggestions": "Thư mục gợi ý",
       "favorites": "Yêu thích",
       "recent": "Dự án gần đây",
@@ -2801,7 +2818,7 @@
       "filter": "Lọc thư mục",
       "pathNotFound": "Không có thư mục phù hợp. Hãy kiểm tra đường dẫn.",
       "empty": "Không có thư mục con",
-      "noMatches": "Không có thư mục phù hợp.",
+      "noMatches": "Không có thư mục phù hợp",
       "retry": "Thử lại",
       "cancel": "Hủy",
       "switchDirectory": "Đổi thư mục"

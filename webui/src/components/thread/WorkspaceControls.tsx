@@ -1,3 +1,4 @@
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import "./workspace-controls.css";
 
 import {
@@ -15,7 +16,6 @@ import {
   Laptop,
   Pencil,
   RestrictedAccessIcon,
-  Search,
   HardDrive,
   Star,
   WorkspaceIcon,
@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { floatingItemClassName, floatingItemFocusClassName } from "@/components/ui/floating-surface";
 import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input, SearchInput } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTrigger, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { SidebarSelectionHighlight, SIDEBAR_SELECTION_ITEM_CLASS } from "@/components/SidebarSelectionHighlight";
 import { HostConnectionStatus } from "@/components/remote/HostConnectionStatus";
@@ -269,7 +269,10 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const displayedAncestors = previewingPath ? [] : previousColumns;
   const currentColumnIndex = displayedAncestors.length;
   const columnCount = Math.min(visibleColumns, currentColumnIndex + 1);
-  const folderQuery = editingPath ? "" : filterQuery.trim();
+  const filterInput = useRef<HTMLInputElement>(null);
+  const filter = useSettledSearch(filterQuery);
+  const folderQuery = editingPath ? "" : filter.query.trim();
+  const filterPending = !editingPath && filter.pending;
 
   useEffect(() => {
     pickerSession.current += 1;
@@ -300,6 +303,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     if (!open || !canBrowse || !directoryCache) return;
     setDirectoryError(null);
     if (!requestedPath || editingPath && !absoluteDraft) { setDirectory(null); setLoading(false); return; }
+    if (filterPending) { setLoading(true); setDirectory(null); return; }
     let active = true;
     const apply = (result: WorkspaceDirectoriesPayload) => {
       if (!active) return;
@@ -309,14 +313,14 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
     if (cached) { apply(cached); return; }
     setLoading(true);
     setDirectory(null);
-    const typing = !!folderQuery || editingPath && !/[\\/]$/.test(pathDraft);
+    const typing = editingPath && !/[\\/]$/.test(pathDraft);
     const timer = window.setTimeout(() => {
       directoryCache.load(requestedPath, folderQuery, showHidden, true).then(apply).catch((err: Error) => {
         if (active) { setDirectoryError(err.message); setLoading(false); }
       });
     }, typing ? 150 : 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [open, canBrowse, directoryCache, requestedPath, folderQuery, showHidden, revision, absoluteDraft, pathDraft, editingPath]);
+  }, [open, canBrowse, directoryCache, requestedPath, folderQuery, filterPending, showHidden, revision, absoluteDraft, pathDraft, editingPath]);
 
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   useEffect(() => {
@@ -615,10 +619,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
 
   const filterToolbar = canBrowse && !(compact && editingPath) && (compact || !atComputer) && <div className={cn("flex shrink-0 items-center gap-2", compact ? "bg-muted px-[var(--picker-toolbar-inset)] pb-2.5 pt-0" : "w-56 max-w-[40%]")}>
     {compact && <Button variant="ghost" size="sm" aria-expanded={showLocations} onClick={() => setShowLocations(value => !value)} className={cn("h-10 shrink-0 gap-1.5 rounded-[var(--picker-field-radius)] px-2.5 text-[13px] leading-5", showLocations ? "bg-foreground/[0.08] font-medium text-foreground" : "bg-background/70 text-muted-foreground hover:text-foreground")}><Star className="h-3.5 w-3.5" />{t("workspace.picker.shortcuts")}</Button>}
-    {!atComputer && <div className="relative min-w-0 flex-1">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-      <SearchInput aria-label={t("workspace.picker.filter")} placeholder={t("workspace.picker.filter")} value={filterQuery} disabled={pickingFolder || editingPath || compact && showLocations} onChange={event => { setFilterQuery(event.target.value); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); }} className={cn("rounded-[var(--picker-field-radius)] border-transparent bg-background/80 pl-8 text-[16px] leading-5 shadow-none sm:h-9 sm:text-[13px]", compact && "h-10")} />
-    </div>}
+    {!atComputer && <IconSearchField inputRef={filterInput} {...filter.inputProps} placeholder={t("workspace.picker.filter")} value={filterQuery} disabled={pickingFolder || editingPath || compact && showLocations} onChange={event => { setFilterQuery(event.target.value); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); }} onClear={() => { setFilterQuery(""); setActiveIndex(0); setActiveColumn(currentColumnIndex); setHighlightActive(false); filterInput.current?.focus(); }} className={cn("rounded-[var(--picker-field-radius)] border-transparent bg-background/80 text-[16px] leading-5 shadow-none sm:h-9 sm:text-[13px]", compact && "h-10")} />}
   </div>;
 
   if (!visible || !defaultScope || !onChange) return null;
@@ -750,6 +751,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
               </SidebarSelectionHighlight>
             </nav>}
             <div className={cn("mr-[var(--picker-toolbar-inset)] flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--picker-field-radius)] bg-[#fcfcfc] dark:bg-muted", compact && "ml-[var(--picker-toolbar-inset)]", compact && showLocations && canBrowse && "hidden")}>
+            <SearchSummary query={folderQuery} pending={filter.pending || loading || !!displayedError || !atComputer && !directory} count={options.length} />
             {atComputer && <h3 className="shrink-0 px-5 pb-1 pt-4 text-xs font-medium text-muted-foreground">{t("workspace.picker.drives")}</h3>}
             <div ref={attachColumns} data-workspace-columns className="sidebar-scrollbar flex flex-1 min-h-0 min-w-0 overflow-x-auto overscroll-x-contain">
               {columns.map((column, columnIndex) => (!compact || columnIndex === currentColumnIndex) && <WorkspaceDirectoryColumn key={columnIndex} options={column.options} selectedPath={column.selectedPath} initialScrollTop={previewingPath ? 0 : currentVisit.scrollTops[columnIndex] ?? 0} visitRevision={history.revision} activeIndex={highlightActive && columnIndex === activeColumn ? activeOption : null}
@@ -777,14 +779,22 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
                       sameWorkspacePath(column.selectedPath, option.path) && "font-medium text-foreground hover:bg-transparent dark:hover:bg-transparent focus:bg-transparent dark:focus:bg-transparent")}>
                     {option.kind === "drive" ? <HardDrive className="size-4 shrink-0 text-muted-foreground" /> : <WorkspaceIcon className="size-4 shrink-0 text-muted-foreground" />}
                     {option.kind === "drive" ? <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                      <bdi className="truncate font-medium">{option.name}</bdi><bdi className="shrink-0 text-xs text-muted-foreground" dir="ltr">({option.path.slice(0, 2)})</bdi>
-                    </span> : option.kind === "manual" ? <WorkspacePickerPath path={option.path} /> : <span className="min-w-0 flex-1 truncate">{option.name}</span>}
+                      <bdi className="truncate font-medium"><SearchMark text={option.name} query={folderQuery} /></bdi><bdi className="shrink-0 text-xs text-muted-foreground" dir="ltr">({option.path.slice(0, 2)})</bdi>
+                    </span> : option.kind === "manual" ? <WorkspacePickerPath path={option.path} /> : <span className="min-w-0 flex-1 truncate"><SearchMark text={option.name} query={columnIndex === currentColumnIndex ? folderQuery : ""} /></span>}
                     {sameWorkspacePath(option.path, scope?.project_path ?? defaultScope.project_path) && <Check className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   </button>
                   {option.kind !== "drive" && favoriteButton(option.path)}
               </div>}>
               {columnIndex === currentColumnIndex && loading && <WorkspaceDirectorySkeleton />}
-              {columnIndex === currentColumnIndex && canBrowse && !loading && (atComputer || directory) && !column.options.length && !displayedError && <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-xs leading-4 text-muted-foreground"><FolderSearch className="h-6 w-6 opacity-50" /><p>{t(atComputer ? "workspace.picker.noDrives" : folderQuery || directory?.partial ? "workspace.picker.noMatches" : "workspace.picker.empty")}</p></div>}
+              {columnIndex === currentColumnIndex && canBrowse && !loading && (atComputer || directory) && !column.options.length && !displayedError && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-xs leading-4 text-muted-foreground">
+                  <FolderSearch className="h-6 w-6 opacity-50" />
+                  <p>{t(folderQuery ? "workspace.picker.noMatches" : atComputer ? "workspace.picker.noDrives" : directory?.partial ? "workspace.picker.noMatches" : "workspace.picker.empty")}</p>
+                  {!filterQuery && directory?.parent ? (
+                    <button type="button" className="min-h-12 underline" onClick={() => navigate(directory.parent!)}>{directory.parent}</button>
+                  ) : null}
+                </div>
+              )}
               {columnIndex === currentColumnIndex && directory?.truncated && <p className="px-3 py-2 text-xs leading-4 text-muted-foreground">{t("workspace.picker.truncated")}</p>}
               {columnIndex === currentColumnIndex && displayedError && <div className="px-3 py-3"><p id={errorId} role="alert" className="text-xs leading-5 text-destructive">{displayedError}</p>{directoryError && <Button variant="ghost" size="sm" onClick={() => setRevision(value => value + 1)} className="mt-2 text-[13px] leading-5">{t("workspace.picker.retry")}</Button>}</div>}
               </WorkspaceDirectoryColumn>)}

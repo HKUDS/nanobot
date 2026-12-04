@@ -56,7 +56,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
-test("missing microphone uses a short toast without resizing the mobile composer", async ({ page }) => {
+test("a missing microphone can be dismissed without resizing the mobile composer", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/browser/fixture.html?case=composer-action&voiceError=noDevice");
   const voice = page.getByRole("button", { name: "Voice input" });
@@ -76,6 +76,7 @@ test("missing microphone uses a short toast without resizing the mobile composer
   await expect(alert).toHaveText("Connect a microphone to record.");
   expect(await alert.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await composer.boundingBox()).toEqual(bounds);
+  await page.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(alert).toBeHidden();
   await expect(voice).toBeEnabled();
 });

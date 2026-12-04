@@ -1,3 +1,4 @@
+import { ClearSearch, SearchSummary } from "@/components/ui/search";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { X } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -16,7 +17,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui
 type ChannelFilter = "all" | "enabled";
 
 export function ChannelsSettings({
-  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos, query,
+  token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos, query, searchPending,
   error, restartReasons, onAction, onFeaturesUpdate, onDismissStatus,
   onRestart, isRestarting, onConfigureMcp, onBeforeCloseChange,
 }: {
@@ -27,6 +28,7 @@ export function ChannelsSettings({
   chatAppsDocsUrl?: string;
   showBrandLogos: boolean;
   query: string;
+  searchPending?: boolean;
   error: string | null;
   restartReasons: string[];
   onAction: ChannelFeatureAction;
@@ -100,6 +102,7 @@ export function ChannelsSettings({
 
   return (
     <div className="catalog-section">
+      <SearchSummary query={query} pending={searchPending || loading || !!error} count={visibleChannels.length} />
       <CatalogToolbar>
         <CatalogControls>
           <CatalogToggle label={t("settings.channels.enabledOnly")} checked={filter === "enabled"}
@@ -128,7 +131,7 @@ export function ChannelsSettings({
           <SettingsGroup>
           <div className="grid grid-cols-1 gap-x-4 gap-y-1 min-[640px]:grid-cols-2">
           {group.channels.map((feature) => (
-            <ChannelCatalogRow key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
+            <ChannelCatalogRow searchQuery={query} key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
               actionKey={actionKey} onAction={onAction}
               installationPending={restartReasons.includes(`feature:${feature.name}`)}
               channelPending={restartReasons.includes(`channel:${feature.name}`)}
@@ -146,7 +149,10 @@ export function ChannelsSettings({
         ))
       ) : !error ? (
         <div className="px-3 py-12 text-center text-sm text-muted-foreground">
-          {t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}
+          <p>{t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}</p>
+          {!query && filter === "enabled" && channels.length > 0 ? (
+            <ClearSearch label={t("common.clearFilter")} onClick={() => setFilter("all")} />
+          ) : null}
         </div>
       ) : null}
       <Dialog open={Boolean(selectedChannel)} onOpenChange={(open) => { if (!open) requestChannelClose(); }}>

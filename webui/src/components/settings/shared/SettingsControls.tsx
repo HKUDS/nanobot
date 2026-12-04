@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { CircleAlert, RotateCcw, X } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { isNativeRuntime } from "@/lib/runtime";
 import type { NanobotFeatureInfo } from "@/lib/types";
@@ -204,6 +205,18 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
   );
 }
 
+const RowFieldContext = createContext<{ titleId?: string; description?: string }>({});
+
+/** Single-field rows use their visible title, even when it also opens a help tip. */
+export function SettingsInput(props: ComponentProps<typeof Input>) {
+  const { titleId, description } = useContext(RowFieldContext);
+  const helpId = useId();
+  return <>
+    <Input aria-labelledby={titleId} aria-describedby={description ? helpId : undefined} {...props} />
+    {description && <span id={helpId} hidden>{description}</span>}
+  </>;
+}
+
 export function SettingsRow({
   title,
   description,
@@ -213,14 +226,17 @@ export function SettingsRow({
   description?: string;
   children?: ReactNode;
 }) {
+  const titleId = useId();
   return (
     <div className="settings-row rounded-xl transition-colors settings-hover focus-within:bg-sidebar-accent/60">
       <div className="min-w-0">
-        <div className="select-none text-control-label text-foreground">
+        <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
         </div>
       </div>
-      {children ? <div className="settings-control">{children}</div> : null}
+      {children ? <RowFieldContext.Provider value={{ titleId, description }}>
+        <div className="settings-control">{children}</div>
+      </RowFieldContext.Provider> : null}
     </div>
   );
 }
@@ -297,7 +313,7 @@ export function RestartSettingsFooter({
       <div role={error ? "alert" : "status"} className="min-w-0 text-[13px] leading-5 text-muted-foreground">
         <SettingsStatusMessage tone={statusTone}>{statusMessage}</SettingsStatusMessage>
       </div>
-      <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 sm:w-auto">
+      <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
         {pendingRestart && !dirty && onRestart ? (
           <Button
             type="button"
@@ -328,16 +344,16 @@ export function RestartSettingsFooter({
             {t("settings.actions.cancel")}
           </Button>
         ) : null}
-        {!autoSave ? <Button
-            type="button"
+        {!autoSave ? <SettingsSaveButton
+          type="button"
           size="sm"
           variant="outline"
-          onClick={onSave}
-          disabled={!dirty || disabled || saving}
+          onSave={onSave} disabled={saving || isRestarting}
+          reason={!dirty ? t("common.noChanges", "No changes to save.") : disabled && (message || t("common.checkFields", "Check the settings before saving."))}
           className="rounded-full"
         >
           {saving ? t("settings.actions.saving") : saveLabel ?? t("settings.actions.save")}
-        </Button> : null}
+        </SettingsSaveButton> : null}
       </div>
     </div>
   );
@@ -412,7 +428,7 @@ export function NumberInput({
   const [draft, setDraft] = useState<{ text: string; value: number } | null>(null);
   return (
     <div className="relative w-full">
-      <Input
+      <SettingsInput
         type="number"
         min={min}
         max={max}

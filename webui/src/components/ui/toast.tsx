@@ -1,6 +1,8 @@
 import { Check, ChevronDown, Trash2, TriangleAlert } from "@/icons";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { useTranslation } from "react-i18next";
+
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
@@ -146,7 +148,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
               >
                 <span>{details.label}</span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ${detailsOpen ? "rotate-180" : ""}`}
+                  className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none ${detailsOpen ? "rotate-180" : ""}`}
                   aria-hidden="true"
                 />
               </Button>
@@ -214,7 +216,9 @@ function TimedToast({ entry, finish, update, dismiss }: {
   const { unavailable } = useContext(ToastHostContext);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const persistent = Boolean(entry.persistent);
+  const { t } = useTranslation();
+  const persistent = entry.tone === "error" || Boolean(entry.persistent);
+  const secondaryAction = entry.secondaryAction ?? (entry.tone === "error" ? { label: t("common.dismiss") } : undefined);
   const paused = persistent || unavailable || hovered || focused;
   const remaining = useRef(toastDurationMs(entry));
   useLayoutEffect(() => {
@@ -242,7 +246,7 @@ function TimedToast({ entry, finish, update, dismiss }: {
   }), [dismiss, entry, update]);
 
   const details = entry.details && { label: entry.details.label, render: () => entry.details?.render(controller) };
-  return <ToastCard notice={{ ...entry, details }} step={entry.step} paused={paused} unavailable={unavailable}
+  return <ToastCard notice={{ ...entry, persistent, details, secondaryAction }} step={entry.step} paused={paused} unavailable={unavailable}
     onAction={() => finish(entry, "action")}
     onSecondaryAction={() => finish(entry, "secondary")}
     onHoverChange={!persistent && entry.action ? setHovered : undefined}
@@ -257,6 +261,14 @@ export function PersistentToast({ details, ...notice }: Pick<ToastNotice, "messa
   return <ToastCard notice={{ ...notice, persistent: true, details: details && { label: details.label, render: () => details.content } }}
     step={0} paused unavailable={unavailable}
     onAction={() => notice.action?.run()} onSecondaryAction={() => notice.secondaryAction?.run?.()} />;
+}
+
+// Repeated plain errors need only one alert. Recovery callbacks need an explicit
+// identity; never merge time-limited Undo or notices with expiry side effects.
+function canCoalesce(notice: ToastNotice) {
+  if (notice.onExpire) return false;
+  if (notice.dedupeKey) return notice.tone === "error" || !notice.action || notice.persistent;
+  return notice.tone === "error" && !notice.action && !notice.secondaryAction && !notice.details;
 }
 
 export function ToastProvider({ children, scopeKey }: { children: ReactNode; scopeKey?: string | null }) {
@@ -277,9 +289,11 @@ export function ToastProvider({ children, scopeKey }: { children: ReactNode; sco
     publish();
   }, [live]);
   const show = useCallback((notice: ToastNotice): ToastController => {
-    if (notice.dedupeKey && !notice.onExpire && (!notice.action || notice.persistent)) {
+    if (canCoalesce(notice)) {
       for (const [id, entry] of live) {
-        if (entry.dedupeKey === notice.dedupeKey && !entry.onExpire && (!entry.action || entry.persistent)) live.delete(id);
+        if (!canCoalesce(entry)) continue;
+        if (notice.dedupeKey ? entry.dedupeKey === notice.dedupeKey
+          : !entry.dedupeKey && entry.message === notice.message && entry.detail === notice.detail) live.delete(id);
       }
     }
     const entry = { ...notice, id: ++nextId.current, step: 0 };

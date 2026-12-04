@@ -307,6 +307,7 @@
       "ssh_config_invalid": "OpenSSH n’a pas pu lire ces réglages de connexion. Vérifiez la configuration SSH sélectionnée dans votre terminal.",
       "ssh_forwarding_denied": "SSH est connecté, mais le serveur bloque le transfert de ports. Demandez à l’administrateur d’autoriser le transfert vers le port de boucle locale de nanobot.",
       "probe_failed": "SSH est connecté, mais la vérification de nanobot a échoué. Vérifiez que ce compte peut exécuter des commandes Python non interactives.",
+      "location_required": "Sélectionnez un emplacement pour nanobot ou saisissez le chemin de sa configuration.",
       "invalid_ssh_command": "Utilisez un alias, utilisateur@serveur ou ssh avec -p, -i, -F et -l. Mettez entre guillemets les chemins contenant des espaces. Placez les autres options dans la configuration SSH ; les commandes distantes ne sont pas prises en charge.",
       "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
       "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
@@ -436,7 +437,7 @@
     "newChat": "Nouveau sujet",
     "searchAria": "Rechercher",
     "searchPlaceholder": "Rechercher dans le contenu chargé",
-    "noSearchResults": "Aucun sujet correspondant.",
+    "noSearchResults": "Aucun sujet correspondant",
     "settings": "Paramètres",
     "language": {
       "label": "Langue",
@@ -446,7 +447,7 @@
     "automations": "Automatisations"
   },
   "settings": {
-    "timezoneNoMatches": "Aucun fuseau horaire correspondant.",
+    "timezoneNoMatches": "Aucun fuseau horaire correspondant",
     "configure": "Configurer",
     "exit": {
       "title": "Redémarrer nanobot avant de quitter les réglages ?",
@@ -457,6 +458,7 @@
       "useProxy": "Utiliser le proxy",
       "useProxyHelp": "Utilise le proxy partagé des réglages avancés.",
       "configureProxy": "Configurer le proxy",
+      "addressRequired": "Saisissez une adresse de proxy.",
       "sharedProxyScope": "Partagé par toutes les fonctions utilisant le proxy.",
       "authentication": "Authentification (facultative)",
       "username": "Nom d’utilisateur",
@@ -765,7 +767,7 @@
       "restart": "Redémarrer nanobot",
       "restartHelp": "Redémarrez pour appliquer les modifications. Les arguments de ligne de commande et variables d’environnement peuvent avoir priorité.",
       "search": "Rechercher un paramètre avancé",
-      "noResults": "Aucun paramètre correspondant.",
+      "noResults": "Aucun paramètre correspondant",
       "pending": "Modifications non enregistrées",
       "idleCompaction": {
         "label": "Compression automatique après inactivité",
@@ -947,6 +949,8 @@
       "transcriptionProviderStatus": "État de configuration",
       "transcriptionModel": "Modèle",
       "transcriptionLanguage": "Langue",
+      "voiceDuration": "Durée maximale (secondes)",
+      "voiceUpload": "Taille maximale d’envoi (Mo)",
       "voiceLimits": "Limites"
     },
     "help": {
@@ -1156,11 +1160,14 @@
       "providerGroupLocal": "Local",
       "title": "Fournisseurs",
       "searchPlaceholder": "Rechercher des fournisseurs",
-      "noMatches": "Aucun fournisseur ne correspond.",
+      "noMatches": "Aucun fournisseur ne correspond",
       "addOwnProvider": "Ajouter un fournisseur",
       "addProvider": "Ajouter un fournisseur",
       "backToProviders": "Retour aux fournisseurs",
       "customProvider": "Personnalisé",
+      "enterApiKey": "Saisissez une clé API.",
+      "enterApiUrl": "Saisissez l’URL de l’API du fournisseur.",
+      "enterConfiguration": "Saisissez un identifiant ou configurez un paramètre du fournisseur.",
       "customProviderName": "Nom",
       "customProviderNamePlaceholder": "Mon fournisseur de modèles",
       "saveProvider": "Enregistrer le fournisseur",
@@ -1249,6 +1256,7 @@
       "disabled": "Désactivé",
       "noPresets": "Aucun préréglage de modèle",
       "removeBeforeDelete": "Impossible de supprimer le modèle principal",
+      "checkPresetFields": "Vérifiez le nom du préréglage, le fournisseur, le modèle, les limites de tokens et la température.",
       "providerSetupRequired": "Configuration du fournisseur requise",
       "deletePresetTitle": "Supprimer le préréglage de modèle ?",
       "deletePresetHelp": "Le préréglage « {{name}} » sera supprimé et retiré de l’ordre d’appel. Les identifiants du fournisseur seront conservés.",
@@ -1257,7 +1265,7 @@
       "loadingModels": "Chargement des modèles",
       "searchCatalog": "Rechercher dans le catalogue du fournisseur pour choisir un modèle.",
       "availableCount": "Modèles disponibles : {{count}}",
-      "noModelResults": "Aucun modèle correspondant.",
+      "noModelResults": "Aucun modèle correspondant",
       "unsupportedModelList": "Saisissez manuellement un ID de modèle.",
       "providerNotConfigured": "Configurez ce fournisseur avant de charger les modèles.",
       "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur."
@@ -1265,7 +1273,7 @@
     "timezone": {
       "select": "Choisir un fuseau horaire",
       "search": "Rechercher un fuseau horaire",
-      "empty": "Aucun fuseau horaire correspondant."
+      "empty": "Aucun fuseau horaire correspondant"
     },
     "cliApps": {
       "statusInstalled": "Installée",
@@ -1324,6 +1332,9 @@
       "timeout": "Délai d’appel (secondes)",
       "advancedOptions": "Options avancées",
       "hideAdvanced": "Masquer les options avancées",
+      "enterUrl": "Saisissez l’URL du serveur.",
+      "enterCommand": "Saisissez la commande du serveur.",
+      "enterImportConfig": "Saisissez une configuration JSON contenant au moins un serveur MCP.",
       "saveCustom": "Enregistrer le serveur",
       "configImport": "Importer mcp.json",
       "importConfig": "Importer",
@@ -1332,7 +1343,7 @@
       "toolsFound_other": "{{count}} outils",
       "toolsFound": "{{count}} outils",
       "loading": "Chargement des préréglages MCP",
-      "empty": "Aucun préréglage MCP ne correspond à ce filtre.",
+      "empty": "Aucun préréglage MCP ne correspond à ce filtre",
       "openDocs": "Ouvrir la documentation",
       "test": "Tester",
       "remove": "Supprimer",
@@ -1466,7 +1477,7 @@
       "catalog": "Canaux",
       "help": "Aide",
       "loading": "Chargement des canaux",
-      "empty": "Aucun canal ne correspond à ce filtre.",
+      "empty": "Aucun canal ne correspond à ce filtre",
       "restartRequired": "Redémarrez nanobot pour appliquer le support de canal mis à jour.",
       "restartBeforeInstall": "Redémarrez nanobot avant d’installer un autre canal.",
       "requires": "Requiert : {{requirements}}",
@@ -1805,7 +1816,7 @@
       "filterAll": "Toutes",
       "filterEnabled": "Activées",
       "filterDisabled": "Désactivées",
-      "noMatching": "Aucune compétence correspondante.",
+      "noMatching": "Aucune compétence correspondante",
       "loading": "Chargement des compétences",
       "catalogLoadFailed": "Impossible de charger les compétences.",
       "retry": "Réessayer",
@@ -1823,6 +1834,7 @@
       "deleteDescription": "Supprimez cette compétence de l’espace actuel.",
       "deleteAction": "Supprimer",
       "deleteFailed": "Impossible de supprimer cette compétence.",
+      "deleteConfirmName": "Saisissez {{name}} pour confirmer la suppression.",
       "deleteConfirmTitle": "Supprimer {{name}} ?",
       "deleteConfirmDescription": "Supprimez les fichiers de la compétence de l’espace. Cette action est irréversible.",
       "deleteConfirmAction": "Supprimer la compétence",
@@ -1860,7 +1872,7 @@
       "marketplaceNoTrend": "Pas encore de tendance",
       "marketplaceTrendLabel": "Tendance des installations sur 8 semaines",
       "featured": "Compétences",
-      "empty": "Aucune compétence disponible.",
+      "empty": "Aucune compétence disponible",
       "sourceWorkspace": "Personnalisée",
       "sourceBuiltin": "Intégrée",
       "statusAvailable": "Disponible",
@@ -1893,7 +1905,7 @@
     "fallbackTitle": "Sujet {{id}}",
     "forkTitle": "Branche : {{title}}",
     "loading": "Chargement",
-    "noSessions": "Aucune session pour le moment.",
+    "noSessions": "Aucune session pour le moment",
     "showMore": "Afficher {{count}} de plus",
     "collapsed": "{{count}} sujets masqués",
     "showLess": "Afficher moins",
@@ -2255,7 +2267,7 @@
         "magic_mismatch": "Ce fichier n'est pas une image",
         "decode_failed": "Impossible de décoder cette image",
         "too_large": "Le fichier ({{size}}) dépasse la limite d’envoi de {{max}}",
-        "total_too_large": "Les pièces jointes sont trop volumineuses ensemble — supprimez-en ou utilisez des fichiers plus petits",
+        "total_too_large": "Les pièces jointes dépassent la taille totale autorisée. Supprimez-en ou utilisez des fichiers plus petits.",
         "io": "Impossible de lire ce fichier"
       },
       "mentions": {
@@ -2296,7 +2308,7 @@
       "open": "Navigation des messages",
       "title": "Mes messages",
       "search": "Rechercher des messages",
-      "noResults": "Aucun message correspondant.",
+      "noResults": "Aucun message correspondant",
       "jumpTo": "Aller au message : {{label}}",
       "railAria": "Navigation de mes messages"
     }
@@ -2708,10 +2720,15 @@
     "excludeSessionAria": "Retirer {{title}} de cette suppression"
   },
   "common": {
+    "nameRequired": "Saisissez un nom.",
+    "noChanges": "Aucune modification à enregistrer.",
+    "enterField": "Renseignez le champ « {{field}} ».",
+    "checkFields": "Vérifiez les paramètres avant d’enregistrer.",
     "all": "Tous",
     "moreActions": "Plus d’actions",
     "back": "Retour",
     "clearFilter": "Effacer le filtre",
+    "searchResultCount": "Résultats: {{count}}",
     "clearSearch": "Effacer la recherche",
     "noMatches": "Aucun résultat",
     "clear": "Effacer",
@@ -2780,7 +2797,7 @@
       "drives": "Périphériques et lecteurs",
       "localDisk": "Disque local",
       "drive": "Lecteur",
-      "noDrives": "Aucun lecteur trouvé.",
+      "noDrives": "Aucun lecteur trouvé",
       "suggestions": "Dossiers suggérés",
       "favorites": "Favoris",
       "recent": "Projets récents",
@@ -2801,7 +2818,7 @@
       "filter": "Filtrer les dossiers",
       "pathNotFound": "Aucun dossier correspondant. Vérifiez le chemin.",
       "empty": "Aucun sous-dossier",
-      "noMatches": "Aucun dossier correspondant.",
+      "noMatches": "Aucun dossier correspondant",
       "retry": "Réessayer",
       "cancel": "Annuler",
       "switchDirectory": "Changer de dossier"

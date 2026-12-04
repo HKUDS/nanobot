@@ -180,7 +180,7 @@ describe("catalog loading", () => {
     expect(screen.getByText("No MCP tools available")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "AnyGen" } });
-    expect(screen.getByText("No tools match your search")).toBeInTheDocument();
+    expect(await screen.findByText("No tools match your search")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     await selectToolType("CLI Apps");
     expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();
@@ -201,7 +201,7 @@ describe("catalog loading", () => {
     expect(await screen.findByText("Catalog offline")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: /Loading (apps|channels)/ })).not.toBeInTheDocument();
     expect(screen.queryByText("No tools available")).not.toBeInTheDocument();
-    expect(screen.queryByText("No channels match this filter.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No channels match this filter")).not.toBeInTheDocument();
   });
 
   it("shows Channels placeholders until the first response and preserves rows on a focus refresh", async () => {
@@ -226,6 +226,6 @@ describe("catalog loading", () => {
     expect(screen.getByRole("button", { name: "View Discord settings" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading channels" })).not.toBeInTheDocument();
     await act(async () => { refresh.resolve(jsonResponse({ features: [], enabled_count: 0 })); });
-    expect(screen.getByText("No channels match this filter.")).toBeInTheDocument();
+    expect(screen.getByText("No channels match this filter")).toBeInTheDocument();
   });
 });

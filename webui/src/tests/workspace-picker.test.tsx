@@ -274,7 +274,7 @@ describe("Workspace project picker", () => {
     await screen.findByText("No subfolders");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     await user.type(screen.getByRole("textbox", { name: "Filter folders" }), "missing");
-    await screen.findByText("No matching folders.");
+    await screen.findByText("No matching folders");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
   });
 
@@ -397,12 +397,12 @@ describe("Workspace project picker", () => {
     expect(onBrowse).toHaveBeenCalledTimes(2);
     await user.click(screen.getByRole("button", { name: "/srv/workspace" }));
     expect(screen.getByRole("option", { name: "/srv/workspace/alpha" })).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading folders" })).not.toBeInTheDocument();
     expect(onBrowse).toHaveBeenCalledTimes(2);
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     expect(screen.getByRole("option", { name: "/srv/workspace/alpha" })).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading folders" })).not.toBeInTheDocument();
     expect(onBrowse).toHaveBeenCalledTimes(2);
   });
 

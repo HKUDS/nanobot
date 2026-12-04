@@ -352,7 +352,7 @@ describe("ThreadComposer — attachments", () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Attachments are too large together",
+      "The attachments exceed the total size limit",
     );
     expect(screen.getAllByTestId("composer-chip")).toHaveLength(1);
   });

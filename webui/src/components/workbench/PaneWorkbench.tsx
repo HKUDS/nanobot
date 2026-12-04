@@ -740,7 +740,7 @@ export function PaneWorkbench({
                           <span
                             aria-hidden
                             className={cn(
-                              "h-[3px] w-9 rounded-full bg-foreground/35 transition-[height,background-color] duration-100 motion-reduce:transition-none",
+                              "h-[3px] w-9 rounded-full bg-foreground/35 transition-colors duration-100 motion-reduce:transition-none",
                               "group-focus-visible:h-[5px] group-focus-visible:bg-foreground/70",
                               draggingPaneKey === pane.key
                                 ? "bg-foreground/65"

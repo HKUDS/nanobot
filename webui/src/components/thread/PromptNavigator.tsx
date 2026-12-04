@@ -1,4 +1,5 @@
-import { PromptNavigationIcon, Search, X } from "@/icons";
+import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { PromptNavigationIcon } from "@/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -70,17 +71,24 @@ export function PromptNavigator({
   }, [shortcutEnabled, prompts.length, open]);
   useEffect(() => { if (open) { setQuery(""); setHighlighted(0); setListTop(0); } }, [open]);
 
+  const search = useSettledSearch(query);
   const filteredPrompts = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
+    const needle = search.query.trim().toLocaleLowerCase();
     if (!needle) return prompts;
     return prompts.filter((prompt) =>
       `${prompt.label}\n${prompt.preview}`.toLocaleLowerCase().includes(needle),
     );
-  }, [prompts, query]);
+  }, [prompts, search.query]);
   const firstRow = Math.max(0, Math.floor(listTop / ROW_HEIGHT) - 2);
   const lastRow = firstRow + Math.ceil(window.innerHeight / ROW_HEIGHT) + 5;
 
   if (prompts.length === 0) return null;
+
+  const changeQuery = (value: string) => {
+    setQuery(value); setListTop(0); setHighlighted(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+    if (!value) inputRef.current?.focus({ preventScroll: true });
+  };
 
   const jump = (promptId: string) => {
     setOpen(false);
@@ -115,6 +123,7 @@ export function PromptNavigator({
         <DialogContent
           placement="top"
           showCloseButton={false}
+          onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
           overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
@@ -132,23 +141,11 @@ export function PromptNavigator({
             <DialogTitle className="sr-only">
               {t("thread.promptNavigator.title")}
             </DialogTitle>
-            <div className="session-search-input flex h-[52px] shrink-0 items-center gap-3 border-b border-border/45 px-4 dark:border-white/[0.07]">
-              <Search
-                aria-hidden
-                className="h-4 w-4 shrink-0 text-muted-foreground/70"
-              />
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setListTop(0);
-                  setHighlighted(0);
-                  if (listRef.current) listRef.current.scrollTop = 0;
-                }}
-                aria-label={t("thread.promptNavigator.search")}
-                placeholder={t("thread.promptNavigator.search")}
+            <DialogSearchRow inputRef={inputRef} value={query} {...search.inputProps}
+                label={t("thread.promptNavigator.search")} hasResults={filteredPrompts.length > 0} onClear={() => changeQuery("")}
+                onChange={event => changeQuery(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || search.pending) return;
                   if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted].id); }
                   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && filteredPrompts.length) {
                     event.preventDefault();
@@ -157,29 +154,12 @@ export function PromptNavigator({
                     if (listRef.current) { listRef.current.scrollTop = next * ROW_HEIGHT; setListTop(next * ROW_HEIGHT); }
                   }
                 }}
-                className="h-full min-w-0 flex-1 bg-transparent text-reading text-foreground outline-none placeholder:text-muted-foreground/65"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={t("common.clearSearch")}
-                  onClick={() => {
-                    setQuery("");
-                    setListTop(0);
-                    setHighlighted(0);
-                    if (listRef.current) listRef.current.scrollTop = 0;
-                    inputRef.current?.focus({ preventScroll: true });
-                  }}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/65 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              ) : null}
-            </div>
+            />
+            <SearchSummary query={search.query} pending={search.pending} count={filteredPrompts.length} />
 
           <div
             ref={listRef}
+            aria-busy={search.pending}
             className={cn(
               "zen-no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2",
               filteredPrompts.length > 6 && "[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
@@ -209,15 +189,13 @@ export function PromptNavigator({
                     highlighted={highlighted === firstRow + offset}
                     onHighlight={() => setHighlighted(firstRow + offset)}
                     locale={i18n.resolvedLanguage || i18n.language}
-                    prompt={prompt}
+                    query={search.query} prompt={prompt}
                     onJump={jump}
                   />
                 ))}
               </div>
             ) : (
-              <div className="px-2 py-10 text-center text-ui text-muted-foreground">
-                {t("thread.promptNavigator.noResults")}
-              </div>
+              <p className="px-2 py-7 text-center text-ui text-muted-foreground">{t("thread.promptNavigator.noResults")}</p>
             )}
           </div>
         </DialogContent>
@@ -228,6 +206,7 @@ export function PromptNavigator({
 
 interface PromptNavigatorRowProps {
   row: number;
+  query: string;
   locale: string;
   onJump: (promptId: string) => void;
   prompt: PromptAnchor;
@@ -240,6 +219,7 @@ function PromptNavigatorRow({
   locale,
   onJump,
   prompt,
+  query,
   highlighted,
   onHighlight,
 }: PromptNavigatorRowProps) {
@@ -259,7 +239,7 @@ function PromptNavigatorRow({
       onMouseEnter={onHighlight}
     >
       <div className="truncate text-control-label text-foreground">
-        {prompt.preview}
+        <SearchMark text={prompt.preview} query={query} />
       </div>
       {timestamp ? (
         <div className="mt-1 text-caption text-muted-foreground/75">

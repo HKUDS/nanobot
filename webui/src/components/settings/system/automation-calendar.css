@@ -10,7 +10,7 @@
   .automation-calendar-weekdays > div {
     padding: 8px 10px;
     color: hsl(var(--muted-foreground));
-    font-size: 10px;
+    font-size: 0.75rem;
     line-height: 16px;
     text-align: end;
   }

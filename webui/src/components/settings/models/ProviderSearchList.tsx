@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef } from "react";
-import { PlusLargeIcon, Search } from "@/icons";
+import { PlusLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
-import { TruncatedTextTooltip } from "@/components/ui/tooltip";
-import { SearchInput } from "@/components/ui/input";
+import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SettingsPayload } from "@/lib/types";
@@ -52,13 +52,14 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   useEffect(() => {
     if (!mobile) inputRef.current?.focus({ preventScroll: true });
   }, [mobile]);
+  const search = useSettledSearch(query);
   const filtered = useMemo(() => {
     const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\s_.-]+/g, "");
-    const normalizedQuery = normalize(query);
+    const normalizedQuery = normalize(search.query);
     return providers.filter((provider) => normalize(
       `${provider.name} ${provider.label} ${PROVIDER_SEARCH_ALIASES[provider.name] ?? ""}`,
     ).includes(normalizedQuery));
-  }, [providers, query]);
+  }, [providers, search.query]);
   const groups = useMemo(() => PROVIDER_GROUPS.map((group) => ({
     ...group,
     providers: filtered.filter((provider) => providerGroup(provider) === group.id),
@@ -73,13 +74,12 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   const searchLabel = t("settings.providers.searchPlaceholder", { defaultValue: "Search providers" });
   return <>
     <div className="mb-3 shrink-0 overflow-y-auto px-5 scrollbar-thin scrollbar-track-transparent">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <SearchInput {...inputProps} ref={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)}
-          aria-label={searchLabel} placeholder={searchLabel}
-          className="rounded-xl border-transparent bg-muted/60 pl-9" />
-      </div>
+      <IconSearchField {...inputProps} {...search.inputProps} inputRef={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)}
+        onClear={() => { onQueryChange(""); inputRef.current?.focus(); }}
+        placeholder={searchLabel}
+        className="rounded-xl border-transparent bg-muted/60" />
     </div>
+    <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
     <div {...listProps} aria-label={searchLabel}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3 scrollbar-thin scrollbar-track-transparent">
       <div className="space-y-4">
@@ -93,14 +93,14 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
                 aria-label={provider.label}
                 className="min-h-11 min-w-0 gap-2 rounded-xl px-2 py-2 text-[13px] font-normal sm:gap-3 sm:px-3 sm:text-sm">
                 <ProviderIcon provider={provider.name} showBrandLogos={showBrandLogos} compact />
-                <TruncatedTextTooltip text={provider.label} className="flex-1" />
+                <TruncatedLabelsHint><span className="min-w-0 flex-1 truncate"><SearchMark text={provider.label} query={search.query} /></span></TruncatedLabelsHint>
               </ComboboxOption>)}
             </div>
           </div>
         ))}
       </div>
-      {filtered.length === 0 ? <p role="status" className="px-3 py-12 text-center text-sm text-muted-foreground">
-        {t("settings.providers.noMatches", { defaultValue: "No matching providers." })}
+      {filtered.length === 0 ? <p className="px-3 py-12 text-center text-sm text-muted-foreground">
+        {t("settings.providers.noMatches", { defaultValue: "No matching providers" })}
       </p> : null}
     </div>
     <div className="shrink-0 overflow-y-auto border-t border-border/50 px-5 py-3 scrollbar-thin scrollbar-track-transparent">

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
 import {
   NumberInput,
+  SettingsInput,
   RestartSettingsFooter,
   SettingsGroup,
   SettingsRow,
@@ -14,7 +15,6 @@ import {
 } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { SettingsPayload, TranscriptionSettingsUpdate } from "@/lib/types";
 
 export const DEFAULT_TRANSCRIPTION_FORM: TranscriptionSettingsUpdate = {
@@ -138,7 +138,7 @@ export function TranscriptionSettings({
           title={tx("settings.rows.transcriptionModel", "Model")}
           description={tx("settings.help.transcriptionModel", "Keep the default model unless your provider requires a specific model ID.")}
         >
-          <Input
+          <SettingsInput
             value={form.model}
             onChange={(event) => onChangeForm((prev) => ({ ...prev, model: event.target.value }))}
             className="h-9 w-full rounded-full text-end text-[13px]"
@@ -148,7 +148,7 @@ export function TranscriptionSettings({
           title={tx("settings.rows.transcriptionLanguage", "Language")}
           description={tx("settings.help.transcriptionLanguage", "Optional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean.")}
         >
-          <Input
+          <SettingsInput
             value={form.language}
             onChange={(event) => onChangeForm((prev) => ({ ...prev, language: event.target.value }))}
             placeholder={tx("settings.voice.languageAuto", "Auto")}
@@ -156,8 +156,7 @@ export function TranscriptionSettings({
           />
         </SettingsRow>
         <SettingsAdvancedOptions>
-        <SettingsRow title={tx("settings.rows.voiceLimits", "Limits")}>
-          <div className="grid w-full gap-2">
+        <SettingsRow title={tx("settings.rows.voiceDuration", "Maximum duration (seconds)")}>
             <NumberInput
               value={form.maxDurationSec}
               min={1}
@@ -165,6 +164,8 @@ export function TranscriptionSettings({
               suffix="s"
               onChange={(maxDurationSec) => onChangeForm((prev) => ({ ...prev, maxDurationSec }))}
             />
+        </SettingsRow>
+        <SettingsRow title={tx("settings.rows.voiceUpload", "Maximum upload size (MB)")}>
             <NumberInput
               value={form.maxUploadMb}
               min={1}
@@ -172,7 +173,6 @@ export function TranscriptionSettings({
               suffix="MB"
               onChange={(maxUploadMb) => onChangeForm((prev) => ({ ...prev, maxUploadMb }))}
             />
-          </div>
         </SettingsRow>
         </SettingsAdvancedOptions>
         </> : null}

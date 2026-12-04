@@ -191,7 +191,7 @@ describe("Settings providers", () => {
     await waitFor(() => expect(search).toHaveFocus());
     expect(within(dialog).queryByRole("option", { name: "DeepSeek" })).not.toBeInTheDocument();
     await user.type(search, "火山");
-    expect(within(dialog).getAllByRole("option")).toHaveLength(2);
+    await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(2));
     await user.keyboard("{ArrowDown}{Enter}");
     expect(screen.getByRole("dialog", { name: "VolcEngine Coding Plan" })).toBe(dialog);
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
@@ -211,7 +211,15 @@ describe("Settings providers", () => {
     renderProviderManager({ initialSection: "models", initialSettings: settingsPayload() });
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     await user.type(screen.getByRole("combobox"), "does-not-exist");
-    expect(screen.getByRole("status")).toHaveTextContent("No providers match this search.");
+    expect(await screen.findByText("No providers match this search")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Results: 0"));
+    const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
+    expect(clearButtons).toHaveLength(1);
+    await user.click(clearButtons[0]);
+    expect(screen.getByRole("combobox")).toHaveValue("");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    await user.type(screen.getByRole("combobox"), "does-not-exist");
+    expect(await screen.findByText("No providers match this search")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Custom" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     await user.type(screen.getByPlaceholderText("My model provider"), "Unsaved gateway");
@@ -573,7 +581,7 @@ describe("Settings providers", () => {
 
     await chooseProviderToConfigure("OpenAI Codex");
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    const dialog = (await screen.findByText("Finish signing in using your browser. If nanobot does not connect automatically, copy the full URL from the localhost page’s address bar—even if the page cannot load—paste it below, then select “Finish sign-in”.")).closest('[role="dialog"]') as HTMLElement;
+    const dialog = (await screen.findByText("Finish signing in using your browser. If nanobot does not connect automatically, copy the full localhost URL from the address bar, even if the page did not load. Paste it below and select “Finish sign-in”.")).closest('[role="dialog"]') as HTMLElement;
 
     expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.provider.oauth_login",
@@ -583,7 +591,7 @@ describe("Settings providers", () => {
     expect(openMock).not.toHaveBeenCalled();
     expect(
       within(dialog).getByText(
-        "Finish signing in using your browser. If nanobot does not connect automatically, copy the full URL from the localhost page’s address bar—even if the page cannot load—paste it below, then select “Finish sign-in”.",
+        "Finish signing in using your browser. If nanobot does not connect automatically, copy the full localhost URL from the address bar, even if the page did not load. Paste it below and select “Finish sign-in”.",
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByText("Waiting for sign-in to finish")).toBeInTheDocument();
@@ -673,12 +681,12 @@ describe("Settings providers", () => {
       ).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-      const dialog = (await screen.findByText("Open ChatGPT in this browser and finish signing in. On the localhost page, copy the full URL from the address bar—even if the page cannot load—paste it below, then select “Finish sign-in”.")).closest('[role="dialog"]') as HTMLElement;
+      const dialog = (await screen.findByText("Open ChatGPT in this browser and finish signing in. Copy the full localhost URL from the address bar, even if the page did not load. Paste it below and select “Finish sign-in”.")).closest('[role="dialog"]') as HTMLElement;
 
       expect(openMock).not.toHaveBeenCalled();
       expect(
         within(dialog).getByText(
-          "Open ChatGPT in this browser and finish signing in. On the localhost page, copy the full URL from the address bar—even if the page cannot load—paste it below, then select “Finish sign-in”.",
+          "Open ChatGPT in this browser and finish signing in. Copy the full localhost URL from the address bar, even if the page did not load. Paste it below and select “Finish sign-in”.",
         ),
       ).toBeInTheDocument();
       expect(within(dialog).getByText("Paste the callback URL to continue.")).toBeInTheDocument();

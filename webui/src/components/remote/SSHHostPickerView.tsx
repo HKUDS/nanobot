@@ -48,7 +48,7 @@ export function SSHHostPickerView({ disabled, value, imported, suggestions = tru
         <span className="text-xs text-muted-foreground">{t("remote.sshHosts")}</span>
         <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={t("remote.refreshHosts")}
           disabled={busy || disabled} onClick={onRefresh}>
-          <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${busy ? "motion-safe:animate-spin" : ""}`} />
         </Button>
       </div>
       <div ref={list} className="max-h-36 overflow-y-auto" aria-label={t("remote.sshHosts")}>
