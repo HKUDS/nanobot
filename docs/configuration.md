@@ -2619,7 +2619,7 @@ To share a skill with your team, put it in `<project>/.agents/skills/<name>/SKIL
 
 For example, use `/skill` in the project chat to see `.agents/skills/release-check/SKILL.md`, then type `$release-check` to use it. The chat’s autocomplete menu does not switch to the project catalog.
 
-Use the [Agent Skills format](https://agentskills.io/specification): the name matches the directory, and the description tells the agent when to use the skill. References, assets, and scripts can sit alongside `SKILL.md`; discovery does not execute scripts. `~/.agents/skills/` can be a symlink to a dedicated skills directory. Even in restricted mode, the agent can read files throughout that directory, including skill references. The link does not grant write access or read access outside its target. The shared convention is `.agents/skills/`, not `.agent/skills/`. Shared skills appear in the chat’s `/skill` list, not in the installed skills catalog. Installing or deleting a workspace skill leaves any shared skill with the same name untouched.
+Use the [Agent Skills format](https://agentskills.io/specification): the name matches the directory, and the description tells the agent when to use the skill. References, assets, and scripts can sit alongside `SKILL.md`; discovery does not execute scripts. The shared convention is `.agents/skills/`, not `.agent/skills/`. Shared skills appear in the chat’s `/skill` list, not in the installed skills catalog. Installing or deleting a workspace skill leaves any shared skill with the same name untouched.
 
 If names collide, the first match wins: selected project `.agents/skills/`, nanobot workspace `skills/`, user `~/.agents/skills/`, enabled plugins, then built-in skills.
 

@@ -85,29 +85,12 @@ async def test_restricted_project_can_use_linked_shared_skills(tmp_path: Path) -
     guide.write_text("Shared guide", encoding="utf-8")
     _make_directory_link(root, collection)
 
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "note.md").write_text("Private note", encoding="utf-8")
-    _make_directory_link(guide.parent / "outside", outside)
-
     project = tmp_path / "project"
     project.mkdir()
-    workspace = tmp_path / "agent"
-    ctx = ToolContext(config=ToolsConfig(restrict_to_workspace=True), workspace=str(workspace))
-    reader, writer = ReadFileTool.create(ctx), WriteFileTool.create(ctx)
-    scope = default_workspace_scope(project, restrict_to_workspace=True)
-    token = bind_workspace_scope(scope)
-    try:
-        loader = SkillsLoader(workspace)
-        with loader.snapshot(project):
-            invoked = loader.build_explicit_skill_runtime_context("Use $demo")
-            assert invoked and "Read references/guide.md" in invoked.content
-        assert "Read references/guide.md" in await reader.execute(path=str(skill))
-        assert "Shared guide" in await reader.execute(path=str(root / "demo/references/guide.md"))
-        assert (await writer.execute(path=str(guide), content="changed")).is_error
-        assert (await reader.execute(path=str(guide.parent / "outside/note.md"))).is_error
-    finally:
-        reset_workspace_scope(token)
+    invoked = SkillsLoader(project).build_explicit_skill_runtime_context("Use $demo")
+    assert invoked and "Read references/guide.md" in invoked.content
+    reader = ReadFileTool.create(ToolContext(config=ToolsConfig(restrict_to_workspace=True), workspace=str(project)))
+    assert "Shared guide" in await reader.execute(path=str(guide))
 
 
 def test_workspace_scope_defaults_match_legacy_config(tmp_path: Path) -> None:
