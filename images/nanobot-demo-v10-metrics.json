@@ -1,0 +1,562 @@
+{
+  "source_commit": "18da11327b024c92d209c155c97a2d1e306dea75",
+  "load": "8 simultaneous real DeepSeek turns (4 visible panes + 4 concurrent background sessions) on one real nanobot gateway and one 1920x1080 headless Chrome WebUI tab. Independent non-recording benchmark on Windows (no screen-recorder overhead).",
+  "window_duration_s": 12.183,
+  "summary_private_MiB_median_cpu_pct_one_core_mean": {
+    "gateway": {
+      "private_mib_median": 148.59,
+      "cpu_pct_one_core_mean": 59.38,
+      "median_processes": 3
+    },
+    "browser": {
+      "private_mib_median": 578.57,
+      "cpu_pct_one_core_mean": 71.57,
+      "median_processes": 8
+    }
+  },
+  "events": {
+    "overview_start": {
+      "wall": 1796402525.913,
+      "rel": 0
+    },
+    "workbench_opened": {
+      "wall": 1796402528.068,
+      "rel": 2.16
+    },
+    "eight_turns_submitted": {
+      "wall": 1796402528.1,
+      "rel": 2.192
+    },
+    "panel_unpinned": {
+      "wall": 1796402531.769,
+      "rel": 5.861
+    },
+    "divider_resized": {
+      "wall": 1796402533.106,
+      "rel": 7.198
+    },
+    "layout_bsp": {
+      "wall": 1796402534.725,
+      "rel": 8.817
+    },
+    "mention_palette_open": {
+      "wall": 1796402536.325,
+      "rel": 10.417
+    },
+    "queued_submitted": {
+      "wall": 1796402538.639,
+      "rel": 12.731
+    },
+    "send_now_clicked": {
+      "wall": 1796402539.7,
+      "rel": 13.792
+    },
+    "panes_completed": {
+      "wall": 1796402547.028,
+      "rel": 21.12
+    },
+    "active_popover_open": {
+      "wall": 1796402547.924,
+      "rel": 22.016
+    },
+    "switched_bg_memory": {
+      "wall": 1796402549.43,
+      "rel": 23.522
+    },
+    "switched_bg_automations": {
+      "wall": 1796402551.435,
+      "rel": 25.527
+    },
+    "telemetry_hold_start": {
+      "wall": 1796402552.935,
+      "rel": 27.027
+    },
+    "recording_end": {
+      "wall": 1796402557.143,
+      "rel": 31.235
+    }
+  },
+  "samples": [
+    {
+      "elapsed_s": 0.0,
+      "gateway": {
+        "private_bytes": 98189312,
+        "cpu_seconds": 2.2812,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 557338624,
+        "cpu_seconds": 3.6875,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 0.329,
+      "gateway": {
+        "private_bytes": 98770944,
+        "cpu_seconds": 2.625,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 683868160,
+        "cpu_seconds": 4.0625,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 0.656,
+      "gateway": {
+        "private_bytes": 105373696,
+        "cpu_seconds": 2.9062,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 713572352,
+        "cpu_seconds": 4.1719,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 0.988,
+      "gateway": {
+        "private_bytes": 105897984,
+        "cpu_seconds": 3.25,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 715796480,
+        "cpu_seconds": 4.3281,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 1.321,
+      "gateway": {
+        "private_bytes": 106344448,
+        "cpu_seconds": 3.5938,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 718860288,
+        "cpu_seconds": 4.4688,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 1.66,
+      "gateway": {
+        "private_bytes": 106549248,
+        "cpu_seconds": 3.7344,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 724799488,
+        "cpu_seconds": 4.9531,
+        "processes": 9
+      }
+    },
+    {
+      "elapsed_s": 2.007,
+      "gateway": {
+        "private_bytes": 106549248,
+        "cpu_seconds": 3.75,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 731635712,
+        "cpu_seconds": 5.5469,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 2.353,
+      "gateway": {
+        "private_bytes": 106549248,
+        "cpu_seconds": 3.75,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 604901376,
+        "cpu_seconds": 5.7031,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 2.691,
+      "gateway": {
+        "private_bytes": 106631168,
+        "cpu_seconds": 3.75,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 605298688,
+        "cpu_seconds": 5.9219,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 3.021,
+      "gateway": {
+        "private_bytes": 107044864,
+        "cpu_seconds": 3.75,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 605614080,
+        "cpu_seconds": 6.0312,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 3.359,
+      "gateway": {
+        "private_bytes": 124551168,
+        "cpu_seconds": 3.8125,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 605810688,
+        "cpu_seconds": 6.2344,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 3.692,
+      "gateway": {
+        "private_bytes": 147578880,
+        "cpu_seconds": 4.0625,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606081024,
+        "cpu_seconds": 6.4375,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 4.023,
+      "gateway": {
+        "private_bytes": 152027136,
+        "cpu_seconds": 4.3125,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606273536,
+        "cpu_seconds": 6.6094,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 4.354,
+      "gateway": {
+        "private_bytes": 154263552,
+        "cpu_seconds": 4.6094,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606314496,
+        "cpu_seconds": 6.7812,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 4.692,
+      "gateway": {
+        "private_bytes": 154640384,
+        "cpu_seconds": 4.9531,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606478336,
+        "cpu_seconds": 6.9688,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 5.025,
+      "gateway": {
+        "private_bytes": 155045888,
+        "cpu_seconds": 5.2812,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606490624,
+        "cpu_seconds": 7.2188,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 5.367,
+      "gateway": {
+        "private_bytes": 155328512,
+        "cpu_seconds": 5.6406,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606617600,
+        "cpu_seconds": 7.4375,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 5.708,
+      "gateway": {
+        "private_bytes": 155631616,
+        "cpu_seconds": 5.9688,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606371840,
+        "cpu_seconds": 7.8438,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 6.046,
+      "gateway": {
+        "private_bytes": 155811840,
+        "cpu_seconds": 6.3125,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606441472,
+        "cpu_seconds": 7.9688,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 6.38,
+      "gateway": {
+        "private_bytes": 156200960,
+        "cpu_seconds": 6.6406,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606441472,
+        "cpu_seconds": 8.3281,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 6.725,
+      "gateway": {
+        "private_bytes": 156618752,
+        "cpu_seconds": 7.0,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 606674944,
+        "cpu_seconds": 8.5156,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 7.073,
+      "gateway": {
+        "private_bytes": 156856320,
+        "cpu_seconds": 7.3438,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 598843392,
+        "cpu_seconds": 8.7812,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 7.409,
+      "gateway": {
+        "private_bytes": 157470720,
+        "cpu_seconds": 7.6719,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 587505664,
+        "cpu_seconds": 9.0625,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 7.751,
+      "gateway": {
+        "private_bytes": 157798400,
+        "cpu_seconds": 8.0156,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 587505664,
+        "cpu_seconds": 9.2344,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 8.079,
+      "gateway": {
+        "private_bytes": 167145472,
+        "cpu_seconds": 8.3281,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 568860672,
+        "cpu_seconds": 9.4219,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 8.428,
+      "gateway": {
+        "private_bytes": 172507136,
+        "cpu_seconds": 8.5,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 610418688,
+        "cpu_seconds": 9.6562,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 8.769,
+      "gateway": {
+        "private_bytes": 172507136,
+        "cpu_seconds": 8.5,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 610443264,
+        "cpu_seconds": 9.8438,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 9.1,
+      "gateway": {
+        "private_bytes": 172843008,
+        "cpu_seconds": 8.5156,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 610443264,
+        "cpu_seconds": 10.125,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 9.428,
+      "gateway": {
+        "private_bytes": 172883968,
+        "cpu_seconds": 8.5156,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 610443264,
+        "cpu_seconds": 10.2969,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 9.769,
+      "gateway": {
+        "private_bytes": 184418304,
+        "cpu_seconds": 8.6875,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 610697216,
+        "cpu_seconds": 10.4688,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 10.114,
+      "gateway": {
+        "private_bytes": 191315968,
+        "cpu_seconds": 8.8594,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 637612032,
+        "cpu_seconds": 10.8438,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 10.454,
+      "gateway": {
+        "private_bytes": 202289152,
+        "cpu_seconds": 9.1875,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 645595136,
+        "cpu_seconds": 11.0469,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 10.804,
+      "gateway": {
+        "private_bytes": 202625024,
+        "cpu_seconds": 9.3438,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 656392192,
+        "cpu_seconds": 11.4375,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 11.157,
+      "gateway": {
+        "private_bytes": 202973184,
+        "cpu_seconds": 9.3594,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 654905344,
+        "cpu_seconds": 11.6406,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 11.513,
+      "gateway": {
+        "private_bytes": 203063296,
+        "cpu_seconds": 9.375,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 655192064,
+        "cpu_seconds": 11.8594,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 11.849,
+      "gateway": {
+        "private_bytes": 203931648,
+        "cpu_seconds": 9.3906,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 655204352,
+        "cpu_seconds": 12.0781,
+        "processes": 8
+      }
+    },
+    {
+      "elapsed_s": 12.183,
+      "gateway": {
+        "private_bytes": 206204928,
+        "cpu_seconds": 9.5156,
+        "processes": 3
+      },
+      "browser": {
+        "private_bytes": 664784896,
+        "cpu_seconds": 12.4062,
+        "processes": 8
+      }
+    }
+  ]
+}
