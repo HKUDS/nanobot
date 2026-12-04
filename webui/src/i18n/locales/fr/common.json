@@ -365,7 +365,8 @@
     "loading": {
       "connecting": "Connexion à nanobot",
       "boot": "Chargement de nanobot",
-      "failed": "Impossible de charger cette vue. Revenez en arrière ou rechargez la page pour réessayer."
+      "failed": "Impossible de charger cette page.",
+      "reloadPage": "Recharger la page"
     },
     "error": {
       "title": "Impossible de joindre nanobot",
