@@ -1,5 +1,4 @@
-import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
-import { SearchInput } from "@/components/ui/input";
+import { ClearSearch, IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
@@ -784,15 +783,13 @@ export function MissionControlView({
                   <span>{t("common.back")}</span>
                 </button>
                 <div className="flex min-w-0 max-w-xs flex-1 items-center">
-                  <label className="min-w-0 flex-1 text-caption text-muted-foreground">{t("missionControl.filterArchived")}
-                    <SearchInput ref={archiveInput} value={doneFilter} {...archiveSearch.inputProps}
-                      onChange={event => setDoneFilter(event.target.value)}
-                      onKeyDown={event => {
-                        if (!event.nativeEvent.isComposing && event.key === "Escape" && doneFilter) {
-                          event.preventDefault(); clearArchiveSearch();
-                        }
-                      }} className="h-8 rounded-lg text-ui-label" />
-                  </label>
+                  <IconSearchField inputRef={archiveInput} value={doneFilter} {...archiveSearch.inputProps} placeholder={t("missionControl.filterArchived")}
+                    onChange={event => setDoneFilter(event.target.value)}
+                    onKeyDown={event => {
+                      if (!event.nativeEvent.isComposing && event.key === "Escape" && doneFilter) {
+                        event.preventDefault(); clearArchiveSearch();
+                      }
+                    }} className="h-8 rounded-lg text-ui-label" />
                   {doneFilter && <ClearSearch icon label={t("common.clearFilter")} onClick={clearArchiveSearch} />}
                   <SearchSummary query={archiveSearch.query} pending={archiveSearch.pending} count={filteredArchived.length} />
                 </div>

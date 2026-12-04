@@ -3,6 +3,17 @@ import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
 import type { KeyboardEvent } from "react";
 import { Search, X } from "@/icons";
+import { SearchInput } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+
+export function IconSearchField({ inputRef, containerClassName, className, placeholder, ...props }: Omit<ComponentPropsWithRef<typeof SearchInput>, "ref"> & {
+  placeholder: string; inputRef?: ComponentPropsWithRef<typeof SearchInput>["ref"]; containerClassName?: string;
+}) {
+  return <div className={cn("relative min-w-0 flex-1", containerClassName)}>
+    <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+    <SearchInput ref={inputRef} aria-label={placeholder} placeholder={placeholder} {...props} className={cn("ps-9", className)} />
+  </div>;
+}
 
 /** Keep the controlled field immediate, but never filter intermediate IME text. */
 export function useSettledSearch(value: string) {

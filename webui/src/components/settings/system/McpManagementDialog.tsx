@@ -1,4 +1,4 @@
-import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { ClearSearch, IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import {
   AppActionsIcon,
@@ -22,7 +22,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input, SearchInput } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetInfo } from "@/lib/types";
@@ -459,15 +459,9 @@ function ToolsPanel({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="relative min-w-0 flex-1">
-          <span className="text-xs text-muted-foreground">{tx("settings.mcp.searchTools", "Search tools")}</span>
-          <SearchInput ref={input} {...search.inputProps}
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
-            className="h-10 rounded-full bg-muted/45 text-[12.5px]"
-          />
-        </label>
+        <IconSearchField inputRef={input} {...search.inputProps} value={query} onChange={event => onQueryChange(event.target.value)}
+          aria-label={tx("settings.mcp.searchTools", "Search tools")} placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
+          className="h-10 rounded-full bg-muted/45 text-[12.5px]" />
         <div className="flex items-center justify-between gap-2 sm:justify-end">
           <span className="mr-auto text-[13px] tabular-nums text-muted-foreground sm:mr-1">
             {tx("settings.mcp.selectedCount", "{{count}} selected").replace("{{count}}", String(selectedToolCount))}

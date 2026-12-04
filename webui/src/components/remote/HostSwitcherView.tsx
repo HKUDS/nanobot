@@ -1,11 +1,12 @@
 import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
-import { SearchInput } from "@/components/ui/input";
+
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronUp,
   CircleAlert,
   Laptop,
+  Search,
   Server,
   Settings2,
   X,
@@ -109,13 +110,13 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       event.preventDefault(); event.stopPropagation(); search.current?.focus();
     }
   }}>
-    {searchable ? <label className="block shrink-0 px-2.5 py-1.5 text-xs text-muted-foreground">
-      {t("remote.searchHosts")}
-      <SearchInput ref={search} aria-label={t("remote.searchHosts")} {...filter.inputProps}
+    {searchable ? <div className="flex shrink-0 items-center gap-2 px-2.5 pb-2 pt-1.5">
+      <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <input ref={search} aria-label={t("remote.searchHosts")} placeholder={t("remote.searchHosts")} {...filter.inputProps}
         value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false}
-        className="mt-1 h-8 rounded-md" />
+        className="touch-text-input h-7 min-w-0 flex-1 bg-transparent text-[13px] placeholder:text-muted-foreground" />
       <SearchSummary query={filter.query} pending={filter.pending} count={profiles.length + Number(showLocal)} />
-    </label> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
+    </div> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
     <div ref={list} role="group" aria-label={t("remote.switchHost")}
       className="min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-track-transparent">
     {showLocal && renderEntry("local", () => picker.select(null), <>

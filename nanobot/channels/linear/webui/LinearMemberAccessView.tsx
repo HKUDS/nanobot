@@ -1,4 +1,4 @@
-import { ClearSearch, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { ClearSearch, IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Info, RefreshCw } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -10,7 +10,6 @@ import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { Button } from "@/components/ui/button";
 import { DisclosureContent } from "@/components/ui/disclosure";
-import { SearchInput } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 import { LinearAvatar } from "./LinearAvatar";
@@ -81,10 +80,8 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
           {tx("members.allowAll", "Advanced settings currently allow all members (*), including new members. Individual off switches still take precedence. Remove * to require approval for new members.")}
         </p> : null}
         <div className="settings-list-inset flex items-center gap-2">
-          <label className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("members.search", "Search members")}
-            <SearchInput ref={input} value={search} {...memberSearch.inputProps} onChange={event => setSearch(event.target.value)}
-              className={cn(SETTINGS_SEARCH_INPUT_CLASS, "text-[13px]")} />
-          </label>
+          <IconSearchField inputRef={input} value={search} {...memberSearch.inputProps} onChange={event => setSearch(event.target.value)}
+            placeholder={tx("members.search", "Search members")} className={cn(SETTINGS_SEARCH_INPUT_CLASS, "text-[13px]")} />
           <Button type="button" variant="ghost" size="icon" disabled={disabled || loading || saving}
             onClick={() => onLoad(true)} aria-label={tx("members.refresh", "Refresh members")}
             title={tx("members.refresh", "Refresh members")}>
