@@ -393,7 +393,8 @@ describe("Runtime configuration settings", () => {
     const payload = runtimeSettings();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
       jsonResponse(String(input) === "/api/settings" ? payload : {})));
-    requestMutationMock.mockResolvedValue(payload);
+    let acknowledge!: (snapshot: SettingsPayload) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { acknowledge = resolve; }));
     renderSettingsView({ initialSection: "runtime", initialSettings: payload });
     fireEvent.click(screen.getByRole("switch", { name: "System timezone" }));
     const field = screen.getByRole("button", { name: "Timezone", expanded: false });
@@ -409,5 +410,10 @@ describe("Runtime configuration settings", () => {
         "agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Asia/Shanghai",
       } }, 20_000,
     ));
+    expect(field).toBeDisabled();
+    acknowledge({ ...payload, runtime_config: { ...payload.runtime_config,
+      "agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Asia/Shanghai" } });
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveTextContent("Asia/Shanghai");
   });
 });
