@@ -4180,7 +4180,7 @@ async def test_bootstrap_ws_url_uses_configured_public_url(bus: MagicMock) -> No
 def test_public_ws_url_must_match_configured_path() -> None:
     from pydantic_core import ValidationError
 
-    with pytest.raises(ValidationError, match="public_ws_url path must match path"):
+    with pytest.raises(ValidationError, match="publicWsUrl path must match path"):
         WebSocketConfig.model_validate(
             {
                 "path": "/socket",

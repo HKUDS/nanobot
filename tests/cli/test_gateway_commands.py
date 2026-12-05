@@ -582,3 +582,50 @@ def test_home_gateway_restart_preserves_pinned_webui_port(monkeypatch, tmp_path:
     assert fake_runtime.restarted_options is not None
     assert fake_runtime.restarted_options.webui_port == 8766
     assert fake_runtime.restarted_options.auto_gateway_port is True
+
+
+def test_gateway_status_and_background_distinguish_health_and_webui_endpoints(tmp_path: Path) -> None:
+    config = Config(
+        gateway={"port": 18792},
+        channels={"websocket": {"enabled": True, "host": "127.0.0.1", "port": 8766}},
+    )
+    app, fake_runtime, _service, _calls, _prepare_calls = _test_app(tmp_path, config=config)
+    fake_runtime.status_value = GatewayStatus(
+        running=True,
+        pid=12345,
+        state_path=tmp_path / "gateway.json",
+        log_path=tmp_path / "gateway.log",
+        started_at="2026-06-22T00:00:00Z",
+        port=18792,
+        health_host="127.0.0.1",
+        webui_host="127.0.0.1",
+        webui_port=8766,
+        reason="running",
+        launch_mode="background",
+        lifetime="explicit",
+        clients=0,
+    )
+
+    status_result = runner.invoke(app, ["gateway", "status"])
+    assert status_result.exit_code == 0, status_result.output
+    assert "Health Endpoint (18792): http://127.0.0.1:18792/health" in status_result.stdout
+    assert "WebUI Endpoint (8766): http://127.0.0.1:8766" in status_result.stdout
+
+    # Even before the child process publishes webui_port to gateway.json,
+    # `gateway --background` still reports both endpoints clearly from config.
+    fake_runtime.status_value = GatewayStatus(
+        running=True,
+        pid=12345,
+        state_path=tmp_path / "gateway.json",
+        log_path=tmp_path / "gateway.log",
+        started_at="2026-06-22T00:00:00Z",
+        port=18792,
+        reason="running",
+        launch_mode="background",
+        lifetime="explicit",
+        clients=0,
+    )
+    bg_result = runner.invoke(app, ["gateway", "--background"])
+    assert bg_result.exit_code == 0, bg_result.output
+    assert "Health Endpoint (18792): http://127.0.0.1:18792/health" in bg_result.stdout
+    assert "WebUI Endpoint (8766): http://127.0.0.1:8766" in bg_result.stdout

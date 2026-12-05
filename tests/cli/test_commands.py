@@ -2986,10 +2986,16 @@ def test_webui_foreground_refuses_occupied_webui_port(monkeypatch, tmp_path: Pat
     monkeypatch.setattr(cli_webui, "_tcp_endpoint_reachable", lambda *_args: gateway_port_taken)
     result = runner.invoke(app, ["webui", "--config", str(config_file), "--yes"])
 
+    output = " ".join(result.stdout.split())
     assert result.exit_code == 1
-    assert "address is already in use" in result.stdout
-    assert "--port" in result.stdout
-    assert "--gateway-port" in result.stdout
+    assert "address is already in use" in output
+    assert "WebUI port" in output
+    assert "--port" in output
+    if gateway_port_taken:
+        assert "Gateway health port" in output
+        assert "--gateway-port" in output
+    else:
+        assert "--gateway-port" not in output
 
 
 def test_webui_foreground_reports_an_existing_gateway_without_leaking_secret(

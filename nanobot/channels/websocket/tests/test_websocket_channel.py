@@ -973,7 +973,7 @@ def test_default_config_includes_safe_bind_and_streaming() -> None:
 
 
 def test_token_issue_path_must_differ_from_websocket_path() -> None:
-    with pytest.raises(ValueError, match="token_issue_path must differ"):
+    with pytest.raises(ValueError, match="tokenIssuePath must differ"):
         WebSocketConfig(path="/ws", token_issue_path="/ws")
 
 

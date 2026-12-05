@@ -294,6 +294,13 @@ def test_launcher_promotes_the_gateway_when_the_tui_detaches(
         ),
     )
 
+    from nanobot.cli import webui_support
+
+    monkeypatch.setattr(
+        webui_support.shutil,
+        "which",
+        lambda name: "/usr/local/bin/nanobot" if name == "nanobot" else None,
+    )
     config_path = tmp_path / "custom config" / "config.json"
     workspace = tmp_path / "custom workspace"
     result = launch_tui(

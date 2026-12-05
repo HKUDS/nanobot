@@ -4,13 +4,20 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import typer
 from loguru import logger
 from rich.console import Console
 
 from nanobot.cli.runtime_config import resolve_launch_selectors
+from nanobot.cli.webui_support import (
+    _gateway_health_bind_note,
+    _gateway_health_url,
+    _local_http_url,
+    _webui_channel_enabled,
+    _webui_config_dict,
+)
 from nanobot.config.schema import Config
 from nanobot.gateway import (
     GatewayAlreadyRunningError,
@@ -111,15 +118,73 @@ def create_gateway_app(
             webui_port=webui_port,
         )
 
-    def print_status(status: GatewayStatus) -> None:
+    def _configured_webui_endpoint(
+        config_path: str | None,
+    ) -> tuple[str, int] | None:
+        if not config_path:
+            return None
+        import json
+
+        try:
+            raw = cast(object, json.loads(Path(config_path).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        raw_dict = cast(dict[str, Any], raw)
+        channels = raw_dict.get("channels")
+        ws = cast(dict[str, Any], channels).get("websocket") if isinstance(channels, dict) else None
+        if ws is None:
+            return ("127.0.0.1", 8765)
+        if not isinstance(ws, dict):
+            return None
+        ws_dict = cast(dict[str, Any], ws)
+        if ws_dict.get("enabled") is False:
+            return None
+        if str(ws_dict.get("unixSocketPath") or ws_dict.get("unix_socket_path") or "").strip():
+            return None
+        host = str(ws_dict.get("host") or "127.0.0.1")
+        raw_port = ws_dict.get("port", 8765)
+        if isinstance(raw_port, bool) or not isinstance(raw_port, int):
+            return None
+        return (host, raw_port)
+
+    def _resolve_webui_endpoint(
+        status: GatewayStatus,
+        *,
+        config: Config | None = None,
+    ) -> tuple[str, int] | None:
+        if status.webui_port is not None:
+            return (status.webui_host or "127.0.0.1", status.webui_port)
+        if config is not None:
+            if not _webui_channel_enabled(config):
+                return None
+            ws_cfg = _webui_config_dict(config)
+            if str(ws_cfg.get("unixSocketPath") or "").strip():
+                return None
+            return (str(ws_cfg.get("host") or "127.0.0.1"), int(ws_cfg.get("port") or 8765))
+        if status.running:
+            return _configured_webui_endpoint(status.config_path)
+        return None
+
+    def print_status(status: GatewayStatus, *, config: Config | None = None) -> None:
         console.print(f"Running: {'yes' if status.running else 'no'}")
         console.print(f"Reason: {status.reason}")
         if status.pid is not None:
             console.print(f"PID: {status.pid}")
         if status.port is not None:
-            console.print(f"Port: {status.port}")
-        if status.webui_port is not None:
-            console.print(f"WebUI Port: {status.webui_port}")
+            health_host = status.health_host or (config.gateway.host if config is not None else "127.0.0.1")
+            health_url = _gateway_health_url(health_host, status.port)
+            console.print(
+                f"Health Endpoint ({status.port}): {health_url}{_gateway_health_bind_note(health_host)}"
+            )
+        webui_endpoint = _resolve_webui_endpoint(status, config=config)
+        if webui_endpoint is not None:
+            webui_host, webui_port = webui_endpoint
+            webui_url = _local_http_url(webui_host, webui_port)
+            console.print(
+                f"WebUI Endpoint ({webui_port}): {webui_url}{_gateway_health_bind_note(webui_host)}"
+            )
         if status.started_at is not None:
             console.print(f"Started At: {status.started_at}")
         if status.running:
@@ -214,7 +279,7 @@ def create_gateway_app(
                 raise typer.Exit(1)
             if result.ok:
                 console.print("[green]Gateway started in the background.[/green]")
-                print_status(runtime.status())
+                print_status(runtime.status(), config=cfg)
                 return
             if result.message == "gateway_already_running":
                 if result.promoted:
@@ -231,7 +296,7 @@ def create_gateway_app(
                         "[yellow]Gateway is already running in persistent "
                         "background mode.[/yellow]"
                     )
-                print_status(runtime.status())
+                print_status(runtime.status(), config=cfg)
                 return
             console.print(f"[yellow]Gateway was not started: {result.message}[/yellow]")
             print_status(result.status)
@@ -344,7 +409,7 @@ def create_gateway_app(
         )
         if result.ok:
             console.print("[green]Gateway restarted in the background.[/green]")
-            print_status(result.status)
+            print_status(result.status, config=cfg)
             return
         if result.message == "gateway_not_running":
             console.print("[yellow]Gateway is not running; there is nothing to restart.[/yellow]")

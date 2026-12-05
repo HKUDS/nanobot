@@ -148,9 +148,11 @@ def test_selected_home_binds_data_root_independently_of_config(tmp_path):
 def test_home_identity_ignores_selectors_but_child_keeps_them(tmp_path, monkeypatch):
     import shlex
 
+    from nanobot.cli import webui_support
     from nanobot.cli.webui_support import _gateway_instance_command
     from nanobot.gateway import GatewayInstance
 
+    monkeypatch.setattr(webui_support.shutil, "which", lambda name: "/usr/local/bin/nanobot" if name == "nanobot" else None)
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     home = tmp_path / "home with spaces"

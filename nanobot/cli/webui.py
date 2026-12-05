@@ -27,6 +27,7 @@ from nanobot.cli.webui_support import (
     _print_foreground_port_conflict,
     _print_webui_ready,
     _ready_home_webui,
+    _release_stops_gateway,
     _resolve_webui_config_path,
     _start_gateway_log_cursor,
     _tcp_endpoint_reachable,
@@ -279,10 +280,10 @@ def webui(
             raise typer.Exit(1)
         wait_until_ready()
 
-    def announce_ready(url: str, *, managed: bool) -> None:
+    def announce_ready(url: str, *, managed: bool, stops_on_exit: bool | None = None) -> None:
         _print_webui_ready(
             runtime_config, config_path, url, workspace=workspace, dev=dev, managed=managed,
-            provider_error=provider_error, detached=detach,
+            provider_error=provider_error, detached=detach, stops_on_exit=stops_on_exit,
         )
         if not no_open:
             _open_webui_browser(url, wait=False)
@@ -310,8 +311,17 @@ def webui(
             expected_instance_id=expected_instance_id,
         )
         if not existing_gateway and (gateway_port_taken or webui_ready):
+            other_nanobot_gateway = gateway_port_taken and _gateway_health_ready(
+                runtime_config.gateway.host,
+                effective_gateway_port,
+            )
             _print_foreground_port_conflict(
-                webui_url=webui_url, gateway_host=runtime_config.gateway.host, gateway_port=effective_gateway_port,
+                webui_url=webui_url,
+                gateway_host=runtime_config.gateway.host,
+                gateway_port=effective_gateway_port,
+                webui_port_taken=webui_ready,
+                gateway_port_taken=gateway_port_taken,
+                existing_nanobot_gateway=other_nanobot_gateway,
             )
             raise typer.Exit(1)
 
@@ -361,16 +371,23 @@ def webui(
                     port=dev_port,
                     output=lambda message: console.print(message, style="dim", markup=False),
                 ) as dev_server:
-                    managed = not existing_gateway or runtime.status().running
+                    live_status = runtime.status()
+                    managed = not existing_gateway or live_status.running
+                    stops_on_exit = (
+                        _release_stops_gateway(live_status)
+                        if getattr(live_status, "lifetime", None) is not None
+                        else not existing_gateway
+                    )
                     desktop.enter_context(dock_icon(
                         dev_browser_url, instance=runtime.paths.state_path, enabled=not no_dock,
                     ))
-                    announce_ready(dev_browser_url, managed=managed)
+                    announce_ready(dev_browser_url, managed=managed, stops_on_exit=stops_on_exit)
                     if managed:
                         _attach_to_background_gateway(
                             runtime,
                             log_cursor=log_cursor,
                             poll_hook=dev_server.ensure_running,
+                            stops_gateway_on_exit=stops_on_exit,
                         )
                     else:
                         _wait_with_existing_foreground_gateway(
@@ -383,13 +400,23 @@ def webui(
                 raise typer.Exit(1) from exc
             return
 
-        managed = not existing_gateway or runtime.status().running
+        live_status = runtime.status()
+        managed = not existing_gateway or live_status.running
+        stops_on_exit = (
+            _release_stops_gateway(live_status)
+            if getattr(live_status, "lifetime", None) is not None
+            else not existing_gateway
+        )
         desktop.enter_context(dock_icon(
             webui_url, instance=runtime.paths.state_path, enabled=managed and not no_dock,
         ))
-        announce_ready(webui_url, managed=managed)
+        announce_ready(webui_url, managed=managed, stops_on_exit=stops_on_exit)
         if managed:
-            _attach_to_background_gateway(runtime, log_cursor=log_cursor)
+            _attach_to_background_gateway(
+                runtime,
+                log_cursor=log_cursor,
+                stops_gateway_on_exit=stops_on_exit,
+            )
     finally:
         desktop.close()
         lease.release(wait_for_stop=False)

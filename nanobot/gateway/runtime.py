@@ -106,6 +106,8 @@ class GatewayStatus(ProcessStatus):
     lifetime: GatewayLifetime = "explicit"
     clients: int = 0
     ready: bool | None = None
+    health_host: str | None = None
+    webui_host: str | None = None
     webui_port: int | None = None
     config_path: str | None = None
     workspace: str | None = None
@@ -374,12 +376,24 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             lifetime="on_demand" if lease.auto_stop else "explicit",
             clients=lease.clients,
             ready=ready,
+            health_host=health_host if isinstance(health_host, str) else None,
+            webui_host=(
+                state.get("webui_host")
+                if state and isinstance(state.get("webui_host"), str)
+                else None
+            ),
             webui_port=state.get("webui_port") if state else None,
             config_path=state.get("config_path") if state else None,
             workspace=state.get("workspace") if state else None,
         )
 
-    def publish_health_host(self, host: str, *, webui: tuple[str, int, GatewayHealthIdentity] | None = None) -> None:
+    def publish_health_host(
+        self,
+        host: str,
+        *,
+        webui: tuple[str, int, GatewayHealthIdentity] | None = None,
+        webui_endpoint: tuple[str, int] | None = None,
+    ) -> None:
         """Publish the health address and its associated browser endpoint in one owner claim."""
         with self._lifecycle_lock():
             state = self._read_state()
@@ -391,6 +405,9 @@ class GatewayRuntime(ManagedProcessRuntime[GatewayStartOptions]):
             if webui is not None:
                 webui_host, webui_port, identity = webui
                 state.update(webui_host=webui_host, webui_port=webui_port, health_identity=asdict(identity))
+            elif webui_endpoint is not None:
+                webui_host, webui_port = webui_endpoint
+                state.update(webui_host=webui_host, webui_port=webui_port)
             self._write_state(state)
 
     def wait_for_home_webui(self, *, timeout_s: float = 20) -> GatewayWebUI | None:
