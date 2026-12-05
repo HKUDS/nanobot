@@ -587,6 +587,34 @@
           "label": "概要の長さ",
           "help": "ツールの実行概要に表示する文字数上限です。\n\nツールの動作を簡潔に表示する説明文の最大文字数です。"
         },
+        "tools_quota_gate_enabled": {
+          "label": "動的クォータ制御",
+          "help": "セッションの開始時または再開時にモデルの制限を取得し、残量に応じて処理します。"
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "クォータ枯渇時にセッションを停止",
+          "help": "モデルのクォータが枯渇したらセッションを停止し、次のリセット後に再開します。"
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "残りクォータに合わせて反復回数を調整",
+          "help": "残りのリクエストクォータに収まるようツール反復回数を減らします。"
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "リクエスト予約枠",
+          "help": "セッション停止前に必ず残すリクエスト数です。"
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "トークン／呼び出し予約枠",
+          "help": "セッション停止前に必ず残すトークン数または課金呼び出し数です。"
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "クォータキャッシュ時間（秒）",
+          "help": "取得済みクォータ情報を再取得するまで有効に保つ時間です。"
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "クォータ取得タイムアウト（秒）",
+          "help": "クォータ情報なしで続行するまでプロバイダーを待つ最大時間です。"
+        },
         "tools_max_session_messages_per_minute": {
           "label": "メッセージ頻度",
           "help": "同じセッションにツールが送る毎分のメッセージ上限です。\n\nツールが会話にメッセージを送信する頻度を制限します。"
@@ -724,6 +752,10 @@
         "execution": {
           "title": "実行の制限",
           "help": "ツールの上限と要求の再試行を設定します。"
+        },
+        "quota": {
+          "title": "モデルのクォータ",
+          "help": "モデルの制限を取得し、反復回数を調整して、次のウィンドウまでセッションを一時停止します。"
         },
         "sessions": {
           "title": "会話",

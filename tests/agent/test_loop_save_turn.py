@@ -1,6 +1,7 @@
 import asyncio
 import json
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -14,6 +15,7 @@ from agent.session_helpers import (
     save_completed_subagent,
     visible_message,
 )
+from nanobot.agent import quota_gate
 from nanobot.agent.context import ContextBuilder, TranscriptInput
 from nanobot.agent.dream import DreamResult
 from nanobot.agent.loop import AgentLoop
@@ -2178,13 +2180,15 @@ async def test_system_subagent_followup_uses_common_turn_lifecycle(tmp_path: Pat
         "_prepare_outbound",
     ]
     logged = "\n".join(record["message"] for record in records)
-    for stage in ("restore", "compact", "command", "build", "run", "save", "respond"):
+    for stage in ("restore", "compact", "command", "quota_preflight", "quota_resume", "build", "run", "save", "respond"):
         assert f"Stage {stage} completed in" in logged
     stage_records = [record for record in records if record["extra"].get("event") == "turn_stage"]
     assert {record["extra"]["stage"] for record in stage_records} == {
         "restore",
         "compact",
         "command",
+        "quota_preflight",
+        "quota_resume",
         "build",
         "run",
         "save",
@@ -2200,6 +2204,94 @@ async def test_system_subagent_followup_uses_common_turn_lifecycle(tmp_path: Pat
     assert completion["extra"]["provider"] == "test"
     assert completion["extra"]["model"] == "test-model"
     assert "response=[content hidden]" in completion["message"]
+
+
+@pytest.mark.asyncio
+async def test_quota_preflight_suspends_without_running_provider(tmp_path: Path) -> None:
+    loop = _make_full_loop(tmp_path)
+    key = "websocket:quota-preflight"
+    session = loop.sessions.get_or_create(key)
+    snapshot = quota_gate.QuotaSnapshot(
+        provider="test",
+        model="test-model",
+        fetched_at=time.time(),
+        requests=quota_gate.QuotaLimit(
+            remain=1,
+            limit=100,
+            next_reset=int(time.time()) + 3600,
+            label="requests",
+        ),
+    )
+    quota_gate.write_snapshot(session.metadata, snapshot)
+    loop.sessions.save(session)
+
+    async def no_policy(_runtime):
+        return None
+
+    async def unexpected_run(_ctx):
+        raise AssertionError("quota-suspended turn must not run the provider")
+
+    loop._quota_policy = no_policy  # type: ignore[method-assign]
+    loop._run_turn = unexpected_run  # type: ignore[method-assign]
+
+    response = await loop._process_message(
+        InboundMessage("websocket", "user", key.split(":", 1)[1], "continue"),
+    )
+
+    assert response is not None
+    assert "paused" in message_text(response).lower()
+    suspension = quota_gate.read_suspension(loop.sessions.get_cached_metadata(key))
+    assert suspension is not None
+    assert suspension["provider"] == "test"
+    assert suspension["model"] == "test-model"
+
+
+@pytest.mark.asyncio
+async def test_quota_billing_failure_suspends_after_run(tmp_path: Path) -> None:
+    loop = _make_full_loop(tmp_path)
+    key = "websocket:quota-billing"
+    session = loop.sessions.get_or_create(key)
+    snapshot = quota_gate.QuotaSnapshot(
+        provider="test",
+        model="test-model",
+        fetched_at=time.time(),
+        requests=quota_gate.QuotaLimit(
+            remain=10,
+            limit=100,
+            next_reset=int(time.time()) + 3600,
+            label="requests",
+        ),
+    )
+    quota_gate.write_snapshot(session.metadata, snapshot)
+    loop.sessions.save(session)
+
+    async def no_policy(_runtime):
+        return None
+
+    async def billing_failure(transcript_input, **_kwargs):
+        result = _agent_run_result(
+            "provider rejected the request",
+            [
+                *_assembled_messages(loop.context, transcript_input),
+                {"role": "assistant", "content": "provider rejected the request"},
+            ],
+            stop_reason="error",
+        )
+        result.failure_error_kind = "billing"
+        return result
+
+    loop._quota_policy = no_policy  # type: ignore[method-assign]
+    loop._run_agent_loop = billing_failure  # type: ignore[method-assign]
+
+    response = await loop._process_message(
+        InboundMessage("websocket", "user", key.split(":", 1)[1], "continue"),
+    )
+
+    assert response is not None
+    assert "paused" in message_text(response).lower()
+    suspension = quota_gate.read_suspension(loop.sessions.get_cached_metadata(key))
+    assert suspension is not None
+    assert suspension["reason"] == "billing"
 
 
 @pytest.mark.asyncio
