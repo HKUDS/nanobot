@@ -70,6 +70,18 @@ jobs:
             python-version: "3.14"
             coverage: true
             pytest_args: "-n 4 --dist loadfile --ignore=tests/cli/test_commands.py --ignore=tests/cli/test_cli_input.py --ignore=tests/cli/test_desktop_target.py --ignore=tests/cli/test_desktop_target_entrypoints.py --ignore=tests/test_update_jobs.py --ignore=tests/test_install_scripts.py"
+          - name: minimum isolated, 3.11
+            os: ubuntu-latest
+            python-version: "3.11"
+            coverage: false
+            linux_isolated: true
+            pytest_args: "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py"
+          - name: latest isolated, 3.14
+            os: ubuntu-latest
+            python-version: "3.14"
+            coverage: false
+            linux_isolated: true
+            pytest_args: "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py"
           - name: Windows, 3.14
             os: windows-latest
             python-version: "3.14"
@@ -109,7 +121,7 @@ jobs:
           cache-dependency-glob: pyproject.toml
 
       - name: Install system dependencies (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.linux_isolated
         run: sudo apt-get update && sudo apt-get install -y libolm-dev build-essential
 
       - name: Install dependencies
@@ -118,20 +130,22 @@ jobs:
       # Feishu selects websockets<16. Check the default transport before the
       # all-channel suite exercises the older compatible resolution.
       - name: Test default WebSocket transport
-        if: ${{ !matrix.windows_clients }}
+        if: ${{ !matrix.windows_clients && !matrix.linux_isolated }}
         run: >-
           uv run --no-sync python -m pytest -q
           nanobot/channels/websocket/tests/test_handshake_disconnect.py
           nanobot/channels/websocket/tests/test_binary_http.py
 
       - name: Install channel dependencies
+        if: ${{ !matrix.linux_isolated }}
         run: uv run --no-sync python -m scripts.install_channel_dependencies --all-channels
 
       - name: Verify dependency consistency
+        if: ${{ !matrix.linux_isolated }}
         run: uv pip check
 
       - name: Install pipx for offline installer checks
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.linux_isolated
         shell: bash
         run: |
           uv tool install pipx==1.17.12
@@ -175,17 +189,6 @@ jobs:
           --junitxml=test-results/main.xml --timing-report=test-results/main.json
           --durations=25 --durations-min=1.0
 
-      - name: Run isolated update and installer tests with coverage
-        if: matrix.coverage
-        run: >-
-          uv run --no-sync python -m pytest
-          tests/test_update_jobs.py tests/test_install_scripts.py
-          -n 4 --dist load
-          --cov=nanobot --cov-append --cov-report=term-missing:skip-covered
-          -o faulthandler_timeout=60
-          --junitxml=test-results/isolated.xml --timing-report=test-results/isolated.json
-          --durations=25 --durations-min=1.0
-
       - name: Run serial CLI input and command tests with coverage
         if: matrix.coverage
         run: >-
@@ -205,18 +208,8 @@ jobs:
           --junitxml=test-results/main.xml --timing-report=test-results/main.json
           --durations=25 --durations-min=1.0
 
-      - name: Run isolated update and installer compatibility tests
-        if: ${{ !matrix.coverage && runner.os == 'Linux' }}
-        run: >-
-          uv run --no-sync python -m pytest
-          tests/test_update_jobs.py tests/test_install_scripts.py
-          -n 4 --dist load
-          -o faulthandler_timeout=60
-          --junitxml=test-results/isolated.xml --timing-report=test-results/isolated.json
-          --durations=25 --durations-min=1.0
-
       - name: Run serial CLI input and command compatibility tests
-        if: ${{ !matrix.coverage && !matrix.windows_clients }}
+        if: ${{ !matrix.coverage && !matrix.windows_clients && !matrix.linux_isolated }}
         run: >-
           uv run --no-sync python -m pytest
           tests/cli/test_cli_input.py tests/cli/test_desktop_target.py
@@ -228,7 +221,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: python-timings-${{ matrix.os }}-${{ matrix.python-version }}${{ matrix.windows_clients && '-clients' || '' }}
+          name: python-timings-${{ matrix.os }}-${{ matrix.python-version }}${{ matrix.windows_clients && '-clients' || '' }}${{ matrix.linux_isolated && '-isolated' || '' }}
           path: test-results/
           retention-days: 7
 
@@ -676,7 +669,7 @@ jobs:
           docker buildx build --load \
             --cache-from type=gha,scope=docker-test \
             --cache-to type=gha,mode=max,scope=docker-test \
-            -t nanobot:test . && python scripts/docker_compose_smoke.py --image nanobot:test || status=$?
+            -t nanobot:test -t "$(basename "$PWD")-nanobot-cli" . && python scripts/docker_compose_smoke.py --image nanobot:test || status=$?
           wait "$baseline_pid" || status=$?
           exit "$status"
 
@@ -698,9 +691,8 @@ jobs:
       - name: Verify Docker Compose startup and privilege boundary
         env:
           HOME: ${{ runner.temp }}
-          COMPOSE_BAKE: "true"
         run: |
-          docker compose run --rm --no-deps --build -T nanobot-cli status
+          docker compose run --rm --no-deps --no-build -T nanobot-cli status
           docker compose run --rm --no-deps -T --entrypoint sh nanobot-cli -s <<'OUTER'
           set -eu
           field() {

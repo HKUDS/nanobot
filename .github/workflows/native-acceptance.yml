@@ -123,7 +123,8 @@ jobs:
 
       - name: Build native test wheel
         run: |
-          uv venv "$RUNNER_TEMP/packager-venv" --python "$(command -v python)"
+          PYTHON_EXE="$(python -c 'import sys; print(sys.executable)' | tr -d '\r')"
+          uv venv "$RUNNER_TEMP/packager-venv" --python "$PYTHON_EXE"
           uv pip install --python "$RUNNER_TEMP/packager-venv" "$(find "$RUNNER_TEMP/python-dist" -name '*.whl' -print -quit)"
           uv run --no-project --python "$RUNNER_TEMP/packager-venv" python -m scripts.build_tui_wheels \
             --wheel "$(find "$RUNNER_TEMP/python-dist" -name '*.whl' -print -quit)" \

@@ -238,7 +238,6 @@ export default defineConfig(({ mode }) => {
       },
     },
     test: {
-      pool: "threads",
       environment: "happy-dom",
       globals: true,
       setupFiles: ["./src/tests/setup.ts"],
