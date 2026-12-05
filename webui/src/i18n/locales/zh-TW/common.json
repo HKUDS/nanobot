@@ -452,7 +452,9 @@
     "exit": {
       "title": "離開設定前重新啟動 nanobot？",
       "description": "變更已儲存，重新啟動後生效。",
-      "later": "稍後重新啟動"
+      "later": "稍後重新啟動",
+      "unsavedTitle": "有未儲存的變更",
+      "unsavedDescription": "離開前請儲存或放棄尚未儲存的設定。"
     },
     "network": {
       "useProxy": "使用代理",
@@ -1034,7 +1036,8 @@
       "upToDate": "已是最新。",
       "savedRestart": "已儲存。重新啟動 nanobot 後生效。",
       "restartAfterSaving": "儲存變更後，重新啟動 nanobot 使其生效。",
-      "savedRestartApply": "已儲存，重新啟動後生效。",
+      "savedRestartApply": "修改需要重新啟動後生效",
+      "restartLater": "稍後",
       "imageProviderRestart": "圖片生成設定已儲存，重新啟動後生效。",
       "hostRestartAfterSaving": "儲存變更後，nanobot 將重新啟動引擎。",
       "hostRestartPending": "設定已儲存，正在等待引擎重新啟動。",

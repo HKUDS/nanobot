@@ -53,30 +53,24 @@ function selectAutomationFilter(name: string) {
 describe("Settings system domains", () => {
   installSettingsViewTestHooks();
 
-  it("asks before leaving with pending changes and lets the user restart later", () => {
+  it("leaves directly when changes are already saved even if a restart is pending", () => {
     const leave = vi.fn();
     renderSettingsView({ initialSection: "runtime", initialSettings: {
       ...settingsPayload(), requires_restart: true, restart_required_sections: ["runtime"],
     }, onBackToChat: leave });
+    expect(screen.getByText("Changes take effect after restart")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
-    const dialog = screen.getByRole("dialog", { name: "Restart before leaving?" });
-    expect(leave).not.toHaveBeenCalled();
-    expect(within(dialog).getByText("Your changes are saved. Restart to apply them.")).toBeVisible();
-    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "Restart later", "Restart",
-    ]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Restart later" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(leave).toHaveBeenCalledTimes(1);
     expect(requestMutationMock).not.toHaveBeenCalled();
   });
 
-  it("restarts from the exit prompt", () => {
+  it("restarts directly from the floating restart toast", () => {
     const restart = vi.fn();
     renderSettingsView({ initialSection: "runtime", initialSettings: {
       ...settingsPayload(), requires_restart: true,
     }, onRestart: restart });
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restart" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restart nanobot" }));
     expect(restart).toHaveBeenCalledTimes(1);
   });
 
@@ -117,7 +111,8 @@ describe("Settings system domains", () => {
     expect(leave).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps one restart action and pending notice in the sidebar across settings pages", async () => {
+  it("shows a persistent restart toast with Later and Restart actions across settings pages", async () => {
+    const onRestart = vi.fn();
     renderSettingsView({
       initialSection: "runtime",
       initialSettings: {
@@ -125,6 +120,7 @@ describe("Settings system domains", () => {
         requires_restart: true,
         restart_required_sections: ["runtime", "image"],
       },
+      onRestart,
     });
     const sidebar = screen.getByRole("complementary");
     const restart = within(sidebar).getByRole("button", { name: "Restart" });
@@ -132,10 +128,20 @@ describe("Settings system domains", () => {
       fireEvent.click(within(sidebar).getByRole("button", { name: section }));
       await waitFor(() => {
         expect(screen.getAllByRole("button", { name: "Restart" })).toEqual([restart]);
-        expect(screen.getAllByText("Saved. Restart to apply changes.")).toHaveLength(1);
-        expect(within(sidebar).getByText("Saved. Restart to apply changes.")).toBeVisible();
+        expect(screen.getAllByText("Changes take effect after restart")).toHaveLength(1);
+        const notice = screen.getByText("Changes take effect after restart");
+        expect(notice).toBeVisible();
+        expect(notice).not.toHaveClass("sr-only");
+        expect(screen.getByRole("button", { name: "Restart nanobot" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Later" })).toBeVisible();
       });
     }
+    fireEvent.click(screen.getByRole("button", { name: "Restart nanobot" }));
+    expect(onRestart).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByText("Changes take effect after restart")).not.toBeInTheDocument();
+    expect(restart).toBeVisible();
   });
 
   it("keeps enabled Agent Plugins out of MCP composer attachments", () => {

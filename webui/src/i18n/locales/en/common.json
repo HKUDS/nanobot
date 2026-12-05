@@ -452,7 +452,9 @@
     "exit": {
       "title": "Restart before leaving?",
       "description": "Your changes are saved. Restart to apply them.",
-      "later": "Restart later"
+      "later": "Restart later",
+      "unsavedTitle": "Unsaved changes",
+      "unsavedDescription": "Save or discard your unsaved settings before leaving."
     },
     "network": {
       "useProxy": "Use proxy",
@@ -1252,7 +1254,8 @@
       "upToDate": "Up to date.",
       "savedRestart": "Saved. Restart nanobot to apply.",
       "restartAfterSaving": "Save changes, then restart nanobot to apply them.",
-      "savedRestartApply": "Saved. Restart to apply changes.",
+      "savedRestartApply": "Changes take effect after restart",
+      "restartLater": "Later",
       "imageProviderRestart": "Image settings saved. Restart to apply changes.",
       "hostRestartAfterSaving": "Save changes and nanobot will restart its engine.",
       "hostRestartPending": "Settings saved. Waiting for the engine to restart.",

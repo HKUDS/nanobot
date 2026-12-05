@@ -3,6 +3,7 @@ import { useState } from "react";
 import { installSettingsViewTestHooks, renderSettingsView, requestMutationMock, settingsPayload } from "@/tests/settings-test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { useEditCompletion, type EditCompletion } from "@/components/settings/shared/useEditCompletion";
+import type { SettingsExitGuard } from "@/components/settings/contracts";
 import { NumberInput } from "@/components/settings/shared/SettingsControls";
 import { ReasoningEffortPicker } from "@/components/settings/models/ReasoningEffortPicker";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -321,5 +322,45 @@ describe("model editor completion boundaries", () => {
     ));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("model-call-order-row-Latest")).toBeInTheDocument();
+  });
+
+  it("flushes debounced runtime config edits and intercepts unsaved manual edits through the exit guard", async () => {
+    const base = settingsPayload();
+    const payload = {
+      ...base,
+      runtime_config: {
+        "agents.defaults.max_tool_iterations": 200,
+        "gateway.host": "127.0.0.1",
+        "gateway.port": 18790,
+      },
+    };
+    requestMutationMock.mockImplementation(async (_action, update) => ({
+      ...payload,
+      runtime_config: { ...payload.runtime_config, ...update.values },
+    }));
+    let exitGuard: SettingsExitGuard | null = null;
+    renderSettingsView({
+      initialSection: "advanced",
+      initialSettings: payload,
+      registerExitGuard: (guard) => { exitGuard = guard; },
+    });
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Tool rounds" }), { target: { value: "120" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Gateway port" }), { target: { value: "18799" } });
+    const leave = vi.fn();
+    act(() => { exitGuard?.(leave); });
+
+    // Debounced auto-save flushes immediately, while manual field still prompts.
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "agents.defaults.max_tool_iterations": 120 } }, 20_000,
+    ));
+    const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    expect(leave).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { "gateway.port": 18799 } }, 20_000,
+    ));
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
   });
 });

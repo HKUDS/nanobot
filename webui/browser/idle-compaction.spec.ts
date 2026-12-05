@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("saving a live setting leaves an outstanding native restart to the user", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/browser/fixture.html?case=idle-compaction&native");
-  const pending = page.getByText("Saved. Restart to apply changes.");
+  const pending = page.getByText("Changes take effect after restart");
   const localAccess = page.getByRole("switch", { name: "Local services" });
   await expect(pending).toHaveCount(1);
   await localAccess.click();

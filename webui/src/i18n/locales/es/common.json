@@ -452,7 +452,9 @@
     "exit": {
       "title": "¿Reiniciar nanobot antes de salir de los ajustes?",
       "description": "Los cambios están guardados. Reinicia para aplicarlos.",
-      "later": "Reiniciar más tarde"
+      "later": "Reiniciar más tarde",
+      "unsavedTitle": "Cambios sin guardar",
+      "unsavedDescription": "Guarda o descarta los ajustes sin guardar antes de salir."
     },
     "network": {
       "useProxy": "Usar proxy",
@@ -1034,7 +1036,8 @@
       "upToDate": "Actualizado.",
       "savedRestart": "Guardado. Reinicia nanobot para aplicar los cambios.",
       "restartAfterSaving": "Guarda los cambios y reinicia cuando puedas.",
-      "savedRestartApply": "Guardado. Reinicia nanobot para aplicar los cambios.",
+      "savedRestartApply": "Los cambios surtirán efecto tras reiniciar",
+      "restartLater": "Más tarde",
       "imageProviderRestart": "Proveedor de imágenes guardado. Reinicia nanobot para aplicar los cambios.",
       "hostRestartAfterSaving": "Al guardar, nanobot reiniciará su motor.",
       "hostRestartPending": "Guardado. El motor se reiniciará cuando esté listo.",

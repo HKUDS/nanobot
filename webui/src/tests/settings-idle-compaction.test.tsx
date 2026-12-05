@@ -59,7 +59,7 @@ describe("Idle compaction settings", () => {
     fireEvent.blur(input());
     await waitFor(() => expectSaved(721));
     await waitFor(() => expect(input()).toBeEnabled());
-    expect(screen.getAllByText("Saved. Restart to apply changes.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Changes take effect after restart").length).toBeGreaterThan(0);
     cleanup();
     renderSettingsView({ initialSection: "runtime", initialSettings: persisted() });
     expect(input()).toHaveValue("721");

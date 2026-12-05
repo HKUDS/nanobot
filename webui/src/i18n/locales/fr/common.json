@@ -452,7 +452,9 @@
     "exit": {
       "title": "Redémarrer nanobot avant de quitter les réglages ?",
       "description": "Vos modifications sont enregistrées. Redémarrez pour les appliquer.",
-      "later": "Redémarrer plus tard"
+      "later": "Redémarrer plus tard",
+      "unsavedTitle": "Modifications non enregistrées",
+      "unsavedDescription": "Enregistrez ou ignorez vos modifications avant de quitter les réglages."
     },
     "network": {
       "useProxy": "Utiliser le proxy",
@@ -1034,7 +1036,8 @@
       "upToDate": "À jour.",
       "savedRestart": "Enregistré. Redémarrez nanobot pour appliquer les modifications.",
       "restartAfterSaving": "Enregistrez les changements, puis redémarrez quand vous êtes prêt.",
-      "savedRestartApply": "Enregistré. Redémarrez nanobot pour appliquer les modifications.",
+      "savedRestartApply": "Les modifications prendront effet après le redémarrage",
+      "restartLater": "Plus tard",
       "imageProviderRestart": "Fournisseur d’images enregistré. Redémarrez nanobot pour appliquer les modifications.",
       "hostRestartAfterSaving": "En enregistrant, nanobot redémarrera son moteur.",
       "hostRestartPending": "Enregistré. Le moteur redémarrera lorsqu’il sera prêt.",
