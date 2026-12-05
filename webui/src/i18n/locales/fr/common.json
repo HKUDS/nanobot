@@ -377,14 +377,14 @@
       "title": "Se connecter à nanobot",
       "label": "Mot de passe de la WebUI",
       "helpTitle": "Où trouver le mot de passe ?",
-      "helpConfig": "Sur l’appareil qui exécute nanobot, ouvrez le fichier de configuration, généralement situé ici :",
-      "helpSecret": "Copiez la valeur de ce champ comme mot de passe :",
+      "helpConfig": "Ou ouvrez <code>~/.nanobot/config.json</code> et copiez ce champ (identique à <code>bootstrapSecret</code>) :",
       "helpFallback": "Si cette valeur est vide, utilisez <code>channels.websocket.token</code>.",
       "showPassword": "Afficher le mot de passe",
       "hidePassword": "Masquer le mot de passe",
       "submit": "Se connecter",
       "required": "Saisissez le mot de passe",
-      "invalid": "Mot de passe incorrect"
+      "invalid": "Mot de passe incorrect",
+      "helpLoginLink": "Exécutez ceci dans votre terminal pour obtenir un lien de connexion, puis collez-le dans cet onglet :"
     },
     "account": {
       "section": "Compte",
@@ -2003,7 +2003,10 @@
     "open": "Connecté",
     "reconnecting": "Reconnexion",
     "closed": "Déconnecté",
-    "error": "Erreur de connexion"
+    "error": "Erreur de connexion",
+    "offlineBannerTitle": "Passerelle locale déconnectée. Reconnexion…",
+    "offlineBannerHint": "Si vous avez fermé le terminal, relancez <code>nanobot webui</code>.",
+    "retryNow": "Réessayer"
   },
   "thread": {
     "subagents": {
@@ -2305,7 +2308,9 @@
         "fullShort": "Complet",
         "defaultDescription": "Lisez et modifiez les fichiers et exécutez les commandes seulement dans le dossier de travail.",
         "fullDescription": "Autorisez l’accès aux fichiers et les commandes hors du dossier de travail."
-      }
+      },
+      "waitingForConnection": "En attente du rétablissement de la connexion…",
+      "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…"
     },
     "scrollToBottom": "Faire défiler vers le bas",
     "loadEarlier": "Charger les messages précédents",
@@ -2612,7 +2617,10 @@
     "replyPreserved": "La réponse est enregistrée. Vous pouvez continuer.",
     "safeResume": "Reprise depuis le contexte de conversation enregistré.",
     "dismiss": "Ignorer",
-    "continue": "Continuer"
+    "continue": "Continuer",
+    "providerLabel": "Fournisseur",
+    "modelLabel": "Modèle",
+    "errorSummaryLabel": "Erreur"
   },
   "diagram": {
     "graph": "Diagramme",

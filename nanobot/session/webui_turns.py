@@ -529,10 +529,19 @@ class WebuiTurnCoordinator:
             failure_attempts=event.failure_attempts,
         )
         if self.recovery is not None:
+            runtime = event.runtime
+            failure_provider = (
+                getattr(runtime.provider, "provider_name", None)
+                if runtime is not None else None
+            )
+            failure_model = runtime.model if runtime is not None else None
             await self.recovery.turn_completed(
                 event.context.session_key,
                 failure_kind=event.failure_kind,
                 failure_error_kind=event.failure_error_kind,
+                failure_provider=failure_provider if isinstance(failure_provider, str) else None,
+                failure_model=failure_model,
+                failure_detail=event.failure_message,
             )
         if event.outcome == "completed" and is_webui_session_key(event.context.session_key):
             turn_id = event.context.metadata.get(WEBUI_TURN_METADATA_KEY)

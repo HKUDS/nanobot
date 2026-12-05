@@ -377,14 +377,14 @@
       "title": "連線到 nanobot",
       "label": "WebUI 密碼",
       "helpTitle": "在哪裡找到密碼？",
-      "helpConfig": "在執行 nanobot 的裝置上開啟設定檔，通常位於：",
-      "helpSecret": "複製此欄位的值作為密碼：",
+      "helpConfig": "或開啟 <code>~/.nanobot/config.json</code>，複製以下欄位（與連結中的 <code>bootstrapSecret</code> 相同）：",
       "helpFallback": "若該值為空，請使用 <code>channels.websocket.token</code>。",
       "showPassword": "顯示密碼",
       "hidePassword": "隱藏密碼",
       "submit": "連線",
       "required": "請輸入密碼",
-      "invalid": "密碼不正確，請重試"
+      "invalid": "密碼不正確，請重試",
+      "helpLoginLink": "在終端機執行以下命令取得免登入連結，貼到此分頁即可自動登入："
     },
     "account": {
       "section": "帳戶",
@@ -2003,7 +2003,10 @@
     "open": "已連線",
     "reconnecting": "重新連線中",
     "closed": "已中斷連線",
-    "error": "連線錯誤"
+    "error": "連線錯誤",
+    "offlineBannerTitle": "本機閘道已中斷連線，正在重新連線…",
+    "offlineBannerHint": "如果已關閉終端機，請重新執行 <code>nanobot webui</code>。",
+    "retryNow": "立即重試"
   },
   "thread": {
     "subagents": {
@@ -2305,7 +2308,9 @@
         "fullShort": "完整",
         "defaultDescription": "僅在當前工作目錄內讀寫和執行命令",
         "fullDescription": "可讀寫目錄外檔案並執行命令"
-      }
+      },
+      "waitingForConnection": "正在等待連線恢復…",
+      "offlineBeforeSending": "閘道已中斷連線，正在等待重新連線…"
     },
     "scrollToBottom": "捲動到底部",
     "loadEarlier": "載入更早訊息",
@@ -2612,7 +2617,10 @@
     "replyPreserved": "回覆已保留，可繼續生成。",
     "safeResume": "正在從已儲存的對話上下文繼續。",
     "dismiss": "略過",
-    "continue": "繼續"
+    "continue": "繼續",
+    "providerLabel": "模型供應商",
+    "modelLabel": "模型",
+    "errorSummaryLabel": "錯誤詳情"
   },
   "diagram": {
     "graph": "圖形",

@@ -22,20 +22,25 @@ test("recovery toast offers continuation without taking the composer's space", a
 });
 
 for (const width of [390, 1440]) {
-  test(`authentication recovery keeps provider settings reachable from toast details at ${width}px`, async ({ page }) => {
+  test(`authentication recovery promotes provider settings and shows diagnostics in details at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
     await openChatFailure(page, "&notice=recovery");
     const toast = page.locator(".toast-card");
     await expect(toast).toContainText("Model provider authorization failed");
+    const settingsButton = toast.getByRole("button", { name: /settings/i });
+    await expect(settingsButton).toBeInViewport({ ratio: 1 });
     await toast.getByRole("button", { name: /details/i }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeInViewport({ ratio: 1 });
+    await expect(dialog).toContainText("OpenAI");
+    await expect(dialog).toContainText("openai/gpt-4o");
+    await expect(dialog).toContainText("401 Incorrect API key provided");
     const toastBox = (await toast.boundingBox())!;
     const dialogBox = (await dialog.boundingBox())!;
     expect(Math.abs((dialogBox.x + dialogBox.width / 2) - (toastBox.x + toastBox.width / 2))).toBeLessThan(2);
     expect(dialogBox.y).toBeGreaterThanOrEqual(toastBox.y + toastBox.height);
-    await dialog.getByRole("button", { name: /settings/i }).click();
+    await settingsButton.click();
     await expect(page.getByLabel("Fixture action")).toHaveText("settings");
   });
 }

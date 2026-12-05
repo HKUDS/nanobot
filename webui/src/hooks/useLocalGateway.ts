@@ -148,7 +148,15 @@ export function useLocalGateway(prefetchChat: () => void) {
     } else {
       bootstrapWithSecret(consumeUrlBootstrapSecret() || loadSavedSecret());
     }
+    const handleHashChange = () => {
+      const secret = consumeUrlBootstrapSecret();
+      if (!secret) return;
+      closeClient();
+      bootstrapWithSecret(secret);
+    };
+    window.addEventListener("hashchange", handleHashChange);
     return () => {
+      window.removeEventListener("hashchange", handleHashChange);
       ++attempt.current;
       closeClient();
     };

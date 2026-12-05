@@ -377,14 +377,14 @@
       "title": "Connect to nanobot",
       "label": "WebUI password",
       "helpTitle": "Where can I find the password?",
-      "helpConfig": "On the device running nanobot, open the config file, usually at:",
-      "helpSecret": "Copy the value of this field as your password:",
+      "helpConfig": "Or open <code>~/.nanobot/config.json</code> and copy this field (same as <code>bootstrapSecret</code>):",
       "helpFallback": "If that value is empty, use <code>channels.websocket.token</code>.",
       "showPassword": "Show password",
       "hidePassword": "Hide password",
       "submit": "Connect",
       "required": "Enter password",
-      "invalid": "Incorrect password"
+      "invalid": "Incorrect password",
+      "helpLoginLink": "Run this in your terminal for a sign-in link, then paste it into this tab:"
     },
     "account": {
       "section": "Account",
@@ -2003,7 +2003,10 @@
     "open": "Connected",
     "reconnecting": "Reconnecting",
     "closed": "Disconnected",
-    "error": "Connection error"
+    "error": "Connection error",
+    "offlineBannerTitle": "Local gateway disconnected. Reconnecting…",
+    "offlineBannerHint": "If you closed the terminal, run <code>nanobot webui</code> again.",
+    "retryNow": "Retry now"
   },
   "thread": {
     "subagents": {
@@ -2305,7 +2308,9 @@
         "fullShort": "Full",
         "defaultDescription": "Read files, edit files, and run commands only inside the working directory.",
         "fullDescription": "Allow file access and commands outside the working directory."
-      }
+      },
+      "waitingForConnection": "Waiting for connection to restore…",
+      "offlineBeforeSending": "Gateway disconnected. Waiting to reconnect…"
     },
     "scrollToBottom": "Scroll to bottom",
     "loadEarlier": "Load earlier messages",
@@ -2612,7 +2617,10 @@
     "replyPreserved": "Reply saved. You can continue.",
     "safeResume": "Continuing from saved conversation context.",
     "dismiss": "Dismiss",
-    "continue": "Continue"
+    "continue": "Continue",
+    "providerLabel": "Provider",
+    "modelLabel": "Model",
+    "errorSummaryLabel": "Error"
   },
   "diagram": {
     "graph": "Diagram",

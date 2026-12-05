@@ -15,6 +15,10 @@ export function isImageRequestFailure(errorKind?: string): boolean {
   return errorKind === "unsupported_image" || errorKind === "image_request_rejected";
 }
 
+export function isConfigModelRequestFailure(errorKind?: string): boolean {
+  return errorKind === "authentication" || errorKind === "billing" || errorKind === "connection";
+}
+
 export function resolveModelRequestFailureCopy(
   details: ModelRequestFailureDetails,
   t: TFunction,

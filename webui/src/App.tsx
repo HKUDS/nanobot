@@ -11,6 +11,7 @@ import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Trans, useTranslation } from "react-i18next";
 import { ChannelPairing } from "@/components/pairing/ChannelPairing";
+import { GatewayOfflineBanner } from "@/components/GatewayOfflineBanner";
 import { StarPrompt } from "@/components/StarPrompt";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
@@ -141,6 +142,8 @@ function AuthForm({ onSecret }: {
   const [value, setValue] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const lastHelpTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [validationError, setValidationError] = useState<"required" | "invalid" | null>(null);
   const helpTitle = t("app.auth.helpTitle");
   const passwordLabel = t("app.auth.label");
@@ -175,7 +178,7 @@ function AuthForm({ onSecret }: {
         <Suspense fallback={null}>
           <LanguageSwitcher className="h-8 min-w-0 gap-2 px-3 text-xs" />
         </Suspense>
-        <Dialog>
+        <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
           <HoverHint content={helpTitle} side="bottom" align="end">
             <DialogTrigger asChild>
               <Button
@@ -183,33 +186,46 @@ function AuthForm({ onSecret }: {
                 variant="ghost"
                 size="icon"
                 aria-label={helpTitle}
+                onClick={(event) => { lastHelpTriggerRef.current = event.currentTarget; }}
                 className="h-11 w-11 rounded-full text-muted-foreground"
               >
                 <CircleHelp className="h-[18px] w-[18px]" aria-hidden />
               </Button>
             </DialogTrigger>
           </HoverHint>
-          <DialogContent className="max-w-md gap-5">
+          <DialogContent
+            className="max-w-md gap-4"
+            onCloseAutoFocus={(event) => {
+              if (!lastHelpTriggerRef.current) return;
+              event.preventDefault();
+              lastHelpTriggerRef.current.focus();
+            }}
+          >
             <DialogTitle className="pe-8 leading-snug">{helpTitle}</DialogTitle>
             <div className="min-w-0 space-y-4 text-sm leading-6 text-muted-foreground">
               <div>
-                <DialogDescription className="leading-6">{t("app.auth.helpConfig")}</DialogDescription>
+                <DialogDescription className="leading-6">{t("app.auth.helpLoginLink")}</DialogDescription>
                 <code className="mt-2 block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
-                  ~/.nanobot/config.json
+                  nanobot webui --no-open
                 </code>
               </div>
-              <div>
-                <p>{t("app.auth.helpSecret")}</p>
-                <code className="mt-2 block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
+              <div className="space-y-2">
+                <p>
+                  <Trans
+                    i18nKey="app.auth.helpConfig"
+                    components={{ code: <code className="font-mono text-xs text-foreground [overflow-wrap:anywhere]" /> }}
+                  />
+                </p>
+                <code className="block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
                   channels.websocket.tokenIssueSecret
                 </code>
+                <p className="text-xs leading-5">
+                  <Trans
+                    i18nKey="app.auth.helpFallback"
+                    components={{ code: <code className="font-mono text-xs text-foreground [overflow-wrap:anywhere]" /> }}
+                  />
+                </p>
               </div>
-              <p>
-                <Trans
-                  i18nKey="app.auth.helpFallback"
-                  components={{ code: <code className="font-mono text-xs text-foreground [overflow-wrap:anywhere]" /> }}
-                />
-              </p>
             </div>
           </DialogContent>
         </Dialog>
@@ -285,6 +301,22 @@ function AuthForm({ onSecret }: {
               )}
             </Button>
           </form>
+          <div className="mt-5 text-center">
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              data-testid="auth-inline-help-trigger"
+              onClick={(event) => {
+                lastHelpTriggerRef.current = event.currentTarget;
+                setHelpOpen(true);
+              }}
+              className="h-auto gap-1.5 px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <CircleHelp className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {helpTitle}
+            </Button>
+          </div>
         </section>
       </div>
     </main>
@@ -1979,6 +2011,8 @@ function Shell({
           onThreadActionsHostChange={setTopBarThreadActionsHost}
           onGoalHostChange={setTopBarGoalHost}
         />
+
+        {localActive ? <GatewayOfflineBanner client={client} /> : null}
 
         <div className="relative flex min-h-0 flex-1 w-full overflow-hidden">
           {sessionSearchOpen || sessionSearchPresent ? (

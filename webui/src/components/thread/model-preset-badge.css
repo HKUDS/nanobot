@@ -55,6 +55,8 @@
 }
 
 .thread-composer-model-badge[data-setup-feedback] > .composer-model-pill-setup {
+  border-color: rgb(217 119 6 / 0.55);
+  background-color: rgb(245 158 11 / 0.12);
   animation: composer-setup-nudge 300ms ease-in-out;
 }
 

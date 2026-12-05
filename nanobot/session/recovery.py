@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any, Protocol, TypedDict, cast
@@ -488,14 +489,60 @@ def append_recovery_interruption(session: Session, *, superseded: bool = False) 
     session.updated_at = datetime.now()
 
 
+_RECOVERY_FAILURE_KINDS = frozenset({
+    "authentication", "billing", "connection", "timeout", "rate_limit", "server", "unknown",
+    "unsupported_image", "image_request_rejected", "empty_final_response", "empty_final_response_length",
+})
+_RECOVERY_DETAIL_MAX_CHARS = 240
+_SENSITIVE_RECOVERY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?:basic|bearer|token)\s+[^\s,;\"']+"), r"\1[redacted]"),
+    (re.compile(r"(?i)([?&](?:api_?key|key|token|access_token|secret|password|auth)=)[^&\s\"']+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?[^\s,'\";]{6,}['\"]?"), r"\1=[redacted]"),
+    (re.compile(r"\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]+)\b"), "[redacted]"),
+    (re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@"), r"\1[redacted]@"),
+)
+
+
 def public_recovery_failure_kind(value: object) -> str | None:
     """Failure categories shared by live recovery events and attach snapshots."""
-    if isinstance(value, str) and value in {
-        "authentication", "billing", "connection", "timeout", "rate_limit", "server", "unknown",
-        "unsupported_image", "image_request_rejected", "empty_final_response", "empty_final_response_length",
-    }:
+    if isinstance(value, str) and value in _RECOVERY_FAILURE_KINDS:
         return value
     return None
+
+
+def sanitize_recovery_failure_provider(value: object) -> str | None:
+    """Return a bounded, printable provider identifier for recovery diagnostics."""
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned:
+        return None
+    return cleaned[:80]
+
+
+def sanitize_recovery_failure_model(value: object) -> str | None:
+    """Return a bounded, printable model identifier for recovery diagnostics."""
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned:
+        return None
+    return cleaned[:160]
+
+
+def sanitize_recovery_failure_detail(value: object) -> str | None:
+    """Return a single-line, secret-redacted error summary safe for WebUI display."""
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split()).strip()
+    if not cleaned or cleaned in _RECOVERY_FAILURE_KINDS:
+        return None
+    for pattern, replacement in _SENSITIVE_RECOVERY_PATTERNS:
+        cleaned = pattern.sub(replacement, cleaned)
+    if len(cleaned) > _RECOVERY_DETAIL_MAX_CHARS:
+        cleaned = cleaned[: _RECOVERY_DETAIL_MAX_CHARS - 1].rstrip() + "…"
+    return cleaned or None
 
 
 def recovery_state_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -520,6 +567,12 @@ def recovery_state_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str
         payload["can_continue"] = can_continue
     if (failure_error_kind := public_recovery_failure_kind(state.get("failure_error_kind"))) is not None:
         payload["failure_error_kind"] = failure_error_kind
+    if (failure_provider := sanitize_recovery_failure_provider(state.get("failure_provider"))) is not None:
+        payload["failure_provider"] = failure_provider
+    if (failure_model := sanitize_recovery_failure_model(state.get("failure_model"))) is not None:
+        payload["failure_model"] = failure_model
+    if (failure_detail := sanitize_recovery_failure_detail(state.get("failure_detail"))) is not None:
+        payload["failure_detail"] = failure_detail
     if state.get("reply_preserved") is True:
         payload["reply_preserved"] = True
     return payload

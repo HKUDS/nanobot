@@ -377,14 +377,14 @@
       "title": "连接到 nanobot",
       "label": "WebUI 密码",
       "helpTitle": "在哪里找到密码？",
-      "helpConfig": "在运行 nanobot 的设备上打开配置文件，通常位于：",
-      "helpSecret": "复制此字段的值作为密码：",
+      "helpConfig": "或打开 <code>~/.nanobot/config.json</code>，复制以下字段（与链接中的 <code>bootstrapSecret</code> 相同）：",
       "helpFallback": "若该值为空，请使用 <code>channels.websocket.token</code>。",
       "showPassword": "显示密码",
       "hidePassword": "隐藏密码",
       "submit": "连接",
       "required": "请输入密码",
-      "invalid": "密码不正确，请重试"
+      "invalid": "密码不正确，请重试",
+      "helpLoginLink": "在终端运行以下命令获取免登链接，粘贴到本页即可自动登录："
     },
     "account": {
       "section": "账户",
@@ -2003,7 +2003,10 @@
     "open": "已连接",
     "reconnecting": "重连中",
     "closed": "已断开",
-    "error": "连接出错"
+    "error": "连接出错",
+    "offlineBannerTitle": "本地网关已断开，正在重连…",
+    "offlineBannerHint": "如果已关闭终端，请重新运行 <code>nanobot webui</code>。",
+    "retryNow": "立即重试"
   },
   "thread": {
     "subagents": {
@@ -2305,7 +2308,9 @@
         "fullShort": "完全",
         "defaultDescription": "仅在当前工作目录内读写和执行命令",
         "fullDescription": "可读写目录外文件并执行命令"
-      }
+      },
+      "waitingForConnection": "正在等待连接恢复…",
+      "offlineBeforeSending": "网关已断开，正在等待重新连接…"
     },
     "scrollToBottom": "滚动到底部",
     "loadEarlier": "加载更早消息",
@@ -2612,7 +2617,10 @@
     "replyPreserved": "回复已保留，可继续生成。",
     "safeResume": "正在从已保存的对话上下文继续。",
     "dismiss": "忽略",
-    "continue": "继续"
+    "continue": "继续",
+    "providerLabel": "模型提供商",
+    "modelLabel": "模型",
+    "errorSummaryLabel": "错误详情"
   },
   "diagram": {
     "graph": "图形",

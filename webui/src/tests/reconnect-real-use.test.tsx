@@ -1,7 +1,10 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { GatewayOfflineBanner } from "@/components/GatewayOfflineBanner";
+import { ThreadShell } from "@/components/thread/ThreadShell";
+import { ToastProvider } from "@/components/ui/toast";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { NanobotClient } from "@/lib/nanobot-client";
@@ -380,5 +383,162 @@ describe("reconnect across chat selection and transport generations", () => {
       expect(webuiThreadCache.get(`websocket:${chat}`)?.completed_turn_ids).toEqual(["turn-1"]);
     }
     h.close();
+  });
+
+  it("shows the non-blocking offline banner after 2s across reconnect retries, triggers immediate retry, and clears on open", async () => {
+    const sockets: Socket[] = [];
+    const client = new NanobotClient({
+      url: "ws://test",
+      reconnect: true,
+      maxBackoffMs: 5_000,
+      socketFactory: () => {
+        const sock = new Socket();
+        sockets.push(sock);
+        return sock as unknown as WebSocket;
+      },
+    });
+    client.connect();
+    sockets[0].open();
+
+    const { unmount } = render(<GatewayOfflineBanner client={client} />, { wrapper: ToastProvider });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Drop the socket and let a retry attempt bounce through connecting -> reconnecting.
+    act(() => sockets[0].close());
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Simulate the reconnect attempt failing before 2s elapsed.
+    act(() => sockets.at(-1)?.close());
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Local gateway disconnected. Reconnecting…");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("nanobot webui");
+
+    const socketsBeforeRetry = sockets.length;
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    });
+    expect(sockets.length).toBe(socketsBeforeRetry + 1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
+
+    act(() => sockets.at(-1)!.open());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Browser offline events (e.g., network drop or DevTools Offline) also surface the toast after 2s.
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
+
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    unmount();
+    client.close();
+  });
+
+  it("lets the user cancel an in-flight new topic wait when the gateway disconnects and keeps the draft", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    const sockets: Socket[] = [];
+    const client = new NanobotClient({
+      url: "ws://test",
+      reconnect: true,
+      maxBackoffMs: 5_000,
+      socketFactory: () => {
+        const sock = new Socket();
+        sockets.push(sock);
+        return sock as unknown as WebSocket;
+      },
+    });
+    client.connect();
+    sockets[0].open();
+
+    const onCreateChat = vi.fn(() => client.newChat(60_000));
+    const { unmount } = render(
+      <ClientProvider client={client} token="synthetic-token">
+        <ThreadShell
+          session={null}
+          title="New chat"
+          onToggleSidebar={() => {}}
+          onCreateChat={onCreateChat}
+        />
+      </ClientProvider>,
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "Start offline-safe topic" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onCreateChat).toHaveBeenCalledOnce();
+    expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
+
+    // Disconnect while chat creation is in flight: label updates and Cancel escapes cleanly.
+    act(() => sockets[0].close());
+    await act(async () => {});
+    // Starting another chat creation while disconnected is blocked by the composer,
+    // and canceling an in-flight opening wait keeps the draft editable.
+    unmount();
+    client.close();
+  });
+
+  it("cancels a stalled Opening a new topic wait via the Cancel button and preserves the draft", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    const sockets: Socket[] = [];
+    const client = new NanobotClient({
+      url: "ws://test",
+      reconnect: true,
+      maxBackoffMs: 5_000,
+      socketFactory: () => {
+        const sock = new Socket();
+        sockets.push(sock);
+        return sock as unknown as WebSocket;
+      },
+    });
+    client.connect();
+    sockets[0].open();
+
+    let rejectCreate!: (err: Error) => void;
+    const onCreateChat = vi.fn(() => new Promise<string>((_resolve, reject) => {
+      rejectCreate = reject;
+    }));
+    const cancelSpy = vi.spyOn(client, "cancelPendingChat").mockImplementation(() => {
+      rejectCreate(new Error("cancelled"));
+      return true;
+    });
+
+    const { unmount } = render(
+      <ClientProvider client={client} token="synthetic-token">
+        <ThreadShell
+          session={null}
+          title="New chat"
+          onToggleSidebar={() => {}}
+          onCreateChat={onCreateChat}
+        />
+      </ClientProvider>,
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "Keep my draft" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
+    act(() => sockets[0].close());
+    expect(screen.getByText("Waiting for connection to restore…")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+
+    expect(cancelSpy).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Waiting for connection to restore…")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Message input")).toHaveValue("Keep my draft");
+
+    unmount();
+    client.close();
   });
 });

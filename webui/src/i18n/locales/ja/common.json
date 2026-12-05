@@ -377,14 +377,14 @@
       "title": "nanobot に接続",
       "label": "WebUI パスワード",
       "helpTitle": "パスワードはどこにありますか？",
-      "helpConfig": "nanobot を実行しているデバイスで設定ファイルを開きます。通常は次の場所にあります：",
-      "helpSecret": "このフィールドの値をパスワードとしてコピーします：",
+      "helpConfig": "または <code>~/.nanobot/config.json</code> を開き、次のフィールドをコピーします（リンクの <code>bootstrapSecret</code> と同じ値）：",
       "helpFallback": "値が空の場合は <code>channels.websocket.token</code> を使用してください。",
       "showPassword": "パスワードを表示",
       "hidePassword": "パスワードを隠す",
       "submit": "接続",
       "required": "パスワードを入力",
-      "invalid": "パスワードが違います"
+      "invalid": "パスワードが違います",
+      "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください："
     },
     "account": {
       "section": "アカウント",
@@ -2003,7 +2003,10 @@
     "open": "接続済み",
     "reconnecting": "再接続中",
     "closed": "切断済み",
-    "error": "接続エラー"
+    "error": "接続エラー",
+    "offlineBannerTitle": "ローカルゲートウェイが切断されました。再接続しています…",
+    "offlineBannerHint": "ターミナルを閉じた場合は、<code>nanobot webui</code> を再実行してください。",
+    "retryNow": "今すぐ再試行"
   },
   "thread": {
     "subagents": {
@@ -2305,7 +2308,9 @@
         "fullShort": "フル",
         "defaultDescription": "作業ディレクトリ内でのみファイルの読み書きとコマンド実行を行います。",
         "fullDescription": "作業ディレクトリ外でのファイルアクセスとコマンド実行を許可します。"
-      }
+      },
+      "waitingForConnection": "接続の回復を待っています…",
+      "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…"
     },
     "scrollToBottom": "一番下へスクロール",
     "loadEarlier": "以前のメッセージを読み込む",
@@ -2612,7 +2617,10 @@
     "replyPreserved": "返信は保存されています。生成を続けられます。",
     "safeResume": "保存された会話コンテキストから続行しています。",
     "dismiss": "閉じる",
-    "continue": "続行"
+    "continue": "続行",
+    "providerLabel": "プロバイダー",
+    "modelLabel": "モデル",
+    "errorSummaryLabel": "エラー"
   },
   "diagram": {
     "graph": "図",

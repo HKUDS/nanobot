@@ -938,6 +938,15 @@ export function useNanobotStream(
           ...(typeof ev.failure_error_kind === "string"
             ? { failure_error_kind: ev.failure_error_kind }
             : {}),
+          ...(typeof ev.failure_provider === "string"
+            ? { failure_provider: ev.failure_provider }
+            : {}),
+          ...(typeof ev.failure_model === "string"
+            ? { failure_model: ev.failure_model }
+            : {}),
+          ...(typeof ev.failure_detail === "string"
+            ? { failure_detail: ev.failure_detail }
+            : {}),
           ...(typeof ev.reply_preserved === "boolean"
             ? { reply_preserved: ev.reply_preserved }
             : {}),

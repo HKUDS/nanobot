@@ -4479,4 +4479,88 @@ describe("session composer drafts", () => {
       createLocalTrigger: true,
     });
   });
+
+  it("shows a visible toast prompt and settings shortcut when sending without a configured model", () => {
+    const onSend = vi.fn();
+    const onModelBadgeClick = vi.fn();
+    const { rerender } = render(
+      <ThreadComposer
+        onSend={onSend}
+        modelNeedsSetup
+        modelLabel="Set up model"
+        onModelBadgeClick={onModelBadgeClick}
+      />,
+      { wrapper: ToastProvider },
+    );
+
+    // Keep the initial landing surface clean before the user attempts to send.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "Hello nanobot" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSend).not.toHaveBeenCalled();
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("Set up a model before sending.");
+    expect(screen.getByRole("button", { name: "Set up model" })).toHaveAttribute("data-setup-feedback", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
+    expect(onModelBadgeClick).toHaveBeenCalledOnce();
+
+    // Configuring a model dismisses the prompt cleanly.
+    rerender(
+      <ThreadComposer
+        onSend={onSend}
+        modelNeedsSetup={false}
+        modelLabel="gpt-4o"
+      />,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the visible toast prompt when clicking the disabled send area without a model", () => {
+    const onSend = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        modelNeedsSetup
+        modelLabel="Set up model"
+        onModelBadgeClick={vi.fn()}
+      />,
+      { wrapper: ToastProvider },
+    );
+
+    fireEvent.click(screen.getByTestId("composer-send-disabled-trigger"));
+
+    expect(onSend).not.toHaveBeenCalled();
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("Set up a model before sending.");
+  });
+
+  it("blocks new-topic sending with a toast when offline and degrades send appearance in active sessions", () => {
+    const onSend = vi.fn();
+    const { rerender } = render(
+      <ThreadComposer onSend={onSend} connectionOffline blockSendWhileOffline />,
+      { wrapper: ToastProvider },
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "Are you there?" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Gateway disconnected. Waiting to reconnect…",
+    );
+
+    rerender(<ThreadComposer onSend={onSend} connectionOffline blockSendWhileOffline={false} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send message" })).toHaveAttribute(
+      "data-offline-degraded",
+      "true",
+    );
+  });
 });

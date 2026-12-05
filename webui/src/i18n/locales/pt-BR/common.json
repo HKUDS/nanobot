@@ -377,14 +377,14 @@
       "title": "Conectar ao nanobot",
       "label": "Senha da WebUI",
       "helpTitle": "Onde encontro a senha?",
-      "helpConfig": "No dispositivo que executa o nanobot, abra o arquivo de configuração, geralmente em:",
-      "helpSecret": "Copie o valor deste campo como senha:",
+      "helpConfig": "Ou abra <code>~/.nanobot/config.json</code> e copie este campo (igual a <code>bootstrapSecret</code>):",
       "helpFallback": "Se esse valor estiver vazio, use <code>channels.websocket.token</code>.",
       "showPassword": "Mostrar senha",
       "hidePassword": "Ocultar senha",
       "submit": "Conectar",
       "required": "Digite a senha",
-      "invalid": "Senha incorreta"
+      "invalid": "Senha incorreta",
+      "helpLoginLink": "Execute isto no terminal para obter um link de acesso e cole nesta aba:"
     },
     "account": {
       "section": "Conta",
@@ -2003,7 +2003,10 @@
     "open": "Conectado",
     "reconnecting": "Reconectando",
     "closed": "Desconectado",
-    "error": "Erro de conexão"
+    "error": "Erro de conexão",
+    "offlineBannerTitle": "Gateway local desconectado. Reconectando…",
+    "offlineBannerHint": "Se você fechou o terminal, execute <code>nanobot webui</code> novamente.",
+    "retryNow": "Tentar agora"
   },
   "thread": {
     "subagents": {
@@ -2305,7 +2308,9 @@
         "fullShort": "Total",
         "defaultDescription": "Leia e edite arquivos e execute comandos apenas no diretório de trabalho.",
         "fullDescription": "Permita acesso a arquivos e comandos fora do diretório de trabalho."
-      }
+      },
+      "waitingForConnection": "Aguardando a conexão ser restaurada…",
+      "offlineBeforeSending": "Gateway desconectado. Aguardando reconexão…"
     },
     "scrollToBottom": "Rolar para o final",
     "loadEarlier": "Carregar mensagens anteriores",
@@ -2612,7 +2617,10 @@
     "replyPreserved": "A resposta foi salva. Você pode continuar.",
     "safeResume": "Continuando a partir do contexto de conversa salvo.",
     "dismiss": "Descartar",
-    "continue": "Continuar"
+    "continue": "Continuar",
+    "providerLabel": "Provedor",
+    "modelLabel": "Modelo",
+    "errorSummaryLabel": "Erro"
   },
   "diagram": {
     "graph": "Diagrama",

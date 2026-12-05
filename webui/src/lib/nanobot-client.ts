@@ -172,6 +172,13 @@ class WebUIMutationError extends Error {
   }
 }
 
+export class ChatCreationCancelledError extends Error {
+  constructor(message = "chat creation cancelled") {
+    super(message);
+    this.name = "ChatCreationCancelledError";
+  }
+}
+
 type ChatRequestFrame = Extract<Outbound, { type: "new_chat" | "new_temporary_chat" | "fork_chat" }>;
 
 interface PendingChatRequest extends PendingRequest<string> {
@@ -667,6 +674,51 @@ export class NanobotClient {
     } catch {
       // Local cleanup has already completed.
     }
+  }
+
+  /** Immediately attempt reconnection, bypassing any pending backoff delay. */
+  reconnectNow(): void {
+    if (this.intentionallyClosed) return;
+    if (this.socket?.readyState === WS_OPEN) return;
+    this.cancelReconnect();
+    this.reconnectAttempts = 0;
+    if (this.socket) {
+      const sock = this.socket;
+      this.socket = null;
+      try {
+        sock.close();
+      } catch {
+        // Ignore errors from closing a stale connecting socket.
+      }
+    }
+    if (!this.options.onReauth) {
+      this.connect();
+      return;
+    }
+    const controller = new AbortController();
+    this.reconnectController = controller;
+    this.setStatus("connecting");
+    void (async () => {
+      let refreshed: string | null = null;
+      try {
+        refreshed = await this.options.onReauth!(controller.signal);
+      } catch {
+        // fall through to retry with current URL
+      }
+      if (controller.signal.aborted || this.intentionallyClosed) return;
+      if (refreshed) this.currentUrl = refreshed;
+      this.connect();
+    })();
+  }
+
+  /** Cancel an in-flight new_chat / fork_chat request so the composer is not wedged. */
+  cancelPendingChat(): boolean {
+    const pending = this.pendingChatRequest;
+    if (!pending) return false;
+    this.pendingChatRequest = null;
+    clearTimeout(pending.timer);
+    pending.reject(new ChatCreationCancelledError());
+    return true;
   }
 
   discardTemporaryChat(chatId: string): void {

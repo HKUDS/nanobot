@@ -377,14 +377,14 @@
       "title": "Kết nối với nanobot",
       "label": "Mật khẩu WebUI",
       "helpTitle": "Tìm mật khẩu ở đâu?",
-      "helpConfig": "Trên thiết bị đang chạy nanobot, mở tệp cấu hình, thường nằm tại:",
-      "helpSecret": "Sao chép giá trị của trường này làm mật khẩu:",
+      "helpConfig": "Hoặc mở <code>~/.nanobot/config.json</code> và sao chép trường này (giống <code>bootstrapSecret</code>):",
       "helpFallback": "Nếu giá trị này trống, hãy dùng <code>channels.websocket.token</code>.",
       "showPassword": "Hiện mật khẩu",
       "hidePassword": "Ẩn mật khẩu",
       "submit": "Kết nối",
       "required": "Nhập mật khẩu",
-      "invalid": "Mật khẩu không đúng"
+      "invalid": "Mật khẩu không đúng",
+      "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:"
     },
     "account": {
       "section": "Tài khoản",
@@ -2003,7 +2003,10 @@
     "open": "Đã kết nối",
     "reconnecting": "Đang kết nối lại",
     "closed": "Đã ngắt kết nối",
-    "error": "Lỗi kết nối"
+    "error": "Lỗi kết nối",
+    "offlineBannerTitle": "Gateway cục bộ đã ngắt kết nối. Đang kết nối lại…",
+    "offlineBannerHint": "Nếu bạn đã đóng terminal, hãy chạy lại <code>nanobot webui</code>.",
+    "retryNow": "Thử lại ngay"
   },
   "thread": {
     "subagents": {
@@ -2305,7 +2308,9 @@
         "fullShort": "Toàn quyền",
         "defaultDescription": "Chỉ đọc, sửa tệp và chạy lệnh trong thư mục làm việc.",
         "fullDescription": "Cho phép truy cập tệp và chạy lệnh ngoài thư mục làm việc."
-      }
+      },
+      "waitingForConnection": "Đang chờ khôi phục kết nối…",
+      "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…"
     },
     "scrollToBottom": "Cuộn xuống cuối",
     "loadEarlier": "Tải tin nhắn trước đó",
@@ -2612,7 +2617,10 @@
     "replyPreserved": "Câu trả lời đã được lưu. Bạn có thể tiếp tục.",
     "safeResume": "Đang tiếp tục từ ngữ cảnh hội thoại đã lưu.",
     "dismiss": "Bỏ qua",
-    "continue": "Tiếp tục"
+    "continue": "Tiếp tục",
+    "providerLabel": "Nhà cung cấp",
+    "modelLabel": "Mô hình",
+    "errorSummaryLabel": "Lỗi"
   },
   "diagram": {
     "graph": "Sơ đồ",

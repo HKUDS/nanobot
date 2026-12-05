@@ -377,14 +377,14 @@
       "title": "התחברות ל־nanobot",
       "label": "סיסמת ממשק האינטרנט",
       "helpTitle": "איפה מוצאים את הסיסמה?",
-      "helpConfig": "במכשיר שבו nanobot פועל, פתחו את קובץ ההגדרות. מיקומו בדרך כלל:",
-      "helpSecret": "העתיקו את ערך השדה הזה כסיסמה:",
+      "helpConfig": "או פתחו את <code>~/.nanobot/config.json</code> והעתיקו שדה זה (זהה ל-<code>bootstrapSecret</code>):",
       "helpFallback": "אם הערך ריק, השתמשו ב־<code>channels.websocket.token</code>.",
       "showPassword": "הצגת הסיסמה",
       "hidePassword": "הסתרת הסיסמה",
       "submit": "התחברות",
       "required": "הזינו סיסמה",
-      "invalid": "הסיסמה שגויה"
+      "invalid": "הסיסמה שגויה",
+      "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:"
     },
     "account": {
       "section": "חשבון",
@@ -2006,7 +2006,10 @@
     "open": "מחובר",
     "reconnecting": "מתחבר מחדש",
     "closed": "מנותק",
-    "error": "שגיאת חיבור"
+    "error": "שגיאת חיבור",
+    "offlineBannerTitle": "השער המקומי התנתק. מתחבר מחדש…",
+    "offlineBannerHint": "אם סגרתם את המסוף, הריצו שוב <code>nanobot webui</code>.",
+    "retryNow": "נסה שוב כעת"
   },
   "thread": {
     "subagents": {
@@ -2308,7 +2311,9 @@
         "fullShort": "מלא",
         "defaultDescription": "קריאת קבצים, עריכתם והרצת פקודות מותרות רק בתוך תיקיית העבודה.",
         "fullDescription": "גישה לקבצים והרצת פקודות מותרות גם מחוץ לתיקיית העבודה."
-      }
+      },
+      "waitingForConnection": "ממתין לשחזור החיבור…",
+      "offlineBeforeSending": "השער התנתק. ממתין לחיבור מחדש…"
     },
     "scrollToBottom": "גלילה לתחתית",
     "loadEarlier": "טעינת הודעות קודמות",
@@ -2619,7 +2624,10 @@
     "replyPreserved": "התשובה נשמרה. אפשר להמשיך.",
     "safeResume": "ממשיך מהקשר השיחה שנשמר.",
     "dismiss": "סגירה",
-    "continue": "המשך"
+    "continue": "המשך",
+    "providerLabel": "ספק",
+    "modelLabel": "מודל",
+    "errorSummaryLabel": "שגיאה"
   },
   "diagram": {
     "graph": "תרשים",
