@@ -389,6 +389,7 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
 
 import {
   BootstrapAuthRequiredError,
+  consumeUrlBootstrapSecret,
   deriveWsUrl,
   fetchBootstrap,
   loadSavedSecret,
@@ -583,8 +584,9 @@ describe("App layout", () => {
     await user.type(password, "draft-password");
     await user.tab({ shift: true });
     const helpTitle = "Where can I find the password?";
-    const help = screen.getByRole("button", { name: helpTitle });
+    const [help, inlineHelp] = screen.getAllByRole("button", { name: helpTitle });
     expect(help).toHaveFocus();
+    expect(inlineHelp).toBeVisible();
     expect(await screen.findByRole("tooltip")).toHaveTextContent(helpTitle);
 
     await user.keyboard("{Enter}");
@@ -592,6 +594,8 @@ describe("App layout", () => {
     const dialog = await screen.findByRole("dialog", { name: helpTitle });
     expect(dialog).toHaveFocus();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent("nanobot webui --no-open");
+    expect(dialog).toHaveTextContent("bootstrapSecret");
     expect(dialog).toHaveTextContent("~/.nanobot/config.json");
     expect(dialog).toHaveTextContent("channels.websocket.tokenIssueSecret");
     expect(dialog).toHaveTextContent("If that value is empty, use channels.websocket.token.");
@@ -602,6 +606,57 @@ describe("App layout", () => {
     expect(dialog).not.toBeInTheDocument();
     expect(password).toHaveValue("draft-password");
     expect(fetchBootstrap).toHaveBeenCalledTimes(1);
+
+    // Inline card entry opens the same help dialog and restores focus back to itself.
+    await user.click(inlineHelp);
+    const inlineDialog = await screen.findByRole("dialog", { name: helpTitle });
+    expect(inlineDialog).toHaveTextContent("nanobot webui --no-open");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(inlineHelp).toHaveFocus());
+  });
+
+  it("auto-signs in when a bootstrapSecret login link is pasted into the same tab on the auth screen", async () => {
+    const actualBootstrap = await vi.importActual<typeof import("@/lib/bootstrap")>("@/lib/bootstrap");
+    vi.mocked(consumeUrlBootstrapSecret).mockImplementation(actualBootstrap.consumeUrlBootstrapSecret);
+    try {
+      vi.mocked(fetchBootstrap)
+        .mockRejectedValueOnce(new BootstrapAuthRequiredError("bootstrap failed: HTTP 401"))
+        .mockResolvedValueOnce({
+          ws_path: "/ws",
+          token: "tok",
+          api_token: "api-tok",
+          model_name: "openai/gpt-4o",
+        });
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/workspaces": {
+          default_scope: { project_path: "/tmp/ws", access_mode: "default" },
+          controls: { can_browse: false, can_switch: false, favorite_projects: [] },
+        },
+        "/api/skills": { skills: [] },
+        "/api/commands": { commands: [] },
+        "/api/sessions": { sessions: [], archived_keys: [] },
+      });
+
+      render(<App />);
+      expect(await screen.findByLabelText("WebUI password")).toBeInTheDocument();
+
+      act(() => {
+        window.history.replaceState(null, "", "/#/?bootstrapSecret=terminal-secret");
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+
+      await waitFor(() => {
+        expect(fetchBootstrap).toHaveBeenLastCalledWith("", "terminal-secret");
+      });
+      expect(window.location.hash).toBe("#/");
+      expect(window.location.href).not.toContain("terminal-secret");
+      await waitFor(() => {
+        expect(screen.queryByLabelText("WebUI password")).not.toBeInTheDocument();
+      });
+    } finally {
+      vi.mocked(consumeUrlBootstrapSecret).mockImplementation(() => "");
+    }
   });
 
   it("toggles password visibility without changing the password", async () => {

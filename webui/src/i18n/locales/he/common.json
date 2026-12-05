@@ -384,7 +384,9 @@
       "hidePassword": "הסתרת הסיסמה",
       "submit": "התחברות",
       "required": "הזינו סיסמה",
-      "invalid": "הסיסמה שגויה"
+      "invalid": "הסיסמה שגויה",
+      "helpLoginLink": "או הריצו פקודה זו במסוף כדי לקבל קישור התחברות בלחיצה אחת:",
+      "helpLoginLinkNote": "הפרמטר <code>bootstrapSecret</code> בקישור תואם ל-<code>channels.websocket.tokenIssueSecret</code>. פתיחה או הדבקה של הקישור המלא בכרטיסייה זו מתחברת אוטומטית."
     },
     "account": {
       "section": "חשבון",
@@ -1998,7 +2000,10 @@
     "open": "מחובר",
     "reconnecting": "מתחבר מחדש",
     "closed": "מנותק",
-    "error": "שגיאת חיבור"
+    "error": "שגיאת חיבור",
+    "offlineBannerTitle": "השער המקומי התנתק. מתחבר מחדש…",
+    "offlineBannerHint": "אם סגרתם את המסוף, הריצו שוב <code>nanobot webui</code>.",
+    "retryNow": "נסה שוב כעת"
   },
   "thread": {
     "subagents": {
@@ -2300,7 +2305,9 @@
         "fullShort": "מלא",
         "defaultDescription": "קריאת קבצים, עריכתם והרצת פקודות מותרות רק בתוך תיקיית העבודה.",
         "fullDescription": "גישה לקבצים והרצת פקודות מותרות גם מחוץ לתיקיית העבודה."
-      }
+      },
+      "waitingForConnection": "ממתין לשחזור החיבור…",
+      "offlineBeforeSending": "השער התנתק. ממתין לחיבור מחדש…"
     },
     "scrollToBottom": "גלילה לתחתית",
     "loadEarlier": "טעינת הודעות קודמות",
@@ -2611,7 +2618,10 @@
     "replyPreserved": "התשובה נשמרה. אפשר להמשיך.",
     "safeResume": "ממשיך מהקשר השיחה שנשמר.",
     "dismiss": "סגירה",
-    "continue": "המשך"
+    "continue": "המשך",
+    "providerLabel": "ספק",
+    "modelLabel": "מודל",
+    "errorSummaryLabel": "שגיאה"
   },
   "diagram": {
     "graph": "תרשים",

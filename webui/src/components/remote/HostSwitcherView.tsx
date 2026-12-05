@@ -202,11 +202,31 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
       if (rect) picker.open({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
     } : undefined}>
     <span className="relative flex shrink-0 items-center justify-center">
-      {waiting ? <LoadingRing className="h-4 w-4" /> : failed ? <CircleAlert className="h-4 w-4" />
-        : remote ? <Server className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}
+      {waiting ? (
+        <LoadingRing className={cn("h-4 w-4", currentStatus === "reconnecting" && "text-amber-600 dark:text-amber-400")} />
+      ) : failed ? (
+        <CircleAlert className="h-4 w-4 text-destructive" />
+      ) : remote ? <Server className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}
       {!waiting && !failed && <span aria-hidden className={cn("absolute bottom-[1px] right-[0.5px] h-[5px] w-[5px] rounded-full ring-[1.5px] ring-sidebar", currentStatus === "open" ? "bg-emerald-500" : "bg-muted-foreground")} />}
     </span>
-    {!collapsed && <><span className="truncate" data-sidebar-host-label>{label}</span><ChevronUp className="ml-auto h-3 w-3 shrink-0 opacity-60" data-sidebar-host-label /></>}
+    {!collapsed && <>
+      <span className="truncate" data-sidebar-host-label>{label}</span>
+      {failed || currentStatus === "reconnecting" ? (
+        <span
+          aria-hidden="true"
+          data-host-connection-indicator
+          className={cn(
+            "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none",
+            failed
+              ? "bg-destructive/15 text-destructive"
+              : "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+          )}
+        >
+          {failed ? t("remote.offline") : t("connection.reconnecting")}
+        </span>
+      ) : null}
+      <ChevronUp className="ml-auto h-3 w-3 shrink-0 opacity-60" data-sidebar-host-label />
+    </>}
     <span className="sr-only" role="status">{detail}</span>
   </Button>;
   const trigger = <TooltipTrigger asChild>{button}</TooltipTrigger>;

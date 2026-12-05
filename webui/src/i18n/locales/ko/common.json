@@ -384,7 +384,9 @@
       "hidePassword": "비밀번호 숨기기",
       "submit": "연결",
       "required": "비밀번호를 입력하세요",
-      "invalid": "비밀번호를 확인하세요"
+      "invalid": "비밀번호를 확인하세요",
+      "helpLoginLink": "또는 터미널에서 아래 명령을 실행해 원클릭 로그인 링크를 받을 수 있습니다:",
+      "helpLoginLinkNote": "링크의 <code>bootstrapSecret</code> 값은 <code>channels.websocket.tokenIssueSecret</code>와 동일합니다. 전체 링크를 이 탭에 붙여 넣으면 자동으로 로그인됩니다."
     },
     "account": {
       "section": "계정",
@@ -1995,7 +1997,10 @@
     "open": "연결됨",
     "reconnecting": "재연결 중",
     "closed": "연결 끊김",
-    "error": "연결 오류"
+    "error": "연결 오류",
+    "offlineBannerTitle": "로컬 게이트웨이 연결이 끊겼습니다. 다시 연결 중…",
+    "offlineBannerHint": "터미널을 닫았다면 <code>nanobot webui</code>를 다시 실행하세요.",
+    "retryNow": "지금 다시 시도"
   },
   "thread": {
     "subagents": {
@@ -2297,7 +2302,9 @@
         "fullShort": "전체",
         "defaultDescription": "작업 디렉터리 안에서만 파일을 읽고 쓰며 명령을 실행합니다.",
         "fullDescription": "작업 디렉터리 밖의 파일 접근과 명령 실행을 허용합니다."
-      }
+      },
+      "waitingForConnection": "연결이 복구되기를 기다리는 중…",
+      "offlineBeforeSending": "게이트웨이 연결이 끊겼습니다. 다시 연결을 기다리는 중…"
     },
     "scrollToBottom": "맨 아래로 스크롤",
     "loadEarlier": "이전 메시지 불러오기",
@@ -2604,7 +2611,10 @@
     "replyPreserved": "답변이 저장되었습니다. 계속 생성할 수 있습니다.",
     "safeResume": "저장된 대화 컨텍스트에서 계속합니다.",
     "dismiss": "닫기",
-    "continue": "계속"
+    "continue": "계속",
+    "providerLabel": "공급자",
+    "modelLabel": "모델",
+    "errorSummaryLabel": "오류"
   },
   "diagram": {
     "graph": "다이어그램",

@@ -26,7 +26,10 @@ import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
+import { ChatCreationCancelledError } from "@/lib/nanobot-client";
 import { ThreadWelcomeMark } from "@/components/thread/ThreadWelcomeMark";
 import {
   ComposerUsagePopover,
@@ -435,8 +438,8 @@ function ThreadShellContent({
     [historyKey, sessions, titleOverrides],
   );
   const { client, getToken, ingressLimits, modelName, token, webuiCapabilities } = useClient();
-  const [online, setOnline] = useState(client.status === "open");
-  useEffect(() => client.onStatus((status) => setOnline(status === "open")), [client]);
+  const { status: connectionStatus, disconnected: connectionOffline } = useGatewayOfflineState(client);
+  const online = connectionStatus === "open";
   const cancelGoal = useCallback(async () => {
     if (!chatId || client.status !== "open") throw new Error(t("thread.composer.cancelGoalOffline"));
     await client.sendSystemCommand(chatId, "/cancel_goal").catch(() => {
@@ -465,6 +468,7 @@ function ThreadShellContent({
     [getToken],
   );
   const [openingMessage, setOpeningMessage] = useState<(PendingFirstMessage & { draftKey: string }) | null>(null);
+  const openingAttemptRef = useRef(0);
   const booting = openingMessage !== null;
   const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
   const [mentionCatalogRequestCount, setMentionCatalogRequestCount] = useState(0);
@@ -1123,9 +1127,21 @@ function ThreadShellContent({
     };
   }, [getToken]);
 
+  const cancelOpeningMessage = useCallback(() => {
+    openingAttemptRef.current += 1;
+    client.cancelPendingChat?.();
+    pendingFirstRef.current = null;
+    setPendingFirstTargetChatId(null);
+    setOpeningMessage((current) => {
+      current?.finish?.(false);
+      return null;
+    });
+  }, [client]);
+
   const handleWelcomeSend = useCallback(
     async (content: string, images?: SendAttachment[], options?: SendOptions) => {
       if (booting) return false;
+      const attempt = ++openingAttemptRef.current;
       let finish!: (accepted: boolean) => void;
       const delivery = new Promise<boolean>((resolve) => { finish = resolve; });
       const pending = {
@@ -1136,10 +1152,15 @@ function ThreadShellContent({
       let newId;
       try {
         newId = await onCreateChat?.(workspaceScope, options?.createLocalTrigger ? undefined : content, localModelPreset);
+      } catch (error: unknown) {
+        if (attempt !== openingAttemptRef.current || error instanceof ChatCreationCancelledError) {
+          return false;
+        }
+        throw error;
       } finally {
-        if (!newId) setOpeningMessage(null);
+        if (!newId && attempt === openingAttemptRef.current) setOpeningMessage(null);
       }
-      if (!newId) return false;
+      if (!newId || attempt !== openingAttemptRef.current) return false;
       pendingFirstRef.current = pending;
       moveModelOptionsToSession(`websocket:${newId}`, pending.options?.modelOptions);
       setPendingFirstTargetChatId(newId);
@@ -1317,7 +1338,7 @@ function ThreadShellContent({
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
         disabled={session ? !chatId || !!pendingWorkspaceScope : booting}
-        placeholder={!session && booting ? t("thread.composer.placeholderOpening") : undefined}
+        placeholder={!session && booting ? t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening") : undefined}
         inputAriaLabel={composerInputAriaLabel}
         isStreaming={turnActive}
         modelLabel={modelBadgeLabel}
@@ -1350,6 +1371,8 @@ function ThreadShellContent({
         onLoadWorkspaceProjects={loadWorkspaceProjects}
         workspacePickerLayoutAnchor={conversationElement}
         hostOnline={online}
+        connectionOffline={connectionOffline}
+        blockSendWhileOffline={!session}
         onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
         workspaceScope={session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope}
         workspaceControlsHidden={temporary}
@@ -1394,7 +1417,17 @@ function ThreadShellContent({
         </div>
       ) : null}
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        <LoadingRing className="size-3.5" />{t("thread.composer.placeholderOpening")}
+        <LoadingRing className="size-3.5" />
+        <span>{t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening")}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={cancelOpeningMessage}
+          className="h-6 rounded-full px-2 text-xs text-muted-foreground hover:text-foreground"
+        >
+          {t("common.cancel")}
+        </Button>
       </span>
     </div>
   ) : initialHistoryLoading ? (
@@ -1522,7 +1555,10 @@ function ThreadShellContent({
             toastViewport={<ThreadToastViewport>
               {session && messagesReady && (recoveryNeedsDecision && recoveryState ? (
                 <RecoveryNotice key={chatId} state={recoveryState} onContinue={continueRecovery} onDismiss={dismissRecovery}
-                  onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked} />
+                  onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked}
+                  providerLabel={recoveryState.failure_provider
+                    ? providerDisplayLabel(settings?.providers ?? [], recoveryState.failure_provider)
+                    : undefined} />
               ) : emptyFinalKey ? (
                 <PersistentToast tone="error" message={t(emptyFinalKey)} secondaryAction={{ label: t("recovery.dismiss"), run: dismissStreamError }} />
               ) : null)}

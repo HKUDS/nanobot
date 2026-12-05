@@ -384,7 +384,9 @@
       "hidePassword": "Masquer le mot de passe",
       "submit": "Se connecter",
       "required": "Saisissez le mot de passe",
-      "invalid": "Mot de passe incorrect"
+      "invalid": "Mot de passe incorrect",
+      "helpLoginLink": "Ou exécutez cette commande dans votre terminal pour obtenir un lien de connexion directe :",
+      "helpLoginLinkNote": "Le paramètre <code>bootstrapSecret</code> de ce lien correspond à <code>channels.websocket.tokenIssueSecret</code>. Ouvrez ou collez le lien complet dans cet onglet pour vous connecter automatiquement."
     },
     "account": {
       "section": "Compte",
@@ -1995,7 +1997,10 @@
     "open": "Connecté",
     "reconnecting": "Reconnexion",
     "closed": "Déconnecté",
-    "error": "Erreur de connexion"
+    "error": "Erreur de connexion",
+    "offlineBannerTitle": "Passerelle locale déconnectée. Reconnexion…",
+    "offlineBannerHint": "Si vous avez fermé le terminal, relancez <code>nanobot webui</code>.",
+    "retryNow": "Réessayer"
   },
   "thread": {
     "subagents": {
@@ -2297,7 +2302,9 @@
         "fullShort": "Complet",
         "defaultDescription": "Lisez et modifiez les fichiers et exécutez les commandes seulement dans le dossier de travail.",
         "fullDescription": "Autorisez l’accès aux fichiers et les commandes hors du dossier de travail."
-      }
+      },
+      "waitingForConnection": "En attente du rétablissement de la connexion…",
+      "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…"
     },
     "scrollToBottom": "Faire défiler vers le bas",
     "loadEarlier": "Charger les messages précédents",
@@ -2604,7 +2611,10 @@
     "replyPreserved": "La réponse est enregistrée. Vous pouvez continuer.",
     "safeResume": "Reprise depuis le contexte de conversation enregistré.",
     "dismiss": "Ignorer",
-    "continue": "Continuer"
+    "continue": "Continuer",
+    "providerLabel": "Fournisseur",
+    "modelLabel": "Modèle",
+    "errorSummaryLabel": "Erreur"
   },
   "diagram": {
     "graph": "Diagramme",

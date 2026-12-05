@@ -93,6 +93,9 @@ class RecoveryStateEvent(AgentEvent):
     attempts: int = 0
     can_continue: bool | None = None
     failure_error_kind: str | None = None
+    failure_provider: str | None = None
+    failure_model: str | None = None
+    failure_detail: str | None = None
     reply_preserved: bool | None = None
 
 

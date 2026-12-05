@@ -384,7 +384,9 @@
       "hidePassword": "Ocultar senha",
       "submit": "Conectar",
       "required": "Digite a senha",
-      "invalid": "Senha incorreta"
+      "invalid": "Senha incorreta",
+      "helpLoginLink": "Ou execute este comando no terminal para obter um link de acesso direto:",
+      "helpLoginLinkNote": "O parâmetro <code>bootstrapSecret</code> desse link corresponde a <code>channels.websocket.tokenIssueSecret</code>. Abra ou cole o link completo nesta aba para entrar automaticamente."
     },
     "account": {
       "section": "Conta",
@@ -1995,7 +1997,10 @@
     "open": "Conectado",
     "reconnecting": "Reconectando",
     "closed": "Desconectado",
-    "error": "Erro de conexão"
+    "error": "Erro de conexão",
+    "offlineBannerTitle": "Gateway local desconectado. Reconectando…",
+    "offlineBannerHint": "Se você fechou o terminal, execute <code>nanobot webui</code> novamente.",
+    "retryNow": "Tentar agora"
   },
   "thread": {
     "subagents": {
@@ -2297,7 +2302,9 @@
         "fullShort": "Total",
         "defaultDescription": "Leia e edite arquivos e execute comandos apenas no diretório de trabalho.",
         "fullDescription": "Permita acesso a arquivos e comandos fora do diretório de trabalho."
-      }
+      },
+      "waitingForConnection": "Aguardando a conexão ser restaurada…",
+      "offlineBeforeSending": "Gateway desconectado. Aguardando reconexão…"
     },
     "scrollToBottom": "Rolar para o final",
     "loadEarlier": "Carregar mensagens anteriores",
@@ -2604,7 +2611,10 @@
     "replyPreserved": "A resposta foi salva. Você pode continuar.",
     "safeResume": "Continuando a partir do contexto de conversa salvo.",
     "dismiss": "Descartar",
-    "continue": "Continuar"
+    "continue": "Continuar",
+    "providerLabel": "Provedor",
+    "modelLabel": "Modelo",
+    "errorSummaryLabel": "Erro"
   },
   "diagram": {
     "graph": "Diagrama",

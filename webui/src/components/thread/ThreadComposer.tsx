@@ -2,6 +2,7 @@ import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsC
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
+  AlertTriangle,
   AttachIcon,
   CornerDownRight,
   EditIcon,
@@ -197,6 +198,8 @@ interface ThreadComposerProps {
   workspaceControlsHidden?: boolean;
   workspacePickerLayoutAnchor?: HTMLElement | null;
   hostOnline?: boolean;
+  connectionOffline?: boolean;
+  blockSendWhileOffline?: boolean;
   workspaceDefaultScope?: WorkspaceScopePayload | null;
   workspaceControls?: WorkspacesPayload["controls"] | null;
   workspaceScopeDisabled?: boolean;
@@ -482,6 +485,8 @@ export function ThreadComposer({
   workspaceControlsHidden = false,
   workspacePickerLayoutAnchor,
   hostOnline,
+  connectionOffline = false,
+  blockSendWhileOffline = false,
   workspaceDefaultScope = null,
   workspaceControls = null,
   workspaceScopeDisabled = false,
@@ -539,6 +544,7 @@ export function ThreadComposer({
   pathCheckScope.current = scopeIdentity;
   useEffect(() => () => { pathCheckGeneration.current += 1; }, []);
   const [modelSetupAttempt, setModelSetupAttempt] = useState(0);
+  const [offlineSendAttempt, setOfflineSendAttempt] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaId = useId();
   const [draftExpanded, setDraftExpanded] = useState(false);
@@ -816,15 +822,19 @@ export function ThreadComposer({
 
   const isUserShell = value.trimStart().startsWith("!");
   const requiresModelSetup = modelNeedsSetup && !isUserShell;
+  const offlineBlocked = blockSendWhileOffline && connectionOffline && !isUserShell;
   const hasComposerContent = value.trim().length > 0 || readyImages.length > 0;
   const canSend =
     !sendDisabled
     && !requiresModelSetup
+    && !offlineBlocked
     && !encoding
     && !hasErrors
     && hasComposerContent;
-  const missingModelForDraft = requiresModelSetup && hasComposerContent;
-  useEffect(() => setModelSetupAttempt(0), [draftKey, missingModelForDraft]);
+  useEffect(() => setModelSetupAttempt(0), [draftKey, requiresModelSetup]);
+  useEffect(() => setOfflineSendAttempt(0), [draftKey, offlineBlocked]);
+  const showModelSetupHint = requiresModelSetup && modelSetupAttempt > 0;
+  const showOfflineSendHint = !requiresModelSetup && offlineBlocked && offlineSendAttempt > 0;
   const canQueueGuidance =
     isStreaming
     && !isUserShell
@@ -1528,6 +1538,12 @@ export function ThreadComposer({
       }
       return;
     }
+    if (offlineBlocked) {
+      if (hasComposerContent) {
+        setOfflineSendAttempt(attempt => attempt + 1);
+      }
+      return;
+    }
     if (!canSend) return;
     if (isUserShell && (images.length > 0 || normalizedQuotedContext)) {
       reportError(t("thread.composer.shell.removeContext"));
@@ -1655,6 +1671,7 @@ export function ThreadComposer({
     isStreaming,
     isUserShell,
     maxTextBytes,
+    offlineBlocked,
     requiresModelSetup,
     onSend,
     onStop,
@@ -1871,7 +1888,7 @@ export function ThreadComposer({
       provider={modelProvider}
       providerLabel={modelProviderLabel}
       needsSetup={modelNeedsSetup}
-      setupAttempt={missingModelForDraft ? modelSetupAttempt : 0}
+      setupAttempt={showModelSetupHint ? modelSetupAttempt : 0}
       isHero={isHero && !compactControls}
       compactMeta={mobileInlineThread}
       iconOnly={mobileInlineThread && Boolean(footerGoal)}
@@ -2144,9 +2161,45 @@ export function ThreadComposer({
           />
         </div>
         {requiresModelSetup && (
-          <p role="status" className="sr-only">
-            {modelSetupAttempt > 0 && hasComposerContent ? t("thread.composer.setupBeforeSending") : null}
-          </p>
+          showModelSetupHint ? (
+            <div
+              data-testid="composer-model-setup-hint"
+              className={cn(
+                "pointer-events-auto absolute inset-x-0 bottom-full z-20 mb-2 flex items-center justify-between gap-2 rounded-control border border-amber-500/30 bg-popover/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-md",
+                "motion-safe:animate-in fade-in-0 slide-in-from-bottom-1",
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                <span role="status" className="min-w-0 break-words">{t("thread.composer.setupBeforeSending")}</span>
+              </span>
+              {onModelBadgeClick ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={onModelBadgeClick}
+                  className="h-auto shrink-0 px-0 py-0 text-xs font-medium"
+                >
+                  {t("thread.composer.reauthSettings")}
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <p role="status" className="sr-only" />
+          )
+        )}
+        {showOfflineSendHint && (
+          <div
+            data-testid="composer-offline-hint"
+            className={cn(
+              "pointer-events-auto absolute inset-x-0 bottom-full z-20 mb-2 flex items-center gap-1.5 rounded-control border border-amber-500/30 bg-popover/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-md",
+              "motion-safe:animate-in fade-in-0 slide-in-from-bottom-1",
+            )}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+            <span role="status" className="min-w-0 break-words">{t("thread.composer.offlineBeforeSending")}</span>
+          </div>
         )}
         <div
           className={cn(
@@ -2232,44 +2285,72 @@ export function ThreadComposer({
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button
-                    type={showVoiceButton || showStopButton ? "button" : "submit"}
-                    size="icon"
-                    aria-busy={stopPending || undefined}
-                    disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? interactionDisabled || stopPending : !canSend}
-                    aria-label={
-                      showVoiceButton
-                        ? voiceButtonLabel
-                        : showStopButton
-                          ? t("thread.composer.stop")
-                          : isUserShell ? t("thread.composer.shell.run") : t("thread.composer.send")
-                    }
-                    aria-keyshortcuts={showVoiceButton ? shortcutAria : undefined}
-                    onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
-                    onPointerUp={showVoiceButton ? voiceRecorder.endPress : undefined}
-                    onPointerCancel={showVoiceButton ? voiceRecorder.endPress : undefined}
-                    onClickCapture={event => {
-                      if (!voiceRecorder.consumeSuppressedClick()) return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                    }}
-                    onClick={showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : undefined}
-                    className={cn(
-                      "composer-primary-action thread-composer-action thread-composer-round-action touch-target rounded-full bg-clip-padding",
-                      actionState === "stop"
-                        ? "border border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
-                        : actionState === "voice"
-                          ? "border border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
-                          : "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
-                      actionState === "send" && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
-                      showVoiceButton && voiceRecorder.isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
-                      isHero ? "h-8 w-8" : "h-9 w-9",
-                    )}
-                  >
-                    {isUserShell && actionState === "send"
-                      ? <ToolRunIcon className="h-4 w-4" />
-                      : <ComposerActionIcon state={actionState} />}
-                  </Button>
+                  {(requiresModelSetup || offlineBlocked) && !showVoiceButton && !showStopButton ? (
+                    <span
+                      data-testid={requiresModelSetup ? "composer-send-disabled-trigger" : "composer-send-offline-trigger"}
+                      className="inline-flex cursor-not-allowed rounded-full"
+                      onClick={() => {
+                        if (requiresModelSetup) setModelSetupAttempt((attempt) => attempt + 1);
+                        else setOfflineSendAttempt((attempt) => attempt + 1);
+                      }}
+                    >
+                      <Button
+                        type="submit"
+                        size="icon"
+                        disabled
+                        aria-label={t("thread.composer.send")}
+                        className={cn(
+                          "composer-primary-action thread-composer-action thread-composer-round-action touch-target pointer-events-none rounded-full bg-clip-padding",
+                          "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
+                          isHero ? "h-8 w-8" : "h-9 w-9",
+                        )}
+                      >
+                        <ComposerActionIcon state={actionState} />
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      type={showVoiceButton || showStopButton ? "button" : "submit"}
+                      size="icon"
+                      aria-busy={stopPending || undefined}
+                      disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? interactionDisabled || stopPending : !canSend}
+                      aria-label={
+                        showVoiceButton
+                          ? voiceButtonLabel
+                          : showStopButton
+                            ? t("thread.composer.stop")
+                            : isUserShell ? t("thread.composer.shell.run") : t("thread.composer.send")
+                      }
+                      aria-keyshortcuts={showVoiceButton ? shortcutAria : undefined}
+                      onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
+                      onPointerUp={showVoiceButton ? voiceRecorder.endPress : undefined}
+                      onPointerCancel={showVoiceButton ? voiceRecorder.endPress : undefined}
+                      onClickCapture={event => {
+                        if (!voiceRecorder.consumeSuppressedClick()) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                      }}
+                      onClick={showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : undefined}
+                      data-offline-degraded={connectionOffline && actionState === "send" ? "true" : undefined}
+                      className={cn(
+                        "composer-primary-action thread-composer-action thread-composer-round-action touch-target rounded-full bg-clip-padding",
+                        actionState === "stop"
+                          ? "border border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
+                          : actionState === "voice"
+                            ? "border border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
+                            : connectionOffline
+                              ? "border border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                              : "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
+                        actionState === "send" && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
+                        showVoiceButton && voiceRecorder.isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
+                        isHero ? "h-8 w-8" : "h-9 w-9",
+                      )}
+                    >
+                      {isUserShell && actionState === "send"
+                        ? <ToolRunIcon className="h-4 w-4" />
+                        : <ComposerActionIcon state={actionState} />}
+                    </Button>
+                  )}
                 </TooltipTrigger>
                 {showVoiceButton ? (
                   <TooltipContent
@@ -2286,6 +2367,10 @@ export function ThreadComposer({
                   </TooltipContent>
                 ) : isUserShell ? (
                   <TooltipContent>{t("thread.composer.shell.run")}</TooltipContent>
+                ) : requiresModelSetup && !showStopButton ? (
+                  <TooltipContent>{t("thread.composer.setupBeforeSending")}</TooltipContent>
+                ) : connectionOffline && !showStopButton ? (
+                  <TooltipContent>{t("thread.composer.offlineBeforeSending")}</TooltipContent>
                 ) : null}
               </Tooltip>
             </TooltipProvider>

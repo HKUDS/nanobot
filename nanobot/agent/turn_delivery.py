@@ -207,6 +207,7 @@ class TurnDelivery:
     after_command_reply: Callable[[], None] | None = field(init=False, default=None)
     _stop_reason: str | None = field(init=False, default=None)
     _failure: TurnFailureNotice | None = field(init=False, default=None)
+    _failure_message: str | None = field(init=False, default=None)
     _retry_status: RetryStatusEvent | None = field(init=False, default=None)
     _response_input_ids: tuple[str, ...] | None = field(init=False, default=None)
     _attribution: ResponseSourceEvent | None = field(init=False, default=None)
@@ -312,8 +313,10 @@ class TurnDelivery:
         stop_reason: str,
         *,
         failure_error_kind: str | None = None,
+        failure_message: str | None = None,
     ) -> TurnFailureNotice | None:
         self._stop_reason = stop_reason
+        self._failure_message = failure_message
         if stop_reason in {"error", "empty_final_response"}:
             error_kind = failure_error_kind or (self._retry_status.error_kind if self._retry_status else None)
             self._failure = TurnFailureNotice("model", error_kind)
@@ -321,6 +324,7 @@ class TurnDelivery:
             self._failure = TurnFailureNotice("tool", failure_error_kind)
         else:
             self._failure = None
+            self._failure_message = None
         return self._failure
 
     def failure_response(self, notice: TurnFailureNotice) -> OutboundMessage:
@@ -404,6 +408,7 @@ class TurnDelivery:
                 failure_attempts=(
                     self._retry_status.attempt if failure and failure.failure_kind == "model" and self._retry_status else None
                 ),
+                failure_message=self._failure_message if failure else None,
             )
 
         return (failure.failure_error_kind or self._stop_reason or failure.failure_kind) if failure else None
@@ -417,7 +422,7 @@ class TurnDelivery:
     async def _publish_completion(
         self, *, outcome: str, channel: str | None = None, chat_id: str | None = None,
         failure_kind: str | None = None, failure_error_kind: str | None = None,
-        failure_attempts: int | None = None,
+        failure_attempts: int | None = None, failure_message: str | None = None,
     ) -> None:
         if self.completed:
             return
@@ -432,6 +437,7 @@ class TurnDelivery:
                 failure_kind=failure_kind,
                 failure_error_kind=failure_error_kind,
                 failure_attempts=failure_attempts,
+                failure_message=failure_message,
                 run_id=self.run_id,
             )
             self.completed = True

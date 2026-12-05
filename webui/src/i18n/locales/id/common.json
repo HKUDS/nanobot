@@ -384,7 +384,9 @@
       "hidePassword": "Sembunyikan kata sandi",
       "submit": "Hubungkan",
       "required": "Masukkan kata sandi",
-      "invalid": "Kata sandi salah"
+      "invalid": "Kata sandi salah",
+      "helpLoginLink": "Atau jalankan perintah ini di terminal untuk mendapatkan tautan masuk satu klik:",
+      "helpLoginLinkNote": "Parameter <code>bootstrapSecret</code> pada tautan tersebut sama dengan <code>channels.websocket.tokenIssueSecret</code>. Buka atau tempel tautan lengkap di tab ini untuk masuk otomatis."
     },
     "account": {
       "section": "Akun",
@@ -1995,7 +1997,10 @@
     "open": "Terhubung",
     "reconnecting": "Menyambung ulang",
     "closed": "Terputus",
-    "error": "Kesalahan koneksi"
+    "error": "Kesalahan koneksi",
+    "offlineBannerTitle": "Gateway lokal terputus. Menyambung ulang…",
+    "offlineBannerHint": "Jika Anda menutup terminal, jalankan kembali <code>nanobot webui</code>.",
+    "retryNow": "Coba lagi"
   },
   "thread": {
     "subagents": {
@@ -2297,7 +2302,9 @@
         "fullShort": "Penuh",
         "defaultDescription": "Baca, edit berkas, dan jalankan perintah hanya di direktori kerja.",
         "fullDescription": "Izinkan akses berkas dan perintah di luar direktori kerja."
-      }
+      },
+      "waitingForConnection": "Menunggu koneksi pulih…",
+      "offlineBeforeSending": "Gateway terputus. Menunggu sambung ulang…"
     },
     "scrollToBottom": "Gulir ke bawah",
     "loadEarlier": "Muat pesan sebelumnya",
@@ -2604,7 +2611,10 @@
     "replyPreserved": "Balasan tersimpan. Anda dapat melanjutkan.",
     "safeResume": "Melanjutkan dari konteks percakapan yang tersimpan.",
     "dismiss": "Abaikan",
-    "continue": "Lanjutkan"
+    "continue": "Lanjutkan",
+    "providerLabel": "Penyedia",
+    "modelLabel": "Model",
+    "errorSummaryLabel": "Kesalahan"
   },
   "diagram": {
     "graph": "Diagram",

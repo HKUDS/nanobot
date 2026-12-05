@@ -384,7 +384,9 @@
       "hidePassword": "Ẩn mật khẩu",
       "submit": "Kết nối",
       "required": "Nhập mật khẩu",
-      "invalid": "Mật khẩu không đúng"
+      "invalid": "Mật khẩu không đúng",
+      "helpLoginLink": "Hoặc chạy lệnh này trong terminal để lấy liên kết đăng nhập một chạm:",
+      "helpLoginLinkNote": "Tham số <code>bootstrapSecret</code> trong liên kết trùng với <code>channels.websocket.tokenIssueSecret</code>. Mở hoặc dán toàn bộ liên kết vào tab này để tự động đăng nhập."
     },
     "account": {
       "section": "Tài khoản",
@@ -1995,7 +1997,10 @@
     "open": "Đã kết nối",
     "reconnecting": "Đang kết nối lại",
     "closed": "Đã ngắt kết nối",
-    "error": "Lỗi kết nối"
+    "error": "Lỗi kết nối",
+    "offlineBannerTitle": "Gateway cục bộ đã ngắt kết nối. Đang kết nối lại…",
+    "offlineBannerHint": "Nếu bạn đã đóng terminal, hãy chạy lại <code>nanobot webui</code>.",
+    "retryNow": "Thử lại ngay"
   },
   "thread": {
     "subagents": {
@@ -2297,7 +2302,9 @@
         "fullShort": "Toàn quyền",
         "defaultDescription": "Chỉ đọc, sửa tệp và chạy lệnh trong thư mục làm việc.",
         "fullDescription": "Cho phép truy cập tệp và chạy lệnh ngoài thư mục làm việc."
-      }
+      },
+      "waitingForConnection": "Đang chờ khôi phục kết nối…",
+      "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…"
     },
     "scrollToBottom": "Cuộn xuống cuối",
     "loadEarlier": "Tải tin nhắn trước đó",
@@ -2604,7 +2611,10 @@
     "replyPreserved": "Câu trả lời đã được lưu. Bạn có thể tiếp tục.",
     "safeResume": "Đang tiếp tục từ ngữ cảnh hội thoại đã lưu.",
     "dismiss": "Bỏ qua",
-    "continue": "Tiếp tục"
+    "continue": "Tiếp tục",
+    "providerLabel": "Nhà cung cấp",
+    "modelLabel": "Mô hình",
+    "errorSummaryLabel": "Lỗi"
   },
   "diagram": {
     "graph": "Sơ đồ",

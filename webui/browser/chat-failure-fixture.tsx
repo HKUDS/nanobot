@@ -34,7 +34,18 @@ export function ChatFailureFixture({ parameters }: { parameters: URLSearchParams
   const notice = parameters.get("notice") ?? "recovery";
   return <main className="relative min-h-screen bg-background p-4 text-foreground">
     {visible && notice === "recovery" && <ThreadToastViewport><RecoveryNotice
-      state={{ recovery_id: "fixture-recovery", status: "awaiting_user", reason: "model_request_failed", failure_error_kind: failureKind }}
+      state={{
+        recovery_id: "fixture-recovery",
+        status: "awaiting_user",
+        reason: "model_request_failed",
+        failure_error_kind: failureKind,
+        ...(failureKind === "authentication" ? {
+          failure_provider: "openai",
+          failure_model: "openai/gpt-4o",
+          failure_detail: "401 Incorrect API key provided",
+        } : {}),
+      }}
+      providerLabel={failureKind === "authentication" ? "OpenAI" : undefined}
       onContinue={async () => { setVisible(false); setAction("continued"); }}
       onDismiss={async () => dismiss()}
       onOpenSettings={settings}
