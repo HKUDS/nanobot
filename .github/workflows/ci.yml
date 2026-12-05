@@ -655,23 +655,31 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build both images and verify first-boot gateway and WebUI
+      - name: Move previous release outside candidate build context
+        run: mv .docker-baseline "$RUNNER_TEMP/docker-baseline"
+
+      - name: Build previous release image for retained-volume upgrade acceptance
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/docker-baseline
+          load: true
+          tags: nanobot:baseline
+          cache-from: type=gha,scope=docker-baseline-v0.3.5
+          cache-to: type=gha,mode=max,scope=docker-baseline-v0.3.5
+
+      - name: Build candidate image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: nanobot:test
+          cache-from: type=gha,scope=docker-test
+          cache-to: type=gha,mode=max,scope=docker-test
+
+      - name: Verify first-boot gateway and WebUI
         run: |
-          # Keep the previous release outside the candidate build context. Both
-          # branches must succeed before either image is used for the upgrade.
-          mv .docker-baseline "$RUNNER_TEMP/docker-baseline"
-          docker buildx build --load \
-            --cache-from type=gha,scope=docker-baseline-v0.3.5 \
-            --cache-to type=gha,mode=max,scope=docker-baseline-v0.3.5 \
-            -t nanobot:baseline "$RUNNER_TEMP/docker-baseline" &
-          baseline_pid=$!
-          status=0
-          docker buildx build --load \
-            --cache-from type=gha,scope=docker-test \
-            --cache-to type=gha,mode=max,scope=docker-test \
-            -t nanobot:test -t "$(basename "$PWD")-nanobot-cli" . && python scripts/docker_compose_smoke.py --image nanobot:test || status=$?
-          wait "$baseline_pid" || status=$?
-          exit "$status"
+          docker tag nanobot:test "$(basename "$PWD")-nanobot-cli"
+          python scripts/docker_compose_smoke.py --image nanobot:test
 
       - name: Verify old-image upgrade without replacing user data
         run: |
