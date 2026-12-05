@@ -3480,10 +3480,64 @@ describe("App layout", () => {
       key: "websocket:chat-b", sequence: 2, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
       running: false, queued: false, recovery: false, unread: false,
     }])));
-    const activePanel = screen.getByRole("region", { name: "Chats" });
+    expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("live-pulse-trigger"));
+    const activePanel = screen.getByRole("dialog", { name: "Chats" });
     const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
     expect(activeRow).toBeVisible();
     expect(within(activeRow).queryByRole("img")).toBeNull();
+  });
+
+  it("retreats a pinned Chats panel on Overview and Settings and restores it when returning to chat", async () => {
+    localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
+    vi.stubGlobal("innerWidth", 1440);
+    mockSessions = [
+      {
+        key: "websocket:chat-a",
+        channel: "websocket",
+        chatId: "chat-a",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        preview: "Open chat",
+      },
+      {
+        key: "websocket:chat-b",
+        channel: "websocket",
+        chatId: "chat-b",
+        createdAt: "2026-04-16T11:00:00Z",
+        updatedAt: "2026-04-16T11:00:00Z",
+        preview: "Background chat",
+      },
+    ];
+    try {
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const drawer = await openOverview();
+      await act(async () => {
+        fireEvent.click(await findDrawerButton(drawer, "Open chat"));
+      });
+      act(() => activeDialogueHandlers.forEach(handler => handler([{
+        key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
+        running: true, queued: false, recovery: false, unread: false,
+      }])));
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+
+      await openOverview();
+      expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
+      expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
+
+      fireEvent.click(screen.getByTestId("live-pulse-trigger"));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Chats" })).getByRole("button", { name: /Background chat/ }));
+      await waitFor(() => expect(screen.getByRole("region", { name: "Chats" })).toBeVisible());
+    } finally {
+      localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+      vi.unstubAllGlobals();
+    }
   });
 
   it("restores sidebar runs from lifecycle replay without reviving them from stale session rows", async () => {

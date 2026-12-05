@@ -16,20 +16,23 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
-import { readPanelPreferences, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
+import { readPanelPreferences, useCanFloatPanel, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
 
 export interface ActiveDialoguesPanelProps {
   items: readonly ActiveDialogue[];
+  activeKey?: string | null;
   visibleKeys?: ReadonlySet<string>;
+  allowPin?: boolean;
   onSelectSession(key: string): void;
   onOpenOverview?: () => void;
   mobile: boolean;
 }
 
-type Actions = Pick<ActiveDialoguesPanelProps, "items" | "visibleKeys" | "onSelectSession" | "onOpenOverview">;
+type Actions = Pick<ActiveDialoguesPanelProps, "items" | "activeKey" | "visibleKeys" | "onSelectSession" | "onOpenOverview">;
 const control = "host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/[0.055] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 const panelRow =
@@ -65,21 +68,29 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   );
 }
 
-function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview, tabIndex }: Actions & { tabIndex?: 0 }) {
+function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverview, tabIndex }: Actions & { tabIndex?: 0 }) {
   const { t } = useTranslation();
   return <>
     <ul className={floatingPanelListClassName}>
       {items.map(({ key, title, handle, projectName, reason }) => {
         const isVisible = Boolean(visibleKeys?.has(key));
+        const isActive = activeKey !== undefined
+          ? key === activeKey
+          : isVisible && visibleKeys?.size === 1;
         const hasMeta = Boolean(projectName || handle);
         return <li key={key}>
           <button
             type="button"
             tabIndex={tabIndex}
-            aria-current={isVisible ? "page" : undefined}
+            aria-current={isActive ? "page" : undefined}
+            data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
             className={cn(
               panelRow,
-              isVisible ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 hover:text-foreground",
+              isActive
+                ? "relative bg-foreground/[0.08] text-foreground dark:bg-white/[0.10] before:pointer-events-none before:absolute before:inset-y-1.5 before:start-0.5 before:w-[2.5px] before:rounded-full before:bg-foreground/70"
+                : isVisible
+                  ? "bg-foreground/[0.03] text-foreground/90 ring-1 ring-inset ring-foreground/[0.08] dark:bg-white/[0.04] dark:ring-white/[0.10]"
+                  : "text-foreground/80 hover:text-foreground",
             )}
             onClick={() => onSelectSession(key)}
           >
@@ -87,7 +98,7 @@ function PanelList({ items, visibleKeys, onSelectSession, onOpenOverview, tabInd
               <span
                 className={cn(
                   "block truncate text-[13px] leading-[1.35]",
-                  isVisible ? "font-medium text-foreground" : "font-normal",
+                  isActive ? "font-medium text-foreground" : isVisible ? "font-normal text-foreground/90" : "font-normal",
                 )}
               >
                 {title}
@@ -153,11 +164,14 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
   );
 }
 
-export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
+export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowPin = true, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
-  const pinned = !mobile && (prefs.pinned ?? items.length > 0);
+  const fitsViewport = useCanFloatPanel();
+  const hasRightDrawer = useHasOpenSidebarPanel();
+  const canPin = !mobile && allowPin && fitsViewport && !hasRightDrawer;
+  const pinned = canPin && prefs.pinned === true;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -173,6 +187,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   }
   function save(value: PanelPreferences) { setPrefs(value); writePanelPreferences(value); }
   function togglePin() {
+    if (!pinned && !canPin) return;
     changingMode.current = true;
     setOpen(false);
     const rect = popoverRef.current?.getBoundingClientRect();
@@ -190,7 +205,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   useLiquidGlass(triggerRef, { rim: "along", refract: true, enabled: triggerVisible });
 
   if (pinned) return <FloatingPanel position={prefs.position} onMove={position => save({ ...prefs, position })}
-    onUnpin={togglePin} gripRef={gripRef} items={items} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onOpenOverview={onOpenOverview} />;
+    onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onOpenOverview={onOpenOverview} />;
   if (!items.length && !open) return null;
   const count = t("chat.activePanel.count", { count: items.length });
   const reasons = new Set(items.map(item => item.reason));
@@ -205,7 +220,7 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
   </button>;
 
   // Explicit tab stops keep the desktop popover's actions reachable in WebKit.
-  const list = <PanelList items={items} visibleKeys={visibleKeys} tabIndex={mobile ? undefined : 0}
+  const list = <PanelList items={items} activeKey={activeKey} visibleKeys={visibleKeys} tabIndex={mobile ? undefined : 0}
     onSelectSession={key => { setOpen(false); onSelectSession(key); }}
     onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />;
 
@@ -255,11 +270,13 @@ export function ActiveDialoguesPanel({ items, visibleKeys, onSelectSession, onOp
           "before:absolute before:inset-x-0 before:h-[8px] data-[side=bottom]:before:bottom-full data-[side=top]:before:top-full")}>
         <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
           <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
-          <HoverHint content={t("chat.activePanel.pin")}>
-            <button type="button" tabIndex={0} className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
-              <Pin size={13.5} aria-hidden />
-            </button>
-          </HoverHint>
+          {canPin && (
+            <HoverHint content={t("chat.activePanel.pin")}>
+              <button type="button" tabIndex={0} className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
+                <Pin size={13.5} aria-hidden />
+              </button>
+            </HoverHint>
+          )}
         </header>
         {list}
       </PopoverContent>

@@ -63,26 +63,41 @@ test("explicit visits reach open and newly connected tabs in the same order with
     await page.getByRole("menuitem", { name: new RegExp(topic.title) }).click();
     await read(topic);
   };
-  const panel = page.getByRole("region", { name: "Chats" });
+  const trigger = page.getByTestId("live-pulse-trigger");
+  const panel = page.getByRole("dialog", { name: "Chats" });
   const viewed = (title: string) => panel.getByRole("button", { name: title, exact: true });
+  const openPanel = async () => {
+    if (!await panel.isVisible()) await trigger.click();
+    await expect(panel).toBeVisible();
+  };
   await page.goto("/#/chat/websocket%3Arelease");
   await read(release);
-  await expect(panel).toHaveCount(0); // Deep link alone is not a selection.
+  await expect(trigger).toHaveCount(0); // Deep link alone is not a selection.
+  await expect(page.getByRole("region", { name: "Chats" })).toHaveCount(0);
   await select(guide);
+  await expect(trigger).toHaveAccessibleName("Chats: 1");
+  await expect(page.getByRole("region", { name: "Chats" })).toHaveCount(0); // Desktop starts unpinned.
+  await openPanel();
   await expect(viewed(guide.title)).toBeVisible();
+  await page.keyboard.press("Escape");
   const freshTab = await context.newPage();
   await freshTab.goto(page.url());
-  const otherRows = freshTab.getByRole("region", { name: "Chats" }).getByRole("listitem");
+  await expect(freshTab.getByRole("region", { name: "Chats" })).toHaveCount(0);
+  await freshTab.getByTestId("live-pulse-trigger").click();
+  const otherRows = freshTab.getByRole("dialog", { name: "Chats" }).getByRole("listitem");
   await expect(otherRows).toHaveText([guide.title]);
   now += 3_600_000;
   await page.clock.fastForward("01:00:00");
   await select(release);
   await expect(otherRows).toHaveText([guide.title, release.title]);
+  await openPanel();
   await expect(viewed(guide.title)).toBeVisible();
   await expect(viewed(release.title)).toHaveAttribute("aria-current", "page");
   await page.clock.fastForward("06:59:00");
   await page.reload();
   await read(release);
+  await expect(page.getByRole("region", { name: "Chats" })).toHaveCount(0);
+  await openPanel();
   await expect(viewed(guide.title)).toBeVisible();
   await expect(viewed(release.title)).toBeVisible();
   await expect(panel.getByRole("listitem")).toHaveText([guide.title, release.title]);
@@ -92,6 +107,8 @@ test("explicit visits reach open and newly connected tabs in the same order with
   await expect(viewed(guide.title)).toHaveCount(0);
   await expect(viewed(release.title)).toBeVisible();
   await page.clock.fastForward("01:00:00");
-  await expect(panel).toHaveCount(0); // Refresh did not renew even the open thread.
+  await expect(panel.getByRole("listitem")).toHaveCount(0); // Refresh did not renew even the open thread.
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveCount(0);
   await read(release);
 });
