@@ -63,6 +63,20 @@ describe("local preferences", () => {
     },
   );
 
+  it("keeps reply previews off by default and for existing notification users", () => {
+    expect(readLocalPreferences().notificationReplyPreview).toBe(false);
+    localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ schemaVersion: 1, browserNotifications: true }));
+    expect(readLocalPreferences()).toMatchObject({ browserNotifications: true, notificationReplyPreview: false });
+  });
+
+  it("only enables reply previews for an explicit boolean opt-in", () => {
+    localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ notificationReplyPreview: "true" }));
+    expect(readLocalPreferences().notificationReplyPreview).toBe(false);
+
+    writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, notificationReplyPreview: true });
+    expect(readLocalPreferences()).toMatchObject({ browserNotifications: false, notificationReplyPreview: true });
+  });
+
   it("keeps browser notifications opt-in", () => {
     expect(DEFAULT_LOCAL_PREFS.browserNotifications).toBe(false);
     expect(readLocalPreferences().browserNotifications).toBe(false);
