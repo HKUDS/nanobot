@@ -452,7 +452,9 @@
     "exit": {
       "title": "設定を閉じる前に nanobot を再起動しますか？",
       "description": "変更は保存されています。反映するには再起動してください。",
-      "later": "後で再起動"
+      "later": "後で再起動",
+      "unsavedTitle": "未保存の変更があります",
+      "unsavedDescription": "設定を閉じる前に、未保存の変更を保存するか破棄してください。"
     },
     "network": {
       "useProxy": "プロキシを使う",
@@ -1034,7 +1036,8 @@
       "upToDate": "最新です。",
       "savedRestart": "保存しました。反映するには nanobot を再起動してください。",
       "restartAfterSaving": "変更を保存してから、準備ができたら再起動してください。",
-      "savedRestartApply": "保存しました。変更を反映するには nanobot を再起動してください。",
+      "savedRestartApply": "変更は再起動後に反映されます",
+      "restartLater": "後で",
       "imageProviderRestart": "画像プロバイダーの変更を保存しました。反映するには nanobot を再起動してください。",
       "hostRestartAfterSaving": "保存すると nanobot がエンジンを再起動します。",
       "hostRestartPending": "保存しました。準備ができたらエンジンを再起動します。",

@@ -243,7 +243,7 @@ export function WebSettings({
               missingCredential
                 ? t("settings.byok.webSearch.missingCredential")
                 : error || (!embedded && requiresRestartPending && !dirty
-                  ? tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")
+                  ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
                   : jinaReaderDirty
                     ? tx("settings.status.restartAfterSaving", "Save changes, then restart nanobot to apply them.")
                     : dirty

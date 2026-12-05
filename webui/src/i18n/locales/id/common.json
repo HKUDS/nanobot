@@ -452,7 +452,9 @@
     "exit": {
       "title": "Mulai ulang nanobot sebelum keluar dari pengaturan?",
       "description": "Perubahan sudah disimpan. Mulai ulang untuk menerapkannya.",
-      "later": "Mulai ulang nanti"
+      "later": "Mulai ulang nanti",
+      "unsavedTitle": "Perubahan belum disimpan",
+      "unsavedDescription": "Simpan atau buang perubahan pengaturan sebelum keluar."
     },
     "network": {
       "useProxy": "Gunakan proxy",
@@ -1034,7 +1036,8 @@
       "upToDate": "Sudah terbaru.",
       "savedRestart": "Tersimpan. Mulai ulang nanobot untuk menerapkan perubahan.",
       "restartAfterSaving": "Simpan perubahan, lalu mulai ulang saat siap.",
-      "savedRestartApply": "Tersimpan. Mulai ulang nanobot untuk menerapkan perubahan.",
+      "savedRestartApply": "Perubahan berlaku setelah mulai ulang",
+      "restartLater": "Nanti",
       "imageProviderRestart": "Perubahan penyedia gambar tersimpan. Mulai ulang nanobot untuk menerapkannya.",
       "hostRestartAfterSaving": "Saat disimpan, nanobot akan memulai ulang mesinnya.",
       "hostRestartPending": "Tersimpan. Mesin akan dimulai ulang saat siap.",

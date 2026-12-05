@@ -202,8 +202,8 @@ async function loadFixture() {
     }
     case "settings-interactions": {
       const { SettingsInteractionsFixture, installSettingsInteractionApi } = await import("./settings-interactions-fixture");
-      installSettingsInteractionApi();
-      return withClient(<SettingsInteractionsFixture />);
+      installSettingsInteractionApi(parameters);
+      return withClient(<SettingsInteractionsFixture parameters={parameters} />);
     }
     case "settings-icon": {
       const [{ Button }, { SettingsIcon }] = await Promise.all([

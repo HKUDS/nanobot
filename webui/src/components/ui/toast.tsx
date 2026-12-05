@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Trash2, TriangleAlert } from "@/icons";
+import { Check, ChevronDown, Trash2, TriangleAlert, type IconComponent } from "@/icons";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { useTranslation } from "react-i18next";
@@ -20,9 +20,13 @@ type ToastAction = {
   label: string;
   run: () => void | ToastNotice;
   tone?: "default" | "destructive";
+  disabled?: boolean;
 };
 
 export type ToastNotice = {
+  statusId?: string;
+  icon?: IconComponent;
+  iconClassName?: string;
   message: string;
   detail?: string;
   tone: "success" | "error" | "pending";
@@ -108,12 +112,12 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
   onFocusChange?: (focused: boolean) => void;
 }) {
   const { collisionBoundary } = useContext(ToastHostContext);
-  const { message, detail, tone, persistent, details, action, secondaryAction } = notice;
+  const { statusId, icon, iconClassName, message, detail, tone, persistent, details, action, secondaryAction } = notice;
   const [detailsOpen, setDetailsOpen] = useState(false);
   useEffect(() => {
     if (!details || unavailable) setDetailsOpen(false);
   }, [details, unavailable]);
-  const Icon = tone === "error" ? TriangleAlert : tone === "pending" ? Trash2 : Check;
+  const Icon = icon ?? (tone === "error" ? TriangleAlert : tone === "pending" ? Trash2 : Check);
   const hasActions = Boolean(action || secondaryAction);
   const interactive = Boolean(hasActions || details);
   const recoveryPair = persistent && tone === "error" && !details && action && secondaryAction;
@@ -133,8 +137,8 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
           data-toast-tone={tone}
           data-toast-timed={persistent ? "false" : "true"}
         >
-          <Icon aria-hidden="true" size={15} className="shrink-0" />
-          <div role={tone === "error" ? "alert" : "status"} className="min-w-0 truncate text-sm leading-5">
+          <Icon aria-hidden="true" size={15} className={`shrink-0${iconClassName ? ` ${iconClassName}` : ""}`} />
+          <div id={statusId} role={tone === "error" ? "alert" : "status"} className="min-w-0 truncate text-sm leading-5">
             <span className={detail ? "text-muted-foreground" : "font-medium"}>{message}</span>
             {detail && <><span className="inline-block w-1.5"> </span><span className="font-medium">{detail}</span></>}
           </div>
@@ -177,6 +181,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={action.disabled}
                   onClick={onAction}
                   className={action.tone === "destructive"
                     ? "h-7 shrink-0 rounded-full px-2.5 text-sm font-medium leading-5 text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -254,7 +259,7 @@ function TimedToast({ entry, finish, update, dismiss }: {
 }
 
 /** A state-owned decision: it leaves the viewport when its owner unmounts, never on a timer. */
-export function PersistentToast({ details, ...notice }: Pick<ToastNotice, "message" | "tone" | "action" | "secondaryAction"> & {
+export function PersistentToast({ details, ...notice }: Pick<ToastNotice, "statusId" | "icon" | "iconClassName" | "message" | "tone" | "action" | "secondaryAction"> & {
   details?: { label: string; content: ReactNode };
 }) {
   const { unavailable } = useContext(ToastHostContext);

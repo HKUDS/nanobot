@@ -452,7 +452,9 @@
     "exit": {
       "title": "Khởi động lại nanobot trước khi rời phần cài đặt?",
       "description": "Thay đổi đã được lưu. Khởi động lại để áp dụng.",
-      "later": "Khởi động lại sau"
+      "later": "Khởi động lại sau",
+      "unsavedTitle": "Có thay đổi chưa lưu",
+      "unsavedDescription": "Hãy lưu hoặc hủy các thay đổi chưa lưu trước khi rời đi."
     },
     "network": {
       "useProxy": "Dùng proxy",
@@ -1034,7 +1036,8 @@
       "upToDate": "Đã cập nhật.",
       "savedRestart": "Đã lưu. Khởi động lại nanobot để áp dụng.",
       "restartAfterSaving": "Lưu thay đổi, rồi khởi động lại khi sẵn sàng.",
-      "savedRestartApply": "Đã lưu. Khởi động lại nanobot để áp dụng thay đổi.",
+      "savedRestartApply": "Thay đổi sẽ có hiệu lực sau khi khởi động lại",
+      "restartLater": "Để sau",
       "imageProviderRestart": "Đã lưu thay đổi nhà cung cấp ảnh. Khởi động lại nanobot để áp dụng.",
       "hostRestartAfterSaving": "Sau khi lưu, nanobot sẽ khởi động lại bộ máy.",
       "hostRestartPending": "Đã lưu. Bộ máy sẽ khởi động lại khi sẵn sàng.",

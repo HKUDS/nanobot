@@ -298,7 +298,7 @@ export function RestartSettingsFooter({
   const statusMessage =
     (saving ? t("settings.actions.saving") : undefined) ?? message ??
     (pendingRestart && !dirty
-      ? tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")
+      ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
       : dirty
         ? autoSave
           ? error ? undefined : t("settings.actions.saving")

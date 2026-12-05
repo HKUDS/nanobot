@@ -42,3 +42,59 @@ test("hover waits, remains open over the hint, and focus opens immediately", asy
   await trigger.focus();
   await expect(trigger).toHaveAttribute("data-state", "instant-open");
 });
+
+test.describe("settings shell exit guard, restart notice, and narrow sign out", () => {
+  test("shows a persistent restart toast with Later/Restart actions on desktop and guards unsaved manual runtime config", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${fixture}&mode=shell&restart=1`);
+
+    const toast = page.locator('[data-toast-viewport="settings-restart"] .toast-card');
+    const notice = toast.getByText("Changes take effect after restart");
+    await expect(notice).toBeVisible();
+    const box = await notice.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThan(20);
+    expect(box!.height).toBeGreaterThan(10);
+
+    await toast.getByRole("button", { name: "Restart nanobot" }).click();
+    await expect(page.getByTestId("settings-fixture-events")).toHaveText("restart");
+
+    await toast.getByRole("button", { name: "Later" }).click();
+    await expect(toast).toHaveCount(0);
+
+    const port = page.getByRole("spinbutton", { name: "Gateway port" });
+    await port.fill("18791");
+    await page.getByRole("button", { name: "Back to chat" }).click();
+
+    const unsavedDialog = page.getByRole("dialog", { name: "Unsaved changes" });
+    await expect(unsavedDialog).toBeVisible();
+    await unsavedDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(unsavedDialog).toHaveCount(0);
+    await expect(port).toHaveValue("18791");
+
+    await page.getByRole("button", { name: "Back to chat" }).click();
+    await page.getByRole("dialog", { name: "Unsaved changes" }).getByRole("button", { name: "Discard changes" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("settings-fixture-events")).toHaveText("restart,back");
+  });
+
+  test("exposes Sign out below Restart in the <=1023px navigation menu", async ({ page }) => {
+    await page.setViewportSize({ width: 1023, height: 800 });
+    await page.goto(`${fixture}&mode=shell`);
+
+    await page.getByRole("button", { name: "Settings: Advanced" }).click();
+    const menu = page.getByRole("menu", { name: "Settings sections" });
+    const restartItem = menu.getByRole("menuitem", { name: "Restart" });
+    const signOutItem = menu.getByRole("menuitem", { name: "Sign out" });
+    await expect(restartItem).toBeVisible();
+    await expect(signOutItem).toBeVisible();
+    const restartBox = await restartItem.boundingBox();
+    const signOutBox = await signOutItem.boundingBox();
+    expect(restartBox).not.toBeNull();
+    expect(signOutBox).not.toBeNull();
+    expect(signOutBox!.y).toBeGreaterThan(restartBox!.y);
+
+    await signOutItem.click();
+    await expect(page.getByTestId("settings-fixture-events")).toHaveText("logout");
+  });
+});

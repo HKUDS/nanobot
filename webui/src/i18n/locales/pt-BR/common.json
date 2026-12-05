@@ -452,7 +452,9 @@
     "exit": {
       "title": "Reiniciar o nanobot antes de sair das configurações?",
       "description": "As alterações foram salvas. Reinicie para aplicá-las.",
-      "later": "Reiniciar mais tarde"
+      "later": "Reiniciar mais tarde",
+      "unsavedTitle": "Alterações não salvas",
+      "unsavedDescription": "Salve ou descarte as configurações não salvas antes de sair."
     },
     "network": {
       "useProxy": "Usar proxy",
@@ -1252,7 +1254,8 @@
       "upToDate": "Atualizado.",
       "savedRestart": "Salvo. Reinicie o nanobot para aplicar as alterações.",
       "restartAfterSaving": "Salve as alterações e reinicie quando estiver pronto.",
-      "savedRestartApply": "Salvo. Reinicie o nanobot para aplicar as alterações.",
+      "savedRestartApply": "As alterações entram em vigor após reiniciar",
+      "restartLater": "Mais tarde",
       "imageProviderRestart": "Provedor de imagens salvo. Reinicie o nanobot para aplicar as alterações.",
       "hostRestartAfterSaving": "Ao salvar, o nanobot reiniciará o motor.",
       "hostRestartPending": "Salvo. O motor será reiniciado quando estiver pronto.",

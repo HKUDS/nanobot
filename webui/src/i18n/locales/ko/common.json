@@ -452,7 +452,9 @@
     "exit": {
       "title": "설정을 닫기 전에 nanobot을 다시 시작할까요?",
       "description": "변경 사항이 저장되었습니다. 적용하려면 다시 시작하세요.",
-      "later": "나중에 다시 시작"
+      "later": "나중에 다시 시작",
+      "unsavedTitle": "저장되지 않은 변경 사항",
+      "unsavedDescription": "설정을 닫기 전에 저장되지 않은 변경 사항을 저장하거나 취소하세요."
     },
     "network": {
       "useProxy": "프록시 사용",
@@ -1034,7 +1036,8 @@
       "upToDate": "최신 상태입니다.",
       "savedRestart": "저장했습니다. 적용하려면 nanobot을 다시 시작하세요.",
       "restartAfterSaving": "변경 사항을 저장한 뒤 준비되면 다시 시작하세요.",
-      "savedRestartApply": "저장했습니다. 변경 사항을 적용하려면 nanobot을 다시 시작하세요.",
+      "savedRestartApply": "변경 사항은 다시 시작한 후 적용됩니다",
+      "restartLater": "나중에",
       "imageProviderRestart": "이미지 제공업체 변경 사항을 저장했습니다. 적용하려면 nanobot을 다시 시작하세요.",
       "hostRestartAfterSaving": "저장하면 nanobot이 엔진을 다시 시작합니다.",
       "hostRestartPending": "저장했습니다. 준비되면 엔진을 다시 시작합니다.",

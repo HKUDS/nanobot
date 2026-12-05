@@ -1610,7 +1610,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getAllByText("Saved. Restart to apply changes.").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Changes take effect after restart").length).toBeGreaterThan(0);
     }, { timeout: 10_000 });
 
     restartCompleted = true;
