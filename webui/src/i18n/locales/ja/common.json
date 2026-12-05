@@ -377,16 +377,14 @@
       "title": "nanobot に接続",
       "label": "WebUI パスワード",
       "helpTitle": "パスワードはどこにありますか？",
-      "helpConfig": "nanobot を実行しているデバイスで設定ファイルを開きます。通常は次の場所にあります：",
-      "helpSecret": "このフィールドの値をパスワードとしてコピーします：",
+      "helpConfig": "または <code>~/.nanobot/config.json</code> を開き、次のフィールドをコピーします（リンクの <code>bootstrapSecret</code> と同じ値）：",
       "helpFallback": "値が空の場合は <code>channels.websocket.token</code> を使用してください。",
       "showPassword": "パスワードを表示",
       "hidePassword": "パスワードを隠す",
       "submit": "接続",
       "required": "パスワードを入力",
       "invalid": "パスワードが違います",
-      "helpLoginLink": "またはターミナルで次のコマンドを実行してワンクリックログイン用リンクを取得します：",
-      "helpLoginLinkNote": "リンク内の <code>bootstrapSecret</code> は <code>channels.websocket.tokenIssueSecret</code> に対応します。完全なリンクをこのタブに貼り付けると自動でログインします。"
+      "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください："
     },
     "account": {
       "section": "アカウント",

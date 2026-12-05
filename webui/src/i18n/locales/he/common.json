@@ -377,16 +377,14 @@
       "title": "התחברות ל־nanobot",
       "label": "סיסמת ממשק האינטרנט",
       "helpTitle": "איפה מוצאים את הסיסמה?",
-      "helpConfig": "במכשיר שבו nanobot פועל, פתחו את קובץ ההגדרות. מיקומו בדרך כלל:",
-      "helpSecret": "העתיקו את ערך השדה הזה כסיסמה:",
+      "helpConfig": "או פתחו את <code>~/.nanobot/config.json</code> והעתיקו שדה זה (זהה ל-<code>bootstrapSecret</code>):",
       "helpFallback": "אם הערך ריק, השתמשו ב־<code>channels.websocket.token</code>.",
       "showPassword": "הצגת הסיסמה",
       "hidePassword": "הסתרת הסיסמה",
       "submit": "התחברות",
       "required": "הזינו סיסמה",
       "invalid": "הסיסמה שגויה",
-      "helpLoginLink": "או הריצו פקודה זו במסוף כדי לקבל קישור התחברות בלחיצה אחת:",
-      "helpLoginLinkNote": "הפרמטר <code>bootstrapSecret</code> בקישור תואם ל-<code>channels.websocket.tokenIssueSecret</code>. פתיחה או הדבקה של הקישור המלא בכרטיסייה זו מתחברת אוטומטית."
+      "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:"
     },
     "account": {
       "section": "חשבון",

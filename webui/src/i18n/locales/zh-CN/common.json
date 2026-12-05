@@ -377,16 +377,14 @@
       "title": "连接到 nanobot",
       "label": "WebUI 密码",
       "helpTitle": "在哪里找到密码？",
-      "helpConfig": "在运行 nanobot 的设备上打开配置文件，通常位于：",
-      "helpSecret": "复制此字段的值作为密码：",
+      "helpConfig": "或打开 <code>~/.nanobot/config.json</code>，复制以下字段（与链接中的 <code>bootstrapSecret</code> 相同）：",
       "helpFallback": "若该值为空，请使用 <code>channels.websocket.token</code>。",
       "showPassword": "显示密码",
       "hidePassword": "隐藏密码",
       "submit": "连接",
       "required": "请输入密码",
       "invalid": "密码不正确，请重试",
-      "helpLoginLink": "也可以在终端运行以下命令获取免登链接：",
-      "helpLoginLinkNote": "链接中的 <code>bootstrapSecret</code> 对应配置里的 <code>channels.websocket.tokenIssueSecret</code>；在当前标签页直接粘贴完整链接即可自动登录。"
+      "helpLoginLink": "在终端运行以下命令获取免登链接，粘贴到本页即可自动登录："
     },
     "account": {
       "section": "账户",

@@ -377,16 +377,14 @@
       "title": "Connect to nanobot",
       "label": "WebUI password",
       "helpTitle": "Where can I find the password?",
-      "helpConfig": "On the device running nanobot, open the config file, usually at:",
-      "helpSecret": "Copy the value of this field as your password:",
+      "helpConfig": "Or open <code>~/.nanobot/config.json</code> and copy this field (same as <code>bootstrapSecret</code>):",
       "helpFallback": "If that value is empty, use <code>channels.websocket.token</code>.",
       "showPassword": "Show password",
       "hidePassword": "Hide password",
       "submit": "Connect",
       "required": "Enter password",
       "invalid": "Incorrect password",
-      "helpLoginLink": "Or run this command in your terminal to get a one-click sign-in link:",
-      "helpLoginLinkNote": "The <code>bootstrapSecret</code> in that link matches <code>channels.websocket.tokenIssueSecret</code>. Open or paste the full link into this tab to sign in automatically."
+      "helpLoginLink": "Run this in your terminal for a sign-in link, then paste it into this tab:"
     },
     "account": {
       "section": "Account",

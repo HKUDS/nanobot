@@ -194,7 +194,7 @@ function AuthForm({ onSecret }: {
             </DialogTrigger>
           </HoverHint>
           <DialogContent
-            className="max-w-md gap-5"
+            className="max-w-md gap-4"
             onCloseAutoFocus={(event) => {
               if (!lastHelpTriggerRef.current) return;
               event.preventDefault();
@@ -204,35 +204,28 @@ function AuthForm({ onSecret }: {
             <DialogTitle className="pe-8 leading-snug">{helpTitle}</DialogTitle>
             <div className="min-w-0 space-y-4 text-sm leading-6 text-muted-foreground">
               <div>
-                <p>{t("app.auth.helpLoginLink")}</p>
+                <DialogDescription className="leading-6">{t("app.auth.helpLoginLink")}</DialogDescription>
                 <code className="mt-2 block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
                   nanobot webui --no-open
                 </code>
-                <p className="mt-2">
+              </div>
+              <div className="space-y-2">
+                <p>
                   <Trans
-                    i18nKey="app.auth.helpLoginLinkNote"
+                    i18nKey="app.auth.helpConfig"
+                    components={{ code: <code className="font-mono text-xs text-foreground [overflow-wrap:anywhere]" /> }}
+                  />
+                </p>
+                <code className="block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
+                  channels.websocket.tokenIssueSecret
+                </code>
+                <p className="text-xs leading-5">
+                  <Trans
+                    i18nKey="app.auth.helpFallback"
                     components={{ code: <code className="font-mono text-xs text-foreground [overflow-wrap:anywhere]" /> }}
                   />
                 </p>
               </div>
-              <div>
-                <DialogDescription className="leading-6">{t("app.auth.helpConfig")}</DialogDescription>
-                <code className="mt-2 block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
-                  ~/.nanobot/config.json
-                </code>
-              </div>
-              <div>
-                <p>{t("app.auth.helpSecret")}</p>
-                <code className="mt-2 block rounded-compact bg-muted px-3 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
-                  channels.websocket.tokenIssueSecret
-                </code>
-              </div>
-              <p>
-                <Trans
-                  i18nKey="app.auth.helpFallback"
-                  components={{ code: <code className="font-mono text-xs text-foreground [overflow-wrap:anywhere]" /> }}
-                />
-              </p>
             </div>
           </DialogContent>
         </Dialog>

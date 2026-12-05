@@ -377,16 +377,14 @@
       "title": "Kết nối với nanobot",
       "label": "Mật khẩu WebUI",
       "helpTitle": "Tìm mật khẩu ở đâu?",
-      "helpConfig": "Trên thiết bị đang chạy nanobot, mở tệp cấu hình, thường nằm tại:",
-      "helpSecret": "Sao chép giá trị của trường này làm mật khẩu:",
+      "helpConfig": "Hoặc mở <code>~/.nanobot/config.json</code> và sao chép trường này (giống <code>bootstrapSecret</code>):",
       "helpFallback": "Nếu giá trị này trống, hãy dùng <code>channels.websocket.token</code>.",
       "showPassword": "Hiện mật khẩu",
       "hidePassword": "Ẩn mật khẩu",
       "submit": "Kết nối",
       "required": "Nhập mật khẩu",
       "invalid": "Mật khẩu không đúng",
-      "helpLoginLink": "Hoặc chạy lệnh này trong terminal để lấy liên kết đăng nhập một chạm:",
-      "helpLoginLinkNote": "Tham số <code>bootstrapSecret</code> trong liên kết trùng với <code>channels.websocket.tokenIssueSecret</code>. Mở hoặc dán toàn bộ liên kết vào tab này để tự động đăng nhập."
+      "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:"
     },
     "account": {
       "section": "Tài khoản",

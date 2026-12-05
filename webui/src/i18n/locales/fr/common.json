@@ -377,16 +377,14 @@
       "title": "Se connecter à nanobot",
       "label": "Mot de passe de la WebUI",
       "helpTitle": "Où trouver le mot de passe ?",
-      "helpConfig": "Sur l’appareil qui exécute nanobot, ouvrez le fichier de configuration, généralement situé ici :",
-      "helpSecret": "Copiez la valeur de ce champ comme mot de passe :",
+      "helpConfig": "Ou ouvrez <code>~/.nanobot/config.json</code> et copiez ce champ (identique à <code>bootstrapSecret</code>) :",
       "helpFallback": "Si cette valeur est vide, utilisez <code>channels.websocket.token</code>.",
       "showPassword": "Afficher le mot de passe",
       "hidePassword": "Masquer le mot de passe",
       "submit": "Se connecter",
       "required": "Saisissez le mot de passe",
       "invalid": "Mot de passe incorrect",
-      "helpLoginLink": "Ou exécutez cette commande dans votre terminal pour obtenir un lien de connexion directe :",
-      "helpLoginLinkNote": "Le paramètre <code>bootstrapSecret</code> de ce lien correspond à <code>channels.websocket.tokenIssueSecret</code>. Ouvrez ou collez le lien complet dans cet onglet pour vous connecter automatiquement."
+      "helpLoginLink": "Exécutez ceci dans votre terminal pour obtenir un lien de connexion, puis collez-le dans cet onglet :"
     },
     "account": {
       "section": "Compte",
