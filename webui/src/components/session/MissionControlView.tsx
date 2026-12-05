@@ -1314,7 +1314,7 @@ function SessionRows({
                 {/* Right: Quiet time -> smooth hover actions (Archive, Pin, overflow) */}
                 {!isRenaming ? (
                   <div className="flex h-7 shrink-0 items-center gap-1 media-hover:grid media-hover:justify-items-end">
-                    <span className="text-[12px] tabular-nums text-muted-foreground/50 media-hover:col-start-1 media-hover:row-start-1 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0 media-hover:group-has-[[data-state=open]]:opacity-0">
+                    <span className="text-[12px] tabular-nums text-muted-foreground/50 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0 media-hover:group-has-[[data-state=open]]:opacity-0">
                       {item.attention === "running" ? (
                         <RunningSessionElapsed startedAtSec={item.session.runStartedAt} />
                       ) : item.attention === "recovery" ? (

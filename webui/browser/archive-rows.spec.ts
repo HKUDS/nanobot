@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { installArchiveCatalog } from "./archive-rows-fixture";
 
+test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-01-01T10:14:00Z"));
+  await installArchiveCatalog(page);
+  await page.goto("/#/overview");
+  await page.getByRole("button", { name: "Check the illustrations", exact: true }).hover();
+  const actions = page.getByRole("button", { name: "Topic actions for Check the illustrations" });
+  // Once the fade finishes, the invisible timestamp must not cover the button again.
+  await expect.poll(() => actions.evaluate(el => getComputedStyle(el.parentElement!).opacity)).toBe("1");
+  await actions.click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+});
+
 for (const reduced of [false, true]) {
   test(`archiving settles only siblings and leaves keyboard and Undo available (reduce=${reduced})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
