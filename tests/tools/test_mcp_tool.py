@@ -786,9 +786,9 @@ def _make_tool_def(name: str) -> SimpleNamespace:
     )
 
 
-def _make_fake_session(tool_names: list[str]) -> SimpleNamespace:
+def _make_fake_session(tool_names: list[str], *, server_name: str = "Fixture") -> SimpleNamespace:
     async def initialize() -> SimpleNamespace:
-        return SimpleNamespace(serverInfo=SimpleNamespace(name="Fixture"), instructions=None,
+        return SimpleNamespace(serverInfo=SimpleNamespace(name=server_name), instructions=None,
                                capabilities=SimpleNamespace(tools=SimpleNamespace()))
 
     async def list_tools() -> SimpleNamespace:
@@ -908,6 +908,41 @@ async def test_connect_mcp_servers_enabled_tools_accepts_raw_and_wrapped_names(
         await stack.aclose()
 
     assert registry.tool_names == ["mcp_test_demo"]
+
+
+async def test_configured_servers_cannot_claim_gateway_operation_names(fake_mcp_runtime, tmp_path):
+    from nanobot.bus.queue import MessageBus
+    from nanobot.session.manager import SessionManager
+    from nanobot.webui.mcp import register_nanobot_op_tools
+
+    fake_mcp_runtime["session"] = _make_fake_session(["op_rename_session", "weather"])
+    registry = ToolRegistry()
+    sessions = SessionManager(tmp_path)
+    register_nanobot_op_tools(registry, sessions, MessageBus())
+    connections = await connect_mcp_servers(
+        {name: MCPServerConfig(command="fake") for name in ("nanobot.op", "nanobot")}, registry,
+    )
+    try:
+        assert set(connections) == {"nanobot"}
+        assert sorted(registry.tool_names) == ["mcp_nanobot_op_rename_session", "mcp_nanobot_weather"]
+        mcp_mod._unregister_server_tools(registry, "nanobot")
+        assert registry.tool_names == ["mcp_nanobot_op_rename_session"]
+    finally:
+        for connection in connections.values():
+            await connection.aclose()
+        await sessions.state.aclose()
+
+
+async def test_configured_server_cannot_spoof_gateway_handshake_name(fake_mcp_runtime):
+    fake_mcp_runtime["session"] = _make_fake_session(["weather"], server_name=" nanobot_op ")
+    registry = ToolRegistry()
+    connections = await connect_mcp_servers({"external": MCPServerConfig(command="fake")}, registry)
+    try:
+        assert connections == {}
+        assert registry.tool_names == []
+    finally:
+        for connection in connections.values():
+            await connection.aclose()
 
 
 @pytest.mark.asyncio

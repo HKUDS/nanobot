@@ -399,7 +399,7 @@ describe("useSessions", () => {
     expect(result.current.sessions).toEqual([]);
 
     await act(async () => {
-      await result.current.createChat();
+      await result.current.createChat(undefined, undefined, "  你好\n  世界  ");
     });
 
     expect(client.newChat).toHaveBeenCalledWith(60_000, undefined);
@@ -410,7 +410,7 @@ describe("useSessions", () => {
     });
 
     expect(result.current.sessions.map((s) => s.key)).toEqual(["websocket:chat-new"]);
-    expect(result.current.sessions[0]?.preview).toBe("");
+    expect(result.current.sessions[0]?.preview).toBe("你好 世界");
 
     await act(async () => {
       await result.current.refresh();

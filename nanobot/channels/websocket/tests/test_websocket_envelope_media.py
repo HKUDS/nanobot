@@ -169,7 +169,7 @@ async def test_message_forwards_normalized_cli_app_attachments() -> None:
 async def test_webui_message_forwards_verified_session_mentions(tmp_path) -> None:
     manager = SessionManager(tmp_path)
     target = manager.get_or_create("websocket:pricing")
-    target.metadata.update({"title": "Pricing", "title_user_edited": True})
+    target.metadata["title"] = "Pricing"
     target.add_message("user", "Discuss cloud storage")
     manager.save(target)
     channel = _make_channel(manager)

@@ -16,7 +16,6 @@ from nanobot.webui.session_automations import serialize_automation_jobs
     [
         ({"title": "推特大战场"}, "推特大战场"),
         ({"title": "<think>internal</think>Release planning"}, "Release planning"),
-        ({"title": "<think>literal</think>", "title_user_edited": True}, "<think>literal</think>"),
         ({"title": 42}, ""),
         ({}, ""),
     ],

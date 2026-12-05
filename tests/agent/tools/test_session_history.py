@@ -31,7 +31,7 @@ async def test_session_tools_find_old_matches_in_full_session(
     manager = SessionManager(tmp_path)
     key = "sdk:history"
     session = manager.get_or_create(key)
-    session.metadata.update({"title": "Project notes", "title_user_edited": True})
+    session.metadata["title"] = "Project notes"
     for index in range(180):
         text = f"launch decision {index}" if index < 10 else f"unrelated update {index}"
         session.add_message("user", text)
@@ -77,7 +77,7 @@ async def test_session_tools_use_canonical_records_after_restart(history, tmp_pa
     key = "websocket:history"
     if state != "transcript":
         session = manager.get_or_create(key)
-        session.metadata.update({"title": "Project notes", "title_user_edited": True})
+        session.metadata["title"] = "Project notes"
         session.add_message("user", "canonical needle")
         manager.save(session)
     if state != "canonical":
@@ -187,7 +187,7 @@ def test_session_search_ranking_and_visibility_remain_snapshot_based(tmp_path):
     ]
     for key, title, kind, content, year in examples:
         session = manager.get_or_create(key)
-        session.metadata.update({"title": title, "title_user_edited": True, "session_type": kind})
+        session.metadata.update({"title": title, "session_type": kind})
         session.messages = [{"role": "user", "content": content}]
         session.updated_at = datetime(year, 1, 1)
         manager.save(session)
@@ -420,7 +420,7 @@ async def test_cancelled_history_scan_exits_and_releases_wal_snapshot(tmp_path, 
     if tool_name == "search-refill":
         for i in range(5):
             candidate = manager.get_or_create(f"sdk:candidate-{i}")
-            candidate.metadata.update({"title": "not-present", "title_user_edited": True})
+            candidate.metadata["title"] = "not-present"
             manager.save(candidate)
     db = sqlite3.connect(manager._store.path, isolation_level=None, timeout=0.2)
     db.execute("PRAGMA wal_autocheckpoint=0")

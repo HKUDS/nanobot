@@ -67,6 +67,7 @@ from nanobot.webui.message_edit import edit_webui_message
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
     WEBUI_RESTART_CONTROL_METADATA_KEY,
+    WEBUI_SESSION_TOOLS_METADATA_KEY,
     WEBUI_SYSTEM_COMMAND_TURN_PREFIX,
 )
 from nanobot.webui.session_access import (
@@ -940,6 +941,8 @@ class WebUICommandRouter:
                     session_mentions=session_mentions or None,
                 )
             if trusted_webui:
+                if temporary_policy is None and not system_command and not is_user_shell:
+                    metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = True
                 context_blocks = self._message_context_blocks(
                     envelope, session_mentions, is_user_shell=is_user_shell,
                 )

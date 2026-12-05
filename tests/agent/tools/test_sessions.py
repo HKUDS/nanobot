@@ -40,7 +40,6 @@ def _save_session(
 ) -> None:
     session = manager.get_or_create(key)
     session.metadata["title"] = title
-    session.metadata["title_user_edited"] = True
     session.messages = messages
     if updated_at is not None:
         session.updated_at = updated_at
