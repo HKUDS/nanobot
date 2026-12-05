@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: "./browser",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  workers: process.env.CI ? Math.min(3, availableParallelism()) : 2,
+  workers: process.env.CI ? Math.min(4, availableParallelism()) : 2,
   retries: 0,
   timeout: 30_000,
   reporter: "list",

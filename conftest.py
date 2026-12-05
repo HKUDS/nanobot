@@ -200,6 +200,15 @@ class DisplayHistoryFixture:
         from nanobot.session.manager import SessionManager
 
         self.sessions = SessionManager(workspace)
+        # Keep one worker connection open for the duration of the fixture so
+        # loops of synchronous appends do not trigger a full WAL checkpoint and
+        # -wal/-shm unlink on every single write (especially slow on Windows NTFS).
+        self._conn = self.sessions._store.worker_connection()
+
+    def close(self) -> None:
+        if getattr(self.sessions._store._local, "worker_connection", None) is self._conn:
+            self.sessions._store._local.worker_connection = None
+        self._conn.close()
 
     async def metadata(self, chat_id, metadata=None):
         from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
@@ -251,6 +260,9 @@ class DisplayHistoryFixture:
 @pytest.fixture
 async def history(tmp_path: Path):
     fixture = DisplayHistoryFixture(tmp_path)
-    yield fixture
-    if fixture.sessions._state is not None:
-        await fixture.sessions.state.aclose()
+    try:
+        yield fixture
+    finally:
+        if fixture.sessions._state is not None:
+            await fixture.sessions.state.aclose()
+        fixture.close()

@@ -10,8 +10,8 @@ def results(*domains):
             for domain in ("python", "webui", "tui", "docker", "native")
         }},
         **{job: {"result": "skipped"} for job in (
-            "test", "windows_process", "windows_installers", "webui_checks",
-            "webui_unit", "webui_browser", "tui", "docker", "native",
+            "test", "windows_process", "windows_installers", "windows_update_jobs",
+            "webui_checks", "webui_unit", "webui_browser", "tui", "docker", "native",
         )},
     }
 
@@ -58,9 +58,14 @@ def test_selected_windows_installers_are_required_independently_of_process_tests
     needs = results("python", "native")
     for job in ("test", "windows_process", "native"):
         needs[job]["result"] = "success"
-    assert check_results(needs, "pull_request") == ["windows_installers: required, got skipped"]
+    assert check_results(needs, "pull_request") == [
+        "windows_installers: required, got skipped",
+        "windows_update_jobs: required, got skipped",
+    ]
     needs["windows_installers"]["result"] = "success"
+    needs["windows_update_jobs"]["result"] = "success"
     assert check_results(needs, "pull_request") == []
     needs["windows_installers"]["result"] = "skipped"
+    needs["windows_update_jobs"]["result"] = "skipped"
     needs["native"]["result"] = "skipped"
     assert check_results(needs, "push") == []
