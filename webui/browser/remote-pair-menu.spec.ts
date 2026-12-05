@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+test.use({ serviceWorkers: "block" });
+
 test("Other ways opens with every pairing option reachable before the pointer moves", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
@@ -22,6 +24,8 @@ test("Other ways opens with every pairing option reachable before the pointer mo
   await page.getByRole("button", { name: "Connect to remote nanobot" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "View command" })).toBeVisible();
+  // Open from the settled dialog, once its entrance transform no longer positions the menu.
+  await dialog.evaluate(async el => { await Promise.all(el.getAnimations().map(animation => animation.finished)); });
   await dialog.getByRole("button", { name: "Other ways" }).click();
   const options = page.getByRole("menuitem");
   await expect(options).toHaveCount(3);
