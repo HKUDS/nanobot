@@ -56,7 +56,7 @@ import {
   workbenchTabForPane,
   type WorkbenchState,
 } from "@/components/workbench/workbench-model";
-import { ToastProvider, useToast, type ToastController, type ToastNotice } from "@/components/ui/toast";
+import { PersistentToast, ThreadToastViewport, ToastProvider, useToast, type ToastController, type ToastNotice } from "@/components/ui/toast";
 import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToastDetails";
 
 import { useLocalGateway } from "@/hooks/useLocalGateway";
@@ -2086,10 +2086,13 @@ function Shell({
                 <ThreadVisibilityContext.Provider key={blankRestoreRevision} value={chatVisible}>
                   <Suspense fallback={<StartupShell embedded surface="chat" existingChat={Boolean(activeKey)} />}>
                     {chatVisible && renderedWorkbenchPanes.some(pane => pane.key === creatingPaneKey || pane.key === `websocket:${forkingChatId}`) && (
-                      <div role="status" className="pointer-events-none absolute inset-x-0 top-[var(--sidebar-top-inset,0.5rem)] z-20 mx-auto flex w-fit items-center gap-2 rounded-full border bg-background px-3 py-1 text-sm shadow-sm">
-                        <LoadingRing className="size-3.5" />
-                        {t(creatingPane ? "workbench.addPane" : "message.forkFromHere")}
-                      </div>
+                      <ThreadToastViewport>
+                        <PersistentToast
+                          tone="info"
+                          icon={<LoadingRing className="size-3.5 shrink-0" />}
+                          message={t(creatingPane ? "workbench.addPane" : "message.forkFromHere")}
+                        />
+                      </ThreadToastViewport>
                     )}
                     <PaneWorkbench
                       panes={renderedWorkbenchPanes}

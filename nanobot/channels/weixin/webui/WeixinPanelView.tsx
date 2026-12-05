@@ -87,9 +87,9 @@ export function WeixinPanelView({
       </div>
 
       {runtimeError ? (
-        <div role="alert" className="mt-4 rounded-control border border-destructive/20 bg-destructive/5 px-3 py-2 text-[12px] leading-5 text-destructive">
+        <p role="alert" className="mt-4 text-[12px] leading-5 text-destructive">
           {runtimeError}
-        </div>
+        </p>
       ) : null}
 
       <div className="mt-4 space-y-4">
@@ -132,12 +132,12 @@ export function WeixinPanelView({
         </div>
 
         {saveError ? (
-          <div
+          <p
             role="alert"
-            className="rounded-control border border-destructive/20 bg-destructive/5 px-3 py-2 text-[12px] leading-5 text-destructive"
+            className="text-[12px] leading-5 text-destructive"
           >
             {saveError}
-          </div>
+          </p>
         ) : null}
 
         {advancedFields.length ? (

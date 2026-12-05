@@ -2077,7 +2077,7 @@ describe("ThreadShell", () => {
             name: "exec", phase: "error", error_code: "sandbox_launcher_missing", call_id: "sandbox-command",
           }] });
       });
-      const banner = (await screen.findByRole("button", { name: action })).closest<HTMLElement>('[role="status"]')!;
+      const banner = (await screen.findByRole("button", { name: action })).closest<HTMLElement>(".toast-card")!;
       expect(banner).toHaveTextContent(launcher);
       expect(input).toHaveFocus();
       fireEvent.click(within(banner).getByRole("button", { name: action }));
@@ -2108,7 +2108,7 @@ describe("ThreadShell", () => {
     emit("notice-a", false);
     expect(notice()).not.toBeInTheDocument();
     emit("notice-a", true);
-    const banner = notice()!.closest('[role="status"]') as HTMLElement;
+    const banner = notice()!.closest(".toast-card") as HTMLElement;
     expect(banner).toBeVisible();
     expect(screen.getByTestId("composer-model-logo-openai_codex")).toBeInTheDocument();
     expect(banner.textContent).not.toMatch(/expired|sign in/i);
@@ -2146,7 +2146,7 @@ describe("ThreadShell", () => {
       fallback: true, reauth_provider,
     }));
     emit();
-    const generic = screen.getByText(/This response used a fallback model/).closest('[role="status"]')!;
+    const generic = screen.getByText(/This response used a fallback model/).closest(".toast-card")!;
     fireEvent.click(within(generic as HTMLElement).getByRole("button", { name: "Dismiss" }));
     emit("openai_codex");
     const title = screen.getByText("OpenAI Codex authorization expired. Please sign in again.");
@@ -2155,7 +2155,7 @@ describe("ThreadShell", () => {
     expect(screen.queryByText(/This response used a fallback model/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
     expect(openSettings).toHaveBeenCalledOnce();
-    fireEvent.click(within(title.closest('[role="status"]') as HTMLElement).getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(within(title.closest(".toast-card") as HTMLElement).getByRole("button", { name: "Dismiss" }));
     emit("openai_codex");
     emit();
     expect(screen.queryByText(/authorization expired/)).not.toBeInTheDocument();

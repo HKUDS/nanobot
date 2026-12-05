@@ -30,6 +30,10 @@ Apply this checklist to changes to WebUI HTTP, WebSocket events/mutations, boots
 - Never silently install, restart, downgrade, revoke credentials, or reset configuration. Back up configuration/data and consider active tasks before an explicitly requested update. Verify the running process after restart, not merely whichever `nanobot` executable happens to be on PATH.
 - Update user documentation with the change. Do not present planned support or fixture-only tests as a completed real-server acceptance test.
 
+## UI feedback surface consistency
+
+- Route transient, blocking, disconnection, and recoverable errors or action notices through the shared Toast primitives (`useToast`, `useToastAttempt`, `PersistentToast` in `webui/src/components/ui/toast.tsx`); keep single-field form validation inline next to the input and multi-step guidance in `Dialog`. Any new error, warning, or status surface that does not reuse `toast.tsx` must explain why in the PR description or be refactored before merge.
+
 ## Current baseline
 
 See the [initial wire contract fixture and compatibility tests](../tests/webui/test_client_contract.py) for the baseline covering authenticated WebUI read, mutation, event, and media interfaces. Hosts predating this declaration are unconfirmed; local-client mode requires a gateway that declares a supported protocol and the required capabilities. Their independent server WebUI remains a separate way to use that installation. This is an intentional prerequisite for local-client mode, not a blanket claim that legacy nanobot installations no longer function.

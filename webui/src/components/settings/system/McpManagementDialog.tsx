@@ -626,9 +626,9 @@ function ConnectionPanel({
       </section>
 
       {preset.error ? (
-        <div role="alert" className="rounded-control bg-destructive/10 px-3.5 py-3 text-[12.5px] leading-5 text-destructive">
+        <p role="alert" className="text-[12.5px] leading-5 text-destructive">
           {preset.error}
-        </div>
+        </p>
       ) : null}
 
       {preset.transport !== "stdio" ? (

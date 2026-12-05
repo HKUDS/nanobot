@@ -1298,31 +1298,6 @@ function ThreadShellContent({
 
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <div className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}>
-      {modelFallback?.chatId === chatId && !modelFallback.dismissed ? (
-        <ModelFallbackNotice
-          model={modelFallback.model}
-          reauthProvider={modelFallback.reauthProvider}
-          reauthProviderLabel={modelFallback.reauthProvider
-            ? providerDisplayLabel(settings?.providers ?? [], modelFallback.reauthProvider)
-            : undefined}
-          onOpenSettings={onOpenModelSettings}
-          onDismiss={() => setModelFallback((current) => current && { ...current, dismissed: true })}
-        />
-      ) : null}
-      {streamError && !emptyFinalKey && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
-        <StreamErrorNotice
-          error={streamError}
-          onDismiss={dismissStreamError}
-          onOpenSettings={onOpenModelSettings}
-        />
-      ) : null}
-      {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryState ? (
-        <SandboxNotice issue={sandboxNotice.issue} onDismiss={sandboxNotice.dismiss}
-          backend={settingsSnapshot?.advanced.exec_sandbox_status?.supported_backend}
-          onOpenSettings={() => onOpenSandboxSettings(
-            sandboxNotice.issue === "missing" || sandboxNotice.issue === "path" ? "sandbox-launcher" : "sandbox",
-          )} />
-      ) : null}
       {restoredFirstDraft?.chatId === chatId && restoredFirstDraft.error ? (
         <p role="alert" className="px-3 text-sm text-destructive">{restoredFirstDraft.error}</p>
       ) : null}
@@ -1562,6 +1537,31 @@ function ThreadShellContent({
               ) : emptyFinalKey ? (
                 <PersistentToast tone="error" message={t(emptyFinalKey)} secondaryAction={{ label: t("recovery.dismiss"), run: dismissStreamError }} />
               ) : null)}
+              {streamError && !emptyFinalKey && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
+                <StreamErrorNotice
+                  error={streamError}
+                  onDismiss={dismissStreamError}
+                  onOpenSettings={onOpenModelSettings}
+                />
+              ) : null}
+              {modelFallback?.chatId === chatId && !modelFallback.dismissed ? (
+                <ModelFallbackNotice
+                  model={modelFallback.model}
+                  reauthProvider={modelFallback.reauthProvider}
+                  reauthProviderLabel={modelFallback.reauthProvider
+                    ? providerDisplayLabel(settings?.providers ?? [], modelFallback.reauthProvider)
+                    : undefined}
+                  onOpenSettings={onOpenModelSettings}
+                  onDismiss={() => setModelFallback((current) => current && { ...current, dismissed: true })}
+                />
+              ) : null}
+              {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryState ? (
+                <SandboxNotice issue={sandboxNotice.issue} onDismiss={sandboxNotice.dismiss}
+                  backend={settingsSnapshot?.advanced.exec_sandbox_status?.supported_backend}
+                  onOpenSettings={() => onOpenSandboxSettings(
+                    sandboxNotice.issue === "missing" || sandboxNotice.issue === "path" ? "sandbox-launcher" : "sandbox",
+                  )} />
+              ) : null}
             </ThreadToastViewport>}
             messages={displayMessages}
             messagesKey={messagesKey}

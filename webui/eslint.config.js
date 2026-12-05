@@ -3,6 +3,29 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+const focusIntentRule = {
+  selector: "CallExpression[callee.property.name=/^(matches|closest|querySelector|querySelectorAll)$/] > :matches(Literal[value=/:focus-visible/], TemplateLiteral:has(TemplateElement[value.raw=/:focus-visible/]))",
+  message: "Native :focus-visible is not navigation intent. Use the shared focus-visible variant for styles or hasKeyboardFocusIntent for custom painting.",
+};
+
+const feedbackBannerSurfacePattern = "/(?:^|\\s)(?:bg-(?!transparent\\b)[\\w/[\\].-]+|border(?:-(?!0\\b|none\\b|collapse\\b|separate\\b|spacing\\b)[\\w/[\\].-]+)?|fixed|absolute)(?=\\s|$)/";
+const amberBorderPattern = "/(?:^|\\s|:)border-amber-[\\w/[\\].-]+/";
+const amberBgPattern = "/(?:^|\\s|dark:)bg-amber-[\\w/[\\].-]+/";
+const containerStylePattern = "/(?:^|\\s)(?:border(?=-|\\s|$)|p[xytrblse]?-\\d|fixed|absolute|sticky)(?=\\s|$)/";
+
+const feedbackSurfaceRules = [
+  {
+    selector:
+      `JSXOpeningElement:has(> JSXAttribute[name.name="role"]:has(Literal[value=/^(alert|status)$/])):has(> JSXAttribute[name.name="className"]:has(:matches(Literal[value=${feedbackBannerSurfacePattern}], TemplateElement[value.raw=${feedbackBannerSurfacePattern}])))`,
+    message: 'Do not build custom alert/status banners or floating bars. Use useToast, useToastAttempt, or PersistentToast from "@/components/ui/toast"; keep single-field validation as an inline <p role="alert"> next to the input.',
+  },
+  {
+    selector:
+      `:matches(JSXOpeningElement[name.name=/^(div|section|aside|header|footer|article|p)$/]:has(> JSXAttribute[name.name="className"]:has(:matches(Literal[value=${amberBorderPattern}], TemplateElement[value.raw=${amberBorderPattern}]))), JSXOpeningElement[name.name=/^(div|section|aside|header|footer|article|p)$/]:has(> JSXAttribute[name.name="className"]:has(:matches(Literal[value=${amberBgPattern}], TemplateElement[value.raw=${amberBgPattern}]))):has(> JSXAttribute[name.name="className"]:has(:matches(Literal[value=${containerStylePattern}], TemplateElement[value.raw=${containerStylePattern}]))))`,
+    message: 'Do not hand-roll amber warning banners outside src/components/ui/. Use useToast, useToastAttempt, or PersistentToast from "@/components/ui/toast"; keep single-field validation as an inline <p role="alert"> next to the input.',
+  },
+];
+
 export default tseslint.config(
   {
     ignores: ["dist", "coverage", "node_modules", "*.config.js"],
@@ -15,10 +38,20 @@ export default tseslint.config(
     files: ["webui/src/**/*.{ts,tsx}", "nanobot/channels/*/webui/**/*.{ts,tsx}"],
     ignores: ["webui/src/tests/**"],
     rules: {
-      "no-restricted-syntax": ["error", {
-        selector: "CallExpression[callee.property.name=/^(matches|closest|querySelector|querySelectorAll)$/] > :matches(Literal[value=/:focus-visible/], TemplateLiteral:has(TemplateElement[value.raw=/:focus-visible/]))",
-        message: "Native :focus-visible is not navigation intent. Use the shared focus-visible variant for styles or hasKeyboardFocusIntent for custom painting.",
-      }],
+      "no-restricted-syntax": ["error", focusIntentRule],
+    },
+  },
+  {
+    files: ["webui/src/**/*.{ts,tsx}", "nanobot/channels/*/webui/**/*.{ts,tsx}"],
+    ignores: [
+      // Unit tests and the dev-only component gallery render fixture harnesses and live state readouts.
+      "webui/src/tests/**",
+      "webui/src/dev/gallery/**",
+      // Shared Toast primitive owns feedback-surface presentation.
+      "webui/src/components/ui/toast.tsx",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", focusIntentRule, ...feedbackSurfaceRules],
     },
   },
   ...tseslint.configs.recommended,

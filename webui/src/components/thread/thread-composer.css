@@ -23,20 +23,7 @@
   padding-top: 0;
 }
 
-.thread-composer-notice {
-  width: calc(100% - 0.5rem);
-  max-width: var(--composer-content-width, 49.5rem);
-  margin-inline: auto;
-}
-
-.thread-composer-stack.is-hero .thread-composer-notice {
-  width: 100%;
-}
-
 @media (min-width: 640px) {
-  .thread-composer-notice {
-    width: 100%;
-  }
   .subagent-task-dock {
     width: calc(100% - 2 * var(--subagent-handle-inset));
   }

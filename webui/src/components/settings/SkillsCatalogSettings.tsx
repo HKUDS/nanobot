@@ -519,9 +519,9 @@ function SkillDetailSheet({
                 </div>
 
                 {actionError || loadFailed ? (
-                  <div role="alert" className="rounded-control bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive">
+                  <p role="alert" className="text-[13px] leading-5 text-destructive">
                     {actionError || t("settings.skills.loadFailed", { defaultValue: "Could not load skill details." })}
-                  </div>
+                  </p>
                 ) : null}
 
                 {detail && enabled ? (
@@ -673,10 +673,10 @@ function RequirementsSection({
   };
 
   return (
-    <section className="rounded-floating border border-amber-500/20 bg-amber-500/[0.06] p-4">
+    <section className="rounded-floating border border-border/55 bg-muted/25 p-4">
       <div className="flex items-start gap-2.5">
         <CircleAlert
-          className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
+          className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
           aria-hidden
         />
         <div className="min-w-0 flex-1">

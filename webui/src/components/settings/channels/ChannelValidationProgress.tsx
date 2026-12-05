@@ -112,13 +112,13 @@ export function ChannelValidationProgress({
   const workspace = validation?.identity?.workspace;
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      className="rounded-control border border-border/60 bg-muted/25 px-3 py-3"
-    >
-      <div className="space-y-2.5">
+    <div className="rounded-control border border-border/60 bg-muted/25 px-3 py-3">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="space-y-2.5"
+      >
         {validating ? (
           <div className="flex items-center gap-2 px-2.5 text-[12px] font-medium text-foreground/85">
             <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />
