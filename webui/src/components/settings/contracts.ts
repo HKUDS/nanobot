@@ -4,7 +4,7 @@ export type SettingsExitGuard = (leave: () => void, options?: { promptRestart?: 
 
 export const SETTINGS_SECTION_KEYS = [
   "overview", "about", "appearance", "notifications", "models", "capabilities", "image", "voice",
-  "browser", "channels", "apps", "automations", "memory", "skills", "runtime", "advanced",
+  "browser", "channels", "apps", "automations", "memory", "skills", "extensions", "runtime", "advanced",
 ] as const;
 export type SettingsSectionKey = typeof SETTINGS_SECTION_KEYS[number];
 

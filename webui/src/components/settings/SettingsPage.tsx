@@ -11,6 +11,7 @@ import type { EditCompletion } from "@/components/settings/shared/useEditComplet
 import { SharedProxySetupDialog } from "@/components/settings/shared/SharedProxySetupDialog";
 import { SettingsSectionSkeleton } from "@/components/settings/shared/SettingsSectionSkeleton";
 
+import { ExtensionsCatalogSettings } from "@/components/settings/ExtensionsCatalogSettings";
 import { SkillsCatalogPage, useSkillsCatalogSearch } from "@/components/settings/SkillsCatalogSettings";
 import { CatalogSearch } from "@/components/settings/shared/CatalogToolbar";
 import { ImageGenerationSettings } from "@/components/settings/capabilities/ImageGenerationSettings";
@@ -52,7 +53,7 @@ import { RuntimeSettings } from "@/components/settings/system/RuntimeSettings";
 import type { SettingsController } from "@/components/settings/useSettingsController";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
-import type { ChatSummary, SessionAutomationJob, SkillSummary } from "@/lib/types";
+import type { ChatSummary, SessionAutomationJob, SkillSummary, WebUIExtensionSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface SettingsPageProps {
@@ -67,6 +68,11 @@ interface SettingsPageProps {
   skills: SkillSummary[];
   skillsLoading: boolean;
   skillsError: boolean;
+  extensions: WebUIExtensionSummary[];
+  onOpenExtension?: (extensionId: string) => void;
+  onToggleExtension?: (extensionId: string, enabled: boolean) => Promise<void> | void;
+  onEditExtension?: (extensionId: string, config: Record<string, unknown>) => Promise<void> | void;
+  onDeleteExtension?: (extensionId: string) => Promise<void> | void;
   onStartAutomationChat?: (
     content: string,
     images?: SendAttachment[],
@@ -94,6 +100,11 @@ export function SettingsPage({
   skills,
   skillsLoading,
   skillsError,
+  extensions = [],
+  onOpenExtension,
+  onToggleExtension,
+  onEditExtension,
+  onDeleteExtension,
   onStartAutomationChat,
   titleOverrides,
   sessions,
@@ -635,13 +646,28 @@ export function SettingsPage({
         return <SkillsCatalogPage skills={skills} loading={skillsLoading} error={skillsError}
           searchPending={skillsSearch.view === "installed" ? installedSearch.pending : false}
           searchState={skillsSearch.view === "installed" ? { ...skillsSearch, search: { ...skillsSearch.search, value: installedSearch.query } } : skillsSearch} />;
+      case "extensions":
+        return (
+          <ExtensionsCatalogSettings
+            extensions={extensions}
+            onOpenExtension={(extensionId) => {
+              selectSection("extensions");
+              onOpenExtension?.(extensionId);
+            }}
+            onToggleExtension={onToggleExtension}
+            onEditExtension={onEditExtension}
+            onDeleteExtension={onDeleteExtension}
+          />
+        );
       default:
         return renderSettingsSection(section, embedded);
     }
   };
   // Appearance reads only browser-local preferences, not the gateway settings snapshot.
   const appsSection = isAppsSection(activeSection);
-  const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
+  const breadcrumbPage = !showSidebar && (
+    appsSection || activeSection === "automations" || activeSection === "extensions"
+  );
   const catalogSearch = activeSection === "skills" ? {
       ...skillsSearch.search,
       ...(skillsSearch.view === "installed" ? installedSearch.inputProps : {}),
@@ -661,7 +687,7 @@ export function SettingsPage({
     } : null;
   const localSection = activeSection === "appearance";
   const sectionReady = localSection || settings !== null || activeSection === "skills" || activeSection === "apps"
-    || activeSection === "channels" || activeSection === "automations";
+    || activeSection === "channels" || activeSection === "automations" || activeSection === "extensions";
   const sectionKey = appsSection ? "apps" : activeSection;
   const initialSectionKeyRef = useRef(sectionKey);
   const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;

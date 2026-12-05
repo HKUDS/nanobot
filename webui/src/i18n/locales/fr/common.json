@@ -444,7 +444,21 @@
       "ariaLabel": "Changer de langue"
     },
     "apps": "Applications",
-    "automations": "Automatisations"
+    "automations": "Automatisations",
+    "skills": {
+      "title": "Compétences"
+    },
+    "extensions": "Extensions"
+  },
+  "extensions": {
+    "documentTitle": "Extensions",
+    "notFound": "Extension introuvable.",
+    "empty": "Aucune extension WebUI installée.",
+    "installed": "{{count}} installée(s)",
+    "open": "Ouvrir",
+    "version": "v{{version}}",
+    "description": "Les extensions WebUI sont des applications autonomes servies depuis le répertoire des extensions.",
+    "settingsTitle": "Extensions"
   },
   "settings": {
     "timezoneNoMatches": "Aucun fuseau horaire correspondant",
@@ -572,6 +586,34 @@
         "agents_defaults_tool_hint_max_length": {
           "label": "Longueur du résumé",
           "help": "Limite de caractères des résumés d’activité des outils.\n\nLongueur maximale des brèves indications d’activité."
+        },
+        "tools_quota_gate_enabled": {
+          "label": "Contrôle dynamique du quota",
+          "help": "Récupère les limites du modèle au démarrage ou à la reprise d’une session et agit selon le solde restant."
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "Suspendre les sessions sans quota",
+          "help": "Met la session en pause quand le quota du modèle est épuisé et la reprend après la prochaine réinitialisation."
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "Adapter les itérations au quota restant",
+          "help": "Réduit le budget d’itérations d’outils pour respecter les requêtes restantes."
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "Réserve de requêtes",
+          "help": "Requêtes toujours conservées avant de suspendre la session."
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "Réserve de jetons ou d’appels",
+          "help": "Jetons ou appels facturés toujours conservés avant de suspendre la session."
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "Durée du cache de quota (secondes)",
+          "help": "Durée pendant laquelle un instantané de quota reste valide avant une nouvelle récupération."
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "Délai de récupération du quota (secondes)",
+          "help": "Durée maximale d’attente du fournisseur avant de continuer sans données de quota."
         },
         "tools_max_session_messages_per_minute": {
           "label": "Fréquence des messages",
@@ -710,6 +752,10 @@
         "execution": {
           "title": "Limites d’exécution",
           "help": "Réglez les limites d’outils et les nouvelles tentatives."
+        },
+        "quota": {
+          "title": "Quota du modèle",
+          "help": "Récupère les limites du modèle, ajuste les itérations et suspend les sessions jusqu’à la prochaine fenêtre."
         },
         "sessions": {
           "title": "Conversations",

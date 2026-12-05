@@ -14,6 +14,7 @@ import hashlib
 import json
 import mimetypes
 import re
+import shutil
 import threading
 import time
 from collections import OrderedDict
@@ -42,6 +43,8 @@ from nanobot.session.session_handles import (
     SessionHandleResolver,
 )
 from nanobot.webui.automation_routes import WebUIAutomationRoutes
+from nanobot.webui.extensions_api import WebUIExtensionError
+from nanobot.webui.extensions_services import WebUIExtensions
 from nanobot.webui.file_preview import (
     WebUIFilePreviewError,
     file_preview_availability_payload,
@@ -177,6 +180,7 @@ _WEBUI_MUTATION_PATHS = {
     "automation.run": "/api/webui/automations/run",
     "automation.update": "/api/webui/automations/update",
     "automation.change_chat": "/api/webui/automations/change-chat",
+    "extension.install": "/api/webui/extensions/install",
     "skill.install": "/api/webui/skills/install",
     "skill.update": "/api/webui/skills/update",
     "skill.delete": "/api/webui/skills/delete",
@@ -390,6 +394,7 @@ class GatewayHTTPHandler:
         ingress: WebUIIngressPolicy,
         workspaces: WebUIWorkspaceController,
         settings: WebUISettingsServices,
+        extensions: WebUIExtensions,
         skills_workspace_path: Path,
         disabled_skills: set[str] | None = None,
         automation_routes: WebUIAutomationRoutes,
@@ -418,6 +423,7 @@ class GatewayHTTPHandler:
         self.ingress = ingress
         self.workspaces = workspaces
         self.settings = settings
+        self.extensions = extensions
         from nanobot.webui.remote_instances import RemoteInstances
 
         self.remote_instances = RemoteInstances(
@@ -512,6 +518,14 @@ class GatewayHTTPHandler:
                     if not isinstance(key, str) or not key.strip():
                         return MutationResult.failure(400, "missing session key")
                     return await self._handle_session_delete(key, params)
+                if action == "extension.install":
+                    return await self._handle_webui_extension_install(connection, headers, params)
+                if action in {"extension.toggle", "extension.config", "extension.delete"}:
+                    return await asyncio.to_thread(
+                        self._handle_webui_extension_manage,
+                        action.partition(".")[2],
+                        params,
+                    )
                 if action in _WEBUI_MUTATION_PATHS:
                     kind, _, operation = action.partition(".")
                     if kind == "remote":
@@ -546,6 +560,11 @@ class GatewayHTTPHandler:
         if self.settings_routes.is_mutation_path(path):
             return True
         if _SESSION_DELETE_RE.match(path):
+            return True
+        if re.fullmatch(
+            r"/api/webui/extensions/[^/]+/(toggle|config|delete)",
+            path,
+        ):
             return True
         return path in _WEBUI_STATIC_MUTATION_PATHS
 
@@ -601,6 +620,10 @@ class GatewayHTTPHandler:
             return response
 
         response = await self.automation_routes.dispatch_read(request, got, self.check_api_token)
+        if response is not None:
+            return response
+
+        response = await self._dispatch_extension_routes(request, got)
         if response is not None:
             return response
 
@@ -762,6 +785,7 @@ class GatewayHTTPHandler:
                 "runtime_surface": self._runtime_surface,
                 "runtime_capabilities": self._capabilities,
                 "terminal": terminal,
+                "extensions": self.extensions.payload()["extensions"],
             }
             return _http_json_response(payload, extra_headers=_NO_STORE_HEADERS)
 
@@ -799,6 +823,7 @@ class GatewayHTTPHandler:
             "model_name": model_name,
             "runtime_surface": self._runtime_surface,
             "runtime_capabilities": self._capabilities,
+            "extensions": self.extensions.payload()["extensions"],
         }
         if api_token is not None:
             payload["api_token"] = api_token
@@ -1427,12 +1452,171 @@ class GatewayHTTPHandler:
             scope_for_session=self.workspaces.existing_scope_for_session_key,
         )
 
+    async def _dispatch_extension_routes(
+        self, request: WsRequest, got: str
+    ) -> Response | None:
+        if got == "/api/extensions":
+            return self._handle_extensions_list(request)
+        match = re.fullmatch(r"/api/extensions/([^/]+)(/.*)?", got)
+        if match:
+            return self._handle_extension_api(request, match.group(1), match.group(2) or "")
+        match = re.fullmatch(r"/extensions/([^/]+)(/.*)?", got)
+        if match:
+            return self._handle_extension_asset(request, match.group(1), match.group(2) or "")
+        return None
+
+    def _handle_extensions_list(self, request: WsRequest) -> Response:
+        if not self.check_api_token(request):
+            return _http_error(401, "Unauthorized")
+        return _http_json_response(self.extensions.payload())
+
+    def _handle_webui_extensions(self, request: WsRequest) -> Response:
+        if not self.check_api_token(request):
+            return _http_error(401, "Unauthorized")
+        return _http_json_response(self.extensions.payload())
+
+    async def _handle_webui_extension_install(
+        self,
+        connection: Any,
+        headers: Any,
+        params: MutationParams,
+    ) -> MutationResult:
+        if not await asyncio.to_thread(self._allow_webui_package_install, connection, headers):
+            return MutationResult.failure(403, "remote extension installation is disabled")
+        source = (_mutation_text(params, "source") or "").strip()
+        if not source:
+            return MutationResult.failure(400, "missing extension source")
+        try:
+            installed = await asyncio.to_thread(self._install_webui_extension, source)
+        except WebUIExtensionError as exc:
+            return MutationResult.failure(exc.status, exc.message)
+        return MutationResult.success({
+            "extensions": self.extensions.payload()["extensions"],
+            "installed": installed,
+        })
+
+    def _install_webui_extension(self, source: str) -> str:
+        source_path = Path(source).expanduser().resolve(strict=False)
+        if not source_path.is_dir():
+            raise WebUIExtensionError(
+                "extension source must be an installed directory",
+                status=400,
+            )
+        self.extensions.root.mkdir(parents=True, exist_ok=True)
+        destination = self.extensions.root / source_path.name
+        if destination.exists():
+            raise WebUIExtensionError(
+                f"extension {source_path.name} already exists",
+                status=409,
+            )
+        try:
+            shutil.copytree(source_path, destination)
+            installed = self.extensions.get(source_path.name)
+            if installed is None:
+                shutil.rmtree(destination)
+                raise WebUIExtensionError(
+                    "extension installation failed",
+                    status=500,
+                )
+        except WebUIExtensionError:
+            raise
+        except OSError as exc:
+            raise WebUIExtensionError(
+                f"extension installation failed: {exc}",
+                status=500,
+            ) from exc
+        return installed.id
+
+    def _handle_webui_extension_manage(
+        self,
+        action: str,
+        params: MutationParams,
+    ) -> MutationResult:
+        extension_id = (_mutation_text(params, "id") or "").strip()
+        if not extension_id:
+            return MutationResult.failure(400, "missing extension id")
+        if action == "toggle":
+            raw_enabled = (_mutation_text(params, "enabled") or "").lower()
+            if raw_enabled not in {"true", "false"}:
+                return MutationResult.failure(400, "enabled must be true or false")
+            if not self.extensions.set_enabled(extension_id, raw_enabled == "true"):
+                return MutationResult.failure(404, "extension not found")
+            return MutationResult.success({"extensions": self.extensions.payload()["extensions"]})
+        if action == "config":
+            config = params.values.get("config")
+            if not isinstance(config, dict):
+                return MutationResult.failure(400, "config must be a JSON object")
+            try:
+                saved = self.extensions.set_config(extension_id, config)
+            except WebUIExtensionError as exc:
+                return MutationResult.failure(exc.status, exc.message)
+            return MutationResult.success({
+                "config": saved,
+                "extensions": self.extensions.payload()["extensions"],
+            })
+        if action == "delete":
+            if not self.extensions.remove(extension_id):
+                return MutationResult.failure(404, "extension not found")
+            return MutationResult.success({"extensions": self.extensions.payload()["extensions"]})
+        return MutationResult.failure(404, "unknown extension action")
+
+    def _handle_extension_api(
+        self, request: WsRequest, extension_id: str, suffix: str
+    ) -> Response:
+        if not self.check_api_token(request):
+            return _http_error(401, "Unauthorized")
+        extension = self.extensions.get(extension_id)
+        if extension is None:
+            return _http_error(404, "extension not found")
+        if not suffix or suffix == "/":
+            from nanobot.webui.extensions_api import extension_payload
+
+            return _http_json_response(extension_payload(extension))
+        if not extension.enabled:
+            return _http_error(403, "extension is disabled")
+        from nanobot.webui.extensions_api_handler import dispatch_extension_api
+
+        status, headers, body = dispatch_extension_api(
+            extension,
+            suffix,
+            _parse_query(request.path),
+            b"",
+        )
+        return _http_response(
+            body,
+            status=status,
+            content_type=headers.get("Content-Type", "application/json; charset=utf-8"),
+            extra_headers=[("Cache-Control", "no-cache")],
+        )
+
+    def _handle_extension_asset(
+        self, request: WsRequest, extension_id: str, suffix: str
+    ) -> Response:
+        extension = self.extensions.get(extension_id)
+        if extension is None:
+            return _http_error(404, "extension not found")
+        if not extension.enabled:
+            return _http_error(403, "extension is disabled")
+        from nanobot.webui.extensions_api import serve_extension_asset
+
+        try:
+            body, content_type = serve_extension_asset(extension, suffix)
+        except WebUIExtensionError as exc:
+            return _http_error(exc.status, exc.message)
+        return _http_response(
+            body,
+            status=200,
+            content_type=content_type,
+            extra_headers=[("Cache-Control", "no-cache")],
+        )
 
     async def _dispatch_misc_routes(
         self, connection: Any, request: WsRequest, got: str
     ) -> Response | None:
         if got == "/api/sessions":
             return await self._handle_sessions_list(request)
+        if got == "/api/webui/extensions":
+            return self._handle_webui_extensions(request)
         if got == "/api/commands":
             return self._handle_commands(request)
         if got == "/api/workspaces/directories":

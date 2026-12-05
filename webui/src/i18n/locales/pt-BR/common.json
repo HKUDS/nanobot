@@ -444,7 +444,21 @@
       "ariaLabel": "Trocar idioma"
     },
     "apps": "Aplicativos",
-    "automations": "Automações"
+    "automations": "Automações",
+    "skills": {
+      "title": "Habilidades"
+    },
+    "extensions": "Extensões"
+  },
+  "extensions": {
+    "documentTitle": "Extensões",
+    "notFound": "Extensão não encontrada.",
+    "empty": "Nenhuma extensão WebUI instalada.",
+    "installed": "{{count}} instaladas",
+    "open": "Abrir",
+    "version": "v{{version}}",
+    "description": "As extensões WebUI são aplicativos de navegador autônomos servidos pelo diretório de extensões.",
+    "settingsTitle": "Extensões"
   },
   "settings": {
     "timezoneNoMatches": "Nenhum fuso horário encontrado",
@@ -572,6 +586,34 @@
         "agents_defaults_tool_hint_max_length": {
           "label": "Tamanho do resumo",
           "help": "Limite de caracteres dos resumos de atividade das ferramentas.\n\nTamanho máximo das indicações breves de atividade."
+        },
+        "tools_quota_gate_enabled": {
+          "label": "Controle dinâmico de cota",
+          "help": "Busca os limites do modelo ao iniciar ou continuar uma sessão e age conforme o saldo restante."
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "Suspender sessões ao esgotar a cota",
+          "help": "Pausa a sessão quando a cota do modelo acaba e a retoma após a próxima redefinição."
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "Ajustar iterações à cota restante",
+          "help": "Reduz o orçamento de iterações de ferramentas para caber na cota de solicitações restante."
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "Reserva de solicitações",
+          "help": "Solicitações sempre mantidas livres antes de suspender a sessão."
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "Reserva de tokens ou chamadas",
+          "help": "Tokens ou chamadas faturadas sempre mantidos livres antes de suspender a sessão."
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "Duração do cache de cota (segundos)",
+          "help": "Por quanto tempo a cota obtida permanece válida antes de ser buscada novamente."
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "Tempo limite da cota (segundos)",
+          "help": "Tempo máximo de espera pelo provedor antes de continuar sem os dados de cota."
         },
         "tools_max_session_messages_per_minute": {
           "label": "Frequência de mensagens",
@@ -710,6 +752,10 @@
         "execution": {
           "title": "Limites de execução",
           "help": "Configure limites de ferramentas e novas tentativas."
+        },
+        "quota": {
+          "title": "Cota do modelo",
+          "help": "Busca os limites do modelo, ajusta iterações e suspende sessões até a próxima janela."
         },
         "sessions": {
           "title": "Conversas",

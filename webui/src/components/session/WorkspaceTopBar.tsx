@@ -15,6 +15,7 @@ import {
   PromptNavigationIcon,
   SearchIcon,
   SettingsIcon,
+  SkillsIcon,
   X,
 } from "@/icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
@@ -120,6 +121,7 @@ export interface WorkspaceTopBarProps {
   onOpenSearch: () => void;
   onOpenApps: () => void;
   onOpenAutomations: () => void;
+  onOpenExtensions?: () => void;
   onOpenSettings: () => void;
   onOpenUpdates?: () => void;
   onSettingsIntent?: () => void;
@@ -151,6 +153,7 @@ export function WorkspaceTopBar({
   onOpenSearch,
   onOpenApps,
   onOpenAutomations,
+  onOpenExtensions,
   onOpenSettings,
   onOpenUpdates,
   onSettingsIntent,
@@ -342,6 +345,7 @@ export function WorkspaceTopBar({
     { id: "overview", label: homeHintLabel, onClick: () => onOpenOverview(null) },
     { id: "apps", label: t("sidebar.apps"), onClick: onOpenApps },
     { id: "automations", label: t("sidebar.automations"), onClick: onOpenAutomations },
+    ...(onOpenExtensions ? [{ id: "extensions", label: t("sidebar.extensions"), onClick: onOpenExtensions }] : []),
     ...(hostPicker || view === "remote" ? [{ id: "remote", label: t("remote.title"), onClick: view === "remote" ? undefined : hostPicker?.manage }] : []),
     { id: "settings", label: t("sidebar.settings"), onClick: onOpenSettings },
   ];
@@ -371,7 +375,7 @@ export function WorkspaceTopBar({
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
   const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
-  const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "remote";
+  const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "extensions" || view === "remote";
   useLiquidGlass(leftCapsuleRef, { rim: "along", refract: true });
   useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showHoverSessionDetail });
   useLiquidGlass(rightCapsuleRef, { rim: "along", refract: true });
@@ -733,6 +737,12 @@ export function WorkspaceTopBar({
                   <AutomationsIcon className="h-3.5 w-3.5" />
                   {t("sidebar.automations")}
                 </DropdownMenuItem>
+                {onOpenExtensions ? (
+                  <DropdownMenuItem onSelect={onOpenExtensions}>
+                    <SkillsIcon className="h-3.5 w-3.5" />
+                    {t("sidebar.extensions")}
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem onSelect={onOpenSettings}>
                   <SettingsIcon className="h-3.5 w-3.5" />
                   {t("sidebar.settings")}
@@ -811,6 +821,29 @@ export function WorkspaceTopBar({
                 <AutomationsIcon className="h-4 w-4" />
               </Button>
             </HoverHint>
+
+            {onOpenExtensions ? (
+              <HoverHint content={t("sidebar.extensions")} side="bottom">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("sidebar.extensions")}
+                  aria-current={view === "extensions" ? "page" : undefined}
+                  onClick={onOpenExtensions}
+                  onPointerEnter={onSettingsIntent}
+                  onFocus={onSettingsIntent}
+                  className={cn(
+                    "host-no-drag h-7 w-7 rounded-full p-0 hover:bg-foreground/[0.06] dark:hover:bg-white/[0.09]",
+                    view === "extensions"
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <SkillsIcon className="h-4 w-4" />
+                </Button>
+              </HoverHint>
+            ) : null}
 
             <HoverHint
               side="bottom"

@@ -444,7 +444,21 @@
       "ariaLabel": "언어 변경"
     },
     "apps": "앱",
-    "automations": "자동화"
+    "automations": "자동화",
+    "skills": {
+      "title": "스킬"
+    },
+    "extensions": "확장 기능"
+  },
+  "extensions": {
+    "documentTitle": "확장 기능",
+    "notFound": "확장 기능을 찾을 수 없습니다.",
+    "empty": "설치된 WebUI 확장 기능이 없습니다.",
+    "installed": "{{count}}개 설치됨",
+    "open": "열기",
+    "version": "v{{version}}",
+    "description": "WebUI 확장 기능은 확장 기능 디렉터리에서 제공되는 독립형 브라우저 앱입니다.",
+    "settingsTitle": "확장 기능"
   },
   "settings": {
     "timezoneNoMatches": "일치하는 시간대가 없습니다",
@@ -572,6 +586,34 @@
         "agents_defaults_tool_hint_max_length": {
           "label": "요약 길이",
           "help": "도구 실행 요약의 글자 수 상한입니다.\n\n도구 활동을 나타내는 짧은 안내의 최대 길이입니다."
+        },
+        "tools_quota_gate_enabled": {
+          "label": "동적 할당량 제어",
+          "help": "세션을 시작하거나 이어갈 때 모델 한도를 가져와 남은 양에 따라 동작합니다."
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "할당량 소진 시 세션 일시 중단",
+          "help": "모델 할당량이 소진되면 세션을 멈추고 다음 초기화 후 자동으로 재개합니다."
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "남은 할당량에 맞춰 반복 조정",
+          "help": "남은 요청 할당량에 맞도록 도구 반복 횟수를 줄입니다."
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "예약 요청 수",
+          "help": "세션을 일시 중단하기 전에 항상 남겨 두는 요청 수입니다."
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "예약 토큰 또는 호출 수",
+          "help": "세션을 일시 중단하기 전에 항상 남겨 두는 토큰 또는 과금 호출 수입니다."
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "할당량 캐시 기간(초)",
+          "help": "가져온 할당량 스냅샷을 다시 조회하기 전까지 유지할 시간입니다."
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "할당량 조회 제한 시간(초)",
+          "help": "할당량 데이터 없이 계속하기 전에 공급자를 기다리는 최대 시간입니다."
         },
         "tools_max_session_messages_per_minute": {
           "label": "메시지 빈도",
@@ -710,6 +752,10 @@
         "execution": {
           "title": "실행 제한",
           "help": "도구 제한과 요청 재시도를 설정하세요."
+        },
+        "quota": {
+          "title": "모델 할당량",
+          "help": "모델 제한을 가져오고 반복 횟수를 조정하며 다음 창까지 세션을 일시 중단합니다."
         },
         "sessions": {
           "title": "대화",

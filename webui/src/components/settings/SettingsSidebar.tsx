@@ -53,6 +53,7 @@ export function standaloneSectionTitle(section: SettingsSectionKey): string {
   if (section === "automations") return "Automations";
   if (section === "skills") return "Skills";
   if (section === "channels") return "Channels";
+  if (section === "extensions") return "Extensions";
   return SETTINGS_NAV_ITEMS.find((item) => item.key === section)?.fallback ?? "Settings";
 }
 

@@ -5,13 +5,14 @@ export const RESTART_STARTED_KEY = "nanobot-webui.restartStartedAt";
 export const RESTART_ROUTE_KEY = "nanobot-webui.restartRoute";
 const RESTART_ROUTE_TTL_MS = 5 * 60 * 1000;
 
-export type ShellView = "overview" | "chat" | "settings" | "apps" | "automations" | "remote";
+export type ShellView = "overview" | "chat" | "settings" | "apps" | "automations" | "extensions" | "remote";
 export type ShellRoute = {
   view: ShellView;
   activeKey: string | null;
   settingsSection: SettingsSectionKey;
   settingsFocus?: SettingsFocusTarget;
   temporary?: boolean;
+  extensionId?: string | null;
   /** True when the user landed on bare `/` without specifying `/new` or `/chat/...`. */
   landing?: boolean;
 };
@@ -31,6 +32,7 @@ export function overviewShellRoute(activeKey: string | null = null): ShellRoute 
 export function shellViewForSettingsSection(section: SettingsSectionKey): ShellView {
   if (isAppsSection(section)) return "apps";
   if (section === "automations") return "automations";
+  if (section === "extensions") return "extensions";
   return "settings";
 }
 
@@ -129,6 +131,20 @@ export function readShellRoute(): ShellRoute {
   if (path === "/skills") {
     return { view: "apps", activeKey, temporary, settingsSection: "skills" };
   }
+  if (path.startsWith("/extensions/")) {
+    const encoded = path.slice("/extensions/".length).split("/", 1)[0];
+    try {
+      const extensionId = decodeURIComponent(encoded).trim();
+      return extensionId
+        ? { view: "extensions", activeKey, temporary, settingsSection: "extensions", extensionId }
+        : defaultShellRoute();
+    } catch {
+      return defaultShellRoute();
+    }
+  }
+  if (path === "/extensions") {
+    return { view: "extensions", activeKey, temporary, settingsSection: "extensions", extensionId: null };
+  }
   if (path.startsWith("/temporary/")) {
     const encoded = path.slice("/temporary/".length);
     try {
@@ -171,6 +187,11 @@ export function shellRouteHash(route: ShellRoute): string {
     return route.activeKey
       ? `#/chat/${encodeURIComponent(route.activeKey)}`
       : "#/new";
+  }
+  if (route.view === "extensions") {
+    return route.extensionId
+      ? `#/extensions/${encodeURIComponent(route.extensionId)}`
+      : "#/extensions";
   }
   const params = new URLSearchParams();
   if (route.view === "settings" && route.settingsSection !== "overview") {

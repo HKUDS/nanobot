@@ -11,6 +11,7 @@ import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Trans, useTranslation } from "react-i18next";
 import { ChannelPairing } from "@/components/pairing/ChannelPairing";
+import { ExtensionView } from "@/components/ExtensionView";
 import { StarPrompt } from "@/components/StarPrompt";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
@@ -89,6 +90,7 @@ import type {
   RuntimeSurface,
   SessionAutomationJob,
   SettingsPayload,
+  WebUIExtensionSummary,
   WorkspaceScopePayload,
   WorkspacesPayload,
 } from "@/lib/types";
@@ -377,6 +379,7 @@ export default function App() {
       <BrowserNotifications client={state.client} />
       <BackgroundProvider><RemoteInstances><ToastProvider><Shell
         runtimeSurface={state.runtimeSurface}
+        extensions={state.extensions}
         onModelNameChange={changeModelName}
         onLogout={logout}
         onNativeEngineRestart={restartEngine}
@@ -387,11 +390,13 @@ export default function App() {
 
 function Shell({
   runtimeSurface,
+  extensions,
   onModelNameChange,
   onLogout,
   onNativeEngineRestart,
 }: {
   runtimeSurface: RuntimeSurface;
+  extensions: WebUIExtensionSummary[];
   onModelNameChange: (modelName: string | null) => void;
   onLogout: () => void;
   onNativeEngineRestart: () => Promise<string>;
@@ -422,6 +427,31 @@ function Shell({
   const remoteConnectionsRef = useRef(remoteConnections);
   remoteConnectionsRef.current = remoteConnections;
   const { client, getToken } = useClient();
+  const [extensionCatalog, setExtensionCatalog] = useState<WebUIExtensionSummary[]>(extensions);
+  useEffect(() => {
+    setExtensionCatalog(extensions);
+  }, [extensions]);
+  const handleToggleExtension = useCallback(async (extensionId: string, enabled: boolean) => {
+    const response = await client.requestMutation<{ extensions?: WebUIExtensionSummary[] }>(
+      "extension.toggle",
+      { id: extensionId, enabled },
+    );
+    if (Array.isArray(response.extensions)) setExtensionCatalog(response.extensions);
+  }, [client]);
+  const handleEditExtension = useCallback(async (extensionId: string, config: Record<string, unknown>) => {
+    const response = await client.requestMutation<{ extensions?: WebUIExtensionSummary[] }>(
+      "extension.config",
+      { id: extensionId, config },
+    );
+    if (Array.isArray(response.extensions)) setExtensionCatalog(response.extensions);
+  }, [client]);
+  const handleDeleteExtension = useCallback(async (extensionId: string) => {
+    const response = await client.requestMutation<{ extensions?: WebUIExtensionSummary[] }>(
+      "extension.delete",
+      { id: extensionId },
+    );
+    if (Array.isArray(response.extensions)) setExtensionCatalog(response.extensions);
+  }, [client]);
   useReconnectRuns(client, getToken);
   const initialRouteRef = useRef<ShellRoute | null>(null);
   if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
@@ -455,6 +485,9 @@ function Shell({
     initialRouteRef.current.activeKey,
   );
   const [view, setView] = useState<ShellView>(initialRouteRef.current.view);
+  const [extensionId, setExtensionId] = useState<string | null>(
+    initialRouteRef.current.extensionId ?? null,
+  );
   const [pendingLanding, setPendingLanding] = useState(Boolean(initialRouteRef.current.landing));
   const [chatVisited, setChatVisited] = useState(false);
   const [blankRestoreRevision, setBlankRestoreRevision] = useState(0);
@@ -522,7 +555,7 @@ function Shell({
   const [settingsLoading, setSettingsLoading] = useState(true);
   const settingsSnapshotRef = useRef(settingsSnapshot);
   settingsSnapshotRef.current = settingsSnapshot;
-  const settingsOwnsSnapshot = view === "settings" || view === "apps" || view === "automations";
+  const settingsOwnsSnapshot = view === "settings" || view === "apps" || view === "automations" || view === "extensions";
   const settingsRefreshGenerationRef = useRef(0);
   const [pendingAutomationMessage, setPendingAutomationMessage] = useState<{
     id: string;
@@ -532,11 +565,12 @@ function Shell({
     options?: SendOptions;
   } | null>(null);
   const settingsExitGuardRef = useRef<SettingsExitGuard | null>(null);
-  const currentShellRouteRef = useRef<ShellRoute>({ view, activeKey, settingsSection: settingsInitialSection });
+  const currentShellRouteRef = useRef<ShellRoute>({ view, activeKey, settingsSection: settingsInitialSection, extensionId });
   currentShellRouteRef.current = {
     view, activeKey, settingsSection: settingsInitialSection,
     settingsFocus,
     temporary: Boolean(activeKey && temporarySessions[activeKey]),
+    extensionId,
   };
   const registerSettingsExitGuard = useCallback((guard: SettingsExitGuard | null) => {
     settingsExitGuardRef.current = guard;
@@ -624,6 +658,7 @@ function Shell({
     if (remoteConnectionsRef.current?.managing) remoteConnectionsRef.current.closeManagement();
     setActiveKey(route.activeKey);
     setView(route.view);
+    setExtensionId(route.extensionId ?? null);
     setSettingsInitialSection(route.settingsSection);
     setSettingsFocus(route.settingsFocus);
     writeShellRoute({
@@ -640,11 +675,16 @@ function Shell({
   const shellTransitionFor = useCallback((current: ShellRoute, next: ShellRoute): ShellTransitionKind | null => {
     if (changesVisibleSession(current, next)) return "session";
     if (current.view === next.view) return null;
-    if (!settingsViewLoaded && (next.view === "settings" || next.view === "apps" || next.view === "automations")) {
+    if (!settingsViewLoaded && (
+      next.view === "settings"
+      || next.view === "apps"
+      || next.view === "automations"
+      || (next.view === "extensions" && !next.extensionId)
+    )) {
       return null;
     }
-    if (next.view === "settings") return "enter-settings";
-    if (current.view === "settings") return "exit-settings";
+    if (next.view === "settings" || (next.view === "extensions" && !next.extensionId)) return "enter-settings";
+    if (current.view === "settings" || (current.view === "extensions" && !current.extensionId)) return "exit-settings";
     return "switch-view";
   }, [changesVisibleSession]);
   const navigate = useCallback(
@@ -678,6 +718,7 @@ function Shell({
           recordRouteView(route);
           setActiveKey(route.activeKey);
           setView(route.view);
+          setExtensionId(route.extensionId ?? null);
           setSettingsInitialSection(route.settingsSection);
           setSettingsFocus(route.settingsFocus);
           writeShellRoute(route, true);
@@ -691,6 +732,7 @@ function Shell({
         recordRouteView(route);
         setActiveKey(route.activeKey);
         setView(route.view);
+        setExtensionId(route.extensionId ?? null);
         setSettingsInitialSection(route.settingsSection);
         setSettingsFocus(route.settingsFocus);
         setWorkspaceError(null);
@@ -1456,6 +1498,28 @@ function Shell({
     navigate({ view: "automations", activeKey, settingsSection: "automations" });
   }, [activeKey, navigate]);
 
+  const onOpenExtensions = useCallback(() => {
+    setSessionSearchOpen(false);
+    navigate({
+      view: "extensions",
+      activeKey,
+      settingsSection: "extensions",
+      extensionId: null,
+    });
+  }, [activeKey, navigate]);
+
+  const onOpenExtension = useCallback((nextExtensionId: string) => {
+    const extension = extensionCatalog.find((item) => item.id === nextExtensionId);
+    if (!extension || extension.enabled === false) return;
+    setSessionSearchOpen(false);
+    navigate({
+      view: "extensions",
+      activeKey,
+      settingsSection: "extensions",
+      extensionId: nextExtensionId,
+    });
+  }, [activeKey, extensionCatalog, navigate]);
+
   const onBackToChat = useCallback(() => {
     const nextKey = (() => {
       if (!activeKey) return null;
@@ -1844,6 +1908,12 @@ function Shell({
       });
       return;
     }
+    if (view === "extensions") {
+      document.title = t("app.documentTitle.chat", {
+        title: t("extensions.documentTitle", { defaultValue: "Extensions" }),
+      });
+      return;
+    }
     if (view === "remote") {
       document.title = t("app.documentTitle.chat", { title: t("remote.title") });
       return;
@@ -1972,6 +2042,9 @@ function Shell({
           onOpenSearch={onOpenSessionSearch}
           onOpenApps={() => (!managingConnections && view === "apps" ? onBackToChat() : onOpenApps())}
           onOpenAutomations={() => (!managingConnections && view === "automations" ? onBackToChat() : onOpenAutomations())}
+          onOpenExtensions={extensionCatalog.length > 0
+            ? () => (!managingConnections && view === "extensions" && !extensionId ? onBackToChat() : onOpenExtensions())
+            : undefined}
           onOpenSettings={() => (!managingConnections && view === "settings" ? onBackToChat() : onOpenSettings())}
           onOpenUpdates={() => onOpenSettings("about")}
           onSettingsIntent={onSettingsIntent}
@@ -2218,6 +2291,8 @@ function Shell({
                   {view === "remote" ? <LazyRemoteConnectionsPage
                     hostChromeInset={showHostChrome}
                     onBackToChat={onBackToChat}
+                  /> : view === "extensions" && extensionId ? <ExtensionView
+                    extensionId={extensionId}
                   /> : <Suspense fallback={<StartupShell embedded />}>
                     <SettingsView
                       registerExitGuard={registerSettingsExitGuard}
@@ -2234,6 +2309,11 @@ function Shell({
                       skills={skills}
                       skillsLoading={skillsLoading}
                       skillsError={skillsError}
+                      extensions={extensionCatalog}
+                      onOpenExtension={onOpenExtension}
+                      onToggleExtension={handleToggleExtension}
+                      onEditExtension={handleEditExtension}
+                      onDeleteExtension={handleDeleteExtension}
                       onStartAutomationChat={onStartAutomationChat}
                       titleOverrides={sidebarState.title_overrides}
                       sessions={topicSessions}

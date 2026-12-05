@@ -444,7 +444,21 @@
       "ariaLabel": "切換語言"
     },
     "apps": "應用程式",
-    "automations": "任務"
+    "automations": "任務",
+    "skills": {
+      "title": "技能"
+    },
+    "extensions": "擴充功能"
+  },
+  "extensions": {
+    "documentTitle": "擴充功能",
+    "notFound": "找不到擴充功能。",
+    "empty": "未安裝任何 WebUI 擴充功能。",
+    "installed": "已安裝 {{count}} 個",
+    "open": "開啟",
+    "version": "v{{version}}",
+    "description": "WebUI 擴充功能是從擴充功能目錄提供的自包含瀏覽器應用程式。",
+    "settingsTitle": "擴充功能"
   },
   "settings": {
     "timezoneNoMatches": "沒有符合的時區",
@@ -572,6 +586,34 @@
         "agents_defaults_tool_hint_max_length": {
           "label": "提示長度",
           "help": "工具執行提示的字元數上限\n\n工具執行時顯示的簡短提示最多包含多少個字元。"
+        },
+        "tools_quota_gate_enabled": {
+          "label": "動態配額控制",
+          "help": "在開始或繼續工作階段時取得模型限制，並依剩餘量執行對應策略。"
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "配額耗盡時暫停工作階段",
+          "help": "模型配額耗盡時暫停工作階段，並在下一個重置時段後繼續。"
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "依剩餘配額調整迭代次數",
+          "help": "縮減每輪工具迭代上限，使其符合剩餘請求配額。"
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "保留請求數",
+          "help": "工作階段暫停前必須保留的請求數量。"
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "保留 token 或呼叫數",
+          "help": "工作階段暫停前必須保留的 token 或計費呼叫數量。"
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "配額快取時間（秒）",
+          "help": "已取得的配額資料在重新擷取前保持有效的時間。"
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "配額擷取逾時（秒）",
+          "help": "在沒有配額資料時繼續前，最多等待供應商的時間。"
         },
         "tools_max_session_messages_per_minute": {
           "label": "訊息頻率",
@@ -710,6 +752,10 @@
         "execution": {
           "title": "執行限制",
           "help": "設定工具上限和請求重試方式"
+        },
+        "quota": {
+          "title": "模型配額",
+          "help": "取得模型限制、調整迭代次數，並暫停工作階段直到下一個重置時段。"
         },
         "sessions": {
           "title": "對話",

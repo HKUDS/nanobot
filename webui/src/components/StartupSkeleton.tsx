@@ -1,7 +1,7 @@
 import { StartupConversation } from "./StartupConversation";
 import { StartupManagement } from "./StartupManagement";
 
-export type StartupSurface = "landing" | "overview" | "chat" | "settings" | "skills" | "apps" | "channels" | "automations" | "remote";
+export type StartupSurface = "landing" | "overview" | "chat" | "settings" | "skills" | "apps" | "channels" | "automations" | "extensions" | "remote";
 
 /** Also inlined in index.html: keep document startup independent of app modules. */
 export function readStartupLayout(settingsSections: readonly string[]) {
@@ -20,9 +20,9 @@ export function readStartupLayout(settingsSections: readonly string[]) {
   let surface: StartupSurface = "chat";
   if (!path || path === "/") surface = "landing";
   else if (path === "/overview") surface = "overview";
-  else if (path === "/settings") surface = section === "skills" || section === "apps" || section === "channels" || section === "automations" ? section : "settings";
+  else if (path === "/settings") surface = section === "skills" || section === "apps" || section === "channels" || section === "automations" || section === "extensions" ? section : "settings";
   else if (path === "/apps") surface = section === "skills" || section === "channels" ? section : "apps";
-  else if (path === "/skills" || path === "/channels" || path === "/automations" || path === "/remote") surface = path.slice(1) as StartupSurface;
+  else if (path === "/skills" || path === "/channels" || path === "/automations" || path === "/extensions" || path.startsWith("/extensions/") || path === "/remote") surface = path === "/extensions" || path.startsWith("/extensions/") ? "extensions" : path.slice(1) as StartupSurface;
   const now = new Date();
   const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
   const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();

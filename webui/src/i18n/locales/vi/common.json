@@ -444,7 +444,21 @@
       "ariaLabel": "Đổi ngôn ngữ"
     },
     "apps": "Ứng dụng",
-    "automations": "Tự động hóa"
+    "automations": "Tự động hóa",
+    "skills": {
+      "title": "Kỹ năng"
+    },
+    "extensions": "Tiện ích"
+  },
+  "extensions": {
+    "documentTitle": "Tiện ích",
+    "notFound": "Không tìm thấy tiện ích.",
+    "empty": "Chưa cài đặt tiện ích WebUI nào.",
+    "installed": "{{count}} tiện ích đã cài",
+    "open": "Mở",
+    "version": "v{{version}}",
+    "description": "Tiện ích WebUI là các ứng dụng trình duyệt độc lập được phục vụ từ thư mục tiện ích.",
+    "settingsTitle": "Tiện ích"
   },
   "settings": {
     "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp",
@@ -572,6 +586,34 @@
         "agents_defaults_tool_hint_max_length": {
           "label": "Độ dài tóm tắt",
           "help": "Giới hạn ký tự tóm tắt hoạt động công cụ.\n\nĐộ dài tối đa của gợi ý ngắn về hoạt động công cụ."
+        },
+        "tools_quota_gate_enabled": {
+          "label": "Cổng hạn mức động",
+          "help": "Lấy giới hạn mô hình khi bắt đầu hoặc tiếp tục phiên và xử lý theo lượng còn lại."
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "Tạm dừng phiên khi hết hạn mức",
+          "help": "Tạm dừng phiên khi hết hạn mức mô hình và tiếp tục sau lần đặt lại kế tiếp."
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "Điều chỉnh vòng lặp theo hạn mức còn lại",
+          "help": "Giảm ngân sách vòng lặp công cụ để phù hợp với lượng yêu cầu còn lại."
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "Dự trữ yêu cầu",
+          "help": "Số yêu cầu luôn được giữ lại trước khi tạm dừng phiên."
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "Dự trữ token hoặc lượt gọi",
+          "help": "Số token hoặc lượt gọi tính phí luôn được giữ lại trước khi tạm dừng phiên."
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "Thời gian lưu đệm hạn mức (giây)",
+          "help": "Thời gian ảnh chụp hạn mức vẫn có hiệu lực trước khi được lấy lại."
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "Thời gian chờ lấy hạn mức (giây)",
+          "help": "Thời gian tối đa chờ nhà cung cấp trước khi tiếp tục mà không có dữ liệu hạn mức."
         },
         "tools_max_session_messages_per_minute": {
           "label": "Tần suất tin nhắn",
@@ -710,6 +752,10 @@
         "execution": {
           "title": "Giới hạn chạy",
           "help": "Đặt giới hạn công cụ và thử lại yêu cầu."
+        },
+        "quota": {
+          "title": "Hạn mức mô hình",
+          "help": "Lấy giới hạn mô hình, điều chỉnh vòng lặp và tạm dừng phiên đến cửa sổ tiếp theo."
         },
         "sessions": {
           "title": "Cuộc trò chuyện",

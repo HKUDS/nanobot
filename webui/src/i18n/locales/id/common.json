@@ -444,7 +444,21 @@
       "ariaLabel": "Ganti bahasa"
     },
     "apps": "Aplikasi",
-    "automations": "Otomasi"
+    "automations": "Otomasi",
+    "skills": {
+      "title": "Keterampilan"
+    },
+    "extensions": "Ekstensi"
+  },
+  "extensions": {
+    "documentTitle": "Ekstensi",
+    "notFound": "Ekstensi tidak ditemukan.",
+    "empty": "Tidak ada ekstensi WebUI yang terpasang.",
+    "installed": "{{count}} terpasang",
+    "open": "Buka",
+    "version": "v{{version}}",
+    "description": "Ekstensi WebUI adalah aplikasi browser mandiri yang disajikan dari direktori ekstensi.",
+    "settingsTitle": "Ekstensi"
   },
   "settings": {
     "timezoneNoMatches": "Tidak ada zona waktu yang cocok",
@@ -572,6 +586,34 @@
         "agents_defaults_tool_hint_max_length": {
           "label": "Panjang ringkasan",
           "help": "Batas karakter ringkasan aktivitas alat.\n\nPanjang maksimum petunjuk singkat aktivitas alat."
+        },
+        "tools_quota_gate_enabled": {
+          "label": "Gerbang kuota dinamis",
+          "help": "Ambil batas model saat sesi dimulai atau dilanjutkan dan bertindak sesuai sisa kuota."
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "Tangguhkan sesi saat kuota habis",
+          "help": "Jeda sesi saat kuota model habis dan lanjutkan setelah periode reset berikutnya."
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "Sesuaikan iterasi dengan sisa kuota",
+          "help": "Kurangi batas iterasi alat agar sesuai dengan sisa kuota permintaan."
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "Cadangan permintaan",
+          "help": "Permintaan yang selalu disisihkan sebelum sesi ditangguhkan."
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "Cadangan token atau panggilan",
+          "help": "Token atau panggilan berbayar yang selalu disisihkan sebelum sesi ditangguhkan."
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "Masa cache kuota (detik)",
+          "help": "Lama snapshot kuota tetap berlaku sebelum diambil kembali."
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "Batas waktu pengambilan kuota (detik)",
+          "help": "Waktu maksimum menunggu penyedia sebelum melanjutkan tanpa data kuota."
         },
         "tools_max_session_messages_per_minute": {
           "label": "Frekuensi pesan",
@@ -710,6 +752,10 @@
         "execution": {
           "title": "Batas eksekusi",
           "help": "Atur batas alat dan percobaan ulang permintaan."
+        },
+        "quota": {
+          "title": "Kuota model",
+          "help": "Ambil batas model, sesuaikan iterasi, dan tangguhkan sesi hingga jendela berikutnya."
         },
         "sessions": {
           "title": "Percakapan",

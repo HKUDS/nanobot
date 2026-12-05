@@ -444,7 +444,21 @@
       "ariaLabel": "Cambiar idioma"
     },
     "apps": "Aplicaciones",
-    "automations": "Automatizaciones"
+    "automations": "Automatizaciones",
+    "skills": {
+      "title": "Habilidades"
+    },
+    "extensions": "Extensiones"
+  },
+  "extensions": {
+    "documentTitle": "Extensiones",
+    "notFound": "No se encontró la extensión.",
+    "empty": "No hay extensiones de WebUI instaladas.",
+    "installed": "{{count}} instaladas",
+    "open": "Abrir",
+    "version": "v{{version}}",
+    "description": "Las extensiones de WebUI son aplicaciones de navegador autocontenidas servidas desde el directorio de extensiones.",
+    "settingsTitle": "Extensiones"
   },
   "settings": {
     "timezoneNoMatches": "No hay zonas horarias que coincidan",
@@ -572,6 +586,34 @@
         "agents_defaults_tool_hint_max_length": {
           "label": "Longitud del resumen",
           "help": "Límite de caracteres de los resúmenes de herramientas.\n\nLongitud máxima de las indicaciones breves de actividad."
+        },
+        "tools_quota_gate_enabled": {
+          "label": "Control dinámico de cuota",
+          "help": "Consulta los límites del modelo al iniciar o continuar una sesión y actúa según el saldo disponible."
+        },
+        "tools_quota_gate_suspend_on_exhaustion": {
+          "label": "Suspender sesiones al agotar la cuota",
+          "help": "Pausa una sesión cuando se agota la cuota del modelo y la reanuda tras el siguiente reinicio."
+        },
+        "tools_quota_gate_shrink_iterations": {
+          "label": "Ajustar iteraciones a la cuota restante",
+          "help": "Reduce el presupuesto de iteraciones de herramientas para que quepa en la cuota de solicitudes restante."
+        },
+        "tools_quota_gate_min_request_buffer": {
+          "label": "Reserva de solicitudes",
+          "help": "Solicitudes que siempre se reservan antes de suspender la sesión."
+        },
+        "tools_quota_gate_min_token_buffer": {
+          "label": "Reserva de tokens o llamadas",
+          "help": "Tokens o llamadas facturadas que siempre se reservan antes de suspender la sesión."
+        },
+        "tools_quota_gate_snapshot_ttl_seconds": {
+          "label": "Duración de caché de cuota (segundos)",
+          "help": "Tiempo que una instantánea de cuota permanece vigente antes de volver a consultarla."
+        },
+        "tools_quota_gate_fetch_timeout_seconds": {
+          "label": "Tiempo de espera de cuota (segundos)",
+          "help": "Tiempo máximo de espera al proveedor antes de continuar sin datos de cuota."
         },
         "tools_max_session_messages_per_minute": {
           "label": "Frecuencia de mensajes",
@@ -710,6 +752,10 @@
         "execution": {
           "title": "Límites de ejecución",
           "help": "Configura los límites de herramientas y los reintentos."
+        },
+        "quota": {
+          "title": "Cuota del modelo",
+          "help": "Obtén los límites del modelo, ajusta las iteraciones y suspende sesiones hasta la próxima ventana."
         },
         "sessions": {
           "title": "Conversaciones",

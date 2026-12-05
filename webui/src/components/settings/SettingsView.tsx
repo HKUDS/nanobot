@@ -3,7 +3,7 @@ import type { SettingsExitGuard, SettingsFocusTarget, SettingsSectionKey } from 
 import { useSettingsController } from "@/components/settings/useSettingsController";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
-import type { ChatSummary, SettingsPayload, SkillSummary } from "@/lib/types";
+import type { ChatSummary, SettingsPayload, SkillSummary, WebUIExtensionSummary } from "@/lib/types";
 
 export type { SettingsSectionKey } from "@/components/settings/contracts";
 
@@ -22,6 +22,11 @@ interface SettingsViewProps {
   skills?: SkillSummary[];
   skillsLoading?: boolean;
   skillsError?: boolean;
+  extensions?: WebUIExtensionSummary[];
+  onOpenExtension?: (extensionId: string) => void;
+  onToggleExtension?: (extensionId: string, enabled: boolean) => Promise<void> | void;
+  onEditExtension?: (extensionId: string, config: Record<string, unknown>) => Promise<void> | void;
+  onDeleteExtension?: (extensionId: string) => Promise<void> | void;
   onStartAutomationChat?: (
     content: string,
     images?: SendAttachment[],
@@ -55,6 +60,11 @@ export function SettingsView({
   skills = [],
   skillsLoading = false,
   skillsError = false,
+  extensions = [],
+  onOpenExtension,
+  onToggleExtension,
+  onEditExtension,
+  onDeleteExtension,
   onStartAutomationChat,
   titleOverrides,
   sessions,
@@ -90,6 +100,11 @@ export function SettingsView({
       skills={skills}
       skillsLoading={skillsLoading}
       skillsError={skillsError}
+      extensions={extensions}
+      onOpenExtension={onOpenExtension}
+      onToggleExtension={onToggleExtension}
+      onEditExtension={onEditExtension}
+      onDeleteExtension={onDeleteExtension}
       onStartAutomationChat={onStartAutomationChat}
       titleOverrides={titleOverrides}
       sessions={sessions}

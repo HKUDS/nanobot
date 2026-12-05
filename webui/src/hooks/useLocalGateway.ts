@@ -13,7 +13,7 @@ import { clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { activateReloadCache, clearReloadCache } from "@/lib/reload-cache";
 import { createRuntimeHost, isNativeRuntime, toRuntimeSurface } from "@/lib/runtime";
-import type { BootstrapResponse, RuntimeSurface } from "@/lib/types";
+import type { BootstrapResponse, RuntimeSurface, WebUIExtensionSummary } from "@/lib/types";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { RESTART_ROUTE_KEY, RESTART_STARTED_KEY, rememberRestartRoute } from "@/shell-route";
 
@@ -26,6 +26,7 @@ type ReadyGateway = {
   ingressLimits: BootstrapResponse["limits"] | null;
   runtimeSurface: RuntimeSurface;
   webuiCapabilities: string[];
+  extensions: WebUIExtensionSummary[];
 };
 
 type GatewayState = ReadyGateway | { status: "loading" } | { status: "auth" }
@@ -39,6 +40,7 @@ function bootstrapCredentials(boot: BootstrapResponse, fallbackSurface: RuntimeS
     runtimeSurface: isNativeRuntime(boot.runtime_surface) ? "native"
       : boot.runtime_surface ? toRuntimeSurface(boot.runtime_surface) : fallbackSurface,
     webuiCapabilities: Array.isArray(capabilities) ? capabilities.filter((entry) => typeof entry === "string") : [],
+    extensions: Array.isArray(boot.extensions) ? boot.extensions : [],
   };
 }
 

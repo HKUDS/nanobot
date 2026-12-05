@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import os
 import time
 import weakref
@@ -19,6 +20,7 @@ from loguru import logger
 
 from nanobot.agent import context as agent_context
 from nanobot.agent import model_presets as preset_helpers
+from nanobot.agent import quota_gate
 from nanobot.agent.autocompact import AutoCompact
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
@@ -166,6 +168,7 @@ class TurnContext:
     stop_reason: str = ""
     failure_error_kind: str | None = None
     streamed_content: bool = False
+    quota_max_iterations: int | None = None
 
     input_persisted_early: bool = False
     save_skip: int = 0
@@ -309,6 +312,7 @@ class AgentLoop:
         self.tools_config = tools_config
         self.network_config = network_config
         self.exec_config = tools_config.exec
+        self.quota_gate_config = tools_config.quota_gate
         self.cron_service = cron_service
         self.local_trigger_store = local_trigger_store
         self.restrict_to_workspace = tools_config.restrict_to_workspace
@@ -1060,6 +1064,7 @@ class AgentLoop:
         provider_state: ProviderConversationState | None = None,
         initial_message: InboundMessage | None = None,
         commit_session: bool = True,
+        max_iterations: int | None = None,
     ) -> AgentRunResult:
         settings = self.settings_store.current
 
@@ -1192,7 +1197,11 @@ class AgentLoop:
                 ),
                 tools=effective_tools,
                 runtime=runtime,
-                max_iterations=settings.max_tool_iterations,
+                max_iterations=(
+                    settings.max_tool_iterations
+                    if max_iterations is None
+                    else max_iterations
+                ),
                 max_tool_result_chars=settings.max_tool_result_chars,
                 transcript_input=transcript_input,
                 transcript_builder=transcript_builder,
@@ -1811,6 +1820,8 @@ class AgentLoop:
             if await self._run_turn_stage(ctx, "command", self._dispatch_command):
                 self._log_turn_completion(ctx, outcome="command")
                 return ctx.outbound
+            await self._run_turn_stage(ctx, "quota_preflight", self._quota_preflight)
+            await self._run_turn_stage(ctx, "quota_resume", self._quota_resume_turn)
             scope = await self.runner.prepare_prompt(
                 self.workspace_scopes.for_turn,
                 channel=ctx.delivery.route.channel,
@@ -1819,7 +1830,8 @@ class AgentLoop:
             )
             with self.context.prompt_scope(scope.project_path):
                 await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
-                await self._run_turn_stage(ctx, "run", self._run_turn)
+                if ctx.stop_reason != "quota_suspended":
+                    await self._run_turn_stage(ctx, "run", self._run_turn)
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
             self._log_turn_completion(ctx)
@@ -2056,6 +2068,257 @@ class AgentLoop:
             return True
         return command_matched
 
+    @staticmethod
+    def _quota_provider_name(runtime: LLMRuntime) -> str:
+        return str(getattr(runtime.provider, "provider_name", "") or "")
+
+    def _load_quota_policy(
+        self,
+        runtime: LLMRuntime,
+    ) -> tuple[str | None, str | None, object | None, Any]:
+        from nanobot.config.loader import load_config
+
+        config = load_config()
+        preset = (
+            config.model_presets.get(runtime.model_preset)
+            if runtime.model_preset
+            else None
+        )
+        provider_name = self._quota_provider_name(runtime)
+        quota_preset = config.get_quota_preset(runtime.model, preset=preset)
+        quota_source = config.get_quota_source_name(
+            runtime.model,
+            preset=preset,
+            provider_name=provider_name,
+        )
+        return (
+            config.get_api_key(runtime.model, preset=preset),
+            quota_source,
+            config.get_quota_request(quota_source),
+            quota_preset,
+        )
+
+    async def _quota_policy(
+        self,
+        runtime: LLMRuntime,
+    ) -> tuple[str | None, str | None, object | None, Any] | None:
+        try:
+            return await asyncio.to_thread(self._load_quota_policy, runtime)
+        except Exception:  # noqa: BLE001 - quota configuration is fail-open
+            return None
+
+    async def _fetch_quota_snapshot(
+        self,
+        runtime: LLMRuntime,
+        policy: tuple[str | None, str | None, object | None, Any] | None,
+    ) -> tuple[quota_gate.QuotaSnapshot | None, Any]:
+        if policy is None:
+            return None, None
+        api_key, quota_source, quota_request, quota_preset = policy
+        snapshot = await asyncio.to_thread(
+            quota_gate.fetch_for_model,
+            provider_name=self._quota_provider_name(runtime),
+            model=runtime.model,
+            api_key=api_key,
+            quota_source=quota_source,
+            quota_request=quota_request,
+            timeout=self.quota_gate_config.fetch_timeout_seconds,
+        )
+        if snapshot is not None and quota_preset is not None:
+            snapshot = quota_gate.apply_quota_preset(
+                snapshot,
+                request_limit=quota_preset.request_limit,
+                token_limit=quota_preset.token_limit,
+            )
+        return snapshot, quota_preset
+
+    async def _quota_preflight(self, ctx: TurnContext) -> None:
+        if (
+            not self.quota_gate_config.enabled
+            or ctx.ephemeral
+            or ctx.session is None
+            or ctx.kind is not TurnKind.USER
+        ):
+            return
+        runtime = ctx.runtime
+        if runtime is None:
+            runtime = await self.runtime_for_session(
+                ctx.session,
+                input_metadata=ctx.msg.metadata,
+            )
+            ctx.runtime = runtime
+        provider_name = self._quota_provider_name(runtime)
+        policy = await self._quota_policy(runtime)
+        snapshot = quota_gate.read_snapshot(ctx.session.metadata)
+        if (
+            snapshot is None
+            or snapshot.provider != provider_name
+            or snapshot.model != runtime.model
+            or time.time() - snapshot.fetched_at > self.quota_gate_config.snapshot_ttl_seconds
+        ):
+            snapshot, quota_preset = await self._fetch_quota_snapshot(runtime, policy)
+            if snapshot is None:
+                return
+            quota_gate.write_snapshot(ctx.session.metadata, snapshot)
+        else:
+            quota_preset = policy[3] if policy is not None else None
+            if quota_preset is not None:
+                snapshot = quota_gate.apply_quota_preset(
+                    snapshot,
+                    request_limit=quota_preset.request_limit,
+                    token_limit=quota_preset.token_limit,
+                )
+                quota_gate.write_snapshot(ctx.session.metadata, snapshot)
+
+        request_buffer = (
+            quota_preset.request_buffer
+            if quota_preset is not None
+            else self.quota_gate_config.min_request_buffer
+        )
+        token_buffer = (
+            quota_preset.token_buffer
+            if quota_preset is not None
+            else self.quota_gate_config.min_token_buffer
+        )
+        shrink_iterations = (
+            self.quota_gate_config.shrink_iterations
+            if quota_preset is None or quota_preset.shrink_iterations is None
+            else quota_preset.shrink_iterations
+        )
+        suspend_on_exhaustion = (
+            self.quota_gate_config.suspend_on_exhaustion
+            if quota_preset is None or quota_preset.suspend_on_exhaustion is None
+            else quota_preset.suspend_on_exhaustion
+        )
+        if shrink_iterations:
+            ctx.quota_max_iterations = quota_gate.fit_iterations(
+                self.settings_store.current.max_tool_iterations,
+                snapshot,
+                min_request_buffer=request_buffer,
+            )
+        blocking = snapshot.blocking(
+            min_request_buffer=request_buffer,
+            min_token_buffer=token_buffer,
+        )
+        if blocking is not None and suspend_on_exhaustion:
+            await self._suspend_quota_turn(
+                ctx,
+                snapshot,
+                reason=blocking.label,
+                provider_name=provider_name,
+                model=runtime.model,
+                request_buffer=request_buffer,
+                token_buffer=token_buffer,
+            )
+
+    async def _quota_resume_turn(self, ctx: TurnContext) -> None:
+        if not self.quota_gate_config.enabled or ctx.ephemeral or ctx.session is None:
+            return
+        suspension = quota_gate.read_suspension(ctx.session.metadata)
+        if suspension is None:
+            return
+        runtime = ctx.runtime
+        if runtime is None:
+            runtime = await self.runtime_for_session(
+                ctx.session,
+                input_metadata=ctx.msg.metadata if ctx.kind is TurnKind.USER else None,
+            )
+            ctx.runtime = runtime
+        policy = await self._quota_policy(runtime)
+        snapshot = quota_gate.read_snapshot(ctx.session.metadata)
+        quota_preset = policy[3] if policy is not None else None
+        if (
+            snapshot is None
+            or snapshot.provider != self._quota_provider_name(runtime)
+            or snapshot.model != runtime.model
+            or time.time() - snapshot.fetched_at > self.quota_gate_config.snapshot_ttl_seconds
+        ):
+            snapshot, quota_preset = await self._fetch_quota_snapshot(runtime, policy)
+        if snapshot is None:
+            quota_gate.clear_suspension(ctx.session.metadata)
+            return
+        quota_gate.write_snapshot(ctx.session.metadata, snapshot)
+        request_buffer = (
+            quota_preset.request_buffer
+            if quota_preset is not None
+            else self.quota_gate_config.min_request_buffer
+        )
+        token_buffer = (
+            quota_preset.token_buffer
+            if quota_preset is not None
+            else self.quota_gate_config.min_token_buffer
+        )
+        if not snapshot.exhausted(
+            min_request_buffer=request_buffer,
+            min_token_buffer=token_buffer,
+        ):
+            quota_gate.clear_suspension(ctx.session.metadata)
+            return
+        await self._suspend_quota_turn(
+            ctx,
+            snapshot,
+            reason=str(suspension.get("reason") or "quota"),
+            provider_name=self._quota_provider_name(runtime),
+            model=runtime.model,
+            request_buffer=request_buffer,
+            token_buffer=token_buffer,
+        )
+
+    async def _suspend_quota_turn(
+        self,
+        ctx: TurnContext,
+        snapshot: quota_gate.QuotaSnapshot,
+        *,
+        reason: str,
+        provider_name: str,
+        model: str,
+        request_buffer: int,
+        token_buffer: int,
+    ) -> None:
+        resume_at = snapshot.next_resume_ts(
+            min_request_buffer=request_buffer,
+            min_token_buffer=token_buffer,
+        ) or snapshot.requests.next_reset or snapshot.tokens.next_reset or None
+        job_id = None
+        if self.cron_service is not None and resume_at:
+            origin_metadata: dict[str, Any] = {}
+            for key, value in (ctx.delivery.route.metadata or {}).items():
+                try:
+                    json.dumps(value, ensure_ascii=False, allow_nan=False)
+                except (TypeError, ValueError):
+                    continue
+                origin_metadata[key] = value
+            try:
+                job = self.cron_service.add_job(
+                    name=f"quota-resume-{ctx.session_key[:24]}",
+                    schedule=quota_gate.build_resume_schedule(resume_at),
+                    message=quota_gate.resume_message(provider_name, model, reason),
+                    session_key=ctx.session_key,
+                    origin_channel=ctx.delivery.route.channel,
+                    origin_chat_id=ctx.delivery.route.chat_id,
+                    origin_metadata=origin_metadata,
+                )
+                job_id = job.id
+            except Exception as exc:  # noqa: BLE001 - resume scheduling is fail-open
+                logger.warning("quota resume scheduling failed: {}", exc)
+        quota_gate.write_suspension(
+            ctx.require_session().metadata,
+            reason=reason,
+            resume_at=resume_at,
+            provider=provider_name,
+            model=model,
+            job_id=job_id,
+        )
+        ctx.final_content = quota_gate.suspension_notice(
+            snapshot,
+            reason,
+            min_request_buffer=request_buffer,
+            min_token_buffer=token_buffer,
+        )
+        ctx.stop_reason = "quota_suspended"
+        ctx.failure_error_kind = None
+        ctx.suppress_response = False
+
     async def _build_turn(self, ctx: TurnContext, *, scope: WorkspaceScope) -> None:
         session = ctx.require_session()
         runtime = ctx.runtime
@@ -2188,6 +2451,7 @@ class AgentLoop:
             initial_message=ctx.msg,
             events=ctx.events,
             commit_session=ctx.commit_session,
+            max_iterations=ctx.quota_max_iterations,
         )
         ctx.final_content = result.final_content
         ctx.all_messages = result.messages
@@ -2198,6 +2462,50 @@ class AgentLoop:
         ctx.suppress_response = result.reply_delivered
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
+        await self._quota_suspend_after_run(ctx)
+
+    async def _quota_suspend_after_run(self, ctx: TurnContext) -> None:
+        if (
+            not self.quota_gate_config.enabled
+            or not self.quota_gate_config.suspend_on_exhaustion
+            or ctx.ephemeral
+            or ctx.session is None
+            or ctx.kind is not TurnKind.USER
+            or ctx.runtime is None
+            or ctx.failure_error_kind not in {"billing", "rate_limit"}
+        ):
+            return
+        snapshot = quota_gate.read_snapshot(ctx.session.metadata)
+        if snapshot is None:
+            return
+        policy = await self._quota_policy(ctx.runtime)
+        quota_preset = policy[3] if policy is not None else None
+        request_buffer = (
+            quota_preset.request_buffer
+            if quota_preset is not None
+            else self.quota_gate_config.min_request_buffer
+        )
+        token_buffer = (
+            quota_preset.token_buffer
+            if quota_preset is not None
+            else self.quota_gate_config.min_token_buffer
+        )
+        suspend_on_exhaustion = (
+            self.quota_gate_config.suspend_on_exhaustion
+            if quota_preset is None or quota_preset.suspend_on_exhaustion is None
+            else quota_preset.suspend_on_exhaustion
+        )
+        if not suspend_on_exhaustion:
+            return
+        await self._suspend_quota_turn(
+            ctx,
+            snapshot,
+            reason=ctx.failure_error_kind,
+            provider_name=self._quota_provider_name(ctx.runtime),
+            model=ctx.runtime.model,
+            request_buffer=request_buffer,
+            token_buffer=token_buffer,
+        )
 
     async def _persist_turn(self, ctx: TurnContext) -> None:
         session = ctx.require_session()

@@ -171,12 +171,43 @@ class InlineFallbackConfig(RequestOverrides):
 FallbackCandidate = str | InlineFallbackConfig
 
 
+class QuotaRequestConfig(Base):
+    """How to fetch live quota for a provider/model request source."""
+
+    kind: Literal["http", "script", "skill", "custom"] = "http"
+    provider: str | None = None
+    fetcher: str | None = None
+    api_key_ref: str | None = None
+    url: str | None = None
+    method: str = "GET"
+    headers: dict[str, str] = Field(default_factory=dict)
+    response_map: dict[str, str] = Field(default_factory=dict)
+    script_path: str | None = None
+    skill_name: str | None = None
+    callable_name: str = "fetch_quota"
+    workspace_path: str | None = None
+
+
+class QuotaPresetConfig(Base):
+    """User-defined quota policy for a provider/model combination."""
+
+    quota_source: str | None = None
+    request_limit: int | None = Field(default=None, ge=0)
+    token_limit: int | None = Field(default=None, ge=0)
+    request_buffer: int = Field(default=2, ge=0)
+    token_buffer: int = Field(default=1000, ge=0)
+    suspend_on_exhaustion: bool | None = None
+    shrink_iterations: bool | None = None
+
+
 class ModelPresetConfig(RequestOverrides):
     """A named set of model + generation parameters for quick switching."""
 
     model: str
     provider: str = "auto"
     supports_images: bool = True
+    quota_source: str | None = None
+    quota_preset: str | None = None
     max_tokens: int = 8192
     context_window_tokens: int = 200_000
     temperature: float = 0.1
@@ -285,6 +316,7 @@ class ProviderConfig(Base):
     extra_body: dict[str, Any] | None = None  # Extra provider request fields; shape depends on provider/API surface
     extra_query: dict[str, str] | None = None  # Extra query params (e.g. api-version for Azure-style gateways)
     use_proxy: bool = False
+    quota_source: str | None = None
     thinking_style: str | None = None
 
     # Valid values mirror the keys of _THINKING_STYLE_MAP in
@@ -443,6 +475,18 @@ class MCPServerConfig(Base):
     enabled_tools: list[str] = Field(default_factory=lambda: ["*"])  # Only register these tools; accepts raw MCP names or wrapped mcp_<server>_<tool> names; ["*"] = all capabilities (tools, resources, prompts); any restriction = only listed tools, no resources/prompts
 
 
+class QuotaGateConfig(Base):
+    """Dynamic quota/limit fit and respect for agent sessions."""
+
+    enabled: bool = True
+    suspend_on_exhaustion: bool = True
+    shrink_iterations: bool = True
+    min_request_buffer: int = 2
+    min_token_buffer: int = 1000
+    snapshot_ttl_seconds: float = 300.0
+    fetch_timeout_seconds: float = 8.0
+
+
 class ToolsConfig(Base):
     """Root settings assembled from tool-owned configuration models."""
 
@@ -472,6 +516,14 @@ class ToolsConfig(Base):
             "webui_allow_remote_package_install",
         ),
     )  # allow non-local WebUI clients to install optional packages and agent skills
+    webui_extensions_path: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "webuiExtensionsPath",
+            "webui_extensions_path",
+        ),
+    )  # optional directory for WebUI extensions; defaults to <data-dir>/extensions
+    quota_gate: QuotaGateConfig = Field(default_factory=QuotaGateConfig)
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
     ssrf_whitelist: list[str] = Field(default_factory=list)  # CIDR ranges to exempt from SSRF blocking (e.g. ["100.64.0.0/10"] for Tailscale)
 
@@ -526,6 +578,16 @@ class Config(BaseSettings):
     network: NetworkConfig = Field(default_factory=NetworkConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
+    quota_requests: dict[str, QuotaRequestConfig] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("quotaRequests", "quota_requests"),
+        serialization_alias="quotaRequests",
+    )
+    quota_presets: dict[str, QuotaPresetConfig] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("quotaPresets", "quota_presets"),
+        serialization_alias="quotaPresets",
+    )
     model_presets: dict[str, ModelPresetConfig] = Field(
         default_factory=dict,
         validation_alias=AliasChoices("modelPresets", "model_presets"),
@@ -745,6 +807,52 @@ class Config(BaseSettings):
         """Get API key for the given model. Falls back to first available key."""
         p = self.get_provider(model, preset=preset)
         return p.api_key if p else None
+
+    def get_quota_request(
+        self,
+        name: str | None,
+    ) -> QuotaRequestConfig | None:
+        if not name:
+            return None
+        request = self.quota_requests.get(name)
+        return request if isinstance(request, QuotaRequestConfig) else None
+
+    def get_quota_preset(
+        self,
+        model: str | None = None,
+        *,
+        preset: ModelPresetConfig | None = None,
+    ) -> QuotaPresetConfig | None:
+        if preset is not None and preset.quota_preset:
+            named_preset = self.quota_presets.get(preset.quota_preset)
+            if isinstance(named_preset, QuotaPresetConfig):
+                return named_preset
+        return None
+
+    def get_quota_source_name(
+        self,
+        model: str | None = None,
+        *,
+        preset: ModelPresetConfig | None = None,
+        provider_name: str | None = None,
+    ) -> str | None:
+        """Resolve the effective quota fetcher key for this provider/model pair.
+
+        Model preset and quota preset selectors are evaluated before provider
+        defaults, so a provider-model pair can use a custom quota endpoint or a
+        local preset without duplicating provider configuration.
+        """
+        quota_preset = self.get_quota_preset(model, preset=preset)
+        if preset is not None and preset.quota_source:
+            return preset.quota_source
+        if quota_preset is not None and quota_preset.quota_source:
+            return quota_preset.quota_source
+        if provider_name is None:
+            provider_name = self.get_provider_name(model, preset=preset)
+        p = self.get_provider(model, preset=preset)
+        if p and p.quota_source:
+            return p.quota_source
+        return provider_name
 
     def get_api_base(
         self,
