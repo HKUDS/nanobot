@@ -1502,7 +1502,6 @@
       "commandCopyFailed": "לא ניתן היה להעתיק את הפקודה.",
       "configuredInstances": "מופעים שהוגדרו: {{count}}",
       "connectPreview": "כדי להתחבר יש להריץ במסוף את הפקודה הבאה.",
-      "copyCommand": "העתקת הפקודה",
       "enabledOnly": "פעילים בלבד",
       "filterOff": "לא פועל",
       "filterOn": "פועל",
@@ -1739,7 +1738,7 @@
         "none": "לא מתוכננת הפעלה נוספת"
       },
       "message": {
-        "showMore": "הצגת ההודעה המלאה",
+        "showMore": "הצגת פרטים נוספים",
         "showLess": "הצגה מצומצמת"
       },
       "trigger": {
@@ -2730,10 +2729,10 @@
     "automationCount": "{{count}} אוטומציות",
     "excludeSession": "השארה",
     "excludeSessionAria": "השארת {{title}} מחוץ למחיקה",
-    "triggerCreated": "הטריגר נוצר: {{name}}",
-    "copyCommand": "העתקת הפקודה"
+    "triggerCreated": "הטריגר נוצר: {{name}}"
   },
   "common": {
+    "copyCommand": "העתקת הפקודה",
     "nameRequired": "הזינו שם.",
     "noChanges": "אין שינויים לשמירה.",
     "enterField": "מלאו את השדה {{field}}.",

@@ -4,9 +4,34 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from nanobot.channels.notification_routes import notification_metadata
 from nanobot.utils.dict_keys import store_fields, store_int, store_value
 
 TriggerStatus = Literal["ok", "error"]
+
+
+def _route_ids(fields: dict[str, Any]) -> dict[str, str | int]:
+    return {k: v for k, v in fields.items() if isinstance(v, (str, int)) and not isinstance(v, bool)}
+
+
+def _trigger_route(channel: str, source: dict[str, Any]) -> dict[str, Any]:
+    """Retain the durable delivery address, never the command turn's context or controls."""
+    kind = channel.split(".", 1)[0]
+    if kind == "websocket":
+        return {"webui": True} if source.get("webui") is True else {}
+    if kind == "linear":
+        # chat_id is the agent session ID; sending after restart also needs its organization.
+        linear = source.get(kind)
+        if isinstance(linear, dict):
+            org = cast(dict[str, Any], linear).get("organization_id")
+            if isinstance(org, str) and org:
+                return {kind: {"organization_id": org}}
+        return {}
+    route = notification_metadata(channel, source)
+    if kind in {"slack", "mattermost"}:
+        nested = _route_ids(route.get(kind, {}))
+        return {kind: nested} if nested else {}
+    return _route_ids(route)
 
 
 @dataclass
@@ -48,6 +73,9 @@ class LocalTrigger:
     last_status: TriggerStatus | None = None
     last_error: str | None = None
     run_history: list[TriggerRunRecord] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.origin_metadata = _trigger_route(self.channel, self.origin_metadata)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "LocalTrigger":

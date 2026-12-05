@@ -32,6 +32,7 @@ from nanobot.runtime_context import (
     RUNTIME_CONTEXT_INPUT_META,
     WEBUI_QUOTE_METADATA,
     RuntimeContextBlock,
+    normalize_webui_quote,
     webui_quote_runtime_context,
 )
 from nanobot.security.workspace_access import (
@@ -692,9 +693,9 @@ class WebUICommandRouter:
             return
 
         command = None
-        command_args: list[str] = []
+        command_args = ""
         if envelope.get("webui") is True and content.lstrip().startswith("/"):
-            head, *command_args = normalize_command_text(content).split(maxsplit=1)
+            head, _, command_args = normalize_command_text(content).partition(" ")
             command = head.lower()
             if replacement := CHAT_UI_COMMAND_REPLACEMENTS.get(command):
                 await self._transport.webui_send_event(
@@ -885,8 +886,8 @@ class WebUICommandRouter:
             self._temporary_chats.register_media(connection, chat_id, [str(item.path) for item in uploaded])
         is_webui = metadata.get("webui") is True
         stop_control = content.lstrip().startswith("/") and normalize_command_text(content).lower() == "/stop"
-        create_trigger = trusted_webui and command == "/trigger" and bool(command_args) and not (
-            attachment_order or cli_apps or mcp_presets or session_mentions
+        create_trigger = system_command and command == "/trigger" and bool(command_args) and not (
+            cli_apps or mcp_presets or session_mentions or normalize_webui_quote(envelope.get("quoted_context"))
         )
         if create_trigger:
             metadata[INBOUND_META_TRIGGER_CONTROL] = True

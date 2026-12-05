@@ -41,9 +41,9 @@ import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/components/ui/toast";
+import { LocalToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
 import { displayTitle } from "@/lib/format";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { fmtDateTime, relativeTime } from "@/lib/format-time";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type {
@@ -458,9 +458,12 @@ export function AutomationDetailDialog({
           )}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {job.chat_binding_revision && onChangeChat ? (
-            <AutomationChatBinding key={job.id} job={job} token={token} chatNames={chatNames} onSave={onChangeChat}>{panel}</AutomationChatBinding>
-          ) : panel()}
+          <ToastProvider scopeKey={job.id}>
+            <LocalToastViewport surface="catalog" />
+            {job.chat_binding_revision && onChangeChat ? (
+              <AutomationChatBinding key={job.id} job={job} token={token} chatNames={chatNames} onSave={onChangeChat}>{panel}</AutomationChatBinding>
+            ) : panel()}
+          </ToastProvider>
         </DialogContent>
       ) : null}
     </Dialog>
@@ -482,7 +485,6 @@ function AutomationDetailPanel({
   onRequestDelete: (job: SessionAutomationJob) => void;
 }) {
   const { t } = useTranslation();
-  const showToast = useToast();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
   const originHref = job.origin?.channel === "websocket" && job.origin.session_key
@@ -494,41 +496,16 @@ function AutomationDetailPanel({
   const timezone = job.schedule.kind === "cron" ? job.schedule.tz?.trim() || null : null;
   const [messageExpanded, setMessageExpanded] = useState(false);
   const messageId = useId();
-  const [commandCopied, setCommandCopied] = useState(false);
-  const copyResetRef = useRef<number | null>(null);
+  const { copied: commandCopied, copy: handleCopyCommand } = useCopyFeedback(command);
   const messageNeedsExpansion = hasMessage && automationMessageNeedsExpansion(message);
-
-  useEffect(() => {
-    setCommandCopied(false);
-    if (copyResetRef.current !== null) {
-      window.clearTimeout(copyResetRef.current);
-      copyResetRef.current = null;
-    }
-    return () => {
-      if (copyResetRef.current !== null) {
-        window.clearTimeout(copyResetRef.current);
-        copyResetRef.current = null;
-      }
-    };
-  }, [command]);
-
-  const handleCopyCommand = () => {
-    if (!command) return;
-    void copyTextToClipboard(command).then((ok) => {
-      if (!ok) {
-        showToast?.({ message: t("fileActions.failed"), tone: "error", dedupeKey: "copy-failed" });
-        return;
-      }
-      setCommandCopied(true);
-      if (copyResetRef.current !== null) {
-        window.clearTimeout(copyResetRef.current);
-      }
-      copyResetRef.current = window.setTimeout(() => {
-        setCommandCopied(false);
-        copyResetRef.current = null;
-      }, 1_500);
-    });
-  };
+  const messagePreview = hasMessage && <>
+    <ExpandableText id={messageId} expanded={messageExpanded || !messageNeedsExpansion} lines={6} className="whitespace-pre-wrap break-words text-sm leading-normal text-foreground [overflow-wrap:anywhere]">
+      {message}
+    </ExpandableText>
+    {messageNeedsExpansion && <button type="button" aria-expanded={messageExpanded} aria-controls={messageId} onClick={() => setMessageExpanded(!messageExpanded)} className="mt-2 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {messageExpanded ? t("settings.automations.message.showLess") : t("settings.automations.message.showMore")}
+    </button>}
+  </>;
   const busy = Boolean(actionKey);
   const canManage = !job.protected;
   const canToggle = canManage && (job.enabled || Boolean(job.origin));
@@ -605,25 +582,7 @@ function AutomationDetailPanel({
                   data-trigger-message-preview
                   className="rounded-control border border-border/60 bg-secondary/45 px-3.5 py-3"
                 >
-                  <ExpandableText
-                    id={messageId}
-                    expanded={messageExpanded || !messageNeedsExpansion}
-                    lines={6}
-                    className="select-text whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]"
-                  >
-                    {message}
-                  </ExpandableText>
-                  {messageNeedsExpansion ? (
-                    <button
-                      type="button"
-                      aria-expanded={messageExpanded}
-                      aria-controls={messageId}
-                      onClick={() => setMessageExpanded((value) => !value)}
-                      className="mt-2 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {messageExpanded ? tx("settings.automations.message.showLess", "Show less") : tx("settings.automations.message.showMore", "Show full message")}
-                    </button>
-                  ) : null}
+                  {messagePreview}
                 </div>
               ) : (
                 <p
@@ -659,18 +618,7 @@ function AutomationDetailPanel({
               </section>
             ) : null}
           </>
-        ) : canManage && hasMessage ? <section className="pb-4">
-          <div>
-            <ExpandableText id={messageId} expanded={messageExpanded || !messageNeedsExpansion} lines={6} className="whitespace-pre-wrap break-words text-sm leading-normal text-foreground [overflow-wrap:anywhere]">
-              {message}
-            </ExpandableText>
-          </div>
-          {messageNeedsExpansion ? (
-            <button type="button" aria-expanded={messageExpanded} aria-controls={messageId} onClick={() => setMessageExpanded((value) => !value)} className="mt-2 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {messageExpanded ? tx("settings.automations.message.showLess", "Show less") : tx("settings.automations.message.showMore", "Show full message")}
-            </button>
-          ) : null}
-        </section> : null}
+        ) : canManage && hasMessage ? <section className="pb-4">{messagePreview}</section> : null}
         {job.state.last_error ? <AutomationError message={job.state.last_error} /> : null}
         {error ? <AutomationError message={error} /> : null}
         {chatPicker ?? <dl>

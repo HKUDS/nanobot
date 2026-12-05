@@ -9,6 +9,7 @@ import { SessionSearchDialog } from "@/components/SessionSearchDialog";
 import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { useSessions } from "@/hooks/useSessions";
+import * as clipboard from "@/lib/clipboard";
 import { ComposerDraftStore, clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { CLI_APPS_CHANGED_EVENT } from "@/lib/cli-app-events";
 import type { CanonicalRunSnapshot, StreamError } from "@/lib/nanobot-client";
@@ -6556,7 +6557,11 @@ describe("ThreadShell", () => {
 
   it("submits named /trigger without flashing or persisting a user bubble in new and existing chats while showing the creation toast", async () => {
     const client = makeClient();
-    const command = `nanobot trigger trg_new --workspace "/tmp/project" "message"`;
+    const command = `nanobot --home /tmp/team trigger trg_new "message"`;
+    let confirm!: () => void;
+    client.sendSystemCommand.mockImplementationOnce(() => new Promise((resolve) => {
+      confirm = () => resolve({ command_result: { command: "/trigger", trigger: { id: "trg_new", name: "Release monitor", command } } });
+    }));
     let resolveCreate!: (id: string) => void;
     const onCreateChat = vi.fn(() => new Promise<string>((resolve) => { resolveCreate = resolve; }));
 
@@ -6568,7 +6573,7 @@ describe("ThreadShell", () => {
         onToggleSidebar={() => {}}
         onCreateChat={onCreateChat}
       />,
-    ));
+    ), { wrapper: ToastProvider });
 
     // New chat (/new): while session creation is pending, /trigger <name> must not flash as an opening bubble.
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/trigger Release monitor" } });
@@ -6590,48 +6595,26 @@ describe("ThreadShell", () => {
       />,
     ));
 
-    await waitFor(() => expect(client.sendMessage).toHaveBeenCalledTimes(1));
-    const newChatTurnId = client.sendMessage.mock.calls[0][3]?.turnId;
-    expect(screen.queryByText("/trigger Release monitor")).not.toBeInTheDocument();
-
-    act(() => {
-      client._emitChat("chat-trigger-new", {
-        event: "message",
-        chat_id: "chat-trigger-new",
-        turn_id: newChatTurnId,
-        turn_seq: 1,
-        side_channel: true,
-        render_as: "text",
-        text: `Created Release monitor\n${command}`,
-        command_result: {
-          command: "/trigger",
-          trigger: { id: "trg_new", name: "Release monitor", command },
-        },
-      });
-    });
+    await waitFor(() => expect(client.sendSystemCommand).toHaveBeenCalledWith("chat-trigger-new", "/trigger Release monitor", expect.any(Object)));
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    rerender(wrap(client, <ThreadShell session={session("other-chat")} title="Other chat" onToggleSidebar={() => {}} />));
+    await act(async () => confirm());
 
     expect(await screen.findByText("Trigger created: Release monitor")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Copy command" })).toBeVisible();
+    const copy = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("Copied")).toBeVisible();
+      expect(copy.mock.calls).toEqual([[command], [command]]);
+    } finally { copy.mockRestore(); }
     expect(screen.queryByText("/trigger Release monitor")).not.toBeInTheDocument();
 
     // Existing chat: a second named /trigger also avoids flashing a user bubble, while errors stay visible.
-    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/trigger Deploy check" } });
+    client.sendSystemCommand.mockResolvedValueOnce({ text: "Trigger name already exists." });
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/TRIGGER@bot\tDeploy check" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(client.sendMessage).toHaveBeenCalledTimes(2));
-    const existingTurnId = client.sendMessage.mock.calls[1][3]?.turnId;
-    expect(screen.queryByText("/trigger Deploy check")).not.toBeInTheDocument();
-
-    act(() => {
-      client._emitChat("chat-trigger-new", {
-        event: "message",
-        chat_id: "chat-trigger-new",
-        turn_id: existingTurnId,
-        turn_seq: 1,
-        side_channel: true,
-        render_as: "text",
-        text: "Trigger name already exists.",
-      });
-    });
+    expect(client.sendMessage).not.toHaveBeenCalled();
     expect(await screen.findByText("Trigger name already exists.")).toBeVisible();
   });
 

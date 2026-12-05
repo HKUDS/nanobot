@@ -119,14 +119,6 @@ export interface TriggerCommandResultInfo {
   command: string;
 }
 
-export interface TriggerCommandResult {
-  command: "/trigger";
-  trigger: TriggerCommandResultInfo;
-}
-
-export type CommandResult =
-  | { command: "/model"; switched_preset: string }
-  | TriggerCommandResult;
 
 export interface UIMessage {
   id: string;
@@ -135,7 +127,6 @@ export interface UIMessage {
   /** Literal output bypasses Markdown and content-based reply recognition. */
   renderAs?: "text";
   sideChannel?: true;
-  commandResult?: CommandResult;
   /** Invocation-time snapshots, never resolved from today's model presets. */
   responseSources?: ResponseSource[];
   /** Stable input identity, independent of its arrival or execution turn. */
@@ -1611,7 +1602,7 @@ export type InboundEvent =
       chat_id: string;
       text: string;
       side_channel?: true;
-      command_result?: CommandResult;
+      command_result?: { command: "/model"; switched_preset: string } | { command: "/trigger"; trigger: TriggerCommandResultInfo };
       render_as?: "text";
       reply_to?: string;
       media?: string[];

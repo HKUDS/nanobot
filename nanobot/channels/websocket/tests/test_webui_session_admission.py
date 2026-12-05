@@ -17,10 +17,12 @@ from nanobot.channels.manager import ChannelManager
 from nanobot.channels.websocket.runtime import WebSocketChannel
 from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.providers.base import LLMProvider, LLMResponse
-from nanobot.runtime_context import public_history_message
+from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, public_history_message
 from nanobot.session.manager import SessionManager
-from nanobot.session.webui_turns import clear_websocket_turns
+from nanobot.session.webui_turns import WebuiTurnCoordinator, clear_websocket_turns
+from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.session_list_index import list_webui_sessions
+from nanobot.webui.transcript import build_webui_thread_response
 
 
 class _Provider(LLMProvider):
@@ -55,13 +57,17 @@ class _Runtime:
     connection: _Connection
     provider: _Provider
 
-    async def message(self, chat_id: str, text: str = "hello", *, turn_id: str | None = None) -> InboundMessage:
+    async def message(self, chat_id: str, text: str = "hello", *, turn_id: str | None = None, **fields: Any) -> InboundMessage:
         await self.channel._dispatch_envelope(
             self.connection,
             "webui-client",
-            {"type": "message", "chat_id": chat_id, "content": text, "webui": True, "turn_id": turn_id},
+            {"type": "message", "chat_id": chat_id, "content": text, "webui": True, "turn_id": turn_id, **fields},
         )
         return await self.bus.consume_inbound()
+
+    async def deliver_outbound(self) -> None:
+        while self.bus.outbound_size:
+            await self.channel.send(await self.bus.consume_outbound())
 
     async def execute(self, message: InboundMessage) -> None:
         await self.loop._enqueue_session_message(message)
@@ -116,6 +122,82 @@ async def test_webui_admission_executes_with_the_routed_session(runtime: _Runtim
     assert runtime.provider.calls == 2
 
 
+async def test_new_chat_trigger_control_is_delivered_without_conversation_history(runtime: _Runtime, tmp_path) -> None:
+    store = runtime.loop.local_trigger_store = LocalTriggerStore(runtime.sessions.workspace)
+    project = tmp_path / "project"
+    project.mkdir()
+    scope = {"project_path": str(project), "access_mode": "restricted"}
+    await runtime.channel._dispatch_envelope(runtime.connection, "webui-client", {"type": "new_chat", "workspace_scope": scope})
+    chat_id, = (e["chat_id"] for e in runtime.connection.sent if e["event"] == "attached")
+    turn_id = "webui-system:create-hook"
+    msg = await runtime.message(chat_id, "/TRIGGER@nanobot_bot\tRelease Monitor", turn_id=turn_id,
+                                intent="create_automation", workspace_scope=scope)
+    assert msg.metadata["workspace_scope"] == scope
+    assert msg.metadata[RUNTIME_CONTEXT_INPUT_META][0].source == "webui_automation_creation"
+    assert not next(e for e in runtime.connection.sent if e["event"] == "message_accepted")["starts_turn"]
+    with WebuiTurnCoordinator(runtime.bus, runtime.sessions, runtime.loop.schedule_background).connected():
+        await runtime.execute(msg)
+        await runtime.deliver_outbound()
+
+    trigger, = store.list_for_session(msg.session_key)
+    assert trigger.name == "Release Monitor"
+    frames = [e for e in runtime.connection.sent if e.get("turn_id") == turn_id]
+    live, = (e for e in frames if e["event"] == "message")
+    assert live["command_result"] == {"command": "/trigger", "trigger": {
+        "id": trigger.id, "name": trigger.name, "command": store.command_for(trigger.id),
+    }}
+    assert live["text"].endswith(store.command_for(trigger.id))
+    assert not any(e["event"] == "user_message" for e in frames)
+    # The idle session worker emits a separate turn_end. Neither it nor the receipt is history.
+    assert any(e["event"] == "turn_end" for e in frames)
+    assert runtime.sessions.project_history(msg.session_key, lambda history: build_webui_thread_response(
+        msg.session_key, history=history,
+    )) is None
+    session = runtime.sessions.read_session_snapshot(msg.session_key)
+    assert session is not None and session.messages == [] and session.metadata["workspace_scope"] == scope
+    row, = list_webui_sessions(runtime.sessions)
+    assert not row["preview"] and not row["title"]
+    assert runtime.provider.calls == 0
+
+
+async def test_trigger_receipt_during_stream_does_not_complete_or_replace_its_owner(runtime: _Runtime, monkeypatch) -> None:
+    streaming, resume = asyncio.Event(), asyncio.Event()
+
+    async def respond(*, on_content_delta, **_kwargs):
+        await on_content_delta("First ")
+        streaming.set()
+        await resume.wait()
+        await on_content_delta("answer")
+        return LLMResponse(content="First answer")
+
+    monkeypatch.setattr(runtime.provider, "chat_stream_with_retry", respond)
+    msg = await runtime.message("chat", "First prompt", turn_id="owner")
+    with WebuiTurnCoordinator(runtime.bus, runtime.sessions, runtime.loop.schedule_background).connected():
+        task = asyncio.create_task(runtime.execute(msg))
+        try:
+            await asyncio.wait_for(streaming.wait(), timeout=3)
+            await runtime.deliver_outbound()
+            control = await runtime.message("chat", "/TRIGGER\tInline", turn_id="webui-system:inline")
+            await runtime.loop._dispatch_inbound(control)
+            await runtime.deliver_outbound()
+            frames = [e for e in runtime.connection.sent if e.get("turn_id") == "webui-system:inline"]
+            accepted, reply = frames
+            assert accepted["event"] == "message_accepted" and accepted["active_turn_id"] == "owner"
+            assert not accepted["starts_turn"] and reply["command_result"]["trigger"]["name"] == "Inline"
+            assert not task.done()
+        finally:
+            resume.set()
+            await task
+        await runtime.deliver_outbound()
+
+    thread = runtime.sessions.project_history(msg.session_key, lambda history: build_webui_thread_response(
+        msg.session_key, history=history,
+    ))
+    assert thread and all(e.get("turn_id") == "owner" for e in thread["events"])
+    assert any(e.get("text") == "First answer" for e in thread["events"])
+    assert [e["turn_id"] for e in thread["events"] if e["event"] == "turn_end"] == ["owner"]
+
+
 async def test_preset_draft_appears_in_history_only_after_the_first_prompt(runtime: _Runtime) -> None:
     async def send(text: str, turn_id: str) -> list[str]:
         message = await runtime.message("draft", text, turn_id=turn_id)
@@ -138,8 +220,7 @@ async def test_existing_session_preview_ignores_picker_but_includes_typed_model_
     async def switch(turn_id: str) -> str:
         msg = await runtime.message(chat, "/model default", turn_id=turn_id)
         await runtime.execute(msg)
-        while runtime.bus.outbound_size:
-            await runtime.channel.send(await runtime.bus.consume_outbound())
+        await runtime.deliver_outbound()
         assert any(event.get("turn_id") == turn_id and event.get("command_result") == {
             "command": "/model", "switched_preset": "default",
         } for event in runtime.connection.sent), runtime.connection.sent

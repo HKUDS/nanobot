@@ -1393,14 +1393,11 @@ class GatewayHTTPHandler:
         automation_jobs = self.automation_routes.session_jobs(decoded_key)
         # A new binding during the undo window needs its own confirmation.
         if not {job.id for job in automation_jobs}.issubset(confirmed_ids):
-            store = self.automation_routes.local_trigger_store
             return MutationResult.success(
                 {
                     "deleted": False,
                     "blocked_by_automations": True,
-                    "automations": serialize_automation_jobs(
-                        automation_jobs, trigger_command=store.command_for if store else None,
-                    ),
+                    "automations": serialize_automation_jobs(automation_jobs),
                 }
             )
         await ensure_webui_archives_imported(self.session_manager.state)

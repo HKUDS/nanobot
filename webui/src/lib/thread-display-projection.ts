@@ -1,5 +1,4 @@
 import { projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
-import { parseTriggerCommandResult } from "@/lib/command-result";
 import { withoutSubagentCreateActivity } from "@/lib/subagent-create-activity";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import { scrubSubagentUiMessages } from "@/lib/subagent-channel-display";
@@ -19,8 +18,7 @@ function prepareMessage(original: UIMessage): PreparedMessage {
   const message = scrubSubagentUiMessages([original])[0];
   const prepared = {
     message,
-    hidden: isSystemCommandTurnId(message.turnId)
-      || (message.role === "assistant" && parseTriggerCommandResult(message.commandResult) !== null),
+    hidden: isSystemCommandTurnId(message.turnId),
   };
   preparedMessages.set(original, prepared);
   return prepared;

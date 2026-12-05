@@ -968,7 +968,9 @@ export class NanobotClient {
     return true;
   }
 
-  sendSystemCommand(chatId: string, command: string, timeoutMs = 5_000): Promise<SystemCommandReply> {
+  sendSystemCommand(chatId: string, command: string, { timeoutMs = 5_000, ...options }: {
+    timeoutMs?: number; workspaceScope?: WorkspaceScopePayload | null; intent?: "create_automation";
+  } = {}): Promise<SystemCommandReply> {
     const normalized = command.trim();
     const turnId = `${SYSTEM_COMMAND_TURN_PREFIX}${crypto.randomUUID()}`;
     return new Promise<SystemCommandReply>((resolve, reject) => {
@@ -977,7 +979,7 @@ export class NanobotClient {
         reject(new Error("system command timed out"));
       }, timeoutMs);
       this.pendingSystemCommands.set(turnId, { resolve, reject, timer });
-      this.sendMessage(chatId, normalized, undefined, { turnId });
+      this.sendMessage(chatId, normalized, undefined, { ...options, turnId });
     });
   }
 

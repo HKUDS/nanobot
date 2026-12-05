@@ -1578,7 +1578,6 @@ export function ThreadComposer({
       return;
     }
     const isPlainNamedLocalTrigger = hasPlainTextCommandPayload
-      && !normalizedQuotedContext
       && isNamedLocalTriggerCommand(content, slashCommands);
     const isSideChannel = isUserShell || isSideChannelLifecycle(slashLifecycle) || isPlainNamedLocalTrigger;
     const finalizeActiveTurn =
@@ -1617,7 +1616,7 @@ export function ThreadComposer({
             sideChannel: true,
             ...(isUserShell ? { userShell: true } : {}),
             ...(finalizeActiveTurn ? { finalizeActiveTurn } : {}),
-            ...(isPlainNamedLocalTrigger ? { suppressOptimisticUserMessage: true } : {}),
+            ...(isPlainNamedLocalTrigger ? { createLocalTrigger: true } : {}),
           }
         : isStreaming ? { ...options, continueActiveTurn: true } : options,
     );

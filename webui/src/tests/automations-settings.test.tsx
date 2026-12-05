@@ -1104,7 +1104,7 @@ describe("Automation task list and detail sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: /PR watch/ }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByText("Not run yet")).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Show full message" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show more" }));
     expect(within(dialog).getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
     const disclosure = within(dialog).getByRole("button", { name: "Task information" });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");

@@ -3235,6 +3235,7 @@ async def test_session_delete_blocks_and_cascades_local_triggers(
         assert blocked.status_code == 200
         assert blocked.result["blocked_by_automations"] is True
         assert trigger_store.get(trigger.id) is not None
+        assert "command" not in blocked.result["automations"][0]["payload"]
 
         approved = [job["id"] for job in blocked.result["automations"]]
         second = trigger_store.create(name="New task", channel="websocket", chat_id="doomed", session_key="websocket:doomed")

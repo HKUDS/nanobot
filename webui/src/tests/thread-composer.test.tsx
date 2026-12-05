@@ -4450,7 +4450,7 @@ describe("session composer drafts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(onSend).toHaveBeenLastCalledWith("/trigger Release monitor", undefined, {
       sideChannel: true,
-      suppressOptimisticUserMessage: true,
+      createLocalTrigger: true,
     });
 
     // Missing-name /trigger keeps its optimistic user row so usage is contextual.
@@ -4467,7 +4467,7 @@ describe("session composer drafts", () => {
       sideChannel: true,
     });
 
-    // Quoted user prose containing /trigger <name> is never suppressed.
+    // Slash commands ignore quoted context on the wire; classify the effective command.
     rerender(
       <ThreadComposer onSend={onSend} slashCommands={triggerCommands} quotedContext="Earlier reply" />,
     );
@@ -4476,6 +4476,7 @@ describe("session composer drafts", () => {
     expect(onSend).toHaveBeenLastCalledWith("/trigger Release monitor", undefined, {
       quotedContext: "Earlier reply",
       sideChannel: true,
+      createLocalTrigger: true,
     });
   });
 });

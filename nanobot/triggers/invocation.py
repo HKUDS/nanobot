@@ -14,15 +14,18 @@ def _shell_arg(value: str) -> str:
     return shlex.quote(value)
 
 
-def trigger_command(trigger_id: str, workspace: Path, *, gateway_home: Path | None) -> str:
-    if gateway_home is not None:
-        return f'nanobot --home {_shell_arg(str(gateway_home))} trigger {_shell_arg(trigger_id)} "message"'
+def trigger_command(trigger_id: str, workspace: Path, *, gateway_workspace: str | None) -> str:
     parts = ["nanobot"]
-    if home := get_selected_home_path():
+    home = get_selected_home_path()
+    if home is not None:
         parts.extend(("--home", _shell_arg(str(home))))
     parts.append("trigger")
-    config = get_config_path()
-    if config != get_home_path() / "config.json":
-        parts.extend(("--config", _shell_arg(str(config.resolve()))))
-    parts.extend(("--workspace", _shell_arg(str(workspace.resolve())), _shell_arg(trigger_id), '"message"'))
+    # A named home remembers launch flags, not the workspace read from config.
+    # Only an explicit gateway selector pins the queue independently of config and cwd.
+    if home is None or gateway_workspace != str(workspace):
+        config = get_config_path()
+        if config != get_home_path() / "config.json":
+            parts.extend(("--config", _shell_arg(str(config.resolve()))))
+        parts.extend(("--workspace", _shell_arg(str(workspace))))
+    parts.extend((_shell_arg(trigger_id), '"message"'))
     return " ".join(parts)

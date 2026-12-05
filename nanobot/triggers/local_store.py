@@ -39,9 +39,9 @@ class TriggerDisabledError(TriggerStoreError):
 class LocalTriggerStore:
     """Persistent local triggers for one workspace."""
 
-    def __init__(self, workspace_path: Path, *, gateway_home: Path | None = None):
-        self._gateway_home = gateway_home
-        self.workspace_path = Path(workspace_path)
+    def __init__(self, workspace_path: Path, *, gateway_workspace: str | None = None):
+        self._gateway_workspace = gateway_workspace
+        self.workspace_path = Path(workspace_path).expanduser().resolve()
         self.root = self.workspace_path / "triggers"
         self.store_path = self.root / "triggers.json"
         self.inbox_dir = self.root / "inbox"
@@ -51,7 +51,7 @@ class LocalTriggerStore:
         self._lock = FileLock(str(self.root / ".lock"))
 
     def command_for(self, trigger_id: str) -> str:
-        return trigger_command(trigger_id, self.workspace_path, gateway_home=self._gateway_home)
+        return trigger_command(trigger_id, self.workspace_path, gateway_workspace=self._gateway_workspace)
 
     def create(
         self,
@@ -85,7 +85,7 @@ class LocalTriggerStore:
                 chat_id=chat_id,
                 session_key=session_key,
                 sender_id=sender_id.strip() or "trigger",
-                origin_metadata=dict(origin_metadata or {}),
+                origin_metadata=origin_metadata or {},
                 created_at_ms=now,
                 updated_at_ms=now,
             )

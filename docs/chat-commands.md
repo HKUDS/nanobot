@@ -69,7 +69,7 @@ Create a local trigger inside the chat where future messages should appear:
 /trigger PR review
 ```
 
-nanobot replies with a trigger ID and CLI command:
+In the WebUI, copy the CLI command from the creation notification or find it later in **Automations**. In text channels, nanobot replies with the trigger ID and command:
 
 ```bash
 nanobot trigger trg_8K4P2Q9X "Review PR #4502"

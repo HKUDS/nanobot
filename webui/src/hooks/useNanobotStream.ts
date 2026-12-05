@@ -8,8 +8,6 @@ import { ApiError, fetchWebuiThread, fetchWebuiThreadTraceDetail } from "@/lib/a
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/components/ui/toast";
-import { showTriggerCreatedToast } from "@/components/thread/trigger-created-toast";
-import { parseTriggerCommandResult } from "@/lib/command-result";
 import { nonModelFailureLine } from "../../../packages/client-events/turn-failure";
 import { emptyFinalMessageKey, resolveModelRequestFailureCopy, isImageRequestFailure } from "@/lib/model-request-failure";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
@@ -76,7 +74,7 @@ export interface SendOptions {
   quotedContext?: string;
   workspaceScope?: WorkspaceScopePayload | null;
   sideChannel?: boolean;
-  suppressOptimisticUserMessage?: boolean;
+  createLocalTrigger?: boolean;
   userShell?: boolean;
   finalizeActiveTurn?: boolean;
   /** Append guidance to the running turn without detaching its active answer segment. */
@@ -188,7 +186,6 @@ export function useNanobotStream(
   const [initialTranscript] = useState(() => createTranscript(initialMessages,
     chatId ? messageCache?.get(chatId) : undefined, historyKey, temporary));
   const transcriptRef = useRef(initialTranscript);
-  const localTurnIdsRef = useRef<Set<string>>(new Set());
   const [historyState, setHistoryState] = useState(initialTranscript.paging);
   const publishHistory = useCallback(() => setHistoryState(transcriptRef.current.paging), []);
   const [refreshSeq, setRefreshSeq] = useState(0);
@@ -437,10 +434,6 @@ export function useNanobotStream(
       });
     });
   }, [chatId, client, clearStop, flushPendingStreamEvents, setMessages]);
-
-  useEffect(() => {
-    localTurnIdsRef.current.clear();
-  }, [chatId, client]);
 
   // Reset local state when switching chats. Do not reset on every
   // ``initialMessages`` update: a brand-new chat can receive an empty/404
@@ -726,7 +719,6 @@ export function useNanobotStream(
         return;
       }
       if (ev.event === "error") {
-        if (typeof ev.turn_id === "string") localTurnIdsRef.current.delete(ev.turn_id);
         if (ev.detail === "message_too_big") {
           applyStreamError({
             kind: "message_too_big",
@@ -902,10 +894,7 @@ export function useNanobotStream(
         if (!sideChannelEvent && (ev.outcome === "cancelled" || ev.outcome === "failed" || ev.outcome === "interrupted")) {
           setLiveInputs(null);
         }
-        if (typeof ev.turn_id === "string") {
-          transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
-          localTurnIdsRef.current.delete(ev.turn_id);
-        }
+        if (typeof ev.turn_id === "string") transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
         if ("goal_state" in ev && ev.goal_state != null && typeof ev.goal_state === "object") {
           setGoalState(ev.goal_state);
         }
@@ -993,14 +982,9 @@ export function useNanobotStream(
       }
 
       if (ev.event === "message") {
-        const triggerCreated = parseTriggerCommandResult(ev.command_result);
-        if (triggerCreated && typeof ev.turn_id === "string" && localTurnIdsRef.current.delete(ev.turn_id)) {
-          showTriggerCreatedToast(showToast, triggerCreated.trigger, (key, values) => i18n.t(key, values));
-        }
         applyProjectionEvent(ev, { sideChannel: sideChannelEvent });
         if (sideChannelEvent && typeof ev.turn_id === "string") {
           transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
-          localTurnIdsRef.current.delete(ev.turn_id);
         }
         return;
       }
@@ -1094,7 +1078,6 @@ export function useNanobotStream(
 
       setStreamError(null);
       const sideChannel = options?.sideChannel === true;
-      const suppressOptimisticUserMessage = options?.suppressOptimisticUserMessage === true;
       const finalizeActiveTurn = options?.finalizeActiveTurn === true;
       const continueActiveTurn = options?.continueActiveTurn === true;
       const outboundContent = options?.quotedContext
@@ -1107,51 +1090,48 @@ export function useNanobotStream(
       }
       const turnId = crypto.randomUUID();
       const userMessageId = crypto.randomUUID();
-      localTurnIdsRef.current.add(turnId);
       if (sideChannel) transcriptRef.current.sideChannelTurnIds.add(turnId);
       const previews = hasAttachments ? images!.map(({ preview }) => (
         preview.kind === "video" && preview.url?.startsWith("data:")
           ? { kind: preview.kind, name: preview.name }
           : preview
       )) : undefined;
-      if (!suppressOptimisticUserMessage) {
-        setMessages((prev) => {
-          let projection = { ...transcriptRef.current.projection, messages: prev };
-          if ((!sideChannel && !continueActiveTurn) || finalizeActiveTurn) {
-            projection = resetThreadProjectionCursor(projection, prev);
-          } else if (continueActiveTurn) {
-            // Guidance belongs to the active backend turn. Preserve the answer
-            // cursor so its resuming stream_end can finalize the text already
-            // shown before the new user row, while starting fresh activity after it.
-            projection = clearThreadProjectionActivity(projection);
-          }
-          const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
-          sendingTurnIdsRef.current.add(turnId);
-          const next: UIMessage[] = [
-            ...base,
-            {
-              id: userMessageId,
-              inputId: `user:${turnId}`,
-              role: "user" as const,
-              content: outboundContent,
-              turnId,
-              turnPhase: "user",
-              turnSeq: 0,
-              deliveryStatus: "sending" as const,
-              createdAt: Date.now(),
-              ...(previews ? { media: previews } : {}),
-              ...(options?.cliApps?.length ? { cliApps: options.cliApps } : {}),
-              ...(options?.mcpPresets?.length ? { mcpPresets: options.mcpPresets } : {}),
-              ...(options?.sessionMentions?.length
-                ? { sessionMentions: options.sessionMentions }
-                : {}),
-              },
-          ];
-          transcriptRef.current.projection = { ...projection, messages: next };
-          transcriptRef.current.registerInput(next[next.length - 1]);
-          return next;
-        });
-      }
+      setMessages((prev) => {
+        let projection = { ...transcriptRef.current.projection, messages: prev };
+        if ((!sideChannel && !continueActiveTurn) || finalizeActiveTurn) {
+          projection = resetThreadProjectionCursor(projection, prev);
+        } else if (continueActiveTurn) {
+          // Guidance belongs to the active backend turn. Preserve the answer
+          // cursor so its resuming stream_end can finalize the text already
+          // shown before the new user row, while starting fresh activity after it.
+          projection = clearThreadProjectionActivity(projection);
+        }
+        const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
+        sendingTurnIdsRef.current.add(turnId);
+        const next: UIMessage[] = [
+          ...base,
+          {
+            id: userMessageId,
+            inputId: `user:${turnId}`,
+            role: "user" as const,
+            content: outboundContent,
+            turnId,
+            turnPhase: "user",
+            turnSeq: 0,
+            deliveryStatus: "sending" as const,
+            createdAt: Date.now(),
+            ...(previews ? { media: previews } : {}),
+            ...(options?.cliApps?.length ? { cliApps: options.cliApps } : {}),
+            ...(options?.mcpPresets?.length ? { mcpPresets: options.mcpPresets } : {}),
+            ...(options?.sessionMentions?.length
+              ? { sessionMentions: options.sessionMentions }
+              : {}),
+            },
+        ];
+        transcriptRef.current.projection = { ...projection, messages: next };
+        transcriptRef.current.registerInput(next[next.length - 1]);
+        return next;
+      });
       const wireMedia = hasAttachments ? images!.map((i) => i.media) : undefined;
       const clientOptions = {
         ...options,
@@ -1160,7 +1140,6 @@ export function useNanobotStream(
       };
       delete clientOptions.quotedContext;
       delete clientOptions.sideChannel;
-      delete clientOptions.suppressOptimisticUserMessage;
       delete clientOptions.finalizeActiveTurn;
       delete clientOptions.continueActiveTurn;
       const delivery = options?.userShell
