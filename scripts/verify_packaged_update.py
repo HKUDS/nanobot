@@ -24,6 +24,7 @@ import secrets
 import signal
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import time
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import quote
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP64_LIMIT, ZIP_DEFLATED, ZipFile, ZipInfo
 
 if TYPE_CHECKING:
     from nanobot.execution._windows_job import WindowsJob
@@ -142,6 +143,62 @@ def replace_once(source: bytes, old: bytes, new: bytes) -> bytes:
     return source.replace(old, new, 1)
 
 
+_SOURCE_ENTRY_DIGESTS: dict[tuple[str, int, int], dict[str, tuple[str, int]]] = {}
+
+
+def _source_digests(source: Path) -> dict[str, tuple[str, int]]:
+    resolved = source.resolve()
+    stat = resolved.stat()
+    key = (str(resolved), stat.st_size, stat.st_mtime_ns)
+    cached = _SOURCE_ENTRY_DIGESTS.get(key)
+    if cached is not None:
+        return cached
+    digests: dict[str, tuple[str, int]] = {}
+    with ZipFile(resolved) as archive:
+        for item in archive.infolist():
+            if item.filename.endswith("/RECORD"):
+                continue
+            data = archive.read(item)
+            digests[item.filename] = (
+                "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode(),
+                len(data),
+            )
+    _SOURCE_ENTRY_DIGESTS[key] = digests
+    return digests
+
+
+def _copy_raw_zip_entry(raw_in, archive: ZipFile, item: ZipInfo, target_name: str) -> None:
+    """Copy an unmodified ZIP entry without decompressing and re-deflating large binaries."""
+    raw_in.seek(item.header_offset)
+    local_header = raw_in.read(30)
+    signature, _, _, _, _, _, _, _, _, name_len, extra_len = struct.unpack("<4sHHHHHLLLHH", local_header)
+    if signature != b"PK\x03\x04":
+        raise ValueError(f"Unexpected ZIP local header signature for {item.filename}")
+    raw_in.seek(item.header_offset + 30 + name_len + extra_len)
+    compressed = raw_in.read(item.compress_size)
+    copied = ZipInfo(target_name, item.date_time)
+    copied.compress_type = item.compress_type
+    copied.comment = item.comment
+    copied.extra = item.extra
+    copied.create_system = item.create_system
+    copied.create_version = item.create_version
+    copied.extract_version = item.extract_version
+    copied.flag_bits = item.flag_bits & ~0x8
+    copied.internal_attr = item.internal_attr
+    copied.external_attr = item.external_attr
+    copied.CRC = item.CRC
+    copied.compress_size = item.compress_size
+    copied.file_size = item.file_size
+    assert archive.fp is not None
+    copied.header_offset = archive.fp.tell()
+    archive.fp.write(copied.FileHeader(zip64=False))
+    archive.fp.write(compressed)
+    archive.filelist.append(copied)
+    archive.NameToInfo[copied.filename] = copied
+    setattr(archive, "_didModify", True)
+    archive.start_dir = archive.fp.tell()
+
+
 def fixture_wheel(source: Path, output: Path, version: str, *, feed: Path | None = None,
                   scenario: str = "upgrade") -> Path:
     """Private instrumentation only; never overwrite or relabel the supplied target."""
@@ -149,17 +206,33 @@ def fixture_wheel(source: Path, output: Path, version: str, *, feed: Path | None
 
     _, previous, _, _ = parse_wheel_filename(source.name)
     prefix, replacement = f"nanobot_ai-{previous}.dist-info/", f"nanobot_ai-{version}.dist-info/"
+    digests = _source_digests(source)
+    mutable_names = {
+        prefix + "METADATA",
+        "nanobot/release_feed.py",
+        "nanobot/update_worker.py",
+        "nanobot/update_handoff.py",
+        "nanobot/update_stop.py",
+        "nanobot/update_fallback.py",
+        "nanobot/__init__.py",
+        "nanobot/update_restart.py",
+    }
     with ZipFile(source) as archive:
-        entries = [(item, archive.read(item)) for item in archive.infolist() if not item.filename.endswith("/RECORD")]
-    files = {item.filename.replace(prefix, replacement): data for item, data in entries}
+        infolist = [item for item in archive.infolist() if not item.filename.endswith("/RECORD")]
+        loaded = {
+            item.filename.replace(prefix, replacement): archive.read(item)
+            for item in infolist
+            if item.filename in mutable_names
+        }
+    modified: dict[str, bytes] = {}
     metadata = replacement + "METADATA"
-    files[metadata] = replace_once(files[metadata], f"Version: {previous}\n".encode(), f"Version: {version}\n".encode())
+    modified[metadata] = replace_once(loaded[metadata], f"Version: {previous}\n".encode(), f"Version: {version}\n".encode())
     if feed is not None:
         # This existing injectable transport runs in both planner and preflight
         # processes. It cannot reach external hosts. These private packages are
         # not approved public releases: signature admission is exercised by the
         # separate trust tests, not this installation/recovery fixture.
-        files["nanobot/_acceptance_feed.py"] = f'''import json
+        modified["nanobot/_acceptance_feed.py"] = f'''import json
 from pathlib import Path
 import httpx
 def transport():
@@ -171,16 +244,16 @@ def transport():
         return httpx.Response(200, content=Path(item["file"]).read_bytes() if "file" in item else json.dumps(item["json"]).encode())
     return httpx.MockTransport(respond)
 '''.encode()
-        files["nanobot/release_feed.py"] = replace_once(
-            files["nanobot/release_feed.py"], b"transport=transport or PinnedDNSAsyncTransport(),",
+        modified["nanobot/release_feed.py"] = replace_once(
+            loaded["nanobot/release_feed.py"], b"transport=transport or PinnedDNSAsyncTransport(),",
             b'transport=transport or __import__("nanobot._acceptance_feed", fromlist=["transport"]).transport(),')
-        if b"await self._authorize(target)" in files["nanobot/release_feed.py"]:
-            files["nanobot/release_feed.py"] = replace_once(
-                files["nanobot/release_feed.py"], b"await self._authorize(target)",
+        if b"await self._authorize(target)" in modified["nanobot/release_feed.py"]:
+            modified["nanobot/release_feed.py"] = replace_once(
+                modified["nanobot/release_feed.py"], b"await self._authorize(target)",
                 b"pass  # Private unsigned acceptance fixture, never a distributable wheel.")
         # Windows source archives can contain CRLF. Normalize only the private
         # instrumentation copy; the final target's bytes remain untouched.
-        worker = files["nanobot/update_worker.py"].replace(b"\r\n", b"\n")
+        worker = loaded["nanobot/update_worker.py"].replace(b"\r\n", b"\n")
         # Inject into the first job in this disposable account. The recovered
         # updater must subsequently install a release without re-injecting it.
         fault = f"__import__('pathlib').Path({str(feed.parent / 'injected-fault')!r})"
@@ -207,11 +280,11 @@ def transport():
                 if {fault}.read_text() == str(directory):
                     raise OSError('Injected backup write failure')
 '''.encode() + needle)
-        files["nanobot/update_worker.py"] = worker
+        modified["nanobot/update_worker.py"] = worker
         # Observe an old-runtime preflight refusal without changing its decision,
         # shutdown, worker or recovery semantics. Never export exception values.
-        handoff = files["nanobot/update_handoff.py"].replace(b"\r\n", b"\n")
-        files["nanobot/update_handoff.py"] = replace_once(handoff, b"    except Exception:\n", f'''    except Exception as acceptance_error:
+        handoff = loaded["nanobot/update_handoff.py"].replace(b"\r\n", b"\n")
+        modified["nanobot/update_handoff.py"] = replace_once(handoff, b"    except Exception:\n", f'''    except Exception as acceptance_error:
         from nanobot.update_worker import read_record, write_record
         acceptance_trace = acceptance_error.__traceback__
         acceptance_frames = []
@@ -228,10 +301,10 @@ def transport():
 '''.encode())
         # Diagnose a real idle-admission refusal in the disposable old gateway.
         # Observe booleans only, after the original guard has already refused.
-        stop = files.get("nanobot/update_stop.py")
+        stop = loaded.get("nanobot/update_stop.py")
         if stop is not None:
             needle = b"        except (RuntimeBusyError, RuntimeMaintenanceError):\n"
-            files["nanobot/update_stop.py"] = replace_once(stop.replace(b"\r\n", b"\n"), needle, needle + b'''            try:
+            modified["nanobot/update_stop.py"] = replace_once(stop.replace(b"\r\n", b"\n"), needle, needle + b'''            try:
                 from nanobot.update_worker import write_record
                 acceptance_owner = maintenance.__self__
                 acceptance_bus = acceptance_owner.bus
@@ -252,32 +325,51 @@ def transport():
 ''')
         if scenario == "restore-interruption":
             needle = b"    os.rename(original, environment)\n"
-            files["nanobot/update_fallback.py"] = replace_once(files["nanobot/update_fallback.py"].replace(b"\r\n", b"\n"), needle, b'''    if not (directory / 'restore-fault-fired').exists():
+            modified["nanobot/update_fallback.py"] = replace_once(loaded["nanobot/update_fallback.py"].replace(b"\r\n", b"\n"), needle, b'''    if not (directory / 'restore-fault-fired').exists():
         (directory / 'restore-fault-fired').write_text('interrupted between renames')
         raise OSError('Injected rename interruption')
 ''' + needle)
     elif scenario in {"import-failure", "restore-interruption"}:
-        files["nanobot/__init__.py"] = b"raise RuntimeError('Injected candidate import failure')\n"
+        modified["nanobot/__init__.py"] = b"raise RuntimeError('Injected candidate import failure')\n"
     elif scenario == "restart-failure":
-        files["nanobot/update_restart.py"] = b"raise RuntimeError('Injected candidate startup failure')\n"
+        modified["nanobot/update_restart.py"] = b"raise RuntimeError('Injected candidate startup failure')\n"
     record = replacement + "RECORD"
     rows = io.StringIO()
     writer = csv.writer(rows, lineterminator="\n")
-    for name, content in files.items():
-        writer.writerow((name, "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode(), len(content)))
+    existing_targets = {item.filename.replace(prefix, replacement) for item in infolist}
+    for item in infolist:
+        target_name = item.filename.replace(prefix, replacement)
+        if target_name in modified:
+            content = modified[target_name]
+            writer.writerow((target_name, "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode(), len(content)))
+        else:
+            sha, size = digests[item.filename]
+            writer.writerow((target_name, sha, size))
+    for name, content in modified.items():
+        if name not in existing_targets:
+            writer.writerow((name, "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode(), len(content)))
     writer.writerow((record, "", ""))
-    files[record] = rows.getvalue().encode()
+    record_bytes = rows.getvalue().encode()
     output.mkdir(parents=True, exist_ok=True)
     result = output / source.name.replace(f"-{previous}-", f"-{version}-", 1)
-    info = {item.filename.replace(prefix, replacement): item for item, _ in entries}
-    with ZipFile(result, "x", compression=ZIP_DEFLATED) as archive:
-        for name, content in files.items():
-            if name in info:
-                item = info[name]
-                item.filename = name
-                archive.writestr(item, content)
+    with source.open("rb") as raw_in, ZipFile(raw_in) as source_zip, ZipFile(result, "x", compression=ZIP_DEFLATED) as archive:
+        for item in infolist:
+            target_name = item.filename.replace(prefix, replacement)
+            if target_name in modified:
+                copied_info = ZipInfo(target_name, item.date_time)
+                copied_info.external_attr = item.external_attr
+                archive.writestr(copied_info, modified[target_name])
+            elif (item.file_size <= ZIP64_LIMIT and item.compress_size <= ZIP64_LIMIT
+                  and not (item.flag_bits & 0x1)):
+                _copy_raw_zip_entry(raw_in, archive, item, target_name)
             else:
+                copied_info = ZipInfo(target_name, item.date_time)
+                copied_info.external_attr = item.external_attr
+                archive.writestr(copied_info, source_zip.read(item))
+        for name, content in modified.items():
+            if name not in existing_targets:
                 archive.writestr(name, content)
+        archive.writestr(record, record_bytes)
     return result
 
 
@@ -809,6 +901,8 @@ def run_parallel(args, root: Path, target: Path, version: str, original_hash: st
                            "--commit", args.commit, "--output", str(output), "--workers", "1"]
                 if args.baseline_wheel:
                     command.extend(("--baseline-wheel", str(args.baseline_wheel.resolve(strict=True))))
+                if pip_cache_dir := getattr(args, "pip_cache_dir", None):
+                    command.extend(("--pip-cache-dir", str(pip_cache_dir.resolve())))
                 if args.dock:
                     command.append("--dock")
                 for scenario in selected:
@@ -901,9 +995,12 @@ def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
     with timings.measure("venv"):
         subprocess.run([sys.executable, "-I", "-B", "-m", "venv", str(environment)], check=True, env=system, timeout=90)
     if not args.baseline_wheel:
+        install_env = dict(system)
+        if pip_cache_dir := getattr(args, "pip_cache_dir", None):
+            install_env["PIP_CACHE_DIR"] = str(pip_cache_dir.resolve())
         with timings.measure("initial_dependency_install"):
             subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:", str(target)],
-                           check=True, env=system, timeout=600, stdout=subprocess.DEVNULL)
+                           check=True, env=install_env, timeout=600, stdout=subprocess.DEVNULL)
     write(environment / "nanobot-install.json", {"schema_version": 1, "owner": "nanobot-installer",
                                                "environment": str(environment), "extras": []})
     for scenario in scenarios:
@@ -1049,6 +1146,8 @@ def main() -> None:
     parser.add_argument("--scenario", action="append", choices=SCENARIOS)
     parser.add_argument("--workers", type=int, default=1,
                         help="Maximum independent lanes, each with its own installation (default: 1)")
+    parser.add_argument("--pip-cache-dir", type=Path,
+                        help="Optional pip HTTP wheel cache shared only during initial dependency installation")
     parser.add_argument("--dock", action="store_true", help="Verify native macOS background Dock lifecycle")
     parser.add_argument("--phase", choices=("prepare", "verify"), help=argparse.SUPPRESS)
     args = parser.parse_args()

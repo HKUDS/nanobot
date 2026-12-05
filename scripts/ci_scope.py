@@ -29,6 +29,8 @@ NATIVE = frozenset({"native_required"})
 RULES = (
     ((".github/workflows/ci.yml", ".github/workflows/native-acceptance.yml",
       "scripts/ci_scope.py", "tests/scripts/test_ci_scope.py",
+      "scripts/ci_impact.py", "scripts/ci_coverage_map.py", "scripts/ci_run_pytest.py",
+      "tests/scripts/test_ci_impact.py",
       "scripts/native_acceptance_input.py", "tests/scripts/test_native_acceptance_input.py",
       "scripts/ci_gate.py", "tests/scripts/test_ci_gate.py", "tests/scripts/test_ci_workflows.py"),
      ALL, "CI selector or execution contract"),
@@ -161,8 +163,13 @@ def main() -> int:
     parser.add_argument("--event", required=True, choices=("pull_request", "push", "workflow_dispatch"))
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
+    parser.add_argument("--changed-files-output", type=Path, help="Optional JSON file for changed path list")
     args = parser.parse_args()
     result = select_scope(args.event, args.base, args.head)
+    if args.changed_files_output:
+        args.changed_files_output.parent.mkdir(parents=True, exist_ok=True)
+        changed_list = [entry["path"] for entry in result["paths"]]
+        args.changed_files_output.write_text(json.dumps(changed_list, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
     report = json.dumps(result, indent=2, ensure_ascii=True)
     print(report)
     if output := os.environ.get("GITHUB_OUTPUT"):

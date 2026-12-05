@@ -223,7 +223,13 @@ def installation(tmp_path, monkeypatch, request, create_integration_env):
                       restart=mode in ("restart", "handoff"),
                       restart_contract=restart_contract)
     baseline = inspect_environment(python)
-    site = Path(subprocess.check_output([python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True).strip())
+    site = environment / (
+        "Lib/site-packages"
+        if os.name == "nt"
+        else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+    )
+    if not (site / "nanobot/__init__.py").is_file():
+        site = Path(subprocess.check_output([python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True).strip())
     snapshot = InstallationSnapshot(
         environment=str(environment.resolve()), python=python, installed_version=previous_version, running_version=previous_version,
         package_path=str(site / "nanobot/__init__.py"), running_package=str(site / "nanobot/__init__.py"),

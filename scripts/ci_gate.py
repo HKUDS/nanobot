@@ -15,12 +15,23 @@ def check_results(needs: dict, event: str) -> list[str]:
         if value not in ("true", "false"):
             return [f"Invalid or missing selection: {domain}"]
         selected[domain] = value == "true"
-    jobs = {"test": selected["python"], "windows_process": selected["python"],
+    optional_lanes = {}
+    for lane in ("windows_process_required", "windows_installers_required", "windows_update_jobs_required"):
+        raw = outputs.get(lane)
+        if raw is None:
+            optional_lanes[lane] = True
+        elif raw in ("true", "false"):
+            optional_lanes[lane] = raw == "true"
+        else:
+            return [f"Invalid lane selection: {lane}"]
+    jobs = {"test": selected["python"],
+            "windows_process": selected["python"] and optional_lanes["windows_process_required"],
             "webui_checks": selected["webui"], "webui_unit": selected["webui"],
             "webui_browser": selected["webui"],
             "tui": selected["tui"], "docker": selected["docker"],
             "native": selected["native"] and event != "push",
-            "windows_installers": selected["python"] and selected["native"] and event != "push"}
+            "windows_installers": selected["python"] and selected["native"] and event != "push" and optional_lanes["windows_installers_required"],
+            "windows_update_jobs": selected["python"] and selected["native"] and event != "push" and optional_lanes["windows_update_jobs_required"]}
     errors = []
     for job, required in jobs.items():
         result = needs[job]["result"]

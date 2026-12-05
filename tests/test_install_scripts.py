@@ -147,8 +147,19 @@ def _expose(sandbox, name):
     return str(destination)
 
 
+@pytest.fixture(scope="session")
+def _pipx_shared_libs(tmp_path_factory):
+    """Initialize pipx's shared pip environment once per pytest worker.
+
+    Each test still owns an isolated PIPX_HOME, PIPX_BIN_DIR, PIPX_MAN_DIR and
+    PIPX_LOCAL_VENVS; sharing only PIPX_SHARED_LIBS avoids rebuilding pipx's
+    internal helper venv ~40 times while PIPX_DISABLE_SHARED_LIBS_AUTO_UPGRADE=1.
+    """
+    return tmp_path_factory.mktemp("pipx-shared")
+
+
 @pytest.fixture
-def sandbox(tmp_path):
+def sandbox(tmp_path, _pipx_shared_libs):
     root = tmp_path.resolve() / "user's 数据 $safe"
     root.mkdir()
     command_bin = root / "commands"
@@ -174,7 +185,8 @@ def sandbox(tmp_path):
         "UV_CACHE_DIR": str(root / "uv-cache"), "UV_NO_CONFIG": "1", "UV_NO_INDEX": "1",
         "UV_OFFLINE": "1", "UV_PYTHON_DOWNLOADS": "never", "UV_FIND_LINKS": wheels.as_uri(),
         "PIPX_HOME": str(root / "pipx"), "PIPX_BIN_DIR": str(root / "pipx-bin"),
-        "PIPX_MAN_DIR": str(root / "man"), "PIPX_DEFAULT_BACKEND": "pip",
+        "PIPX_MAN_DIR": str(root / "man"), "PIPX_SHARED_LIBS": str(_pipx_shared_libs),
+        "PIPX_DEFAULT_BACKEND": "pip",
         "PIPX_DISABLE_SHARED_LIBS_AUTO_UPGRADE": "1", "PIPX_DEFAULT_PYTHON": BASE_PYTHON,
         "PIP_CONFIG_FILE": os.devnull, "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": wheels.as_uri(),
         "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1",
