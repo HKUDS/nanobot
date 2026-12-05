@@ -71,6 +71,7 @@ export function SettingsView({
     initialSection,
     initialSettings,
     onModelNameChange,
+    onBackToChat,
     onSettingsChange,
     onSectionChange,
     onRestart,

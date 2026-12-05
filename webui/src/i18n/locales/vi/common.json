@@ -1190,7 +1190,13 @@
       "capabilityXSearch": "Tìm kiếm X",
       "capabilityXSearchHelp": "Mô hình Grok được hỗ trợ có thể tìm kiếm X.\n\nCho phép các mô hình Grok được hỗ trợ dùng X Search do xAI lưu trữ. Hoạt động tìm kiếm được hiển thị trong cuộc trò chuyện.",
       "capabilityOpenAISearch": "Tìm kiếm web OpenAI",
-      "capabilityOpenAISearchHelp": "Mô hình được hỗ trợ có thể tìm kiếm web.\n\nCho phép các mô hình tương thích với Responses API tìm kiếm trên web. Hoạt động tìm kiếm được hiển thị trong cuộc trò chuyện."
+      "capabilityOpenAISearchHelp": "Mô hình được hỗ trợ có thể tìm kiếm web.\n\nCho phép các mô hình tương thích với Responses API tìm kiếm trên web. Hoạt động tìm kiếm được hiển thị trong cuộc trò chuyện.",
+      "optional": "Tùy chọn",
+      "testConnection": "Kiểm tra kết nối",
+      "testingConnection": "Đang kiểm tra...",
+      "connectionSucceeded": "Đã kết nối",
+      "connectionSucceededModels": "Đã kết nối ({{count}} mô hình khả dụng)",
+      "connectionFailed": "Kết nối thất bại"
     },
     "image": {
       "imagesApiHint": "Dùng OpenAI Images API tại URL kết nối này. Kiểm tra xem điểm cuối có hỗ trợ tạo ảnh không.",
@@ -1268,7 +1274,9 @@
       "noModelResults": "Không có mô hình phù hợp",
       "unsupportedModelList": "Nhập ID mô hình thủ công.",
       "providerNotConfigured": "Hãy cấu hình nhà cung cấp này trước khi tải mô hình.",
-      "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp."
+      "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp.",
+      "catalogAuthError": "Xác thực thất bại. Hãy kiểm tra khóa API của bạn.",
+      "presetCreated": "Đã lưu cấu hình mẫu"
     },
     "timezone": {
       "select": "Chọn múi giờ",

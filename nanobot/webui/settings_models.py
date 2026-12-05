@@ -93,6 +93,7 @@ class ModelSettingsOperations:
     update_call_order: SettingsOperation
     update_provider: SettingsOperation
     create_provider: SettingsOperation
+    test_provider: SettingsOperation
     provider_models: SettingsOperation
     model_api: SettingsOperation
     oauth_login: SettingsOperation
@@ -717,8 +718,8 @@ def provider_models_payload(
         if status in {401, 403}:
             return {
                 **base_payload,
-                "status": "not_configured",
-                "message": "The provider rejected the configured credential.",
+                "status": "auth_error",
+                "message": f"The provider rejected the configured credential (HTTP {status}).",
             }
         return {
             **base_payload,
@@ -737,6 +738,141 @@ def provider_models_payload(
         "status": "available",
         "models": rows,
         "model_count": len(rows),
+    }
+
+
+def provider_connection_test_payload(
+    config: Config,
+    query: QueryParams,
+    *,
+    http_get: HttpGet,
+) -> dict[str, Any]:
+    """Probe a provider's models endpoint using draft or saved settings without mutating config."""
+    provider_name = (query_first(query, "provider") or "").strip()
+    if not provider_name:
+        raise WebUISettingsError("provider is required")
+
+    if provider_name == "custom":
+        spec = create_dynamic_spec("custom")
+        provider_key = "custom"
+        provider_config = ProviderConfig()
+    else:
+        resolved_provider = resolve_settings_provider(config, provider_name)
+        if resolved_provider is None:
+            raise WebUISettingsError("unknown provider")
+        spec, provider_key, provider_config = resolved_provider
+
+    base_payload: dict[str, Any] = {
+        "provider": provider_key,
+        "ok": False,
+        "model_count": 0,
+        "message": None,
+    }
+    if spec.is_oauth or spec.is_transcription_only or spec.backend not in {"openai_compat", "anthropic"}:
+        return {
+            **base_payload,
+            "status": "unsupported",
+            "message": "Connection test is not available for this provider.",
+        }
+
+    raw_api_base = (
+        (query_first_alias(query, "api_base", "apiBase") or "").strip()
+        if query_has_alias(query, "api_base", "apiBase")
+        else provider_config.api_base
+    )
+    api_base = _resolve_env_placeholders(raw_api_base) or spec.default_api_base
+    if spec.name == "openai" and not api_base:
+        api_base = "https://api.openai.com/v1"
+    elif spec.name == "anthropic" and not api_base:
+        api_base = "https://api.anthropic.com"
+    if not api_base:
+        return {
+            **base_payload,
+            "status": "missing_api_base",
+            "message": "Configure an API base URL to test connection.",
+        }
+    if not api_base.startswith(("http://", "https://")):
+        return {
+            **base_payload,
+            "status": "error",
+            "message": "API base URL must start with http:// or https://.",
+        }
+
+    submitted_api_key = (
+        (query_first_alias(query, "api_key", "apiKey") or "").strip()
+        if query_has_alias(query, "api_key", "apiKey")
+        else ""
+    )
+    api_key = _resolve_env_placeholders(submitted_api_key or provider_config.api_key)
+    if provider_requires_api_key(spec) and not api_key:
+        return {
+            **base_payload,
+            "status": "not_configured",
+            "message": "Enter an API key to test connection.",
+        }
+
+    use_proxy = (
+        parse_bool(query_first_alias(query, "use_proxy", "useProxy") or "", "use_proxy")
+        if query_has_alias(query, "use_proxy", "useProxy")
+        else provider_config.use_proxy
+    )
+
+    headers = {"Accept": "application/json"}
+    if spec.backend == "anthropic":
+        headers["anthropic-version"] = "2023-06-01"
+        if api_key:
+            headers["X-Api-Key"] = api_key
+        models_url = (
+            f"{api_base.rstrip('/')}/models"
+            if api_base.rstrip("/").endswith("/v1")
+            else f"{api_base.rstrip('/')}/v1/models"
+        )
+    else:
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        models_url = f"{api_base.rstrip('/')}/models"
+
+    try:
+        proxy = config.network.resolve_proxy(use_proxy)
+        response = http_get(
+            models_url,
+            headers=headers,
+            timeout=10.0,
+            follow_redirects=False,
+            **({"proxy": proxy, "trust_env": False} if proxy else {}),
+        )
+        response.raise_for_status()
+        rows = _extract_model_rows(response.json(), spec=spec)
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status in {401, 403}:
+            return {
+                **base_payload,
+                "status": "auth_error",
+                "message": f"The provider rejected the configured credential (HTTP {status}).",
+            }
+        return {
+            **base_payload,
+            "status": "error",
+            "message": f"Connection test failed with HTTP {status}.",
+        }
+    except (httpx.HTTPError, ValueError) as exc:
+        return {
+            **base_payload,
+            "status": "error",
+            "message": f"Could not reach provider: {exc}",
+        }
+
+    return {
+        **base_payload,
+        "status": "ok",
+        "ok": True,
+        "model_count": len(rows),
+        "message": (
+            f"Connected ({len(rows)} models available)."
+            if rows
+            else "Connected."
+        ),
     }
 
 
@@ -1783,6 +1919,23 @@ class ModelSettingsHandler:
                 payload = await asyncio.to_thread(
                     self.settings.read, operations.model_api, request.query,
                 )
+                return SettingsRouteResult.success(payload)
+
+            if action == "provider-test":
+                try:
+                    payload = await asyncio.to_thread(
+                        self.settings.read,
+                        operations.test_provider,
+                        request.query,
+                    )
+                except WebUISettingsError:
+                    raise
+                except Exception:
+                    self.logger.exception("failed to test provider connection")
+                    return SettingsRouteResult.failure(
+                        500,
+                        "failed to test provider connection",
+                    )
                 return SettingsRouteResult.success(payload)
 
             if action == "provider-models":

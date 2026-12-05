@@ -264,7 +264,7 @@ export function ModelsSettings({
   onAddProvider: (trigger: HTMLButtonElement | null, onAdded: (provider: string) => void) => void;
   onConfigureProvider: (provider: string, trigger: HTMLButtonElement | null) => void;
   onManageProviders: (trigger: HTMLButtonElement) => void;
-  onSave: () => void;
+  onSave: () => boolean | void | Promise<boolean | void>;
   onSaveRequestSettings: (values: Partial<RequestParameterDraft>) => Promise<void>;
   onMigrate: () => void;
   onBeginCreate: () => void;
@@ -777,7 +777,13 @@ export function ModelsSettings({
             reason={presetNameError || (!creating && !dirty ? t("common.noChanges", "No changes to save.")
               : !selectedProviderConfigured ? t("settings.models.providerSetupRequired")
               : modelFieldsMissing && t("settings.models.checkPresetFields", "Check the preset name, provider, model, token limits, and temperature."))}
-            onSave={onSave}
+            onSave={async () => {
+              const saved = await onSave();
+              if (creating && saved) {
+                setEditorOpen(false);
+                setEditorRowKey(null);
+              }
+            }}
           >
             {saving || creatingSaving
               ? tx("settings.actions.saving", "Saving...")

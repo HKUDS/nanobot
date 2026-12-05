@@ -1319,4 +1319,100 @@ describe("Settings providers", () => {
     expect(JSON.parse(update.extraBody)).toEqual({ tools: [{ type: "web_search" }] });
   });
 
+  it("prioritizes mainstream cloud and local providers in Add provider regardless of backend routing order", async () => {
+    const user = userEvent.setup();
+    const payload = settingsPayload();
+    payload.providers = [
+      { name: "orcarouter", label: "OrcaRouter", configured: false, auth_type: "api_key", model_catalog: "catalog" },
+      { name: "edenai", label: "Eden AI", configured: false, auth_type: "api_key", model_catalog: "catalog" },
+      { name: "openrouter", label: "OpenRouter", configured: false, auth_type: "api_key", model_catalog: "catalog" },
+      { name: "anthropic", label: "Anthropic", configured: false, auth_type: "api_key", model_catalog: "unsupported" },
+      { name: "openai", label: "OpenAI", configured: false, auth_type: "api_key", model_catalog: "official" },
+      { name: "deepseek", label: "DeepSeek", configured: false, auth_type: "api_key", model_catalog: "official" },
+      { name: "gemini", label: "Gemini", configured: false, auth_type: "api_key", model_catalog: "official" },
+      { name: "ovms", label: "OpenVINO Model Server", configured: false, auth_type: "api_key", api_key_required: false, model_catalog: "local" },
+      { name: "vllm", label: "vLLM", configured: false, auth_type: "api_key", api_key_required: false, model_catalog: "local" },
+      { name: "ollama", label: "Ollama", configured: false, auth_type: "api_key", api_key_required: false, model_catalog: "local" },
+      { name: "lm_studio", label: "LM Studio", configured: false, auth_type: "api_key", api_key_required: false, model_catalog: "local" },
+    ];
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
+
+    const apiKeyGroup = screen.getByRole("group", { name: "API Key" });
+    const apiKeyLabels = within(apiKeyGroup).getAllByRole("option").map((el) => el.getAttribute("aria-label"));
+    expect(apiKeyLabels.slice(0, 5)).toEqual(["OpenAI", "Anthropic", "Gemini", "DeepSeek", "OpenRouter"]);
+    expect(apiKeyLabels.slice(5)).toEqual(["OrcaRouter", "Eden AI"]);
+
+    const localGroup = screen.getByRole("group", { name: "Local" });
+    const localLabels = within(localGroup).getAllByRole("option").map((el) => el.getAttribute("aria-label"));
+    expect(localLabels).toEqual(["Ollama", "LM Studio", "vLLM", "OpenVINO Model Server"]);
+  });
+
+  it("marks API key as optional for local providers and supports lightweight Test connection", async () => {
+    const user = userEvent.setup();
+    const payload = settingsPayload();
+    payload.providers = [
+      {
+        name: "ollama",
+        label: "Ollama",
+        configured: false,
+        auth_type: "api_key",
+        api_key_required: false,
+        default_api_base: "http://localhost:11434/v1",
+        model_catalog: "local",
+      },
+      {
+        name: "openai",
+        label: "OpenAI",
+        configured: false,
+        auth_type: "api_key",
+        api_key_required: true,
+        default_api_base: "https://api.openai.com/v1",
+        model_catalog: "official",
+      },
+    ];
+    requestMutationMock
+      .mockResolvedValueOnce({
+        provider: "ollama",
+        status: "ok",
+        ok: true,
+        model_count: 3,
+        message: "Connected (3 models available).",
+      })
+      .mockResolvedValueOnce({
+        provider: "openai",
+        status: "auth_error",
+        ok: false,
+        model_count: 0,
+        message: "The provider rejected the configured credential (HTTP 401).",
+      });
+
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
+    await user.click(screen.getByRole("option", { name: "Ollama" }));
+
+    const ollamaDialog = screen.getByRole("dialog", { name: "Ollama" });
+    expect(within(ollamaDialog).getByText("Optional")).toBeVisible();
+    await user.click(within(ollamaDialog).getByRole("button", { name: "Test connection" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.provider.test",
+      expect.objectContaining({ provider: "ollama", apiBase: "http://localhost:11434/v1" }),
+      20_000,
+    ));
+    expect(await within(ollamaDialog).findByRole("status")).toHaveTextContent("Connected (3 models available)");
+
+    await user.click(within(ollamaDialog).getByRole("button", { name: "Back to providers" }));
+    await user.click(screen.getByRole("option", { name: "OpenAI" }));
+    const openaiDialog = screen.getByRole("dialog", { name: "OpenAI" });
+    expect(within(openaiDialog).queryByText("Optional")).not.toBeInTheDocument();
+    await user.type(within(openaiDialog).getByPlaceholderText("Enter API key"), "sk-bad");
+    await user.click(within(openaiDialog).getByRole("button", { name: "Test connection" }));
+    expect(await within(openaiDialog).findByRole("alert")).toHaveTextContent(
+      "The provider rejected the configured credential (HTTP 401).",
+    );
+    // Editing the API key clears stale connection test feedback
+    await user.type(within(openaiDialog).getByPlaceholderText("Enter API key"), "-retry");
+    expect(within(openaiDialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
 });

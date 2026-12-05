@@ -893,7 +893,9 @@
       "noModelResults": "Nenhum modelo correspondente",
       "unsupportedModelList": "Digite o ID do modelo manualmente.",
       "providerNotConfigured": "Configure este provedor antes de carregar modelos.",
-      "autoProviderCustomOnly": "Digite um ID de modelo para usar a seleção automática de provedor."
+      "autoProviderCustomOnly": "Digite um ID de modelo para usar a seleção automática de provedor.",
+      "catalogAuthError": "Falha na autenticação. Verifique sua chave de API.",
+      "presetCreated": "Predefinição salva"
     },
     "notifications": {
       "scope": "Este navegador",
@@ -1406,7 +1408,13 @@
       "capabilityXSearch": "Pesquisa no X",
       "capabilityXSearchHelp": "Modelos Grok compatíveis podem pesquisar no X.\n\nPermite que modelos Grok compatíveis usem o X Search hospedado pela xAI. A atividade de pesquisa aparece no chat.",
       "capabilityOpenAISearch": "Pesquisa web da OpenAI",
-      "capabilityOpenAISearchHelp": "Modelos compatíveis podem pesquisar na web.\n\nPermite que modelos compatíveis com a Responses API pesquisem na web. A atividade de pesquisa aparece no chat."
+      "capabilityOpenAISearchHelp": "Modelos compatíveis podem pesquisar na web.\n\nPermite que modelos compatíveis com a Responses API pesquisem na web. A atividade de pesquisa aparece no chat.",
+      "optional": "Opcional",
+      "testConnection": "Testar conexão",
+      "testingConnection": "Testando...",
+      "connectionSucceeded": "Conectado",
+      "connectionSucceededModels": "Conectado ({{count}} modelos disponíveis)",
+      "connectionFailed": "Falha na conexão"
     },
     "legal": {
       "thirdPartyBrands": "Nomes de produtos, logotipos e marcas são propriedades de seus respectivos donos. O uso é apenas para identificação e não implica endosso."

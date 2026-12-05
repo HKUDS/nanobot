@@ -12,7 +12,7 @@ export function isCatalogAvailable(payload: ProviderModelsPayload | null): boole
 }
 
 function catalogFailed(payload: ProviderModelsPayload): boolean {
-  return payload.status === "error" || Boolean(payload.error_kind)
+  return payload.status === "error" || payload.status === "auth_error" || Boolean(payload.error_kind)
     || payload.source === "stale" || payload.source === "fallback";
 }
 

@@ -1190,7 +1190,13 @@
       "capabilityXSearch": "Pencarian X",
       "capabilityXSearchHelp": "Model Grok yang didukung dapat mencari di X.\n\nIzinkan model Grok yang didukung menggunakan X Search yang dihosting xAI. Aktivitas pencarian ditampilkan di chat.",
       "capabilityOpenAISearch": "Pencarian web OpenAI",
-      "capabilityOpenAISearchHelp": "Model yang didukung dapat mencari di web.\n\nIzinkan model yang kompatibel dengan Responses API mencari di web. Aktivitas pencarian ditampilkan di chat."
+      "capabilityOpenAISearchHelp": "Model yang didukung dapat mencari di web.\n\nIzinkan model yang kompatibel dengan Responses API mencari di web. Aktivitas pencarian ditampilkan di chat.",
+      "optional": "Opsional",
+      "testConnection": "Uji koneksi",
+      "testingConnection": "Menguji...",
+      "connectionSucceeded": "Terhubung",
+      "connectionSucceededModels": "Terhubung ({{count}} model tersedia)",
+      "connectionFailed": "Koneksi gagal"
     },
     "image": {
       "imagesApiHint": "Menggunakan OpenAI Images API di URL koneksi ini. Pastikan endpoint mendukung gambar.",
@@ -1268,7 +1274,9 @@
       "noModelResults": "Tidak ada model yang cocok",
       "unsupportedModelList": "Ketik ID model secara manual.",
       "providerNotConfigured": "Konfigurasikan penyedia ini sebelum memuat model.",
-      "autoProviderCustomOnly": "Masukkan ID model untuk memilih penyedia secara otomatis."
+      "autoProviderCustomOnly": "Masukkan ID model untuk memilih penyedia secara otomatis.",
+      "catalogAuthError": "Autentikasi gagal. Periksa kunci API Anda.",
+      "presetCreated": "Preset disimpan"
     },
     "timezone": {
       "select": "Pilih zona waktu",

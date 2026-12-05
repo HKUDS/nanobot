@@ -893,7 +893,9 @@
       "unsupportedModelList": "הקלידו מזהה מודל.",
       "providerNotConfigured": "הגדירו את הספק לפני טעינת המודלים.",
       "autoProviderCustomOnly": "כשבחירת הספק אוטומטית, הזינו מזהה מודל ידנית.",
-      "availableCount": "מודלים זמינים: {{count}}"
+      "availableCount": "מודלים זמינים: {{count}}",
+      "catalogAuthError": "האימות נכשל. בדקו את מפתח ה-API.",
+      "presetCreated": "הקביעה המוקדמת נשמרה"
     },
     "notifications": {
       "scope": "הדפדפן הזה",
@@ -1407,7 +1409,13 @@
       "capabilityXSearch": "חיפוש ב־X",
       "capabilityXSearchHelp": "דגמי Grok נתמכים יכולים לחפש ב־X.\n\nAאפשר לדגמי Grok הנתמכים להשתמש ב־X Search המתארח ב־xAI. פעילות חיפוש מופיעה בשיחה.",
       "capabilityOpenAISearch": "חיפוש באינטרנט של OpenAI",
-      "capabilityOpenAISearchHelp": "מודלים נתמכים יכולים לחפש באינטרנט.\n\nAאפשר לדגמים תואמים של Responses API לחפש באינטרנט. פעילות חיפוש מופיעה בשיחה."
+      "capabilityOpenAISearchHelp": "מודלים נתמכים יכולים לחפש באינטרנט.\n\nAאפשר לדגמים תואמים של Responses API לחפש באינטרנט. פעילות חיפוש מופיעה בשיחה.",
+      "optional": "אופציונלי",
+      "testConnection": "בדיקת חיבור",
+      "testingConnection": "בודק...",
+      "connectionSucceeded": "מחובר",
+      "connectionSucceededModels": "מחובר ({{count}} מודלים זמינים)",
+      "connectionFailed": "החיבור נכשל"
     },
     "legal": {
       "thirdPartyBrands": "שמות מוצרים, לוגו ומותגים הם רכוש של בעליהם בהתאמה. השימוש הוא לשם זיהוי בלבד ואינו מרמז על אישור."

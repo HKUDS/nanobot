@@ -387,6 +387,7 @@ export function SettingsPage({
               }}
               onSaveProvider={modelActions.saveProvider}
               onCreateCustomProvider={modelActions.createCustomProvider}
+              onTestProvider={modelActions.testProvider}
               providerOperation={modelState.providerOperation}
               onProviderOAuthLogin={(provider) => modelActions.runProviderOAuth(provider, "login")}
               onProviderOAuthLogout={(provider) => modelActions.runProviderOAuth(provider, "logout")}

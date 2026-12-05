@@ -14,6 +14,26 @@ const PROVIDER_GROUPS = [
   { id: "local", labelKey: "settings.providers.providerGroupLocal", label: "Local" },
 ] as const;
 
+const PROVIDER_DISPLAY_PRIORITY: Record<string, number> = Object.fromEntries([
+  "openai",
+  "anthropic",
+  "gemini",
+  "deepseek",
+  "openrouter",
+  "dashscope",
+  "moonshot",
+  "zhipu",
+  "minimax",
+  "minimax_anthropic",
+  "volcengine",
+  "siliconflow",
+  "groq",
+  "mistral",
+  "ollama",
+  "lm_studio",
+  "vllm",
+].map((name, index) => [name, index]));
+
 
 const PROVIDER_SEARCH_ALIASES: Record<string, string> = {
   aimlapi_gateway: "AI/ML API",
@@ -62,7 +82,9 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   }, [providers, search.query]);
   const groups = useMemo(() => PROVIDER_GROUPS.map((group) => ({
     ...group,
-    providers: filtered.filter((provider) => providerGroup(provider) === group.id),
+    providers: sortProvidersForDisplay(
+      filtered.filter((provider) => providerGroup(provider) === group.id),
+    ),
   })).filter((group) => group.providers.length > 0), [filtered]);
   const values = useMemo(
     () => groups.flatMap((group) => group.providers.map((provider) => provider.name)),
@@ -116,6 +138,21 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
 function providerGroup(provider: SettingsPayload["providers"][number]): typeof PROVIDER_GROUPS[number]["id"] {
   if (provider.auth_type === "oauth") return "oauth";
   return provider.model_catalog === "local" ? "local" : "api_key";
+}
+
+function sortProvidersForDisplay(
+  providers: SettingsPayload["providers"],
+): SettingsPayload["providers"] {
+  return [...providers].sort((left, right) => {
+    const leftPriority = PROVIDER_DISPLAY_PRIORITY[left.name];
+    const rightPriority = PROVIDER_DISPLAY_PRIORITY[right.name];
+    if (leftPriority !== undefined && rightPriority !== undefined) {
+      return leftPriority - rightPriority;
+    }
+    if (leftPriority !== undefined) return -1;
+    if (rightPriority !== undefined) return 1;
+    return 0;
+  });
 }
 
 

@@ -61,6 +61,8 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import type {
   NanobotFeaturesPayload,
   ModelAPIConfig,
+  ProviderConnectionTestPayload,
+  ProviderConnectionTestRequest,
   ProviderOAuthAuthorizationRequired,
   SettingsPayload,
 } from "@/lib/types";
@@ -554,6 +556,7 @@ export function ProvidersSettings({
   onChangeProviderForm,
   onSaveProvider,
   onCreateCustomProvider,
+  onTestProvider,
   providerOperation,
   onProviderOAuthLogin,
   onProviderOAuthLogout,
@@ -579,6 +582,7 @@ export function ProvidersSettings({
   onChangeProviderForm: (provider: string, value: Partial<ProviderForm>) => void;
   onSaveProvider: (provider: string) => Promise<boolean>;
   onCreateCustomProvider: (draft: CustomProviderDraft) => Promise<SettingsPayload | null>;
+  onTestProvider?: (params: ProviderConnectionTestRequest) => Promise<ProviderConnectionTestPayload | null>;
   providerOperation?: ProviderOperation | null;
   onProviderOAuthLogin: (provider: string) => void;
   onProviderOAuthLogout: (provider: string) => void;
@@ -594,6 +598,49 @@ export function ProvidersSettings({
   const [customProviderDraft, setCustomProviderDraft] = useState<CustomProviderDraft>(
     emptyCustomProviderDraft,
   );
+  const [providerTesting, setProviderTesting] = useState(false);
+  const [providerTestResult, setProviderTestResult] = useState<{
+    target: string;
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const testRequestIdRef = useRef(0);
+  const clearTestResult = () => {
+    testRequestIdRef.current += 1;
+    setProviderTestResult(null);
+  };
+  const runConnectionTest = async (target: string, params: ProviderConnectionTestRequest) => {
+    if (!onTestProvider || providerTesting || Boolean(providerSaving)) return;
+    const requestId = ++testRequestIdRef.current;
+    setProviderTesting(true);
+    setProviderTestResult(null);
+    try {
+      const result = await onTestProvider(params);
+      if (testRequestIdRef.current !== requestId || !result) return;
+      const message = result.ok
+        ? (result.model_count > 0
+            ? t("settings.providers.connectionSucceededModels", {
+                defaultValue: "Connected ({{count}} models available)",
+                count: result.model_count,
+              })
+            : tx("settings.providers.connectionSucceeded", "Connected"))
+        : (result.message || tx("settings.providers.connectionFailed", "Connection failed"));
+      setProviderTestResult({ target, ok: result.ok, message });
+    } catch (err) {
+      if (testRequestIdRef.current !== requestId) return;
+      setProviderTestResult({
+        target,
+        ok: false,
+        message: err instanceof Error
+          ? err.message
+          : tx("settings.providers.connectionFailed", "Connection failed"),
+      });
+    } finally {
+      if (testRequestIdRef.current === requestId) {
+        setProviderTesting(false);
+      }
+    }
+  };
   const configuredProviders = settings.providers.filter((provider) => provider.configured);
   const unconfiguredProviders = useMemo(
     () =>
@@ -615,23 +662,28 @@ export function ProvidersSettings({
     }
   }, [view, selectedProvider?.auth_type, selectedProvider?.configured, providerSaving, onProviderAdded, onResetProviderDraft, onClose]);
   const closePanel = () => {
+    clearTestResult();
     if (view.kind === "provider") onResetProviderDraft(view.name);
     onClose();
   };
   const returnToOrigin = () => {
+    clearTestResult();
     if (entry.kind === "manage") setView({ kind: "list" });
     else onClose();
   };
   const returnFromEditor = () => {
+    clearTestResult();
     if (view.kind === "provider") onResetProviderDraft(view.name);
     returnToOrigin();
   };
   const goBack = () => {
+    clearTestResult();
     if (view.kind === "provider") onResetProviderDraft(view.name);
     setView({ kind: view.kind === "custom" || (view.kind === "provider" && view.adding)
       ? "picker" : "list" });
   };
   const editProvider = (provider: string, adding: boolean) => {
+    clearTestResult();
     lastProvider.current = provider;
     onResetProviderDraft(provider);
     setView({ kind: "provider", name: provider, adding });
@@ -644,6 +696,7 @@ export function ProvidersSettings({
     }
   };
   const beginCustomProviderCreation = () => {
+    clearTestResult();
     setCustomProviderDraft(emptyCustomProviderDraft());
     setCustomProviderKeyVisible(false);
     setView({ kind: "custom" });
@@ -829,11 +882,19 @@ export function ProvidersSettings({
                   </label>
                 ) : null}
                 <label className="block space-y-1.5">
-                  <span className="block px-3 text-[12px] font-medium text-muted-foreground">
-                    {t("settings.byok.apiKey")}
+                  <span className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
+                    <span>{t("settings.byok.apiKey")}</span>
+                    {!apiKeyRequired ? (
+                      <span className="font-normal text-muted-foreground/80">
+                        {tx("settings.providers.optional", "Optional")}
+                      </span>
+                    ) : null}
                   </span>
                   <ApiKeyField value={form.apiKey} hint={provider.api_key_hint} visible={keyVisible}
-                    onChange={(apiKey) => onChangeProviderForm(provider.name, { apiKey })}
+                    onChange={(apiKey) => {
+                      clearTestResult();
+                      onChangeProviderForm(provider.name, { apiKey });
+                    }}
                     onToggle={() => onToggleProviderKey(provider.name)}
                     onEdit={editingKey ? undefined : () => onToggleProviderKeyEditing(provider.name)} />
                 </label>
@@ -843,9 +904,10 @@ export function ProvidersSettings({
                   </span>
                   <Input
                     value={form.apiBase}
-                    onChange={(event) =>
-                      onChangeProviderForm(provider.name, { apiBase: event.target.value })
-                    }
+                    onChange={(event) => {
+                      clearTestResult();
+                      onChangeProviderForm(provider.name, { apiBase: event.target.value });
+                    }}
                     placeholder={provider.default_api_base ?? t("settings.byok.apiBasePlaceholder")}
                     className="h-9 rounded-full text-[13px]"
                   />
@@ -860,7 +922,10 @@ export function ProvidersSettings({
                   onConfigureProxy={onConfigureProxy}
                   fields={advancedFields}
                   form={form}
-                  onChange={(value) => onChangeProviderForm(provider.name, value)}
+                  onChange={(value) => {
+                    if ("useProxy" in value) clearTestResult();
+                    onChangeProviderForm(provider.name, value);
+                  }}
                 >
                   {provider.provider_api_configurable && (provider.name === "openai" ? (
                     <ModelAPIControl
@@ -877,7 +942,45 @@ export function ProvidersSettings({
                     />
                   ))}
                 </ProviderAdvancedOptions>
+                {providerTestResult?.target === provider.name ? (
+                  <p
+                    role={providerTestResult.ok ? "status" : "alert"}
+                    className={cn(
+                      "px-3 text-[12px] leading-5",
+                      providerTestResult.ok
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-destructive",
+                    )}
+                  >
+                    {providerTestResult.message}
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  {onTestProvider && (
+                    provider.model_catalog !== "unsupported"
+                    || provider.name === "anthropic"
+                    || provider.name === "kimi_coding"
+                    || provider.is_custom
+                  ) ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void runConnectionTest(provider.name, {
+                        provider: provider.name,
+                        apiKey: form.apiKey.trim() || undefined,
+                        apiBase: form.apiBase.trim(),
+                        use_proxy: form.useProxy,
+                      })}
+                      disabled={saving || providerTesting}
+                      className="mr-auto rounded-full"
+                    >
+                      {providerTesting ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
+                      {providerTesting
+                        ? tx("settings.providers.testingConnection", "Testing...")
+                        : tx("settings.providers.testConnection", "Test connection")}
+                    </Button>
+                  ) : null}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -936,12 +1039,13 @@ export function ProvidersSettings({
           </span>
           <Input
             value={customProviderDraft.apiBase}
-            onChange={(event) =>
+            onChange={(event) => {
+              clearTestResult();
               setCustomProviderDraft((current) => ({
                 ...current,
                 apiBase: event.target.value,
-              }))
-            }
+              }));
+            }}
             placeholder="https://api.example.com/v1"
             autoCapitalize="none"
             autoComplete="off"
@@ -951,21 +1055,28 @@ export function ProvidersSettings({
           />
         </label>
         <label className="block space-y-1.5">
-          <span className="block px-3 text-[12px] font-medium text-muted-foreground">
-            {t("settings.byok.apiKey")}
+          <span className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
+            <span>{t("settings.byok.apiKey")}</span>
+            <span className="font-normal text-muted-foreground/80">
+              {tx("settings.providers.optional", "Optional")}
+            </span>
           </span>
           <ApiKeyField value={customProviderDraft.apiKey} visible={customProviderKeyVisible}
             autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false}
-            onChange={(apiKey) => setCustomProviderDraft((current) => ({ ...current, apiKey }))}
+            onChange={(apiKey) => {
+              clearTestResult();
+              setCustomProviderDraft((current) => ({ ...current, apiKey }));
+            }}
             onToggle={() => setCustomProviderKeyVisible((visible) => !visible)} />
         </label>
         <ProviderAdvancedOptions
           onConfigureProxy={onConfigureProxy}
           fields={CUSTOM_PROVIDER_ADVANCED_FIELDS}
           form={customProviderDraft}
-          onChange={(value) =>
-            setCustomProviderDraft((current) => ({ ...current, ...value }))
-          }
+          onChange={(value) => {
+            if ("useProxy" in value) clearTestResult();
+            setCustomProviderDraft((current) => ({ ...current, ...value }));
+          }}
         >
           {settings.provider_api_configuration_supported && (
             <ProviderAPIControl
@@ -974,7 +1085,40 @@ export function ProvidersSettings({
             />
           )}
         </ProviderAdvancedOptions>
-        <div className="flex items-center justify-end gap-2">
+        {providerTestResult?.target === CUSTOM_PROVIDER_CREATION_KEY ? (
+          <p
+            role={providerTestResult.ok ? "status" : "alert"}
+            className={cn(
+              "px-3 text-[12px] leading-5",
+              providerTestResult.ok
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-destructive",
+            )}
+          >
+            {providerTestResult.message}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onTestProvider ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void runConnectionTest(CUSTOM_PROVIDER_CREATION_KEY, {
+                provider: "custom",
+                apiKey: customProviderDraft.apiKey.trim() || undefined,
+                apiBase: customProviderDraft.apiBase.trim(),
+                use_proxy: customProviderDraft.useProxy,
+              })}
+              disabled={customProviderSaving || providerTesting}
+              className="mr-auto rounded-full"
+            >
+              {providerTesting ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
+              {providerTesting
+                ? tx("settings.providers.testingConnection", "Testing...")
+                : tx("settings.providers.testConnection", "Test connection")}
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="ghost"

@@ -193,8 +193,138 @@ describe("OAuth catalog feedback", () => {
   });
 
   it.each([en, zhCN])("includes localized notices", (locale) => {
-    for (const key of ["catalogAuthRequired", "catalogUnavailable", "catalogStale", "catalogFallback"] as const) {
+    for (const key of ["catalogAuthRequired", "catalogAuthError", "catalogUnavailable", "catalogStale", "catalogFallback", "presetCreated"] as const) {
       expect(locale.settings.models[key].length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("API-key and local model catalog feedback", () => {
+  installSettingsViewTestHooks();
+
+  it("shows the backend auth error instead of provider-not-configured on HTTP 401/403", async () => {
+    const authPayload: ProviderModelsPayload = {
+      provider: "deepseek",
+      label: "DeepSeek",
+      status: "auth_error",
+      catalog_kind: "official",
+      models: [],
+      model_count: 0,
+      message: "The provider rejected the configured credential (HTTP 401).",
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(authPayload)));
+    const payload = {
+      ...settingsPayload(),
+      providers: [{
+        name: "deepseek",
+        label: "DeepSeek",
+        configured: true,
+        auth_type: "api_key" as const,
+        model_catalog: "official" as const,
+      }],
+    };
+    render(<ModelIdPicker token="tok" settings={payload} provider="deepseek"
+      value="" showProviderLogos onChange={vi.fn()} />);
+    await openModelPicker();
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent("The provider rejected the configured credential (HTTP 401).");
+    expect(screen.queryByText("Configure this provider before loading models.")).not.toBeInTheDocument();
+  });
+
+  it("surfaces backend error messages when loading models from a proxy or server fails", async () => {
+    const errorPayload: ProviderModelsPayload = {
+      provider: "custom_proxy",
+      label: "My Proxy",
+      status: "error",
+      catalog_kind: "custom",
+      models: [],
+      model_count: 0,
+      message: "Model list request failed with HTTP 502.",
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(errorPayload)));
+    const payload = {
+      ...settingsPayload(),
+      providers: [{
+        name: "custom_proxy",
+        label: "My Proxy",
+        configured: true,
+        auth_type: "api_key" as const,
+        model_catalog: "custom" as const,
+      }],
+    };
+    render(<ModelIdPicker token="tok" settings={payload} provider="custom_proxy"
+      value="" showProviderLogos onChange={vi.fn()} />);
+    await openModelPicker();
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent("Refresh failed. Click to retry");
+    expect(notice).toHaveTextContent("Model list request failed with HTTP 502.");
+  });
+
+  it.each([
+    { name: "ollama", label: "Ollama" },
+    { name: "lm_studio", label: "LM Studio" },
+    { name: "vllm", label: "vLLM" },
+  ])("immediately fetches local /models on open for $name without waiting for search input", async ({ name, label }) => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      provider: name,
+      label,
+      status: "available",
+      catalog_kind: "local",
+      models: [{ id: "qwen2.5:7b" }],
+      model_count: 1,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = {
+      ...settingsPayload(),
+      providers: [{
+        name,
+        label,
+        configured: true,
+        auth_type: "api_key" as const,
+        api_key_required: false,
+        model_catalog: "local" as const,
+      }],
+    };
+    render(<ModelIdPicker token="tok" settings={payload} provider={name}
+      value="" showProviderLogos onChange={vi.fn()} />);
+    await openModelPicker();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("option", { name: /qwen2\.5:7b/ })).toBeVisible();
+  });
+
+  it("commits typed custom model IDs on blur and discards them on Escape", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({
+      provider: "deepseek",
+      label: "DeepSeek",
+      status: "available",
+      catalog_kind: "official",
+      models: [{ id: "deepseek-reasoner" }],
+      model_count: 1,
+    })));
+    const payload = {
+      ...settingsPayload(),
+      providers: [{
+        name: "deepseek",
+        label: "DeepSeek",
+        configured: true,
+        auth_type: "api_key" as const,
+        model_catalog: "official" as const,
+      }],
+    };
+    const onChange = vi.fn();
+    render(<ModelIdPicker token="tok" settings={payload} provider="deepseek"
+      value="" showProviderLogos onChange={onChange} />);
+    const input = screen.getByRole("combobox", { name: "Select model" });
+    await openModelPicker(input);
+    fireEvent.change(input, { target: { value: "deepseek-chat" } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenCalledWith("deepseek-chat");
+
+    onChange.mockClear();
+    await openModelPicker(input);
+    fireEvent.change(input, { target: { value: "should-discard" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.blur(input);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
