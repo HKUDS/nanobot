@@ -162,7 +162,7 @@ for (const width of [1440, 390]) {
           paint: targets.map(selector => style(selector).backgroundColor),
           footer: style(".workbench-composer-footer").backgroundColor,
           topBar: style("[data-workspace-topbar]").backgroundColor,
-          gradient: style(".thread-history-status").getPropertyValue("--thread-history-background"),
+          gradient: style(".thread-history-status").backgroundImage.match(/rgba?\([^)]+\)/)?.[0],
         };
         for (const transition of transitions) transition.finish();
         return result;
@@ -193,6 +193,9 @@ for (const width of [1440, 390]) {
       await page.goto("/browser/fixture.html?case=theme-toggle");
       const input = page.getByRole("textbox");
       await input.fill("Crossfade keeps the draft and layout");
+      const attach = page.getByRole("button", { name: "Attach files", exact: true });
+      const hoverFade = await attach.evaluate(node => getComputedStyle(node).transitionDuration);
+      expect(parseFloat(hoverFade)).toBeGreaterThan(0);
       const box = await input.boundingBox();
       await expect(page.locator("[data-user-text-bubble]").first()).toBeInViewport();
       const capture = await page.evaluateHandle(() => {
@@ -253,6 +256,9 @@ for (const width of [1440, 390]) {
       expect(middle.mask).toBe("none");
       expect(middle.clip).toBe("none");
       expect(middle.artworkDuration).toBe("0s");
+      // The new snapshot owns the palette; the button must not start a second
+      // color fade underneath it or lose its normal hover feedback afterwards.
+      await expect(attach).toHaveCSS("transition-duration", "0s");
       await expect(width >= 640 ? toggle : page.getByRole("button", { name: "More", exact: true })).toBeFocused();
       expect(await input.boundingBox()).toEqual(box);
       await page.screenshot({ path: test.info().outputPath(`crossfade-${width}-${initial}-mid.png`), animations: "allow" });
@@ -261,12 +267,16 @@ for (const width of [1440, 390]) {
         await page.keyboard.press("Tab");
       }
       await expect(input).toBeFocused();
+      // WebKit can restore the caret at the start on keyboard focus. This
+      // interaction appends to the draft, rather than relying on a focus default.
+      await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
       await page.keyboard.type(" — typed during the crossfade");
       await expect(input).toHaveValue("Crossfade keeps the draft and layout — typed during the crossfade");
       await page.evaluate(() => document.getAnimations().filter(animation => animation instanceof CSSAnimation
         && animation.animationName.startsWith("theme-crossfade-")).forEach(animation => animation.finish()));
       await expect.poll(() => page.locator("html").getAttribute("data-theme-snapshot")).toBeNull();
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
+      await expect(attach).toHaveCSS("transition-duration", hoverFade);
       await expect(page.locator("html")).toHaveClass(initial === "light" ? /dark/ : /^(?!.*dark)/);
       await page.reload();
       await expect((await workspaceThemeAction(page, width)).locator("svg")).toHaveAttribute("data-theme", initial === "light" ? "dark" : "light");

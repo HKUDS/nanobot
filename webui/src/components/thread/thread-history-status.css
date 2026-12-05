@@ -1,18 +1,13 @@
-/* Only gradient owners need interpolable colors; palette tokens remain unchanged. */
-@property --thread-history-background {
-  syntax: "<color>";
-  inherits: false;
-  initial-value: transparent;
-}
-
 @layer utilities {
   .thread-history-status {
-    --thread-history-background: hsl(var(--background));
     height: 48px;
-    background: linear-gradient(var(--thread-history-background) 35%, transparent);
+    background: linear-gradient(currentColor 35%, transparent);
+    color: hsl(var(--background));
+    transition: color var(--theme-paint-duration, 0s) linear;
+  }
+  .thread-history-status > [role="status"] {
     color: hsl(var(--muted-foreground));
-    transition: --thread-history-background var(--theme-paint-duration, 0s) linear,
-      var(--theme-ink-transition, color 0s);
+    transition: var(--theme-ink-transition, color 0s);
   }
   .thread-history-reveal {
     transform: translateY(calc(var(--history-pull, 0px) - 100%));
@@ -67,5 +62,5 @@
 }
 
 html[data-custom-background] .thread-history-status {
-  --thread-history-background: hsl(var(--background) / 0.65);
+  color: hsl(var(--background) / 0.65);
 }
