@@ -21,6 +21,7 @@ import {
 } from "@/icons";
 import {
   forwardRef,
+  memo,
   useEffect, useRef,
   useId,
   useMemo,
@@ -31,6 +32,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
@@ -43,6 +45,7 @@ import {
   SettingsSectionTitle,
 } from "@/components/settings/shared/SettingsControls";
 import { AgentPluginDialog } from "@/components/settings/system/AgentPluginDialog";
+import { CatalogLogoImage } from "./CatalogLogoImage";
 import {
   McpManagementDialog,
   type McpManagementTab,
@@ -80,6 +83,9 @@ type AppsCatalogItem =
   | { id: string; kind: "mcp"; preset: McpPresetInfo };
 type CustomMcpTransport = "stdio" | "streamableHttp" | "sse";
 type CustomMcpAuth = "none" | "oauth" | "headers";
+const EMPTY_MCP_FIELDS: Record<string, string> = {};
+// Load the first screen immediately, even in the two-column catalog.
+const INITIAL_CATALOG_LOGOS = 32;
 export const CLI_APPS_REFRESH_RETRY_MS = 2_000;
 export const CLI_APPS_REFRESH_MAX_RETRIES = 30;
 
@@ -347,11 +353,12 @@ export function AppsCatalogSettings({
         </div>
         {items.length ? (
           <div className="grid grid-cols-1 gap-x-10 gap-y-1 py-3 xl:grid-cols-2">
-            {items.map((item) =>
+            {items.map((item, index) =>
               item.kind === "cli" ? (
-                <CliAppsCatalogRow searchQuery={normalizedQuery}
+                <CliAppsCatalogRow t={t} searchQuery={normalizedQuery}
                   key={item.id}
                   app={item.app}
+                  deferLogo={index >= INITIAL_CATALOG_LOGOS}
                   plugin={item.app.installed ? managedPlugins.get(item.app.name) : undefined}
                   actionKey={cliActionKey}
                   pluginActionKey={mcpActionKey}
@@ -360,15 +367,16 @@ export function AppsCatalogSettings({
                   onPluginAction={onMcpAction}
                 />
               ) : (
-                <McpAppsCatalogRow searchQuery={normalizedQuery}
+                <McpAppsCatalogRow t={t} searchQuery={normalizedQuery}
                   key={item.id}
                   preset={item.preset}
+                  deferLogo={index >= INITIAL_CATALOG_LOGOS}
                   managementOpen={managedName === item.preset.name}
                   onManage={setManagedName}
                   openConnection={setupName === item.preset.name}
                   onConnectionOpened={onSetupOpened}
                   onConfigureProxy={onConfigureProxy}
-                  values={mcpFieldValues[item.preset.name] ?? {}}
+                  values={mcpFieldValues[item.preset.name] ?? EMPTY_MCP_FIELDS}
                   actionKey={mcpActionKey}
                   oauthFlow={mcpOAuthFlow?.name === item.preset.name ? mcpOAuthFlow : null}
                   oauthPopupBlocked={mcpOAuthPopupBlocked}
@@ -425,7 +433,9 @@ export function AppsCatalogSettings({
 }
 
 function CliAppsCatalogRow({
+  t,
   searchQuery,
+  deferLogo,
   app,
   plugin,
   actionKey,
@@ -434,16 +444,17 @@ function CliAppsCatalogRow({
   onAction,
   onPluginAction,
 }: {
+  t: TFunction;
   searchQuery: string;
   app: CliAppInfo;
   plugin?: McpPresetInfo;
+  deferLogo: boolean;
   actionKey: string | null;
   pluginActionKey: string | null;
   showBrandLogos: boolean;
   onAction: (action: "install" | "update" | "uninstall" | "test", name: string) => void;
   onPluginAction: (action: "enable" | "disable", name: string) => void;
 }) {
-  const { t } = useTranslation();
   const [pluginOpen, setPluginOpen] = useState(false);
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const installBusy = actionKey === `install:${app.name}`;
@@ -455,7 +466,7 @@ function CliAppsCatalogRow({
 
   return (
     <article className="apps-catalog-row group flex min-w-0 items-center gap-3 rounded-control px-3 py-3 transition-colors settings-hover">
-      <CliAppLogo app={app} showBrandLogos={showBrandLogos} />
+      <CliAppLogo app={app} showBrandLogos={showBrandLogos} defer={deferLogo} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-2">
           <h3 className="truncate text-[14px] font-semibold leading-5 text-foreground"><SearchMark text={app.display_name} query={searchQuery} /></h3>
@@ -544,8 +555,10 @@ function CliAppsCatalogRow({
   );
 }
 
-function McpAppsCatalogRow({
+const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
+  t,
   searchQuery,
+  deferLogo,
   managementOpen,
   onManage,
   openConnection = false,
@@ -570,8 +583,10 @@ function McpAppsCatalogRow({
   onOAuthComplete,
   onToolsChange,
 }: {
+  t: TFunction;
   searchQuery: string;
   managementOpen: boolean;
+  deferLogo: boolean;
   onManage: (name: string | null) => void;
   openConnection?: boolean;
   onConnectionOpened?: () => void;
@@ -595,7 +610,6 @@ function McpAppsCatalogRow({
   onOAuthComplete: () => void;
   onToolsChange: (name: string, enabledTools: string[]) => void;
 }) {
-  const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const setManagementOpen = (open: boolean) => onManage(open ? preset.name : null);
   const [managementTab, setManagementTab] = useState<McpManagementTab>("overview");
@@ -672,7 +686,7 @@ function McpAppsCatalogRow({
           onClick={() => openManagement()}
           className="flex min-w-0 flex-[1_1_6rem] items-center gap-3 rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-        <McpPresetLogo preset={preset} showBrandLogos={showBrandLogos} />
+        <McpPresetLogo preset={preset} showBrandLogos={showBrandLogos} defer={deferLogo} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-baseline gap-2">
             <h3 className="truncate text-[14px] font-semibold leading-5 text-foreground"><SearchMark text={preset.display_name} query={searchQuery} /></h3>
@@ -956,7 +970,7 @@ function McpAppsCatalogRow({
       ) : null}
     </article>
   );
-}
+});
 
 function AppsTypeBadge({ children }: { children: ReactNode }) {
   return (
@@ -1434,11 +1448,13 @@ function mcpPresetStatusLabel(
 function McpPresetLogo({
   preset,
   showBrandLogos,
+  defer,
   compact = false,
 }: {
   preset: McpPresetInfo;
   showBrandLogos: boolean;
   compact?: boolean;
+  defer?: boolean;
 }) {
   const bg = preset.brand_color || "hsl(var(--muted))";
   const logoUrls = useMemo(() => logoFallbackUrls(preset.logo_url), [preset.logo_url]);
@@ -1459,7 +1475,7 @@ function McpPresetLogo({
           compact ? "h-10 w-10 rounded-control" : "h-9 w-9 rounded-[10px]",
         )}
       >
-        <img
+        <CatalogLogoImage defer={defer}
           src={logoUrl}
           alt=""
           decoding="async"
@@ -1551,7 +1567,7 @@ function CliAppReadyPanel({
   );
 }
 
-function CliAppLogo({ app, showBrandLogos }: { app: CliAppInfo; showBrandLogos: boolean }) {
+function CliAppLogo({ app, showBrandLogos, defer }: { app: CliAppInfo; showBrandLogos: boolean; defer?: boolean }) {
   const logoUrls = useMemo(
     () => (isGenericRepositoryLogoUrl(app.logo_url) ? [] : logoFallbackUrls(app.logo_url)),
     [app.logo_url],
@@ -1584,7 +1600,7 @@ function CliAppLogo({ app, showBrandLogos }: { app: CliAppInfo; showBrandLogos: 
         {initials}
       </span>
       {showRemoteLogo ? (
-        <img
+        <CatalogLogoImage defer={defer}
           src={logoUrl}
           alt=""
           decoding="async"

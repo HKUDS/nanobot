@@ -25,7 +25,10 @@ const VOICE_MIME_CANDIDATES = [
   "audio/ogg;codecs=opus",
 ] as const;
 
-export type VoiceRecorderState = "idle" | "recording" | "transcribing";
+export interface VoiceRecording {
+  startedAt: number;
+  audio: Pick<VoiceAudioState, "analyser" | "context"> | null;
+}
 export type VoiceRecorderErrorKey =
   | "failed"
   | "insecureContext"
@@ -56,7 +59,6 @@ export function useVoiceRecorder({
   const chunksRef = useRef<BlobPart[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<VoiceAudioState | null>(null);
-  const startedAtRef = useRef(0);
   const maxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdActiveRef = useRef(false);
@@ -65,9 +67,8 @@ export function useVoiceRecorder({
   const suppressClickRef = useRef(false);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shortcutActiveRef = useRef(false);
-  const [state, setState] = useState<VoiceRecorderState>("idle");
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [levels, setLevels] = useState<number[]>(VOICE_WAVEFORM_IDLE_LEVELS);
+  const [session, setSession] = useState<"idle" | "transcribing" | VoiceRecording>("idle");
+  const state = typeof session === "string" ? session : "recording" as const;
 
   const clearSuppressClickTimer = useCallback(() => clearTimer(suppressClickTimerRef), []);
 
@@ -84,7 +85,6 @@ export function useVoiceRecorder({
     const audio = audioRef.current;
     audioRef.current = null;
     if (!audio) return;
-    if (audio.frame !== null) cancelAnimationFrame(audio.frame);
     audio.source.disconnect();
     audio.analyser.disconnect();
     void audio.context.close().catch(() => undefined);
@@ -92,9 +92,8 @@ export function useVoiceRecorder({
 
   const startWaveform = useCallback((stream: MediaStream) => {
     const AudioContextCtor = audioContextConstructor();
-    if (!AudioContextCtor) return;
+    if (!AudioContextCtor) return null;
     stopWaveform();
-    setLevels(VOICE_WAVEFORM_IDLE_LEVELS);
     try {
       const context = new AudioContextCtor();
       const source = context.createMediaStreamSource(stream);
@@ -102,34 +101,13 @@ export function useVoiceRecorder({
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.68;
       source.connect(analyser);
-      const audio: VoiceAudioState = {
-        analyser,
-        context,
-        data: new Uint8Array(analyser.fftSize),
-        frame: null,
-        source,
-      };
-      const tick = () => {
-        const current = audioRef.current;
-        if (!current) return;
-        if (current.context.state !== "running") {
-          void current.context.resume().catch(() => undefined);
-          current.frame = requestAnimationFrame(tick);
-          return;
-        }
-        current.analyser.getByteTimeDomainData(current.data);
-        const level = voiceLevelFromSamples(current.data);
-        setLevels((currentLevels) => [
-          ...currentLevels.slice(1),
-          waveformHeightFromLevel(level),
-        ]);
-        current.frame = requestAnimationFrame(tick);
-      };
+      const audio = { analyser, context, source };
       audioRef.current = audio;
       void context.resume().catch(() => undefined);
-      audio.frame = requestAnimationFrame(tick);
+      return audio;
     } catch {
       stopWaveform();
+      return null;
     }
   }, [stopWaveform]);
 
@@ -178,41 +156,40 @@ export function useVoiceRecorder({
       chunksRef.current = [];
       streamRef.current = stream;
       mediaRecorderRef.current = recorder;
-      startedAtRef.current = Date.now();
-      setElapsedMs(0);
-      startWaveform(stream);
+      const startedAt = Date.now();
+      const audio = startWaveform(stream);
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
       recorder.onstop = () => {
         const chunks = chunksRef.current.splice(0);
-        const durationMs = Math.max(0, Date.now() - startedAtRef.current);
+        const durationMs = Math.max(0, Date.now() - startedAt);
         const mimeType = recorder.mimeType || "audio/webm";
         cleanupRecording();
         if (chunks.length === 0) {
-          setState("idle");
+          setSession("idle");
           return;
         }
         if (durationMs < VOICE_RECORDING_MIN_MS) {
-          setState("idle");
+          setSession("idle");
           onError("tooShort");
           return;
         }
-        setState("transcribing");
+        setSession("transcribing");
         const blob = new Blob(chunks, { type: mimeType });
         const audioPromise = wantsWav ? convertBlobToWav(blob) : blobToDataUrl(blob);
         void audioPromise
           .then((dataUrl) => onTranscribeAudio(dataUrl, { durationMs }))
           .then(onTranscript)
           .catch((error) => onError(transcriptionErrorKey(error)))
-          .finally(() => setState("idle"));
+          .finally(() => setSession("idle"));
       };
       recorder.start();
-      setState("recording");
+      setSession({ startedAt, audio });
       maxTimerRef.current = setTimeout(stopRecording, VOICE_RECORDING_MAX_MS);
     } catch (error) {
       cleanupRecording();
-      setState("idle");
+      setSession("idle");
       onError(recordingErrorKey(error));
     }
   }, [
@@ -286,19 +263,6 @@ export function useVoiceRecorder({
     stopRecordingWhenReady();
   }, [stopRecordingWhenReady]);
 
-  useEffect(() => {
-    if (state !== "recording") {
-      setElapsedMs(0);
-      return;
-    }
-    const updateElapsed = () => {
-      setElapsedMs(Math.max(0, Date.now() - startedAtRef.current));
-    };
-    updateElapsed();
-    const interval = window.setInterval(updateElapsed, 250);
-    return () => window.clearInterval(interval);
-  }, [state]);
-
   useEffect(() => cleanupRecording, [cleanupRecording]);
   useEffect(() => () => clearSuppressClickTimer(), [clearSuppressClickTimer]);
 
@@ -307,12 +271,10 @@ export function useVoiceRecorder({
     beginPress,
     buttonDisabled: disabled || state === "transcribing",
     consumeSuppressedClick,
-    elapsedLabel: formatVoiceElapsed(elapsedMs),
     endShortcutHold,
     endPress,
     handleClick,
-    isRecording: state === "recording",
-    levels,
+    recording: typeof session === "string" ? null : session,
     state,
   };
 }
@@ -320,9 +282,36 @@ export function useVoiceRecorder({
 interface VoiceAudioState {
   analyser: AnalyserNode;
   context: AudioContext;
-  data: Uint8Array<ArrayBuffer>;
-  frame: number | null;
   source: MediaStreamAudioSourceNode;
+}
+
+/** The visual meter samples the active analyser; its frames do not update the composer. */
+export function useVoiceRecordingMeter({ audio, startedAt }: VoiceRecording) {
+  const [levels, setLevels] = useState(VOICE_WAVEFORM_IDLE_LEVELS);
+  const [elapsedLabel, setElapsedLabel] = useState(() => formatVoiceElapsed(Date.now() - startedAt));
+  useEffect(() => {
+    const interval = window.setInterval(() => setElapsedLabel(formatVoiceElapsed(Date.now() - startedAt)), 250);
+    return () => window.clearInterval(interval);
+  }, [startedAt]);
+  useEffect(() => {
+    if (!audio) return;
+    const data = new Uint8Array(audio.analyser.fftSize);
+    let frame: number;
+    const tick = () => {
+      if (audio.context.state === "closed") return;
+      if (audio.context.state === "running") {
+        audio.analyser.getByteTimeDomainData(data);
+        const height = waveformHeightFromLevel(voiceLevelFromSamples(data));
+        setLevels(previous => [...previous.slice(1), height]);
+      } else {
+        void audio.context.resume().catch(() => undefined);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [audio]);
+  return { levels, elapsedLabel };
 }
 
 function clearTimer(ref: { current: ReturnType<typeof setTimeout> | null }) {

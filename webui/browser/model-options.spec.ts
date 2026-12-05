@@ -88,6 +88,28 @@ for (const width of [390, 1280]) {
   });
 }
 
+test("the composer fades only a clipped preset label and retains its full accessible name", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 720 });
+  await page.goto("/browser/fixture.html?case=model-options&many-presets");
+  const name = "Multilingual document analysis with a large context window";
+  const badge = (name: string) => page.getByRole("button", { name, exact: true });
+  const expectLabel = async (name: string, clipped: boolean) => {
+    const label = badge(name).locator(".thread-composer-model-label");
+    await expect(label).toHaveText(name);
+    await expect.poll(() => label.evaluate((node) => ({
+      clipped: node.scrollWidth > node.clientWidth + 1,
+      faded: getComputedStyle(node).maskImage.includes("linear-gradient"),
+    }))).toEqual({ clipped, faded: clipped });
+  };
+  await expectLabel("Default", false);
+  await badge("Default").click();
+  await page.getByRole("option", { name, exact: true }).click();
+  await expectLabel(name, true);
+  await badge(name).click();
+  await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await expectLabel("Codex", false);
+});
+
 test("a long preset list scrolls without moving the model controls in a short viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 380 });
   await page.goto("/browser/fixture.html?case=model-options&many-presets&ultrafast");

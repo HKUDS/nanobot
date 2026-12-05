@@ -19,7 +19,7 @@ export function ToolsCatalogFixture() {
   const requested = params.get("section");
   const section = requested === "skills" || requested === "channels" || requested === "automations" ? requested : "apps";
   if (params.has("startup")) return <StartupSkeleton embedded surface={section} />;
-  return <main className={params.has("layout") ? "h-dvh" : undefined}>
+  return <main className={params.has("layout") ? "flex h-full min-h-0 flex-col" : undefined}>
     {!params.has("layout") && <button onClick={() => setOpen(value => !value)}>{open ? "Leave settings" : "Open settings"}</button>}
     {open && <SettingsView
       initialSection={section}

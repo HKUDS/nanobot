@@ -44,7 +44,7 @@
   flex-shrink: 1;
 }
 
-.thread-composer-model-label-fade {
+.thread-composer-model-label[data-overflow] {
   -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 0.75rem), transparent);
   mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 0.75rem), transparent);
 }

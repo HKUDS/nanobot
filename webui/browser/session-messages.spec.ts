@@ -169,6 +169,8 @@ test("wrapped reply selection keeps the native range for copy and follow-up", as
   await page.goto("/browser/fixture.html?case=session-messages");
   const reply = page.locator(".markdown-content p").filter({ hasText: "Thanks, I will keep those details." });
   await reply.scrollIntoViewIfNeeded();
+  const nativeStyle = () => reply.evaluate(p => [getComputedStyle(p).position, getComputedStyle(p, "::selection").backgroundColor]);
+  const originalStyle = await nativeStyle();
   const text = await reply.evaluate(p => {
     p.style.maxWidth = "12ch";
     const range = document.createRange();
@@ -188,4 +190,6 @@ test("wrapped reply selection keeps the native range for copy and follow-up", as
   await page.getByRole("button", { name: "Ask about selection" }).click();
   await expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
   await expect(ink).toHaveCount(0);
+  await page.emulateMedia({ forcedColors: "none" });
+  await expect.poll(nativeStyle).toEqual(originalStyle);
 });

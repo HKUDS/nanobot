@@ -594,7 +594,8 @@ describe("ThreadComposer", () => {
     expect(input.parentElement?.parentElement?.className).toContain("max-w-[var(--composer-content-width,58rem)]");
   });
 
-  it("defers textarea autosizing until IME composition commits", () => {
+  it("defers fallback textarea autosizing until IME composition commits", () => {
+    vi.stubGlobal("CSS", Object.assign(Object.create(CSS), { supports: () => false }));
     render(
       <ThreadComposer
         onSend={vi.fn()}

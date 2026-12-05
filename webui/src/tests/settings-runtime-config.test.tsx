@@ -33,6 +33,33 @@ function runtimeSettings() {
 describe("Runtime configuration settings", () => {
   installSettingsViewTestHooks();
 
+  it("keeps editing a number while its last autosave is in flight", async () => {
+    const payload = runtimeSettings(), path = "agents.defaults.max_tool_iterations";
+    const persisted = (rounds: number) => ({ ...payload, runtime_config: { ...payload.runtime_config, [path]: rounds } });
+    let acknowledge!: (snapshot: SettingsPayload) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { acknowledge = resolve; }))
+      .mockResolvedValueOnce(persisted(200));
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+
+    const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    const user = userEvent.setup();
+    await user.click(field);
+    await user.keyboard("{Control>}a{/Control}201");
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { [path]: 201 } }, 20_000,
+    ));
+    expect(field).toHaveFocus();
+    expect(field).toBeEnabled();
+    await user.keyboard("{Control>}a{/Control}200");
+    acknowledge(persisted(201));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { [path]: 200 } }, 20_000,
+    ));
+    expect(field).toHaveValue(200);
+    expect(field).toHaveFocus();
+    expect(requestMutationMock).toHaveBeenCalledTimes(2);
+  });
+
   it("covers the shared runtime wire-key catalogue without duplicate editors", () => {
     const paths = RUNTIME_CONFIG_FIELDS.map((field) => field.path);
     expect(new Set(paths).size).toBe(paths.length);
@@ -366,18 +393,27 @@ describe("Runtime configuration settings", () => {
     const payload = runtimeSettings();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
       jsonResponse(String(input) === "/api/settings" ? payload : {})));
-    requestMutationMock.mockResolvedValue(payload);
+    let acknowledge!: (snapshot: SettingsPayload) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { acknowledge = resolve; }));
     renderSettingsView({ initialSection: "runtime", initialSettings: payload });
     fireEvent.click(screen.getByRole("switch", { name: "System timezone" }));
     const field = screen.getByRole("button", { name: "Timezone", expanded: false });
     expect(field).toBeEnabled();
     fireEvent.click(field);
-    fireEvent.change(screen.getByRole("combobox", { name: "Search" }), { target: { value: "Shanghai" } });
+    const search = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(search, { target: { value: "Shanghai" } });
+    fireEvent.keyDown(search, { key: "Tab" });
+    expect(screen.getByText("Results: 1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /Asia\/Shanghai/ }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: {
         "agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Asia/Shanghai",
       } }, 20_000,
     ));
+    expect(field).toBeDisabled();
+    acknowledge({ ...payload, runtime_config: { ...payload.runtime_config,
+      "agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Asia/Shanghai" } });
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveTextContent("Asia/Shanghai");
   });
 });

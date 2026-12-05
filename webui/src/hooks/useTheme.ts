@@ -66,6 +66,7 @@ export function useTheme(): {
     viewTransition.current = null;
     delete document.documentElement.dataset.themeTransition;
     delete document.documentElement.dataset.themeSnapshot;
+    delete document.documentElement.dataset.themeFade;
   }, []);
 
   useEffect(() => {
@@ -98,6 +99,7 @@ export function useTheme(): {
       root.dataset.themeTransition = next;
       switchTimer.current = setTimeout(() => {
         switchTimer.current = null;
+        delete root.dataset.themeFade;
         if (viewTransition.current === null) delete root.dataset.themeTransition;
       }, 600);
     }
@@ -126,6 +128,7 @@ export function useTheme(): {
       };
       void transition.finished.then(release, release);
     } else {
+      if (changesPalette) root.dataset.themeFade = next;
       setPreference(value);
     }
     // Only user choices persist. Resolved system changes and other tabs never write back.

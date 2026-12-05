@@ -11,6 +11,7 @@ import {
 } from "react";
 import { ArrowDown } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 import { useMessageEditing } from "@/components/thread/MessageEditing";
 import { PromptRail } from "@/components/thread/PromptRail";
@@ -311,6 +312,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   onQuoteSelection,
 }, ref) {
   const { t } = useTranslation();
+  const smallScreen = useMediaQuery("(max-width: 767px)");
   const historyWindow = navigation?.window;
   const messages = historyWindow?.messages ?? latestMessages;
   const isStreaming = !historyWindow && liveStreaming;
@@ -1452,7 +1454,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         {!hasMessages ? <div ref={bottomRef} aria-hidden className="h-px" /> : null}
       </div>
 
-      {hasMessages ? (
+      {hasMessages && !smallScreen ? (
         <PromptRail
           messages={messages}
           prompts={navigation?.prompts}

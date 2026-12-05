@@ -214,10 +214,7 @@ function edgeOf(
   }
 }
 
-function shapeOf(element: HTMLElement, style: CSSStyleDeclaration): Shape | null {
-  const width = Math.round(element.offsetWidth);
-  const height = Math.round(element.offsetHeight);
-  if (width < 4 || height < 4) return null;
+function shapeOf(width: number, height: number, style: CSSStyleDeclaration): Shape {
   const k = cornerSquareness(style);
   const rawRadius = parseFloat(style.borderTopLeftRadius) || 0;
   const radius = k >= 10 ? 0 : clamp(Math.round(rawRadius), 0, Math.min(width, height) / 2);
@@ -248,6 +245,7 @@ function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: n
 
   const image = surface.ctx.createImageData(columns, rows);
   const data = image.data;
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, columns * rows);
   const halfWidth = shape.width / 2;
   const halfHeight = shape.height / 2;
   const corner = clamp(shape.radius, 0, Math.min(halfWidth, halfHeight));
@@ -255,7 +253,8 @@ function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: n
   const band = 2 * RIM_WIDTH + 2 / density;
   const at: Edge = { distance: 0, x: 0, y: 0 };
 
-  for (let row = 0; row < rows; row++) {
+  // At the opposite pixel both normal signs reverse, so |nx + ny| and the edge color are identical.
+  for (let row = 0; row < Math.ceil(rows / 2); row++) {
     const y = ((row + 0.5) / rows) * shape.height - halfHeight;
     const down = halfHeight - Math.abs(y);
     const inner = down > band ? halfWidth - Math.max(band, down < corner ? corner : 0) : 0;
@@ -280,11 +279,13 @@ function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: n
       const alpha = light + line;
       if (alpha <= 0) continue;
 
-      const idx = (row * columns + col) * 4;
+      const pixel = row * columns + col;
+      const idx = pixel * 4;
       data[idx] = Math.round((255 * light + edge[0] * line) / alpha);
       data[idx + 1] = Math.round((255 * light + edge[1] * line) / alpha);
       data[idx + 2] = Math.round((255 * light + edge[2] * line) / alpha);
       data[idx + 3] = Math.round(255 * alpha);
+      pixels[pixels.length - 1 - pixel] = pixels[pixel]!;
     }
   }
 
@@ -392,11 +393,11 @@ function getSlicedRim(shape: Shape, shine: number, edge: Colour | null, density:
   );
 }
 
-function paintRim(element: HTMLElement, mode: "along" | "diagonal", moving: boolean): Shape | null {
+function paintRim(element: HTMLElement, width: number, height: number, mode: "along" | "diagonal", moving: boolean): Shape | null {
   const style = getComputedStyle(element);
-  const shape = shapeOf(element, style);
+  const shape = shapeOf(width, height, style);
   const palette = getPaletteContext();
-  if (!shape || !palette) return null;
+  if (!palette) return null;
 
   const rawShine = parseFloat(style.getPropertyValue("--lg-rim-shine"));
   const shine = Number.isFinite(rawShine) ? clamp(rawShine, 0, 1) : 0.25;
@@ -626,58 +627,50 @@ export function attachLiquidGlass(
     }
   };
 
-  let lastWidth = 0;
-  let lastHeight = 0;
+  let width = 0;
+  let height = 0;
 
   const fitFull = () => {
+    if (width < 4 || height < 4) return;
     if (prefersReducedTransparency()) {
       element.style.removeProperty("--lg-rim");
       element.removeAttribute("data-lg-rim");
       clearRefraction();
-      lastWidth = 0;
-      lastHeight = 0;
       return;
     }
-    const shape = paintRim(element, rim, false);
-    if (shape) {
-      lastWidth = shape.width;
-      lastHeight = shape.height;
-    }
-    applyRefraction(shape);
+    applyRefraction(paintRim(element, width, height, rim, false));
   };
 
-  // Paint the specular rim synchronously before first paint so there is no unlit flash.
-  const initialShape = prefersReducedTransparency() ? null : paintRim(element, rim, false);
-  if (initialShape) {
-    lastWidth = initialShape.width;
-    lastHeight = initialShape.height;
-    if (refract) {
-      applyRefraction(initialShape);
-    }
-  }
-
+  // ResizeObserver delivers the laid-out border box before paint. Reading offsetWidth
+  // in the React commit instead forces layout of the whole page opening behind the glass.
   const observer = typeof ResizeObserver !== "undefined"
-    ? new ResizeObserver(() => {
-        if (prefersReducedTransparency()) return;
-        const width = Math.round(element.offsetWidth);
-        const height = Math.round(element.offsetHeight);
-        // ResizeObserver fires immediately on observe(); skip painting 9-slice SVG when bounds are unchanged.
-        if (lastWidth > 0 && lastHeight > 0 && width === lastWidth && height === lastHeight) return;
-        const shape = paintRim(element, rim, true);
-        if (shape) {
-          lastWidth = shape.width;
-          lastHeight = shape.height;
-        }
+    ? new ResizeObserver(([entry]) => {
+        const box = entry.borderBoxSize?.[0];
+        const nextWidth = Math.round(box?.inlineSize ?? element.offsetWidth);
+        const nextHeight = Math.round(box?.blockSize ?? element.offsetHeight);
+        if (nextWidth === width && nextHeight === height) return;
+        const firstFit = width < 4 || height < 4;
+        width = nextWidth;
+        height = nextHeight;
+        clearTimeout(settleTimer);
+        if (width < 4 || height < 4) return;
+        if (firstFit || prefersReducedTransparency()) return fitFull();
+        const shape = paintRim(element, width, height, rim, true);
         // Drop stale displacement filter whenever bounds diverge from its fitted filter size.
         if (fittedWidth && shape && (Math.abs(shape.width - fittedWidth) > 1 || Math.abs(shape.height - fittedHeight) > 1)) {
           clearRefraction();
         }
-        clearTimeout(settleTimer);
         settleTimer = setTimeout(fitFull, SETTLE_MS);
       })
     : undefined;
 
-  observer?.observe(element);
+  if (observer) {
+    observer.observe(element, { box: "border-box" });
+  } else {
+    width = element.offsetWidth;
+    height = element.offsetHeight;
+    fitFull();
+  }
   const stopTheme = subscribeThemeChanges(fitFull);
 
   return () => {
