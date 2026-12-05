@@ -54,6 +54,11 @@
     "model": "Mô hình ví dụ",
     "disabledModel": "Bộ chọn mô hình bị vô hiệu hóa"
   },
+  "codexSpeed": {
+    "title": "Tốc độ Codex",
+    "description": "Chọn Fast hoặc Siêu nhanh. Chọn lại chế độ đang bật để tắt.",
+    "options": "Hiển thị Siêu nhanh cho các mô hình được hỗ trợ."
+  },
   "segmented": {
     "title": "Lựa chọn phân đoạn",
     "description": "Một nhóm ít lựa chọn luôn hiển thị.",
@@ -100,6 +105,15 @@
     "confirm": "Xác nhận xóa",
     "removed": "Đã xóa ví dụ.",
     "available": "Ví dụ khả dụng."
+  },
+  "toast": {
+    "title": "Thông báo tạm thời",
+    "description": "Thông báo ngắn về lỗi, thành công và thao tác có thể hoàn tác.",
+    "options": "Gắn ToastProvider và dùng useToast để hiện thông báo. Nếu có nút thao tác, thông báo sẽ hiện lâu hơn.",
+    "showError": "Hiện lỗi",
+    "error": "Không thể lưu ví dụ.",
+    "pending": "Ví dụ sẽ bị xóa.",
+    "restored": "Đã khôi phục ví dụ."
   },
   "sheet": {
     "title": "Bảng bên",
@@ -165,6 +179,11 @@
     "title": "Vùng hiển thị ảnh",
     "description": "Điều khiển vừa khung, thu phóng, di chuyển và chụm ngón cho từng ảnh.",
     "options": "Dùng className để giới hạn vùng và gắn kết lại khi danh tính ảnh thay đổi. Đặt panWithArrows=false nếu thư viện ảnh quản lý điều hướng bằng phím mũi tên."
+  },
+  "loadingRing": {
+    "title": "Vòng hoạt động",
+    "description": "Chỉ báo hoạt động dùng chung với vòng nền tùy chọn.",
+    "options": "className đặt kích thước và màu sắc. track=false ẩn vòng nền; strokeWidth và strokeDasharray điều chỉnh cung tròn. Tuân theo tùy chọn giảm chuyển động."
   },
   "streaming": {
     "title": "Nhãn động",
@@ -481,7 +500,10 @@
     "options": "AboutSettingsView nhận tổ hợp liên kết phiên bản và hỗ trợ. VersionCheckRowView hiển thị checking/result và yêu cầu kiểm tra qua onCheck. Điểm vào tính năng quản lý kiểm tra thực tế và dữ liệu liên kết chẩn đoán.",
     "error": "Không thể lấy thông tin phiên bản. Hãy thử lại.",
     "state": "Trạng thái phiên bản",
-    "selectedLink": "Đã chọn liên kết GitHub"
+    "selectedLink": "Đã chọn liên kết GitHub",
+    "preferenceSaved": "Đã lưu tùy chọn mẫu; sẽ không cài đặt hay khởi động lại.",
+    "updateRequested": "Đã chọn xem xét bản cập nhật; bản xem trước này không cài đặt hay khởi động lại.",
+    "dismissed": "Đã ẩn thông báo cập nhật"
   },
   "appearance": {
     "title": "Tùy chọn giao diện",
@@ -496,5 +518,12 @@
     "view": "Xem lời mời",
     "dismissed": "Đã chọn không nhắc lại trong bản xem trước",
     "starred": "Đã chọn liên kết GitHub trong bản xem trước"
+  },
+  "sidebarPanel": {
+    "title": "Bảng bên",
+    "toggle": "Ẩn hoặc hiện bảng",
+    "content": "Chi tiết nằm trong ngăn hiện tại.",
+    "description": "Bảng bên không khóa giao diện với hiệu ứng mở dùng chung.",
+    "options": "width, header, isClosing, floating, contentClassName"
   }
 }

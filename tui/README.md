@@ -21,6 +21,8 @@ Assistant math written with `$...$`, `$$...$$`, `\\(...\\)`, or `\\[...\\]` is p
 
 Mermaid diagrams appear after a reply finishes. Press `Ctrl+G` or run `/diagrams` to open the viewer, where you can zoom, pan, switch diagrams, and view or copy the source. Keyboard shortcuts are shown at the bottom. Press `q` or `Esc` to return without losing your draft or reading position. If a diagram cannot be displayed, its source remains available.
 
+On macOS, diagrams use installed Heiti SC Light and Medium fonts. The system resolves their location automatically; no font-path configuration or download is needed. If the font lookup fails, check that Heiti SC is available in Font Book. On Linux, Chinese diagram labels require Noto Sans CJK; Debian and Ubuntu provide it through the `fonts-noto-cjk` package. DejaVu Sans supports diagrams whose labels fit its character set, but does not provide Chinese glyphs. Windows uses Microsoft YaHei. Diagram source remains available while fonts or required glyphs are unavailable.
+
 Automatic theme selection follows the terminal's OSC 10/11 responses. Until a response arrives, the TUI uses the terminal's default foreground and background without semantic colors or color animations. Terminals that do not answer keep this readable fallback. Use `nanobot --theme light` or `nanobot --theme dark` to select a color palette explicitly.
 
 ## Herdr pane titles
@@ -30,6 +32,8 @@ When Herdr supplies `HERDR_ENV=1` and `HERDR_PANE_ID`, nanobot keeps the same fu
 The model preset and workspace access labels above the composer are live controls. Click either label, then click a choice; arrow keys, `Enter`, and `Esc` provide the same flow without a mouse. Changes reuse the gateway's normal model command and workspace policy checks.
 
 When you scroll away from the latest output, the scrollbar and `Ctrl+End` hint appear only until you return to the bottom. Large pastes are represented by a short editable placeholder in the composer; nanobot sends the original text unchanged. Press `Ctrl+V` or `Alt+V` while the composer is focused to attach an image from the system clipboard. Image bytes stay behind removable `[Image #n]` placeholders until the message is sent; each placeholder behaves as one unit, and deleting it removes its image.
+
+Paste a workspace file path by itself to reference that file at the cursor. For example, `Keep [Image #1: before.png]; change [Image #2: after.png].` keeps both references in the message when you send it. Moving a reference within the sentence does not change its number. If you remove an attachment, the editor shows the remaining numbers before you send. Pasting a whole sentence leaves it as text.
 
 While nanobot is working, the composer prompt becomes `Enter send now  Tab send next`; narrow terminals shorten it to `Enter now  Tab next`. The footer shows progress and elapsed time without repeating the latest tool activity already visible in the transcript.
 

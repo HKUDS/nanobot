@@ -1,4 +1,4 @@
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, X } from "@/icons";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
@@ -20,7 +20,6 @@ interface StreamErrorNoticeProps {
  */
 export function StreamErrorNotice({ error, onDismiss, onOpenSettings }: StreamErrorNoticeProps) {
   const { t } = useTranslation();
-
   const { title, body } = resolveCopy(error, t);
 
   return (
@@ -30,7 +29,7 @@ export function StreamErrorNotice({ error, onDismiss, onOpenSettings }: StreamEr
       className={cn(
         "thread-composer-notice mb-2 flex items-start gap-2 rounded-control border border-destructive/30",
         "bg-destructive/10 px-3 py-2 text-[12px] leading-5 text-destructive",
-        "animate-in fade-in-0 slide-in-from-bottom-1",
+        "motion-safe:animate-in fade-in-0 slide-in-from-bottom-1",
       )}
     >
       <AlertTriangle
@@ -77,13 +76,12 @@ function resolveCopy(
     case "turn_rejected":
       return {
         title: t("errors.turnRejected.title"),
-        body: t("errors.turnRejected.body"),
+        body: error.detail === "temporary_chat_command_rejected"
+          ? t("errors.turnRejected.temporaryCommand") : t("errors.turnRejected.body"),
       };
     case "model_request_failed":
       return resolveModelRequestFailureCopy(error, t);
     default: {
-      // Exhaustiveness guard: if a new StreamError kind is added, TS will
-      // complain here until we add a corresponding i18n branch.
       const _exhaustive: never = error;
       return { title: String(_exhaustive), body: "" };
     }

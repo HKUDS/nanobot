@@ -1,3 +1,4 @@
+import { turnFailureLine } from "../platform/turn-failure"
 import { isRecoveryState } from "../../../packages/client-events/notifications"
 
 import type {
@@ -25,6 +26,7 @@ import {
 } from "./validation"
 
 const SKILL_REFERENCE_NAME = /^[A-Za-z0-9_-]+$/u
+const SESSION_HANDLE_NAME = /^[a-z]{4,16}$/u
 const SLASH_COMMAND_LIFECYCLES = new Set([
   "side_channel",
   "finalize_active_turn",
@@ -136,7 +138,6 @@ async function fetchThreadPage(
   throw new Error("Unsupported history response format")
 }
 
-/** Same recent model-call samples and context boundary as the WebUI usage popover. */
 export async function fetchSessionUsage(
   apiUrl: string,
   apiToken: string,
@@ -226,14 +227,20 @@ export async function fetchHistory(
             role: "activity", content: event.text,
             ...(event.tool_events?.length ? { toolEvents: event.tool_events } : {}),
           })
+        } else if (event.side_channel === true) {
+          messages.push({ role: "assistant", content: event.text, forkIndex: userIndex,
+            ...(event.render_as === "text" ? { renderAs: event.render_as } : {}) })
         } else {
           // A final message can repeat the answer already saved by stream_end.
-          if (stream && stream.turnId === event.turn_id) stream.row.content = event.text
-          else if (!lastAnswer || lastAnswer.turnId !== event.turn_id || lastAnswer.row.content !== event.text) {
+          if (stream && stream.turnId === event.turn_id) {
+            stream.row.content = event.text
+            lastAnswer = stream
+          } else if (!lastAnswer || lastAnswer.turnId !== event.turn_id || lastAnswer.row.content !== event.text) {
             const row: HistoryMessage = { role: "assistant", content: event.text, forkIndex: userIndex }
             messages.push(row)
             lastAnswer = { row, turnId: event.turn_id }
           }
+          if (event.render_as === "text" && lastAnswer) lastAnswer.row.renderAs = event.render_as
           stream = null
         }
         break
@@ -248,6 +255,9 @@ export async function fetchHistory(
         })
         break
       case "turn_end":
+        if (event.outcome === "failed") {
+          messages.push({ role: "error", content: turnFailureLine(event), turnId: event.turn_id })
+        }
         stream = null
         lastAnswer = null
         break
@@ -257,7 +267,8 @@ export async function fetchHistory(
     }
   }
   return {
-    messages: messages.filter((row) => row.role !== "assistant" || row.content.trim()),
+    messages: messages.filter((row) => row.role !== "assistant"
+      || (row.renderAs === "text" ? row.content : row.content.trim())),
     hasMoreBefore: payload.page?.has_more_before === true,
     beforeCursor: typeof payload.page?.before_cursor === "string"
       ? payload.page.before_cursor
@@ -406,7 +417,6 @@ export async function fetchSessions(
     }
   }
   const pinned = new Set(Array.isArray(sidebar.pinned_keys) ? sidebar.pinned_keys : [])
-  const archived = new Set(Array.isArray(sidebar.archived_keys) ? sidebar.archived_keys : [])
   const titles = isRecord(sidebar.title_overrides) ? sidebar.title_overrides : {}
   return (payload.sessions || []).flatMap((value) => {
     if (!isRecord(value) || typeof value.key !== "string" || !value.key.startsWith("websocket:")) {
@@ -415,8 +425,13 @@ export async function fetchSessions(
     const chatId = value.key.slice("websocket:".length)
     if (!chatId) return []
     const titleOverride = titles[value.key]
+    const handle = value.handle
     return [{
+      key: value.key,
       chatId,
+      ...(isRecord(handle) && typeof handle.id === "string" && handle.id
+        && typeof handle.name === "string" && SESSION_HANDLE_NAME.test(handle.name)
+        ? { handle: { id: handle.id, name: handle.name } } : {}),
       title: typeof titleOverride === "string"
         ? titleOverride
         : typeof value.title === "string" ? value.title : "",
@@ -432,19 +447,9 @@ export async function fetchSessions(
         : {}),
       ...(isWorkspaceScope(value.workspace_scope) ? { workspaceScope: value.workspace_scope } : {}),
       pinned: pinned.has(value.key),
-      archived: archived.has(value.key),
+      archived: value.archived === true,
     }]
   })
-}
-
-function sessionMentionName(session: SessionSummary): string {
-  const label = (session.title || session.preview || "session")
-    .normalize("NFKC")
-    .replace(/\s+/gu, "-")
-    .replace(/[^\p{L}\p{N}_-]+/gu, "")
-    .replace(/-+/gu, "-")
-    .replace(/^-|-$/gu, "")
-  return Array.from(label || "session").slice(0, 40).join("")
 }
 
 /** Installed capabilities and saved chats share one mention namespace. */
@@ -464,7 +469,18 @@ export async function fetchMentionCandidates(
     ).catch(() => null),
     fetchApi(apiUrl, apiToken, "/api/settings/mcp-presets", reauthenticate).catch(() => null),
   ])
-  const used = new Set<string>()
+  const sessionCandidates = sessions.flatMap<MentionCandidate>((session) => session.handle ? [{
+    kind: "session",
+    name: session.handle.name,
+    displayName: sessionLabelForMention(session),
+    description: session.preview || "Saved session",
+    session: {
+      ...session.handle,
+      session_key: session.key,
+      title: session.title || undefined,
+    },
+  }] : [])
+  const used = new Set(sessionCandidates.map((candidate) => candidate.name.toLocaleLowerCase()))
   const uniqueName = (raw: string) => {
     const base = raw || "session"
     let name = base
@@ -507,21 +523,7 @@ export async function fetchMentionCandidates(
       })
     }
   }
-  for (const session of sessions) {
-    const name = uniqueName(sessionMentionName(session))
-    candidates.push({
-      kind: "session",
-      name,
-      displayName: sessionLabelForMention(session),
-      description: session.preview || "Saved session",
-      session: {
-        name,
-        session_key: `websocket:${session.chatId}`,
-        title: session.title || undefined,
-      },
-    })
-  }
-  return candidates
+  return [...candidates, ...sessionCandidates]
 }
 
 function sessionLabelForMention(session: SessionSummary): string {

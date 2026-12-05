@@ -1,5 +1,3 @@
-"""Load and activate locally installed Agent Plugin packages."""
-
 from __future__ import annotations
 
 import base64
@@ -69,7 +67,6 @@ class AgentPlugin:
 
 
 def _installed_plugins(workspace: Path) -> list[AgentPlugin]:
-    """Return installed packages found under ``<workspace>/plugins/*``."""
     workspace = workspace.expanduser().resolve()
     root = _contained(workspace / "plugins", workspace, directory=True)
     if root is None:
@@ -189,7 +186,6 @@ def _invalidate_skill_cache(workspace: Path) -> None:
 def _package_fingerprint(
     root: Path, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
-    """Hash package paths, link targets, and file contents."""
     digest = sha256()
     try:
         for candidate in sorted(root.rglob("*")):
@@ -245,6 +241,11 @@ def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
     )
 
 
+def plugin_mcp_server_name(plugin_name: str, server_name: str, server_count: int) -> str:
+    # "--" cannot occur in a valid plugin identity.
+    return plugin_name if server_count == 1 else f"{plugin_name}--{server_name}"
+
+
 def agent_plugin_mcp_servers(
     workspace: Path,
     configured: dict[str, MCPServerConfig] | None = None,
@@ -259,9 +260,7 @@ def agent_plugin_mcp_servers(
             continue
         plugin_servers = _plugin_mcp_servers(workspace, plugin)
         for name, server in plugin_servers.items():
-            # ``--`` cannot occur in a valid plugin identity, so multi-server
-            # namespaces cannot collide with a single-server plugin name.
-            host_name = plugin.name if len(plugin_servers) == 1 else f"{plugin.name}--{name}"
+            host_name = plugin_mcp_server_name(plugin.name, name, len(plugin_servers))
             servers[host_name] = server
     configured = configured or {}
     if collisions := servers.keys() & configured.keys():
@@ -313,7 +312,6 @@ def _accent_color(value: object) -> str | None:
 
 
 def _plugin_logo(value: object, plugin_root: Path) -> str | None:
-    """Resolve nanobot's optional packaged logo extension."""
     if value is None:
         return None
     if not isinstance(value, str) or not value.startswith("./"):
@@ -451,7 +449,6 @@ def _plugin_data_dir(workspace: Path, name: str, *, create: bool) -> Path:
 def _enabled_package_fingerprint(
     workspace: Path, plugin: AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
-    """Return the content fingerprint when this exact package is enabled."""
     marker = _plugin_data_dir(workspace, plugin.name, create=False) / "enabled"
     try:
         if not marker.is_file():
@@ -487,7 +484,6 @@ def _enabled(workspace: Path, plugin: AgentPlugin) -> bool:
 def _activation_marker(
     plugin: AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
-    """Bind activation to one immutable package snapshot."""
     fingerprint = _package_fingerprint(plugin.root, documents=documents)
     if fingerprint is None:
         return None

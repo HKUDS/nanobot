@@ -1,5 +1,3 @@
-"""Email management contract."""
-
 from nanobot.channels._manifest import field, required_fields
 from nanobot.channels.contracts import ChannelSetupSpec
 from nanobot.channels.email.validation import validate
@@ -54,6 +52,7 @@ SETUP_SPEC = ChannelSetupSpec(
 
 PLUGIN = ChannelPlugin(
     name="email",
+    reply_format="Email replies are sent as plain text. Use blank lines to separate sections instead of Markdown headings.",
     display_name="Email",
     runtime=f"{__package__}.runtime:EmailChannel",
     setup=SETUP_SPEC,

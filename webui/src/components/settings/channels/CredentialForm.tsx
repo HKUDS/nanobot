@@ -1,9 +1,10 @@
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
+import { ToggleButton } from "@/components/ui/toggle-button";
 import { cn } from "@/lib/utils";
 
 function channelFieldValue(field: ChannelConfigField, values: Record<string, string>): string {
@@ -129,6 +130,25 @@ export function CredentialForm({
             {error}
           </span>
         ) : null;
+        if (field.control === "switch" && field.kind === "bool") {
+          return (
+            <div key={field.key} className="flex items-center justify-between gap-4 py-2">
+              <label htmlFor={inputId} className="min-w-0">{header}</label>
+              <div className="flex shrink-0 items-center gap-2">
+                {errorMessage}
+                <ToggleButton
+                  id={inputId}
+                  checked={selectedOption === "true"}
+                  disabled={disabled}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={describedBy}
+                  label={field.label}
+                  onChange={(checked) => onChange(field.key, String(checked))}
+                />
+              </div>
+            </div>
+          );
+        }
         if (field.options?.length) {
           return (
             <fieldset
@@ -213,7 +233,7 @@ export function CredentialForm({
                 aria-invalid={Boolean(error)}
                 aria-describedby={describedBy}
                 type={inputType}
-                autoComplete={field.secret ? "off" : undefined}
+                autoComplete={field.secret ? "new-password" : undefined}
                 inputMode={field.inputType === "number" ? "numeric" : undefined}
                 placeholder={
                   savedSecret

@@ -1,11 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
-import {
-  Check,
-  CircleAlert,
-  Hexagon,
-  Pencil,
-  Plus,
-} from "lucide-react";
+import { Check, CircleAlert, Hexagon, Pencil, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
@@ -15,7 +9,7 @@ import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox"
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { useLogoFallback } from "@/hooks/useLogoFallback";
+import { ProviderValueLogo } from "@/components/settings/shared/ProviderIcon";
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
 import { formatContextWindow } from "@/lib/model-context-format";
 import { providerBrand } from "@/lib/provider-brand";
@@ -27,6 +21,7 @@ export { formatContextWindow, formatModelContextWindow } from "@/lib/model-conte
 
 const DEFERRED_MODEL_LIST_PROVIDERS = new Set([
   "aihubmix",
+  "aimlapi_gateway",
   "atomic_chat",
   "byteplus",
   "byteplus_coding_plan",
@@ -137,7 +132,7 @@ export function ProviderPicker({
                 showBrandLogos={showProviderLogos}
               />
             ) : null}
-            <span className="truncate">{selectedProvider?.label ?? emptyLabel}</span>
+            <span className="relative top-px truncate">{selectedProvider?.label ?? emptyLabel}</span>
           </span></SelectValue>
         </SelectTrigger>
       <SelectContent onCloseAutoFocus={(event) => {
@@ -353,7 +348,7 @@ export function ModelIdPicker({
             {model.label ?? model.id}
           </span>
           {model.description || (model.label && model.label !== model.id) ? (
-            <span className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-[10.5px] text-muted-foreground">
+            <span className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-ui-label text-muted-foreground">
               {model.label && model.label !== model.id ? <span className="truncate font-mono">{model.id}</span> : null}{" "}
               {model.description ? <span className="truncate">{model.description}</span> : null}
             </span>
@@ -371,7 +366,7 @@ export function ModelIdPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
         <div className="relative w-full">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2">
+          <span className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2">
             <ProviderPickerIcon
               provider={effectiveProvider}
               showBrandLogos={showProviderLogos}
@@ -406,9 +401,9 @@ export function ModelIdPicker({
             aria-label={emptyLabel || tx("settings.models.selectModel", "Select model")}
             aria-expanded={open}
             aria-describedby={showCatalogNotice ? catalogNoticeId : undefined}
-            className="h-9 appearance-none pl-9 pr-9 text-[13px] font-medium [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+            className="h-9 appearance-none ps-9 pe-9 text-[13px] font-medium [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
           />
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">
+          <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2">
             <ControlChevron />
           </span>
         </div>
@@ -514,7 +509,7 @@ export function ModelIdPicker({
                   <div className="flex h-[1.5em] items-center">
                     <div className={cn("h-3 rounded bg-muted-foreground/20", width)} />
                   </div>
-                  {providerHasManagedModels ? <div className="mt-0.5 flex h-[1.5em] items-center text-[10.5px]">
+                  {providerHasManagedModels ? <div className="mt-0.5 flex h-[1.5em] items-center text-ui-label">
                     <div className="h-2.5 w-2/5 rounded bg-muted-foreground/10" />
                   </div> : null}
                 </div>
@@ -572,8 +567,8 @@ export function ModelIdPicker({
             ) : null}
           </div>
         ) : showModels ? (
-          <div className="px-2 py-1.5 text-[11px] text-muted-foreground">
-            {tx("settings.models.noModelResults", "No matching models.")}
+          <div className="px-2 py-4 text-center text-ui-label text-muted-foreground">
+            {tx("settings.models.noModelResults", "No matching models")}
           </div>
         ) : null}
 
@@ -591,11 +586,6 @@ export function ProviderPickerIcon({
   showBrandLogos: boolean;
   unconfigured?: boolean;
 }) {
-  const brand = providerBrand(provider);
-  const Icon = PROVIDER_ICONS[provider] ?? Hexagon;
-  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brand?.logoUrls);
-  const isLogoTile = brand?.logoLayout === "tile" && logoUrl === brand.logoUrl;
-
   if (unconfigured) {
     return (
       <span
@@ -603,68 +593,22 @@ export function ProviderPickerIcon({
         className="grid h-5 w-5 shrink-0 place-items-center text-amber-700 dark:text-amber-200"
         aria-hidden
       >
-        <CircleAlert className="h-4 w-4" strokeWidth={1.8} />
+        <CircleAlert className="h-4 w-4" />
       </span>
     );
   }
 
-  if (showBrandLogos && logoUrl) {
-    return (
-      <span
-        data-testid={`provider-picker-logo-${provider}`}
-        className={cn(
-          "grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-md",
-          logoLoaded ? (isLogoTile ? "bg-transparent" : "bg-white") : "bg-muted",
-        )}
-        aria-hidden
-      >
-        <span
-          className={cn(
-            "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-md text-[7.5px] font-semibold text-white",
-            logoLoaded ? "opacity-0" : "opacity-100",
-          )}
-          style={{ backgroundColor: brand?.color }}
-        >
-          {brand?.initials}
-        </span>
-        <img
-          src={logoUrl}
-          alt=""
-          decoding="async"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          draggable={false}
-          className={cn(
-            "col-start-1 row-start-1 object-contain",
-            isLogoTile ? "h-5 w-5" : "h-3.5 w-3.5",
-            logoLoaded ? "opacity-100" : "opacity-0",
-          )}
-          onLoad={onLogoLoad}
-          onError={onLogoError}
-        />
-      </span>
-    );
+  if (showBrandLogos && providerBrand(provider)) {
+    return <ProviderValueLogo provider={provider} surface="provider-picker" />;
   }
 
-  if (showBrandLogos && brand) {
-    return (
-      <span
-        data-testid={`provider-picker-logo-fallback-${provider}`}
-        className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[7.5px] font-semibold text-white"
-        style={{ backgroundColor: brand.color }}
-        aria-hidden
-      >
-        {brand.initials}
-      </span>
-    );
-  }
-
+  const Icon = PROVIDER_ICONS[provider] ?? Hexagon;
   return (
     <span
       className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"
       aria-hidden
     >
-      <Icon className="h-3 w-3" strokeWidth={2} />
+      <Icon className="h-3 w-3" />
     </span>
   );
 }

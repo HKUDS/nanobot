@@ -1,6 +1,3 @@
-"""Tests for AgentRunner error handling: tool errors, LLM errors,
-session message isolation, and tool result preservation."""
-
 from __future__ import annotations
 
 import json
@@ -74,7 +71,8 @@ async def test_tool_execution_does_not_duplicate_existing_error_hint():
         execute=AsyncMock(return_value=ToolResult.error("Error: boom" + error_hint)),
     )
 
-    results, events = await execute_tool_calls(
+    settled = []
+    await execute_tool_calls(
         tools,
         [ToolCallRequest(id="call_1", name="list_dir", arguments={})],
         concurrent=False,
@@ -82,11 +80,13 @@ async def test_tool_execution_does_not_duplicate_existing_error_hint():
         workspace_violation_counts={},
         hook=AgentHook(),
         context=AgentHookContext(iteration=0, messages=[]),
+        on_settled=AsyncMock(side_effect=settled.extend),
     )
 
-    assert results == ["Error: boom" + error_hint]
-    assert results[0].count(error_hint) == 1
-    assert events[0]["status"] == "error"
+    [completed] = settled
+    assert completed.result == "Error: boom" + error_hint
+    assert completed.result.count(error_hint) == 1
+    assert completed.event["status"] == "error"
 
 
 @pytest.mark.asyncio
@@ -137,7 +137,8 @@ async def test_llm_error_not_appended_to_session_messages():
     ))
 
     assert result.stop_reason == "error"
-    assert result.final_content == "429 rate limit exceeded"
+    assert result.final_content is None
+    assert result.error == "429 rate limit exceeded"
     assistant_msgs = [m for m in result.messages if m.get("role") == "assistant"]
     assert all("429" not in (m.get("content") or "") for m in assistant_msgs), \
         "Error content should not appear in session messages"
@@ -145,14 +146,20 @@ async def test_llm_error_not_appended_to_session_messages():
 
 
 @pytest.mark.asyncio
-async def test_llm_arrearage_error_surfaces_clear_message():
-    """Arrearage errors yield a clear user-facing message, not a raw dump (#3006)."""
-    from nanobot.agent.runner import _ARREARAGE_ERROR_MESSAGE, AgentRunner
+@pytest.mark.parametrize(("content", "status", "kind"), [
+    ("HTTP 402 insufficient_quota", 402, "billing"),
+    (None, None, "unknown"),
+])
+async def test_provider_failure_without_reply_notifies_error_hooks(content, status, kind):
+    from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
-        content="HTTP 402 insufficient_quota", finish_reason="error", error_status_code=402,
+        content=content, finish_reason="error", error_status_code=status,
     ))
+    hook = AgentHook()
+    hook.after_iteration = AsyncMock()
+    hook.on_error = AsyncMock()
     tools = MagicMock()
     tools.get_definitions.return_value = []
 
@@ -163,11 +170,16 @@ async def test_llm_arrearage_error_surfaces_clear_message():
         model="test-model",
         max_iterations=5,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        hook=hook,
     ))
 
     assert result.stop_reason == "error"
-    assert result.final_content == _ARREARAGE_ERROR_MESSAGE
-    assert result.failure_error_kind == "billing"
+    assert result.final_content is None
+    assert result.error == result.failure_error_kind == kind
+    for callback in (hook.after_iteration, hook.on_error):
+        callback.assert_awaited_once()
+        ctx = callback.await_args.args[0]
+        assert ctx.error == kind and ctx.final_content is None
 
 
 @pytest.mark.asyncio
@@ -183,7 +195,6 @@ async def test_runner_ignores_tool_calls_when_finish_reason_blocks_execution(
     finish_reason: str,
     expected_stop_reason: str,
 ):
-    """Provider/gateway-injected tool calls under terminal block reasons must not run."""
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock(spec=LLMProvider)
@@ -208,7 +219,11 @@ async def test_runner_ignores_tool_calls_when_finish_reason_blocks_execution(
     tools.execute.assert_not_awaited()
     assert result.stop_reason == expected_stop_reason
     assert result.tools_used == []
-    assert result.final_content == "Request blocked by provider policy."
+    if expected_stop_reason == "error":
+        assert result.final_content is None
+        assert result.error == "Request blocked by provider policy."
+    else:
+        assert result.final_content == "Request blocked by provider policy."
     assert not any(msg.get("role") == "tool" for msg in result.messages)
 
 
@@ -312,7 +327,7 @@ async def test_runner_recognizes_web_fetch_errors(monkeypatch, url, ssrf):
     )
     if ssrf:
         assert result.tool_events[0]["detail"].startswith("ssrf_violation:")
-        assert "non-bypassable security boundary" in content
+        assert "The URL safety check blocked this request" in content
         assert "Do not retry" in content
         assert "tools.ssrfWhitelist" in content
         assert error_hint not in content
@@ -401,12 +416,10 @@ async def test_runner_preserves_tool_error_results_in_messages():
     ))
 
     assert result.stop_reason == "max_iterations"
-    # Both tool results must be in messages even though tc2 returned an error.
     tool_msgs = [m for m in result.messages if m.get("role") == "tool"]
     assert len(tool_msgs) == 2
     assert tool_msgs[0]["tool_call_id"] == "tc1"
     assert tool_msgs[1]["tool_call_id"] == "tc2"
-    # The assistant message with tool_calls must precede the tool results.
     asst_tc_idx = next(
         i for i, m in enumerate(result.messages)
         if m.get("role") == "assistant" and m.get("tool_calls")
@@ -431,8 +444,6 @@ async def test_length_finish_with_blank_content_routes_to_length_recovery():
     from nanobot.utils.runtime import LENGTH_RECOVERY_PROMPT
 
     provider = MagicMock(spec=LLMProvider)
-    # First call: truncated (length) with blank content and a dropped tool call.
-    # Second call: normal completion so the loop can terminate.
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(
             content="",
@@ -454,8 +465,6 @@ async def test_length_finish_with_blank_content_routes_to_length_recovery():
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
 
-    # The runner must have injected a length-recovery prompt and continued,
-    # rather than exhausting empty-response retries into a generic apology.
     user_msgs = [m.get("content") or "" for m in result.messages if m.get("role") == "user"]
     assert any(LENGTH_RECOVERY_PROMPT in c for c in user_msgs), (
         "expected a length-recovery message to be appended for a "

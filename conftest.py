@@ -1,25 +1,34 @@
-"""Cross-suite test infrastructure."""
-
 from __future__ import annotations
 
 import os
 import ssl
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from threading import Thread
 from uuid import uuid4
 
 import certifi
 import pytest
+import tiktoken
 from loguru import logger
 
 
+@pytest.fixture(scope="session")
+def byte_encoding() -> tiktoken.Encoding:
+    """Exercise the tokenizer API without downloading an upstream vocabulary."""
+    return tiktoken.Encoding(
+        name="test-bytes",
+        pat_str=r"(?s).",
+        mergeable_ranks={bytes([value]): value for value in range(256)},
+        special_tokens={"<|endoftext|>": 256},
+    )
+
+
 @pytest.fixture(autouse=True)
-def _isolate_tokenizer_warmup(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep tests deterministic and out of the user's tokenizer cache and network."""
-    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", None)
-    monkeypatch.setattr("nanobot.utils.token_encoding._warmup_thread", Thread())
+def _isolate_tokenizer(monkeypatch: pytest.MonkeyPatch, byte_encoding: tiktoken.Encoding) -> None:
+    """Use a ready offline vocabulary except in tests exercising cold loads."""
+    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", byte_encoding)
+    monkeypatch.setattr("nanobot.utils.token_encoding._loading", None)
 
 
 @pytest.fixture(autouse=True)
@@ -48,8 +57,7 @@ def _isolate_runtime_stores(
     import nanobot.session.location as session_location
     from nanobot.webui import star_prompt
 
-    # A sibling of tmp_path stays outside any test's agent workspace. mkdir is
-    # deferred until a store is used and remains safe for concurrent callers.
+    # Keep lazy per-test stores outside the test workspace.
     data_root = tmp_path_factory.getbasetemp() / "runtime-data" / uuid4().hex
 
     def data_dir() -> Path:
@@ -61,7 +69,10 @@ def _isolate_runtime_stores(
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    monkeypatch.setattr("nanobot.config.paths.get_shared_skills_dir", lambda: data_root / ".agents" / "skills")
     monkeypatch.setattr(session_location, "get_runtime_subdir", runtime_subdir)
+    monkeypatch.setattr("nanobot.utils.image_dimensions._index_path", lambda: data_root / "image-dimensions.sqlite3")
+    monkeypatch.setattr("nanobot.session.image_attachments.get_data_dir", data_dir)
     monkeypatch.setattr("nanobot.webui.history.get_webui_dir", lambda: runtime_subdir("webui"))
     monkeypatch.setattr(star_prompt, "get_webui_dir", lambda: runtime_subdir("webui"))
     monkeypatch.setattr(pairing_store, "_store_path", lambda: data_dir() / "pairing.json")
@@ -113,6 +124,59 @@ def _use_windows_system_ca_for_default_http_clients() -> Iterator[None]:
         yield
     finally:
         ssl.create_default_context = original
+
+
+@pytest.fixture(scope="session")
+def create_integration_env(tmp_path_factory: pytest.TempPathFactory) -> Callable[[Path], Path]:
+    """Seed each stdlib-created prefix from private, offline pip images."""
+    import ensurepip
+    import venv
+    from importlib.resources import files
+
+    from virtualenv import session_via_cli
+
+    seed = tmp_path_factory.mktemp("integration-env-seed")
+    wheels = seed / "wheels"
+    wheels.mkdir()
+    versions = {}
+    # Keep the stdlib seed versions, including setuptools on Python 3.11,
+    # rather than silently selecting virtualenv's newer bundled pip.
+    for wheel in files("ensurepip").joinpath("_bundled").iterdir():
+        if wheel.name.endswith(".whl"):
+            name, version, _ = wheel.name.split("-", 2)
+            versions[name] = version
+            (wheels / wheel.name).write_bytes(wheel.read_bytes())
+    assert versions["pip"] == ensurepip.version()
+
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("VIRTUALENV_", "PIP_"))}
+    env.update({
+        "VIRTUALENV_CONFIG_FILE": os.devnull,
+        "VIRTUALENV_OVERRIDE_APP_DATA": str(seed / "app-data"),
+        "PIP_CONFIG_FILE": os.devnull,
+        "PIP_NO_INDEX": "1",
+    })
+    options = [
+        "--python", sys.executable,
+        "--creator", "venv",
+        "--seeder", "app-data",
+        "--no-download",
+        "--no-periodic-update",
+        "--pip", versions["pip"],
+        "--setuptools", versions.get("setuptools", "none"),
+        "--extra-search-dir", str(wheels),
+    ]
+
+    def create(environment: Path) -> Path:
+        # Keep stdlib creation semantics; use virtualenv only for copied seed
+        # packages and prefix-specific launchers, not its runtime import hooks.
+        # Do not request creator --copies: Homebrew disallows copying its Python,
+        # and this creator is never run. The app-data seeder copies by default.
+        venv.EnvBuilder(with_pip=False).create(environment)
+        with session_via_cli([str(environment), *options], setup_logging=False, env=env) as session:
+            session.seeder.run(session.creator)
+        return environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+    return create
 
 
 @pytest.fixture
@@ -182,9 +246,6 @@ class DisplayHistoryFixture:
 
     def prompt_response(self, key, previous_revision, **kwargs):
         return self._project("prompt_index_response", key, previous_revision, **kwargs)
-
-    def unfinished(self, key):
-        return self._project("has_unfinished_transcript_tail", key)
 
 
 @pytest.fixture

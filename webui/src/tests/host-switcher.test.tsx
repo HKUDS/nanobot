@@ -88,7 +88,7 @@ describe("host switcher", () => {
   });
 
   it("keeps remote sidebar identity and connection status separate from pending or failed switches", async () => {
-    const value = { kind: "embedded" as const, name: "Team server", hostname: "team-host", pendingName: "Another server", open: vi.fn() };
+    const value = { kind: "embedded" as const, name: "Team server", hostname: "team-host", pendingName: "Another server", open: vi.fn(), manage: vi.fn() };
     const view = render(<HostNavigationContext.Provider value={value}><HostSwitcher /></HostNavigationContext.Provider>);
     const trigger = screen.getByRole("button", { name: "Switch host" });
     expect(within(trigger).getByText("Team server", { exact: true })).toBeVisible();
@@ -106,14 +106,14 @@ describe("host switcher", () => {
 
   it.each([6, 10, 20])("searches %i saved hosts, with management outside the scroll area", async (count) => {
     await openMenu(picker(count));
-    const input = screen.getByRole("textbox", { name: "Search hosts…" });
+    const input = screen.getByRole("textbox", { name: "Search hosts" });
     await waitFor(() => expect(input).toHaveFocus());
     const group = screen.getByRole("group", { name: "Switch host" });
     expect(within(group).getAllByRole("menuitem")).toHaveLength(count + 1);
     expect(group).toHaveClass("overflow-y-auto", "min-h-0");
     expect(group).not.toContainElement(screen.getByRole("menuitem", { name: "Manage connections" }));
     await userEvent.type(input, "HOST-6.TEST");
-    expect(within(group).getAllByRole("menuitem")).toHaveLength(1);
+    await waitFor(() => expect(within(group).getAllByRole("menuitem")).toHaveLength(1));
     expect(within(group).getByText("Server 6")).toBeVisible();
     expect(input).toHaveFocus();
   });
@@ -127,7 +127,7 @@ describe("host switcher", () => {
     expect(screen.getByRole("menuitem", { name: "研发服务器 ubuntu@host-2.test" })).toBeVisible();
     fireEvent.change(input, { target: { value: "My-Mac" } });
     expect(screen.getByRole("menuitem", { name: "Local nanobot My-Mac" })).toBeVisible();
-    expect(screen.queryByText("Server 20")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Server 20")).not.toBeInTheDocument());
   });
 
   it("keeps search focused while the pointer crosses results", async () => {
@@ -183,12 +183,15 @@ describe("host switcher", () => {
     const value = picker(10);
     await openMenu(value);
     await userEvent.type(screen.getByRole("textbox"), "missing");
-    expect(screen.getByRole("status", { name: "" })).toHaveTextContent("No matching hosts");
+    expect(await screen.findByText("No matching hosts")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Clear search" })).toHaveLength(1);
     await userEvent.keyboard("{Enter}");
     expect(value.select).not.toHaveBeenCalled();
     expect(value.manage).not.toHaveBeenCalled();
     await userEvent.keyboard("{ArrowDown}{Enter}");
-    expect(value.manage).toHaveBeenCalledOnce();
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(value.manage).not.toHaveBeenCalled();
   });
 
   it("clears search on reopen and restores focus on Escape", async () => {

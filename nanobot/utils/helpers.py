@@ -1,24 +1,19 @@
-"""Utility functions for nanobot."""
-
 from __future__ import annotations
 
 import base64
-import errno
 import json
-import os
 import re
 import shutil
 import time
-import uuid
-from collections.abc import Iterable
 from contextlib import suppress
-from datetime import datetime
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Any, TypeVar, cast, overload
 
 from loguru import logger
 
+from nanobot.utils.atomic_file import atomic_write_lines as atomic_write_lines
+from nanobot.utils.atomic_file import atomic_write_text as atomic_write_text
 from nanobot.utils.file_io import ensure_dir as ensure_dir
 from nanobot.utils.file_io import write_text_atomic as _write_text_atomic
 from nanobot.utils.token_encoding import get_token_encoding as _get_token_encoding
@@ -26,7 +21,6 @@ from nanobot.utils.token_encoding import get_token_encoding as _get_token_encodi
 if TYPE_CHECKING:
     from tiktoken import Encoding
 
-    from nanobot.providers.base import LLMUsage
 
 _TOOLS_TOKEN_CACHE_MAX_ENTRIES = 64
 _TOOLS_TOKEN_CACHE: dict[int, tuple[tuple[int, ...], dict[bool, int]]] = {}
@@ -132,7 +126,6 @@ def _estimate_tools_tokens(
     *,
     leading_separator: bool,
 ) -> int:
-    """Estimate stable tool definition tokens without re-encoding every loop."""
     # ToolRegistry keeps the returned definitions list alive until the registry changes.
     tools_id = id(tools)
     fingerprint = tuple(id(tool) for tool in tools)
@@ -198,10 +191,8 @@ def strip_think(text: str) -> str:
     tokens mid-text would silently rewrite any message where a user or the
     assistant discusses the tokens themselves.
     """
-    # Every supported control tag contains '<'; ordinary text only needs trimming.
     if "<" not in text:
         return text.strip()
-    # Well-formed blocks first.
     text = re.sub(rf"<(?P<tag>{_THINKING_TAG})>[\s\S]*?</(?P=tag)>", "", text)
     text = re.sub(rf"^\s*<{_THINKING_TAG}>[\s\S]*$", "", text)
     # Self-closing `<thinking/>` is an empty marker, not user-visible text.
@@ -214,7 +205,6 @@ def strip_think(text: str) -> str:
     # Unicode regex mode it matches CJK characters too, which would defeat
     # the primary fix for `<think广场…` leaks.
     text = re.sub(rf"<{_THINKING_TAG}(?![A-Za-z0-9_\-:>/])", "", text)
-    # Edge-only orphan closing tags (start or end of text).
     text = re.sub(rf"^\s*</{_THINKING_TAG}>\s*", "", text)
     text = re.sub(rf"\s*</{_THINKING_TAG}>\s*$", "", text)
     # Edge-only channel markers (harmony / Gemma 4 variant leaks).
@@ -359,11 +349,6 @@ def build_image_content_blocks(
     ]
 
 
-def timestamp() -> str:
-    """Current ISO timestamp."""
-    return datetime.now().isoformat()
-
-
 _UNSAFE_CHARS = re.compile(r'[<>:"/\\|?*]')
 _TOOL_RESULTS_DIR = ".nanobot/tool-results"
 _TOOL_RESULT_RETENTION_SECS = 7 * 24 * 60 * 60
@@ -381,24 +366,6 @@ def image_placeholder_text(path: str | None, *, empty: str = "[image]") -> str:
     return f"[image: {path}]" if path else empty
 
 
-def content_with_media_breadcrumbs(
-    role: str | None,
-    content: Any,
-    media: Any,
-) -> Any:
-    """Append persisted user-media breadcrumbs to plain-text content."""
-    if role != "user" or not isinstance(content, str) or not isinstance(media, list):
-        return content
-    breadcrumbs = "\n".join(
-        image_placeholder_text(path)
-        for path in cast(list[object], media)
-        if isinstance(path, str) and path
-    )
-    if not breadcrumbs:
-        return content
-    return f"{content}\n{breadcrumbs}" if content else breadcrumbs
-
-
 def truncate_text(text: str, max_chars: int) -> str:
     """Truncate text with a stable suffix."""
     if max_chars <= 0 or len(text) <= max_chars:
@@ -407,47 +374,21 @@ def truncate_text(text: str, max_chars: int) -> str:
 
 
 def truncate_text_to_tokens(text: str, max_tokens: int) -> str:
-    """Truncate text to a token budget with a stable suffix.
-
-    Uses cl100k_base when ready, which may differ from the model's tokenizer.
-    Falls back to a UTF-8 byte budget while loading or if initialization failed.
-    """
+    """Truncate text to a cl100k_base token budget with a stable suffix."""
     if max_tokens <= 0:
         return text
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            tokens = enc.encode_ordinary(text)
-            if len(tokens) <= max_tokens:
-                return text
-            suffix_tokens = enc.encode_ordinary(_TRUNCATED_SUFFIX)
-            body_budget = max_tokens - len(suffix_tokens)
-            if body_budget <= 0:
-                return enc.decode(tokens[:max_tokens])
-            for candidate_budget in range(body_budget, -1, -1):
-                result = enc.decode(tokens[:candidate_budget]) + _TRUNCATED_SUFFIX
-                if len(enc.encode_ordinary(result)) <= max_tokens:
-                    return result
-            return enc.decode(tokens[:max_tokens])
-    except Exception:
-        pass
-    if len(text.encode("utf-8")) <= max_tokens:
+    enc = _get_token_encoding()
+    tokens = enc.encode_ordinary(text)
+    if len(tokens) <= max_tokens:
         return text
-    suffix_bytes = len(_TRUNCATED_SUFFIX.encode("utf-8"))
-    if max_tokens <= suffix_bytes:
-        return _truncate_text_to_utf8_bytes(text, max_tokens)
-    body = _truncate_text_to_utf8_bytes(text, max_tokens - suffix_bytes)
-    return body + _TRUNCATED_SUFFIX
-
-
-def _truncate_text_to_utf8_bytes(text: str, max_bytes: int) -> str:
-    """Return the longest code-point prefix within a UTF-8 byte budget."""
-    if max_bytes <= 0:
-        return ""
-    encoded = text.encode("utf-8")
-    if len(encoded) <= max_bytes:
-        return text
-    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+    body_budget = max_tokens - len(enc.encode_ordinary(_TRUNCATED_SUFFIX))
+    if body_budget <= 0:
+        return enc.decode(tokens[:max_tokens])
+    for candidate_budget in range(body_budget, -1, -1):
+        result = enc.decode(tokens[:candidate_budget]) + _TRUNCATED_SUFFIX
+        if len(enc.encode_ordinary(result)) <= max_tokens:
+            return result
+    return enc.decode(tokens[:max_tokens])
 
 
 def recent_message_start_index(
@@ -462,11 +403,14 @@ def recent_message_start_index(
     start_idx = max(0, len(messages) - max_messages)
     if not extend_to_user or len(messages) <= max_messages:
         return start_idx
-    if any(messages[i].get("role") == "user" for i in range(start_idx, len(messages))):
+    def is_turn(i: int) -> bool:
+        return messages[i].get("role") == "user" and not messages[i].get("_command")
+
+    if any(is_turn(i) for i in range(start_idx, len(messages))):
         return start_idx
 
     recovered_user = next(
-        (i for i in range(start_idx - 1, -1, -1) if messages[i].get("role") == "user"),
+        (i for i in range(start_idx - 1, -1, -1) if is_turn(i)),
         None,
     )
     if recovered_user is None:
@@ -552,67 +496,6 @@ def _cleanup_tool_result_buckets(root: Path, current_bucket: Path) -> None:
     siblings.sort(key=_bucket_mtime, reverse=True)
     for path in siblings[keep:]:
         shutil.rmtree(path, ignore_errors=True)
-
-
-def atomic_write_text(path: Path, content: str) -> None:
-    """Create parent directories and durably replace *path* with UTF-8 text."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        with open(tmp_path, "w", encoding="utf-8") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, path)
-        _fsync_directory_after_replace(path.parent)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def atomic_write_lines(path: Path, lines: Iterable[str], *, fsync: bool = True) -> None:
-    """Atomically replace *path* with already-serialized record lines.
-
-    Each item is one record. A trailing newline is added when the item does
-    not already end with one. The bytes are written to a uniquely named temp
-    file in the same directory, then published with ``os.replace``.
-
-    ``fsync=True`` (the default) flushes and fsyncs the file before the
-    replace, then fsyncs the parent directory. ``fsync=False`` skips both,
-    which session saves use when the caller does not ask for durability.
-    Directory fsync suppresses ``PermissionError`` (Windows cannot open a
-    directory this way) and ``EINVAL`` (filesystems that reject directory
-    fsync). Any other directory fsync error propagates. The temp file is
-    removed on every ``BaseException``.
-    """
-    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        with open(tmp, "x", encoding="utf-8") as handle:
-            for line in lines:
-                handle.write(line if line.endswith("\n") else f"{line}\n")
-            if fsync:
-                handle.flush()
-                os.fsync(handle.fileno())
-        os.replace(tmp, path)
-        if fsync:
-            _fsync_directory_after_replace(path.parent)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
-
-
-def _fsync_directory_after_replace(directory: Path) -> None:
-    """Fsync *directory* after a replace, ignoring unsupported platforms."""
-    with suppress(PermissionError):
-        fd = os.open(str(directory), os.O_RDONLY)
-        try:
-            try:
-                os.fsync(fd)
-            except OSError as exc:
-                if exc.errno != errno.EINVAL:
-                    raise
-        finally:
-            os.close(fd)
 
 
 def maybe_persist_tool_result(
@@ -765,15 +648,10 @@ def build_assistant_message(
     return msg
 
 
-def _estimate_prompt_tokens_with_source(
+def estimate_prompt_tokens(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
-) -> tuple[int, str]:
-    """Estimate prompt tokens and identify the counter used.
-
-    Counts all fields that providers send to the LLM: content, tool_calls,
-    reasoning_content, tool_call_id, name, plus per-message framing overhead.
-    """
+) -> int:
     parts: list[str] = []
     for msg in messages:
         content = msg.get("content")
@@ -802,33 +680,10 @@ def _estimate_prompt_tokens_with_source(
 
     message_payload = "\n".join(parts)
     per_message_overhead = len(messages) * 4
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            tool_tokens = (
-                _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
-            )
-            message_tokens = len(enc.encode_ordinary(message_payload)) if message_payload else 0
-            return message_tokens + tool_tokens + per_message_overhead, "tiktoken"
-    except Exception:
-        pass
-    tool_payload = (
-        ("\n" if message_payload else "") + json.dumps(tools, ensure_ascii=False)
-        if tools
-        else ""
-    )
-    payload = message_payload + tool_payload
-    estimated = len(payload.encode("utf-8"))
-    return estimated + per_message_overhead, "heuristic"
-
-
-def estimate_prompt_tokens(
-    messages: list[dict[str, Any]],
-    tools: list[dict[str, Any]] | None = None,
-) -> int:
-    """Estimate prompt tokens with tiktoken and a conservative byte fallback."""
-    estimated, _ = _estimate_prompt_tokens_with_source(messages, tools)
-    return estimated
+    enc = _get_token_encoding()
+    tool_tokens = _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
+    message_tokens = len(enc.encode_ordinary(message_payload)) if message_payload else 0
+    return message_tokens + tool_tokens + per_message_overhead
 
 
 def estimate_message_tokens(message: dict[str, Any]) -> int:
@@ -863,13 +718,7 @@ def estimate_message_tokens(message: dict[str, Any]) -> int:
     payload = "\n".join(parts)
     if not payload:
         return 4
-    try:
-        enc = _get_token_encoding()
-        if enc is not None:
-            return max(4, len(enc.encode_ordinary(payload)) + 4)
-    except Exception:
-        pass
-    return max(4, len(payload.encode("utf-8")) + 4)
+    return len(_get_token_encoding().encode_ordinary(payload)) + 4
 
 
 def estimate_prompt_tokens_chain(
@@ -878,73 +727,14 @@ def estimate_prompt_tokens_chain(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
 ) -> tuple[int, str]:
-    """Estimate prompt tokens via provider, tiktoken, then a byte heuristic."""
+    """Prefer the provider's counter; otherwise count locally with tiktoken."""
     provider_counter = getattr(provider, "estimate_prompt_tokens", None)
     if callable(provider_counter):
         with suppress(Exception):
             tokens, source = cast(tuple[object, object], provider_counter(messages, tools, model))
             if isinstance(tokens, (int, float)) and tokens > 0:
                 return int(tokens), str(source or "provider_counter")
-    estimated, source = _estimate_prompt_tokens_with_source(messages, tools)
-    if estimated > 0:
-        return int(estimated), source
-    return 0, "none"
-
-
-def build_status_content(
-    *,
-    version: str,
-    model: str,
-    start_time: float,
-    last_usage: LLMUsage | None,
-    context_window_tokens: int,
-    session_msg_count: int,
-    context_tokens_estimate: int,
-    search_usage_text: str | None = None,
-    active_task_count: int = 0,
-    max_completion_tokens: int = 8192,
-) -> str:
-    """Build a human-readable runtime status snapshot.
-
-    Args:
-        search_usage_text: Optional pre-formatted web search usage string
-                           (produced by SearchUsageInfo.format()). When provided
-                           it is appended as an extra section.
-    """
-    uptime_s = int(time.time() - start_time)
-    uptime = (
-        f"{uptime_s // 3600}h {(uptime_s % 3600) // 60}m"
-        if uptime_s >= 3600
-        else f"{uptime_s // 60}m {uptime_s % 60}s"
-    )
-    last_in = last_usage.input_tokens if last_usage else 0
-    last_out = last_usage.output_tokens if last_usage else 0
-    cached = last_usage.cache_read_tokens if last_usage else None
-    ctx_total = max(context_window_tokens, 0)
-    # Budget mirrors Consolidator formula: ctx_window - max_completion - _SAFETY_BUFFER
-    ctx_budget = max(ctx_total - int(max_completion_tokens) - 1024, 1)
-    ctx_pct = min(int((context_tokens_estimate / ctx_budget) * 100), 999) if ctx_budget > 0 else 0
-    ctx_used_str = (
-        f"{context_tokens_estimate // 1000}k"
-        if context_tokens_estimate >= 1000
-        else str(context_tokens_estimate)
-    )
-    ctx_total_str = f"{ctx_total // 1000}k" if ctx_total > 0 else "n/a"
-    token_line = f"\U0001f4ca Tokens: {last_in} in / {last_out} out"
-    if cached and last_in:
-        token_line += f" ({cached * 100 // last_in}% cached)"
-    lines = [
-        f"\U0001f408 nanobot v{version}",
-        f"\U0001f9e0 Model: {model}",
-        token_line,
-        f"\U0001f4da Context: {ctx_used_str}/{ctx_total_str} ({ctx_pct}% of input budget)",
-        f"\U0001f4ac Session: {session_msg_count} messages",
-        f"\u23f1 Uptime: {uptime}",
-        f"\u26a1 Tasks: {active_task_count} active",
-    ]
-    if search_usage_text:
-        lines.append(search_usage_text)
-    return "\n".join(lines)
+    return estimate_prompt_tokens(messages, tools), "tiktoken"
 
 
 def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]:
@@ -982,19 +772,10 @@ def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]
         for name in added:
             Console().print(f"  [dim]Created {name}[/dim]")
 
-    # Initialize git for memory version control
     try:
         from nanobot.utils.gitstore import GitStore
 
-        gs = GitStore(
-            workspace,
-            tracked_files=[
-                "SOUL.md",
-                "USER.md",
-                "memory/MEMORY.md",
-            ],
-        )
-        gs.init()
+        GitStore.for_memory(workspace).init()
     except Exception:
         logger.exception("Failed to initialize git store for {}", workspace)
 

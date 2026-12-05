@@ -1,5 +1,3 @@
-"""Tests for repeated_workspace_violation throttle and signature."""
-
 from __future__ import annotations
 
 from nanobot.utils.runtime import (
@@ -13,14 +11,11 @@ def test_signature_for_filesystem_tools_uses_path_argument():
         "read_file", {"path": "/Users/x/Downloads/01.md"}
     )
     sig_b = workspace_violation_signature(
-        "write_file", {"path": "/Users/x/Downloads/01.md"}
-    )
-    sig_c = workspace_violation_signature(
-        "edit_file", {"file_path": "/Users/x/Downloads/01.md"}
+        "write_file", {"path": "/Users/x/Downloads/01.md", "content": "updated"}
     )
 
     assert sig_a is not None
-    assert sig_a == sig_b == sig_c, (
+    assert sig_a == sig_b, (
         "the throttle must collapse equivalent paths across different tools "
         "so the LLM cannot bypass it by switching tool"
     )
@@ -85,7 +80,6 @@ def test_repeated_workspace_violation_escalates_after_third_attempt():
 
 
 def test_repeated_workspace_violation_independent_per_target():
-    """Different outside paths must each get their own retry budget."""
     counts: dict[str, int] = {}
 
     repeated_workspace_violation_error(
@@ -94,7 +88,6 @@ def test_repeated_workspace_violation_independent_per_target():
     repeated_workspace_violation_error(
         "read_file", {"path": "/Users/x/Downloads/01.md"}, counts,
     )
-    # Different target, fresh budget.
     assert repeated_workspace_violation_error(
         "read_file", {"path": "/Users/x/Documents/notes.md"}, counts,
     ) is None

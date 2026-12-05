@@ -1,21 +1,19 @@
 import {
-  ModelsIcon,
-  WebSearchIcon,
-  ImageGenerationIcon,
-  VoiceIcon,
-} from "@/components/icons/product-icons";
-import { useContext, useState, type Dispatch, type SetStateAction } from "react";
-import {
   ChevronRight,
-  type LucideIcon,
-} from "lucide-react";
+  ImageGenerationIcon,
+  ModelsIcon,
+  VoiceIcon,
+  WebSearchIcon,
+  type IconComponent,
+} from "@/icons";
+import { useContext, useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HostNavigationContext } from "@/components/remote/HostSwitcher";
 import { StarLink } from "@/components/StarPrompt";
 import { AboutSettingsView } from "./AboutSettingsView";
 import { AppearanceSettingsView } from "./AppearanceSettingsView";
-import { VersionCheckRowView, type VersionCheckState, type VersionInfoProps } from "./VersionCheckRowView";
+import { VersionCheckRowView, type VersionInfoProps } from "./VersionCheckRowView";
 import { DEFAULT_TRANSCRIPTION_SETTINGS } from "@/components/settings/capabilities/TranscriptionSettings";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import { settingsProviderConfigured } from "@/components/settings/shared/ModelControls";
@@ -24,24 +22,26 @@ import {
   SettingsSectionTitle,
 } from "@/components/settings/shared/SettingsControls";
 import { TokenUsageCard } from "@/components/settings/TokenUsageCard";
-import { useLogoFallback } from "@/hooks/useLogoFallback";
-import { checkVersion } from "@/lib/api";
+import { ProviderValueLogo } from "@/components/settings/shared/ProviderIcon";
+import type { ThemePreference } from "@/hooks/useTheme";
 import type {
   LocalPreferences,
 } from "@/lib/local-preferences";
-import { providerBrand, providerDisplayLabel } from "@/lib/provider-brand";
+import { providerDisplayLabel } from "@/lib/provider-brand";
 import type { SettingsPayload } from "@/lib/types";
-import { cn } from "@/lib/utils";
-import { useClient } from "@/providers/ClientProvider";
+import { useUpdateFlow } from "@/providers/UpdateFlowProvider";
+import { useVersionCheck } from "@/providers/VersionCheckProvider";
 
 export function OverviewSettings({
   settings,
   onSelectSection,
   showBrandLogos,
+  usageCard,
 }: {
   settings: SettingsPayload;
   onSelectSection: (section: SettingsSectionKey) => void;
   showBrandLogos: boolean;
+  usageCard?: ReactNode;
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
@@ -75,7 +75,7 @@ export function OverviewSettings({
   return (
     <div className="settings-stack">
       <section className="rounded-panel bg-settings-surface p-6">
-        <TokenUsageCard usage={settings.usage} timeZone={settings.agent.timezone} />
+        {usageCard ?? <TokenUsageCard usage={settings.usage} timeZone={settings.agent.timezone} />}
       </section>
 
       <section>
@@ -127,8 +127,10 @@ export function OverviewSettings({
   );
 }
 
-export function AboutSettings({ settings }: { settings: SettingsPayload }) {
+export function AboutSettings({ settings, onRequestUpdate: requestUpdate }: { settings: SettingsPayload; onRequestUpdate?: () => void }) {
   const hostPicker = useContext(HostNavigationContext);
+  const flow = useUpdateFlow();
+  const onRequestUpdate = requestUpdate ?? flow.open;
   const currentVersion = settings.version?.current;
   const currentCommit = settings.version?.commit;
   const environment = settings.environment;
@@ -152,121 +154,42 @@ export function AboutSettings({ settings }: { settings: SettingsPayload }) {
   reportIssueUrl.searchParams.set("connection", hostPicker?.kind === "embedded"
     ? "Remote host" : hostPicker ? "Local host" : "Direct WebUI");
   return <AboutSettingsView reportIssueUrl={reportIssueUrl.href}
-    versionCheck={<VersionCheckRow currentVersion={currentVersion} currentCommit={currentCommit} />}
+    versionCheck={<VersionCheckRow currentVersion={currentVersion} currentCommit={currentCommit}
+      onRequestUpdate={onRequestUpdate} hasPendingUpdate={flow.pending} />}
     starLink={<StarLink />} />;
 }
 
-function VersionCheckRow({ currentVersion, currentCommit }: VersionInfoProps) {
-  const { token } = useClient();
-  const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState<VersionCheckState>(null);
-
-  const handleCheck = async () => {
-    setChecking(true);
-    setResult(null);
-    try {
-      const res = await checkVersion(token);
-      if (res.updateAvailable) {
-        setResult({
-          type: "update",
-          latestVersion: res.updateAvailable.latestVersion,
-          pypiUrl: res.updateAvailable.pypiUrl,
-        });
-      } else {
-        setResult({ type: "up-to-date" });
-      }
-    } catch (err) {
-      setResult({ type: "error", message: (err as Error).message });
-    } finally {
-      setChecking(false);
-    }
-  };
+function VersionCheckRow({ currentVersion, currentCommit, onRequestUpdate, hasPendingUpdate }: VersionInfoProps) {
+  const { checking, result, check, releaseStatus, canChangeChannel,
+    changingChannel, channelError, changeChannel, installationMethod } = useVersionCheck();
+  useEffect(() => { void check(); }, [check]);
 
   return <VersionCheckRowView currentVersion={currentVersion} currentCommit={currentCommit}
-    checking={checking} result={result} onCheck={() => void handleCheck()} />;
+    checking={checking} result={result} onCheck={() => void check()}
+    onRequestUpdate={onRequestUpdate} hasPendingUpdate={hasPendingUpdate}
+    installationMethod={installationMethod}
+    releaseStatus={releaseStatus} canChangeChannel={canChangeChannel} changingChannel={changingChannel}
+    channelError={channelError} onChangeChannel={changeChannel} />;
 }
 
-export function AppearanceSettings({ theme, onToggleTheme, localPrefs, onChangeLocalPrefs }: {
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
+export function AppearanceSettings({ themePreference, onChangeTheme, localPrefs, onChangeLocalPrefs }: {
+  themePreference: ThemePreference;
+  onChangeTheme: (value: ThemePreference) => void;
   localPrefs: LocalPreferences;
   onChangeLocalPrefs: Dispatch<SetStateAction<LocalPreferences>>;
 }) {
-  return <AppearanceSettingsView theme={theme} onToggleTheme={onToggleTheme}
+  return <AppearanceSettingsView themePreference={themePreference} onChangeTheme={onChangeTheme}
     localPrefs={localPrefs} onChangeLocalPrefs={onChangeLocalPrefs} />;
 }
 
 function OverviewRowIcon({
   icon: Icon,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
 }) {
   return (
     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-muted text-foreground/82 transition-colors dark:bg-muted/70">
       <Icon className="h-4 w-4" aria-hidden />
-    </span>
-  );
-}
-
-function OverviewValueLogo({
-  provider,
-  showBrandLogos,
-}: {
-  provider: string | null | undefined;
-  showBrandLogos: boolean;
-}) {
-  const brand = provider ? providerBrand(provider) : null;
-  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brand?.logoUrls);
-  const isLogoTile = brand?.logoLayout === "tile" && logoUrl === brand.logoUrl;
-
-  if (!provider || !showBrandLogos || !brand) return null;
-
-  if (logoUrl) {
-    return (
-      <span
-        data-testid={`overview-logo-${provider}`}
-        className={cn(
-          "grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-md",
-          logoLoaded ? (isLogoTile ? "bg-transparent" : "bg-white") : "bg-muted",
-        )}
-        aria-hidden
-      >
-        <span
-          className={cn(
-            "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-md text-[7.5px] font-semibold text-white",
-            logoLoaded ? "opacity-0" : "opacity-100",
-          )}
-          style={{ backgroundColor: brand.color }}
-        >
-          {brand.initials}
-        </span>
-        <img
-          src={logoUrl}
-          alt=""
-          decoding="async"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          draggable={false}
-          className={cn(
-            "col-start-1 row-start-1 object-contain",
-            isLogoTile ? "h-5 w-5" : "h-3.5 w-3.5",
-            logoLoaded ? "opacity-100" : "opacity-0",
-          )}
-          onLoad={onLogoLoad}
-          onError={onLogoError}
-        />
-      </span>
-    );
-  }
-
-  return (
-    <span
-      data-testid={`overview-logo-fallback-${provider}`}
-      className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[7.5px] font-semibold text-white"
-      style={{ backgroundColor: brand.color }}
-      aria-hidden
-    >
-      {brand.initials}
     </span>
   );
 }
@@ -280,7 +203,7 @@ function OverviewListRow({
   showBrandLogos = false,
   onClick,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
   valueLogoProvider?: string | null;
   title: string;
   value: string;
@@ -300,12 +223,12 @@ function OverviewListRow({
         {caption ? <span className="sr-only">{caption}</span> : null}
       </span>
       <span className="ml-auto flex min-w-0 max-w-[48%] items-center gap-2">
-        <OverviewValueLogo provider={valueLogoProvider} showBrandLogos={showBrandLogos} />
+        {showBrandLogos && <ProviderValueLogo provider={valueLogoProvider} surface="overview" />}
         <span className="truncate text-right text-[13px] leading-5 text-muted-foreground">
           {value}
         </span>
         <ChevronRight
-          className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5"
+          className="h-4 w-4 shrink-0 text-muted-foreground/60"
           aria-hidden
         />
       </span>

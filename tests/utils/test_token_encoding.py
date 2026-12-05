@@ -2,101 +2,65 @@ import hashlib
 import os
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
-from threading import Event, get_ident
+from threading import Barrier, Event
 
 import pytest
 import tiktoken.load
-from loguru import logger
 
-from nanobot.utils import helpers, token_encoding
+from nanobot.utils import token_encoding
 
 
 @pytest.fixture(autouse=True)
-def isolate_warmup(monkeypatch, tmp_path, byte_encoding):
-    monkeypatch.setattr(token_encoding, "_warmup_thread", None)
+def cold_tokenizer(monkeypatch, tmp_path, byte_encoding):
+    monkeypatch.setattr(token_encoding, "_encoding", None)
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", lambda _name: byte_encoding)
-    yield
-    worker = token_encoding._warmup_thread
-    if worker is not None and worker.ident is not None:
-        worker.join(timeout=5)
-        assert not worker.is_alive()
+    monkeypatch.setattr(token_encoding, "_build_encoding", lambda: byte_encoding)
 
 
-def finish_warmup():
-    worker = token_encoding._warmup_thread
-    assert worker is not None
-    worker.join(timeout=5)
-    assert not worker.is_alive()
-
-
-def test_slow_warmup_does_not_block_concurrent_estimates(monkeypatch, byte_encoding):
+def test_concurrent_consumers_wait_for_one_load(monkeypatch, byte_encoding):
+    consumers = 8
+    ready = Barrier(consumers)
     entered, release = Event(), Event()
-    calls = []
-    caller_thread = get_ident()
+    builds = []
 
-    def load(name):
-        calls.append((name, get_ident()))
+    def load():
+        builds.append(1)
         entered.set()
         assert release.wait(5)
         return byte_encoding
 
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", load)
-    token_encoding.warmup_token_encoding()
-    try:
-        assert entered.wait(2)
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            pending = [pool.submit(helpers.estimate_message_tokens, {"content": "🙂你"}) for _ in range(37)]
-            assert [task.result(timeout=1) for task in pending] == [11] * 37
-        assert helpers.estimate_prompt_tokens_chain(object(), "test", [{"content": "hello"}]) == (9, "heuristic")
-        assert len(helpers.truncate_text_to_tokens("hello " * 100, 40).encode()) <= 40
-        assert len(calls) == 1 and calls[0][0] == "cl100k_base"
-        assert calls[0][1] != caller_thread
-    finally:
-        release.set()
-        finish_warmup()
+    def get():
+        ready.wait(timeout=5)
+        return token_encoding.get_token_encoding()
+
+    monkeypatch.setattr(token_encoding, "_build_encoding", load)
+    with ThreadPoolExecutor(max_workers=consumers) as pool:
+        pending = [pool.submit(get) for _ in range(consumers)]
+        try:
+            assert entered.wait(5)
+            done, _ = wait(pending, timeout=0.1, return_when=FIRST_COMPLETED)
+            assert not done, "a consumer returned before the vocabulary was available"
+        finally:
+            release.set()
+        assert all(task.result(timeout=5) is byte_encoding for task in pending)
     assert token_encoding.get_token_encoding() is byte_encoding
-    assert helpers.estimate_prompt_tokens_chain(object(), "test", [{"content": "hello"}]) == (9, "tiktoken")
+    assert len(builds) == 1
 
 
-def test_direct_consumer_starts_warmup_without_waiting(monkeypatch, byte_encoding):
-    release = Event()
+def test_load_error_is_shared_without_retrying_each_estimate(monkeypatch):
+    calls = []
 
-    def load(_name):
-        assert release.wait(5)
-        return byte_encoding
-
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", load)
-    try:
-        assert token_encoding.get_token_encoding() is None
-        assert token_encoding._warmup_thread is not None
-    finally:
-        release.set()
-        finish_warmup()
-    assert token_encoding.get_token_encoding() is byte_encoding
-
-
-def test_failed_warmup_is_not_retried_per_message(monkeypatch):
-    calls, warnings = [], []
-
-    def fail(_name):
-        calls.append(_name)
+    def fail():
+        calls.append(1)
         raise OSError("offline")
 
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", fail)
-    sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
-    try:
-        token_encoding.warmup_token_encoding()
-        finish_warmup()
-        for _ in range(37):
-            token_encoding.warmup_token_encoding()
-            assert helpers.estimate_prompt_tokens_chain(object(), "test", [{"content": "hi"}]) == (6, "heuristic")
-        assert calls == ["cl100k_base"]
-        assert len(warnings) == 1 and "until restart" in warnings[0]
-    finally:
-        logger.remove(sink)
+    monkeypatch.setattr(token_encoding, "_build_encoding", fail)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="^Failed to load tiktoken tokenizer: offline$"):
+            token_encoding.get_token_encoding()
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("variable,value", [
@@ -109,8 +73,7 @@ def test_cache_location_respects_configuration(monkeypatch, tmp_path, variable, 
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
     if variable:
         monkeypatch.setenv(variable, value)
-    token_encoding.warmup_token_encoding()
-    finish_warmup()
+    token_encoding.get_token_encoding()
     if variable:
         assert os.environ[variable] == value
         if variable == "DATA_GYM_CACHE_DIR":
@@ -128,35 +91,58 @@ def test_completed_download_is_reused_after_reinitialization(monkeypatch, byte_e
         downloads.append(url)
         return payload
 
-    def load(_name):
+    def load():
         assert tiktoken.load.read_file_cached("https://example.test/vocabulary", checksum) == payload
         return byte_encoding
 
     monkeypatch.setattr(tiktoken.load, "read_file", download)
-    monkeypatch.setattr(token_encoding.tiktoken, "get_encoding", load)
+    monkeypatch.setattr(token_encoding, "_build_encoding", load)
     for _ in range(2):
-        monkeypatch.setattr(token_encoding, "_warmup_thread", None)
-        monkeypatch.setattr(token_encoding, "_encoding", None)
-        token_encoding.warmup_token_encoding()
-        finish_warmup()
         assert token_encoding.get_token_encoding() is byte_encoding
+        token_encoding.release_token_encoding()
+        assert not token_encoding.token_encoding_loaded()
     assert downloads == ["https://example.test/vocabulary"]
 
 
-def test_stalled_download_does_not_hold_up_process_exit(tmp_path):
+def test_timed_out_consumer_can_reuse_the_pending_load(monkeypatch, byte_encoding):
+    release = Event()
+    builds = []
+
+    def slow_load():
+        builds.append(1)
+        assert release.wait(5)
+        return byte_encoding
+
+    monkeypatch.setattr(token_encoding, "_build_encoding", slow_load)
+    monkeypatch.setattr(token_encoding, "_LOAD_TIMEOUT_SECONDS", 0)
+    try:
+        with pytest.raises(RuntimeError, match="^Timed out waiting for tiktoken tokenizer$"):
+            token_encoding.get_token_encoding()
+    finally:
+        release.set()
+    monkeypatch.setattr(token_encoding, "_LOAD_TIMEOUT_SECONDS", 5)
+    assert token_encoding.get_token_encoding() is byte_encoding
+    assert len(builds) == 1
+
+
+def test_timed_out_download_does_not_hold_up_process_exit(tmp_path):
     code = """
 from threading import Event
 from nanobot.utils import token_encoding
 from nanobot.utils.helpers import estimate_message_tokens
 started = Event()
-def blocked(_name):
+def blocked():
     started.set()
     Event().wait()
-token_encoding.tiktoken.get_encoding = blocked
-token_encoding.warmup_token_encoding()
+token_encoding._build_encoding = blocked
+token_encoding._LOAD_TIMEOUT_SECONDS = 0.05
+try:
+    estimate_message_tokens({"content": "hello"})
+except RuntimeError as exc:
+    assert str(exc) == "Timed out waiting for tiktoken tokenizer", exc
+else:
+    raise AssertionError("unexpected estimate while the tokenizer is stalled")
 assert started.wait(2)
-assert estimate_message_tokens({"content": "hello"}) == 9
-print("chat completed; exiting with download pending")
 """
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2],
@@ -164,4 +150,3 @@ print("chat completed; exiting with download pending")
         capture_output=True, text=True, timeout=10,
     )
     assert result.returncode == 0, result.stderr
-    assert "chat completed; exiting with download pending" in result.stdout

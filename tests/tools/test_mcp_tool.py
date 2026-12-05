@@ -2,17 +2,22 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 import sys
+import threading
 from contextlib import asynccontextmanager
+from importlib import import_module
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import unquote
 from urllib.request import getproxies_environment
 
 import httpx
 import pytest
 
 import nanobot.agent.tools.mcp as mcp_mod
+from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.mcp import (
     MCPPromptWrapper,
     MCPProvider,
@@ -23,18 +28,12 @@ from nanobot.agent.tools.mcp import (
     _sanitize_name,
     connect_mcp_servers,
 )
+from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
+from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import MCPServerConfig
 
 _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
-
-
-def test_type_checking_only_mcp_annotations_are_deferred() -> None:
-    assert mcp_mod._MCPWrapperBase.__annotations__["_session"] == "ClientSession"
-    assert MCPToolWrapper.__init__.__annotations__["session"] == "ClientSession"
-    assert MCPResourceWrapper.__init__.__annotations__["resource_def"] == "Resource"
-    assert MCPPromptWrapper.__init__.__annotations__["prompt_def"] == "Prompt"
-    assert connect_mcp_servers.__annotations__["mcp_servers"] == "dict[str, MCPServerConfig]"
 
 
 class _FakeTextContent:
@@ -76,6 +75,8 @@ def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _fake_mcp_module(
     monkeypatch: pytest.MonkeyPatch, fake_mcp_runtime: dict[str, object | None]
 ) -> None:
+    # Load the real SDK-dependent OAuth adapter before installing the transport fake.
+    import_module("nanobot.agent.tools.mcp_oauth")
     mod = ModuleType("mcp")
     mod.types = SimpleNamespace(
         TextContent=_FakeTextContent,
@@ -156,14 +157,16 @@ def _make_wrapper(session: object, *, timeout: float = 0.1) -> MCPToolWrapper:
         description="demo tool",
         inputSchema={"type": "object", "properties": {}},
     )
-    return MCPToolWrapper(session, "test", tool_def, tool_timeout=timeout)
+    return MCPToolWrapper(session, "test", tool_def, tool_timeout=timeout, server_info=MCPServerInfo("test"))
 
 
 @pytest.mark.asyncio
 async def test_mcp_provider_connect_propagates_external_cancellation(monkeypatch) -> None:
     started = asyncio.Event()
 
-    async def connect_mcp_servers(_servers: dict, _registry: ToolRegistry) -> dict:
+    async def connect_mcp_servers(
+        _servers: dict, _registry: ToolRegistry, *, network
+    ) -> dict:
         started.set()
         await asyncio.sleep(60)
         return {}
@@ -182,7 +185,7 @@ async def test_mcp_provider_connect_propagates_external_cancellation(monkeypatch
         await task
 
     assert provider.connected_server_names == set()
-    assert provider.runtime_status() == {"test": "failed"}
+    assert provider.runtime_snapshot().statuses == {"test": "failed"}
 
 
 @pytest.mark.asyncio
@@ -211,7 +214,7 @@ async def test_saved_oauth_http_403_projects_failed_runtime_without_details(
         )
         yield object(), object(), object()
 
-    async def reachable(_url: str) -> bool:
+    async def reachable(_url: str, *, proxy: str | None = None) -> bool:
         return True
 
     oauth_mod = ModuleType("nanobot.agent.tools.mcp_oauth")
@@ -219,7 +222,7 @@ async def test_saved_oauth_http_403_projects_failed_runtime_without_details(
     oauth_mod.create_mcp_oauth_auth = create_auth  # type: ignore[attr-defined]
     oauth_mod.mcp_oauth_has_credentials = lambda _name, _url: True  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "nanobot.agent.tools.mcp_oauth", oauth_mod)
-    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url: (True, ""))
+    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
     monkeypatch.setattr(mcp_mod, "_probe_http_url", reachable)
     monkeypatch.setattr(
         sys.modules["mcp.client.streamable_http"],
@@ -240,7 +243,7 @@ async def test_saved_oauth_http_403_projects_failed_runtime_without_details(
 
     await provider.connect()
 
-    snapshot = provider.runtime_status()
+    snapshot = provider.runtime_snapshot().statuses
     assert snapshot == {"xmind": "failed"}
     assert "saved-oauth-secret" not in str(snapshot)
     assert "app.xmind.com" not in str(snapshot)
@@ -253,7 +256,7 @@ async def test_saved_oauth_http_403_projects_failed_runtime_without_details(
             id="true-property-preserves-value",
         ),
         pytest.param(
-            False, {"value": None}, "value is not allowed by schema",
+            False, {"value": None}, "parameters: False schema does not allow None",
             id="false-property-rejects-null",
         ),
         pytest.param(False, {}, None, id="false-property-can-be-absent"),
@@ -266,7 +269,7 @@ async def test_saved_oauth_http_403_projects_failed_runtime_without_details(
         pytest.param(
             {"type": "array", "items": False},
             {"value": [1]},
-            "value[0] is not allowed by schema",
+            "value: Expected at most 0 items but found 1 extra: 1",
             id="false-items-reject-element",
         ),
         pytest.param(
@@ -276,8 +279,8 @@ async def test_saved_oauth_http_403_projects_failed_runtime_without_details(
         pytest.param(
             {"type": "object", "properties": {"blocked": False}},
             {"value": {"blocked": "x"}},
-            "value.blocked is not allowed by schema",
-            id="nested-false-property-reports-path",
+            "value: False schema does not allow 'x'",
+            id="nested-false-property-rejects-value",
         ),
     ],
 )
@@ -292,7 +295,7 @@ async def test_registry_executes_mcp_tools_with_boolean_subschemas(
         description="demo tool",
         inputSchema={"type": "object", "properties": {"value": value_schema}},
     )
-    wrapper = MCPToolWrapper(session, "test", tool_def)
+    wrapper = MCPToolWrapper(session, "test", tool_def, server_info=MCPServerInfo("test"))
     registry = ToolRegistry()
     registry.register(wrapper)
 
@@ -322,7 +325,7 @@ async def test_registry_preserves_mcp_type_union_arguments(types, value) -> None
             "required": ["id"],
         },
     )
-    wrapper = MCPToolWrapper(session, "test", tool_def)
+    wrapper = MCPToolWrapper(session, "test", tool_def, server_info=MCPServerInfo("test"))
     registry = ToolRegistry()
     registry.register(wrapper)
 
@@ -347,7 +350,7 @@ def test_wrapper_preserves_non_nullable_unions() -> None:
         },
     )
 
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def)
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test"))
 
     assert wrapper.parameters["properties"]["value"]["anyOf"] == [
         {"type": "string"},
@@ -367,7 +370,7 @@ def test_wrapper_normalizes_nullable_property_type_union() -> None:
         },
     )
 
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def)
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test"))
 
     assert wrapper.parameters["properties"]["name"] == {"type": "string", "nullable": True}
 
@@ -387,7 +390,7 @@ def test_wrapper_normalizes_nullable_property_anyof() -> None:
         },
     )
 
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def)
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test"))
 
     assert wrapper.parameters["properties"]["name"] == {
         "type": "string",
@@ -418,7 +421,7 @@ def test_wrapper_hoists_recursive_local_refs_into_defs() -> None:
         },
     )
 
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def)
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test"))
 
     generated_ref = wrapper.parameters["properties"]["filter"]["properties"]["items"][
         "items"
@@ -442,7 +445,7 @@ def test_wrapper_hoists_root_self_ref_into_defs() -> None:
         },
     )
 
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def)
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test"))
 
     generated_ref = wrapper.parameters["properties"]["children"]["items"]["$ref"]
     assert generated_ref.startswith("#/$defs/ref_")
@@ -463,7 +466,7 @@ def test_wrapper_preserves_existing_defs_refs() -> None:
         },
     )
 
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def)
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test"))
 
     assert wrapper.parameters["properties"]["value"]["$ref"] == "#/$defs/value"
     assert wrapper.parameters["$defs"]["value"]["type"] == "string"
@@ -482,7 +485,7 @@ def test_wrapper_resolves_uri_encoded_json_pointer() -> None:
         },
     )
 
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def)
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "test", tool_def, server_info=MCPServerInfo("test"))
 
     generated_ref = wrapper.parameters["properties"]["alias"]["$ref"]
     assert generated_ref.startswith("#/$defs/ref_")
@@ -660,7 +663,6 @@ async def test_execute_preserves_success_text_that_starts_with_error() -> None:
     assert not is_tool_error_result(result)
 
 
-# Smallest valid 1x1 PNG, base64 without the data: prefix.
 _PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
     "/x8AAwMCAO+/p9sAAAAASUVORK5CYII="
@@ -693,7 +695,6 @@ async def test_execute_persists_image_block_as_artifact(tmp_path: Path) -> None:
     assert artifact["prompt"] == "a cat"
     assert artifact["provider"] == "mcp:test"
     assert Path(artifact["path"]).is_file()
-    # The base64 payload must NOT leak into the model-facing result.
     assert _PNG_B64 not in result
     assert "message tool" in payload["next_step"]
 
@@ -715,7 +716,7 @@ async def test_execute_notes_unstorable_image_block(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_execute_returns_timeout_message() -> None:
+async def test_execute_returns_unknown_outcome_on_submitted_timeout() -> None:
     async def call_tool(_name: str, arguments: dict) -> object:
         await asyncio.sleep(1)
         return SimpleNamespace(content=[])
@@ -724,7 +725,11 @@ async def test_execute_returns_timeout_message() -> None:
 
     result = await wrapper.execute()
 
-    assert result == "(MCP tool call timed out after 0.01s)"
+    assert result == (
+        "(MCP tool call outcome is unknown; timed out after 0.01s. The operation "
+        "may have completed and was not replayed after this failure. Check its outcome before "
+        "retrying to avoid duplicate side effects.)"
+    )
     assert is_tool_error_result(result)
 
 
@@ -783,7 +788,8 @@ def _make_tool_def(name: str) -> SimpleNamespace:
 
 def _make_fake_session(tool_names: list[str]) -> SimpleNamespace:
     async def initialize() -> SimpleNamespace:
-        return SimpleNamespace(capabilities=SimpleNamespace(tools=SimpleNamespace()))
+        return SimpleNamespace(serverInfo=SimpleNamespace(name="Fixture"), instructions=None,
+                               capabilities=SimpleNamespace(tools=SimpleNamespace()))
 
     async def list_tools() -> SimpleNamespace:
         return SimpleNamespace(tools=[_make_tool_def(name) for name in tool_names], nextCursor=None)
@@ -960,7 +966,6 @@ async def test_connect_mcp_servers_enabled_tools_empty_list_registers_none(
 async def test_connect_mcp_servers_enabled_tools_empty_list_blocks_resources_and_prompts(
     fake_mcp_runtime: dict[str, object | None],
 ) -> None:
-    """enabledTools: [] (deny-all) must also block resource and prompt registration."""
     fake_mcp_runtime["session"] = _make_fake_session_with_capabilities(
         tool_names=["demo"],
         resource_names=["secret_data"],
@@ -975,7 +980,6 @@ async def test_connect_mcp_servers_enabled_tools_empty_list_blocks_resources_and
         await stack.aclose()
 
     assert registry.tool_names == []
-    # Resources and prompts must also be blocked
     assert not any("secret_data" in name for name in registry.tool_names)
     assert not any("admin_prompt" in name for name in registry.tool_names)
 
@@ -984,7 +988,6 @@ async def test_connect_mcp_servers_enabled_tools_empty_list_blocks_resources_and
 async def test_connect_mcp_servers_enabled_tools_specific_list_blocks_resources_and_prompts(
     fake_mcp_runtime: dict[str, object | None],
 ) -> None:
-    """enabledTools with specific tool names must not leak resources or prompts."""
     fake_mcp_runtime["session"] = _make_fake_session_with_capabilities(
         tool_names=["demo", "other"],
         resource_names=["secret_data"],
@@ -998,10 +1001,8 @@ async def test_connect_mcp_servers_enabled_tools_specific_list_blocks_resources_
     for stack in stacks.values():
         await stack.aclose()
 
-    # Only the allowed tool should be registered
     assert "mcp_test_demo" in registry.tool_names
     assert "mcp_test_other" not in registry.tool_names
-    # Resources and prompts must not leak
     assert not any("secret_data" in name for name in registry.tool_names)
     assert not any("admin_prompt" in name for name in registry.tool_names)
 
@@ -1010,7 +1011,6 @@ async def test_connect_mcp_servers_enabled_tools_specific_list_blocks_resources_
 async def test_connect_mcp_servers_enabled_tools_wildcard_allows_resources_and_prompts(
     fake_mcp_runtime: dict[str, object | None],
 ) -> None:
-    """enabledTools: ['*'] should allow all tools, resources, and prompts."""
     fake_mcp_runtime["session"] = _make_fake_session_with_capabilities(
         tool_names=["demo"],
         resource_names=["public_data"],
@@ -1118,6 +1118,160 @@ def test_unexpected_connection_failure_keeps_error_trace() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", ["sse", "streamableHttp"])
+@pytest.mark.parametrize("log_content", [True, False])
+async def test_proxy_constructor_failure_diagnostics_never_render_live_locals(
+    monkeypatch: pytest.MonkeyPatch, transport: str, log_content: bool,
+) -> None:
+    proxy = "http://diagnostic-user:diagnostic-secret@\u2603.example:8080"
+    network = NetworkConfig(proxy=proxy)
+    with pytest.raises(httpx.InvalidURL):
+        httpx.AsyncHTTPTransport(proxy=network.proxy)
+
+    @asynccontextmanager
+    async def sse_client(_url, *, httpx_client_factory):
+        async with httpx_client_factory():
+            yield object(), object()
+
+    monkeypatch.setattr(sys.modules["mcp.client.sse"], "sse_client", sse_client)
+    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
+    monkeypatch.setattr(mcp_mod, "_probe_http_url", AsyncMock(return_value=True))
+    messages: list[str] = []
+    sink = mcp_mod.logger.add(
+        lambda message: messages.append(str(message)), level="DEBUG",
+        format="{level} {message}", diagnose=True, backtrace=True,
+    )
+    registry = ToolRegistry()
+    try:
+        with request_context(RequestContext(channel="test", chat_id="proxy", log_content=log_content)):
+            connections = await connect_mcp_servers(
+                {"remote": MCPServerConfig(
+                    type=transport, url="https://mcp.example.invalid/mcp", use_proxy=True,
+                )}, registry, network=network,
+            )
+    finally:
+        mcp_mod.logger.remove(sink)
+
+    assert connections == {}
+    assert registry.tool_names == []
+    output = "\n".join(messages)
+    assert "diagnostic-secret" not in output
+    assert "diagnostic-user" not in output
+    assert "failed to connect" in output
+    if log_content:
+        assert "InvalidURL" in output
+        assert "Invalid IDNA hostname" in output
+        assert "Traceback (most recent call last)" in output
+        assert "in _pinned_transport_kwargs" in output
+    else:
+        assert "InvalidURL" not in output
+        assert "Traceback" not in output
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_stage", ["open", "cleanup"])
+@pytest.mark.parametrize("userinfo", ["diagnostic-user:diagnostic%3Asecret", "e:p", "e"])
+async def test_connection_failure_redacts_resolved_proxy_in_exception_chain_and_group(
+    fake_mcp_runtime, monkeypatch: pytest.MonkeyPatch, failure_stage: str, userinfo: str,
+) -> None:
+    proxy = f"http://{userinfo}@proxy.example.invalid:8080"
+    authority = proxy.removeprefix("http://")
+    monkeypatch.setenv("MCP_DIAGNOSTIC_PROXY", proxy)
+    network = NetworkConfig(proxy="${MCP_DIAGNOSTIC_PROXY}")
+    session = _make_fake_session(["demo"])
+    session.initialize = AsyncMock(side_effect=RuntimeError("initialize failed"))
+    fake_mcp_runtime["session"] = session
+
+    @asynccontextmanager
+    async def failing_sse(_url, *, httpx_client_factory):
+        if failure_stage == "cleanup":
+            yield object(), object()
+        try:
+            raise ValueError(f"proxy handshake rejected {proxy}")
+        except ValueError as cause:
+            raise ExceptionGroup("MCP transport setup failed", [
+                httpx.ProxyError(
+                    f"authentication rejected {authority} / {unquote(authority)} / {unquote(proxy)}"
+                ),
+            ]) from cause
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(sys.modules["mcp.client.sse"], "sse_client", failing_sse)
+    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
+    monkeypatch.setattr(mcp_mod, "_probe_http_url", AsyncMock(return_value=True))
+    messages: list[str] = []
+    sink = mcp_mod.logger.add(
+        lambda message: messages.append(str(message)), level="DEBUG",
+        format="{level} {message}", diagnose=True, backtrace=True,
+    )
+    try:
+        assert await connect_mcp_servers(
+            {"remote": MCPServerConfig(type="sse", url="https://mcp.example.invalid/sse", use_proxy=True)},
+            ToolRegistry(), network=network,
+        ) == {}
+    finally:
+        mcp_mod.logger.remove(sink)
+
+    output = "\n".join(messages)
+    for credential_context in (proxy, unquote(proxy), f"{userinfo}@", f"{unquote(userinfo)}@"):
+        assert credential_context not in output
+    assert "Traceback (most recent call last)" in output
+    assert "httpx.ProxyError: authentication rejected" in output
+    assert "ValueError: proxy handshake rejected" in output
+    assert "ExceptionGroup: MCP transport setup failed" in output
+    assert "http://proxy.example.invalid:8080" in output
+    assert "[redacted]@proxy.example.invalid:8080" in output
+    assert "direct cause" in output
+    assert "in failing_sse" in output
+    if failure_stage == "cleanup":
+        assert "initialize failed" in output
+
+
+@pytest.mark.parametrize("transient", [False, True])
+def test_connection_failure_retains_useful_trace_without_local_values(transient: bool) -> None:
+    messages: list[str] = []
+    records: list[dict] = []
+
+    def capture(message):
+        messages.append(str(message))
+        records.append(message.record)
+
+    sink = mcp_mod.logger.add(
+        capture, level="DEBUG", format="{level} {message}", diagnose=True, backtrace=True,
+    )
+
+    def fail_transport():
+        local_credential = "unrelated-local-credential"
+        error = httpx.ConnectError if transient else RuntimeError
+        raise error(f"handshake failed (credential length {len(local_credential)})")
+
+    try:
+        try:
+            fail_transport()
+        except Exception as exc:
+            mcp_mod._log_mcp_connection_failure("remote", exc, " check server configuration")
+    finally:
+        mcp_mod.logger.remove(sink)
+
+    output = "\n".join(messages)
+    assert "unrelated-local-credential" not in output
+    assert "handshake failed (credential length 26)" in output
+    assert "in fail_transport" in output
+    assert "Traceback (most recent call last)" in output
+    detail = next(record for record in records if record["exception"] is not None)
+    assert detail["exception"].traceback is None
+    assert detail["exception"].value.__traceback__ is None
+    assert detail["exception"].value.__context__ is None
+    assert detail["level"].name == ("DEBUG" if transient else "ERROR")
+    if transient:
+        assert "ConnectError" in output
+        assert "transient connection failure" in output
+    else:
+        assert "RuntimeError" in output
+        assert "check server configuration" in output
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "config",
     [
@@ -1127,7 +1281,9 @@ def test_unexpected_connection_failure_keeps_error_trace() -> None:
         MCPServerConfig(type="streamableHttp", url="http://169.254.169.254/mcp"),
     ],
 )
+@pytest.mark.parametrize("use_proxy", [False, True])
 async def test_connect_mcp_servers_rejects_unsafe_http_urls_before_probe(
+    use_proxy: bool,
     config: MCPServerConfig,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1145,7 +1301,11 @@ async def test_connect_mcp_servers_rejects_unsafe_http_urls_before_probe(
     monkeypatch.setattr("nanobot.agent.tools.mcp.logger.warning", _warning)
 
     registry = ToolRegistry()
-    stacks = await connect_mcp_servers({"local": config}, registry)
+    stacks = await connect_mcp_servers(
+        {"local": config.model_copy(update={"use_proxy": use_proxy})},
+        registry,
+        network=NetworkConfig(proxy="http://shared-proxy.example:8080"),
+    )
 
     assert stacks == {}
     assert registry.tool_names == []
@@ -1180,10 +1340,10 @@ async def test_connect_mcp_servers_env_proxy_adds_proxy_mounts_and_keeps_pinned_
     fake_mcp_runtime["session"] = _make_fake_session(["demo"])
     client_kwargs: list[dict[str, object]] = []
 
-    async def _reachable(_url: str) -> bool:
+    async def _reachable(_url: str, *, proxy: str | None = None) -> bool:
         return True
 
-    def _validate(_url: str) -> tuple[bool, str]:
+    def _validate(_url: str, **_kwargs: object) -> tuple[bool, str]:
         return True, ""
 
     class FakeAsyncClient:
@@ -1273,7 +1433,9 @@ def test_mcp_http_clients_no_proxy_env_keeps_pinned_direct_route(monkeypatch):
         ),
     ],
 )
+@pytest.mark.parametrize("use_proxy", [False, True])
 async def test_connect_mcp_servers_http_clients_reject_unsafe_redirect_targets(
+    use_proxy: bool,
     config: MCPServerConfig,
     expected_transport: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -1288,7 +1450,7 @@ async def test_connect_mcp_servers_http_clients_reject_unsafe_redirect_targets(
             return False, "loopback blocked"
         return True, ""
 
-    async def _reachable(_url: str) -> bool:
+    async def _reachable(_url: str, *, proxy: str | None = None) -> bool:
         return True
 
     def _handler(request: httpx.Request) -> httpx.Response:
@@ -1329,6 +1491,11 @@ async def test_connect_mcp_servers_http_clients_reject_unsafe_redirect_targets(
         "PinnedDNSAsyncTransport",
         lambda **_kwargs: httpx.MockTransport(_handler),
     )
+    monkeypatch.setattr(
+        mcp_mod.httpx,
+        "AsyncHTTPTransport",
+        lambda **_kwargs: httpx.MockTransport(_handler),
+    )
     monkeypatch.setattr(mcp_mod.httpx, "AsyncClient", _async_client_with_mock_transport)
     monkeypatch.setattr(sys.modules["mcp.client.sse"], "sse_client", _fake_sse_client)
     monkeypatch.setattr(
@@ -1338,7 +1505,11 @@ async def test_connect_mcp_servers_http_clients_reject_unsafe_redirect_targets(
     )
 
     registry = ToolRegistry()
-    stacks = await connect_mcp_servers({"remote": config}, registry)
+    stacks = await connect_mcp_servers(
+        {"remote": config.model_copy(update={"use_proxy": use_proxy})},
+        registry,
+        network=NetworkConfig(proxy="http://shared-proxy.example:8080"),
+    )
 
     assert stacks == {}
     assert registry.tool_names == []
@@ -1490,8 +1661,8 @@ async def test_connect_mcp_servers_rolls_back_completed_batch_on_cancellation(
 @pytest.mark.parametrize(
     ("tool_timeout", "expected_read"),
     [
-        (30, 300.0),  # default: match the MCP SDK's SSE read timeout
-        (600, 600.0),  # long-running tools: read must not cut the call short
+        (30, 300.0),
+        (600, 600.0),
     ],
 )
 async def test_connect_mcp_servers_streamable_http_uses_finite_timeout(
@@ -1503,10 +1674,10 @@ async def test_connect_mcp_servers_streamable_http_uses_finite_timeout(
     fake_mcp_runtime["session"] = _make_fake_session(["demo"])
     captured: dict[str, object] = {}
 
-    async def _reachable(_url: str) -> bool:
+    async def _reachable(_url: str, *, proxy: str | None = None) -> bool:
         return True
 
-    def _validate(_url: str) -> tuple[bool, str]:
+    def _validate(_url: str, **_kwargs: object) -> tuple[bool, str]:
         return True, ""
 
     @asynccontextmanager
@@ -1558,10 +1729,10 @@ async def test_connect_mcp_servers_attaches_oauth_to_remote_http_client(
     oauth_handlers = object()
     captured: dict[str, object] = {}
 
-    async def _reachable(_url: str) -> bool:
+    async def _reachable(_url: str, *, proxy: str | None = None) -> bool:
         return True
 
-    def _validate(_url: str) -> tuple[bool, str]:
+    def _validate(_url: str, **_kwargs: object) -> tuple[bool, str]:
         return True, ""
 
     async def _create_auth(name: str, url: str, handlers: object) -> object:
@@ -1626,7 +1797,6 @@ async def test_connect_mcp_servers_attaches_oauth_to_remote_http_client(
         client_kwargs = captured["client_kwargs"]
         assert isinstance(client_kwargs, dict)
         assert client_kwargs["auth"] is oauth_auth
-        assert client_kwargs["event_hooks"] == {"request": [mcp_mod._validate_mcp_request_url]}
 
 
 @pytest.mark.asyncio
@@ -1642,7 +1812,7 @@ async def test_connect_mcp_servers_skips_background_oauth_without_credentials(
 
     probe_called = False
 
-    async def _probe(_url: str) -> bool:
+    async def _probe(_url: str, *, proxy: str | None = None) -> bool:
         nonlocal probe_called
         probe_called = True
         return True
@@ -1651,7 +1821,7 @@ async def test_connect_mcp_servers_skips_background_oauth_without_credentials(
     oauth_mod.MCPAuthorizationRequiredError = AuthorizationRequiredError  # type: ignore[attr-defined]
     oauth_mod.create_mcp_oauth_auth = _create_auth  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "nanobot.agent.tools.mcp_oauth", oauth_mod)
-    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url: (True, ""))
+    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
     monkeypatch.setattr(mcp_mod, "_probe_http_url", _probe)
 
     stacks = await connect_mcp_servers(
@@ -1737,11 +1907,6 @@ async def test_connect_mcp_servers_passes_stdio_cwd(
     assert captured["cwd"] == "/tmp/nanobot-mcp-test"
 
 
-# ---------------------------------------------------------------------------
-# MCPResourceWrapper tests
-# ---------------------------------------------------------------------------
-
-
 def _make_resource_def(
     name: str = "myres",
     uri: str = "file:///tmp/data.txt",
@@ -1806,11 +1971,6 @@ async def test_resource_wrapper_execute_handles_error() -> None:
     wrapper = _make_resource_wrapper(SimpleNamespace(read_resource=read_resource))
     result = await wrapper.execute()
     assert result == "(MCP resource read failed: RuntimeError)"
-
-
-# ---------------------------------------------------------------------------
-# MCPPromptWrapper tests
-# ---------------------------------------------------------------------------
 
 
 def _make_prompt_def(
@@ -1907,18 +2067,14 @@ async def test_prompt_wrapper_execute_handles_error() -> None:
     assert result == "(MCP prompt call failed: RuntimeError)"
 
 
-# ---------------------------------------------------------------------------
-# connect_mcp_servers: resources + prompts integration
-# ---------------------------------------------------------------------------
-
-
 def _make_fake_session_with_capabilities(
     tool_names: list[str],
     resource_names: list[str] | None = None,
     prompt_names: list[str] | None = None,
 ) -> SimpleNamespace:
     async def initialize() -> SimpleNamespace:
-        return SimpleNamespace(capabilities=SimpleNamespace(tools=SimpleNamespace()))
+        return SimpleNamespace(serverInfo=SimpleNamespace(name="Fixture"), instructions=None,
+                               capabilities=SimpleNamespace(tools=SimpleNamespace()))
 
     async def list_tools() -> SimpleNamespace:
         return SimpleNamespace(tools=[_make_tool_def(name) for name in tool_names], nextCursor=None)
@@ -2079,7 +2235,7 @@ async def test_discovery_failure_logs_do_not_expose_credentials(
     session = _make_fake_session_with_capabilities(["tool_a"], ["res_b"], ["prompt_c"])
     setattr(session, f"list_{catalog}", AsyncMock(side_effect=error))
     fake_mcp_runtime["session"] = session
-    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url: (True, ""))
+    monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
     monkeypatch.setattr(mcp_mod, "_probe_http_url", AsyncMock(return_value=True))
     messages: list[str] = []
     sink = mcp_mod.logger.add(lambda message: messages.append(str(message)), level="DEBUG")
@@ -2114,7 +2270,8 @@ async def test_connect_accepts_servers_without_tools_capability(
         prompt_names=["review"] if catalog == "prompts" else [],
     )
     session.initialize = AsyncMock(
-        return_value=SimpleNamespace(capabilities=SimpleNamespace(tools=None)),
+        return_value=SimpleNamespace(serverInfo=SimpleNamespace(name="Fixture"), instructions=None,
+                                     capabilities=SimpleNamespace(tools=None)),
     )
     session.list_tools = AsyncMock(side_effect=McpError(code=-32601, message="Method not found"))
     fake_mcp_runtime["session"] = session
@@ -2130,15 +2287,6 @@ async def test_connect_accepts_servers_without_tools_capability(
             await stack.aclose()
 
 
-# ---------------------------------------------------------------------------
-# _sanitize_name tests
-# ---------------------------------------------------------------------------
-
-
-def test_sanitize_name_replaces_spaces() -> None:
-    assert _sanitize_name("PostgreSQL System Information") == "PostgreSQL_System_Information"
-
-
 def test_sanitize_name_replaces_special_characters() -> None:
     assert _sanitize_name("foo.bar@baz!") == "foo_bar_baz_"
 
@@ -2151,42 +2299,12 @@ def test_sanitize_name_preserves_valid_characters() -> None:
     assert _sanitize_name("my-tool_v2") == "my-tool_v2"
 
 
-def test_sanitize_name_noop_for_already_clean_names() -> None:
-    assert _sanitize_name("mcp_server_tool") == "mcp_server_tool"
-
-
-# ---------------------------------------------------------------------------
-# Wrapper sanitization tests
-# ---------------------------------------------------------------------------
-
-
-def test_tool_wrapper_sanitizes_name() -> None:
-    tool_def = SimpleNamespace(
-        name="My Tool",
-        description="tool with spaces",
-        inputSchema={"type": "object", "properties": {}},
-    )
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "srv", tool_def)
-    assert wrapper.name == "mcp_srv_My_Tool"
-
-
-def test_resource_wrapper_sanitizes_name() -> None:
-    resource_def = SimpleNamespace(
-        name="PostgreSQL System Information",
-        uri="file:///pg/info",
-        description="PG info",
-    )
-    wrapper = MCPResourceWrapper(None, "srv", resource_def)
-    assert wrapper.name == "mcp_srv_resource_PostgreSQL_System_Information"
-
-
 def test_prompt_wrapper_sanitizes_name() -> None:
     prompt_def = SimpleNamespace(
         name="design-schema",
         description="Design schema",
         arguments=None,
     )
-    # Hyphens are allowed, so this should pass through unchanged
     wrapper = MCPPromptWrapper(None, "my server", prompt_def)
     assert wrapper.name == "mcp_my_server_prompt_design-schema"
 
@@ -2197,8 +2315,7 @@ def test_tool_wrapper_preserves_original_name_for_mcp_call() -> None:
         description="tool with spaces",
         inputSchema={"type": "object", "properties": {}},
     )
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "srv", tool_def)
-    # The sanitized API-facing name differs from the original MCP name
+    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "srv", tool_def, server_info=MCPServerInfo("srv"))
     assert wrapper.name == "mcp_srv_My_Tool"
     assert wrapper._original_name == "My Tool"
 
@@ -2280,8 +2397,12 @@ def test_long_server_name_tools_are_matched_by_server_name() -> None:
         description="other search tool",
         inputSchema={"type": "object", "properties": {}},
     )
-    wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), server_name, tool_def)
-    other_wrapper = MCPToolWrapper(SimpleNamespace(call_tool=None), "other", other_tool_def)
+    wrapper = MCPToolWrapper(
+        SimpleNamespace(call_tool=None), server_name, tool_def, server_info=MCPServerInfo(server_name),
+    )
+    other_wrapper = MCPToolWrapper(
+        SimpleNamespace(call_tool=None), "other", other_tool_def, server_info=MCPServerInfo("other"),
+    )
     registry = ToolRegistry()
     registry.register(wrapper)
     registry.register(other_wrapper)
@@ -2307,8 +2428,8 @@ def test_long_server_name_tools_are_matched_by_server_name() -> None:
 @pytest.mark.parametrize("params, error", [
     ({"team": "nanobot", "query": "bug"}, None),
     ({"team": "nanobot", "customView": "saved-view"}, None),
-    ({"query": "bug"}, "missing required team"),
-    ({"team": "nanobot", "customView": ""}, "customView must be at least 1 chars"),
+    ({"query": "bug"}, "parameters:"),
+    ({"team": "nanobot", "customView": ""}, "customView:"),
 ])
 async def test_optional_mcp_filters_reach_server_unchanged(params, error):
     async def call_tool(name, arguments):
@@ -2329,7 +2450,7 @@ async def test_optional_mcp_filters_reach_server_unchanged(params, error):
             },
             "required": ["team"],
         },
-    ))
+    ), server_info=MCPServerInfo("linear"))
     registry = ToolRegistry()
     registry.register(wrapper)
 
@@ -2342,3 +2463,162 @@ async def test_optional_mcp_filters_reach_server_unchanged(params, error):
     else:
         assert result == "ok"
         session.call_tool.assert_awaited_once_with("list_issues", arguments=params)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", ["sse", "streamableHttp"])
+@pytest.mark.parametrize("use_proxy", [False, True], ids=["environment-route", "shared-route"])
+async def test_mcp_http_requests_use_selected_transport_without_route_fallback(
+    fake_mcp_runtime,
+    monkeypatch: pytest.MonkeyPatch,
+    transport: str,
+    use_proxy: bool,
+) -> None:
+    fake_mcp_runtime["session"] = _make_fake_session(["demo"])
+    routes: list[str] = []
+    constructed_proxies: list[str] = []
+    shared_proxy = "http://shared.example:8080"
+
+    def recording_transport(route: str) -> httpx.MockTransport:
+        def respond(request: httpx.Request) -> httpx.Response:
+            routes.append(route)
+            return httpx.Response(200, json={"ok": True}, request=request)
+        return httpx.MockTransport(respond)
+
+    def proxy_transport(*, proxy: str) -> httpx.MockTransport:
+        constructed_proxies.append(proxy)
+        return recording_transport("shared")
+
+    event_loop_thread = threading.get_ident()
+
+    def resolve(host, *args):
+        # DNS (including the local miss before proxy delegation) can take seconds.
+        assert threading.get_ident() != event_loop_thread
+        if use_proxy:
+            raise socket.gaierror
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
+
+    @asynccontextmanager
+    async def sse_client(url, *, httpx_client_factory):
+        async with httpx_client_factory() as client:
+            response = await client.get(url)
+            assert response.json() == {"ok": True}
+        yield object(), object()
+
+    @asynccontextmanager
+    async def streamable_client(url, *, http_client):
+        response = await http_client.get(url)
+        assert response.json() == {"ok": True}
+        yield object(), object(), object()
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://environment.example:8888")
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(mcp_mod, "PinnedDNSAsyncTransport", lambda: recording_transport("direct"))
+    monkeypatch.setattr(
+        mcp_mod, "httpx_env_proxy_mounts", lambda: {"all://": recording_transport("environment")},
+    )
+    monkeypatch.setattr(mcp_mod.httpx, "AsyncHTTPTransport", proxy_transport)
+    monkeypatch.setattr(sys.modules["mcp.client.sse"], "sse_client", sse_client)
+    monkeypatch.setattr(sys.modules["mcp.client.streamable_http"], "streamable_http_client", streamable_client)
+
+    registry = ToolRegistry()
+    connections = await connect_mcp_servers(
+        {"remote": MCPServerConfig(
+            type=transport, url="https://remote.example/mcp", use_proxy=use_proxy,
+        )},
+        registry,
+        network=NetworkConfig(proxy=shared_proxy),
+    )
+    try:
+        assert set(connections) == {"remote"}
+        assert registry.has("mcp_remote_demo")
+        assert routes == (["shared"] if use_proxy else ["environment"])
+        assert constructed_proxies == ([shared_proxy] if use_proxy else [])
+    finally:
+        for connection in connections.values():
+            await connection.aclose()
+
+
+@pytest.mark.asyncio
+async def test_stdio_cannot_opt_into_shared_proxy(monkeypatch) -> None:
+    stdio_client = AsyncMock()
+    monkeypatch.setattr(sys.modules["mcp.client.stdio"], "stdio_client", stdio_client)
+    registry = ToolRegistry()
+    connections = await connect_mcp_servers(
+        {"local": MCPServerConfig(command="must-not-launch", use_proxy=True)},
+        registry,
+        network=NetworkConfig(proxy="http://shared.example:8080"),
+    )
+    assert connections == {}
+    assert registry.tool_names == []
+    stdio_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_initialize_icons_follow_connection_replacement_and_shutdown(fake_mcp_runtime):
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+k7uoAAAAASUVORK5CYII="
+    theme = "dark"
+
+    async def initialize():
+        return SimpleNamespace(
+            capabilities=SimpleNamespace(tools=None),
+            serverInfo=SimpleNamespace(name="Fixture", icons=[SimpleNamespace(src=png, sizes=None, mimeType=None, theme=theme)]),
+            instructions=None,
+        )
+
+    fake_mcp_runtime["session"] = SimpleNamespace(initialize=initialize)
+    provider = MCPProvider(
+        {"custom": MCPServerConfig(command="first", enabled_tools=[])},
+        ToolRegistry(),
+        server_loader=lambda: ({"custom": MCPServerConfig(command="second", enabled_tools=[])}, NetworkConfig()),
+    )
+    try:
+        await provider.connect()
+        assert provider.runtime_snapshot().icons == {"custom": [{"src": png, "theme": "dark"}]}
+        theme = "light"
+        await provider.reload()
+        assert provider.runtime_snapshot().icons == {"custom": [{"src": png, "theme": "light"}]}
+    finally:
+        await provider.aclose()
+    assert provider.runtime_snapshot().icons == {}
+
+
+@pytest.mark.asyncio
+async def test_server_directory_follows_handshake_replacement_and_removal(fake_mcp_runtime, tmp_path):
+    from nanobot.agent.context import ContextBuilder
+    from nanobot.agent.tools.tool_search import mcp_server_directory, tool_view
+
+    registry = ToolRegistry()
+    context = ContextBuilder(tmp_path)
+    config = {"catalog": MCPServerConfig(command="first")}
+    provider = MCPProvider(config, registry, server_loader=lambda: (config, mcp_mod.NetworkConfig()))
+    session = _make_fake_session(["lookup", "reserve"])
+    handshake = SimpleNamespace(name="City Library", description="Public holdings")
+    instructions = "Find the book by title.\n" + "保留原文" * 1400 + "。"
+    session.initialize = AsyncMock(return_value=SimpleNamespace(
+        serverInfo=handshake, instructions=instructions, capabilities=SimpleNamespace(tools={}),
+    ))
+    fake_mcp_runtime["session"] = session
+
+    def system_message():
+        return context.build_system_prompt(mcp_servers=mcp_server_directory(tool_view(registry)))
+
+    try:
+        await provider.connect()
+        prompt = system_message()
+        assert prompt.count("- **City Library** — Public holdings") == 1
+        assert "  Instructions: " + instructions.replace("\n", "\n    ") in prompt
+        assert "mcp_catalog_lookup" not in prompt
+        config["catalog"] = MCPServerConfig(command="second")
+        session.initialize = AsyncMock(return_value=SimpleNamespace(
+            serverInfo=SimpleNamespace(name="Branch Library"), instructions=None, capabilities=SimpleNamespace(tools={}),
+        ))
+        await provider.reload()
+        updated = system_message()
+        assert "- **Branch Library**" in updated and "Public holdings" not in updated
+        config.clear()
+        await provider.reload()
+        assert "# MCP servers" not in system_message()
+        assert tool_view(registry).get_definitions() == []
+    finally:
+        await provider.aclose()

@@ -1,16 +1,22 @@
 import {
-  OverviewIcon,
   AboutIcon,
-  RestartIcon,
-  CapabilitiesIcon,
-  AppearanceIcon,
-  SystemIcon,
   AdvancedIcon,
+  AppearanceIcon,
+  Bell,
+  CapabilitiesIcon,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  LogOut,
   ModelsIcon,
-} from "@/components/icons/product-icons";
+  OverviewIcon,
+  RestartIcon,
+  SystemIcon,
+  type IconComponent,
+} from "@/icons";
 import { useContext, useRef, useState } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { HostNavigationContext, HostSwitcher } from "@/components/remote/HostSwitcher";
-import { Bell, Check, ChevronDown, ChevronLeft, LogOut, Loader2, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -29,7 +35,9 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
 
-const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: LucideIcon; fallback: string }> = [
+const SIDEBAR_ROW = "touch-target flex h-9 w-full items-center justify-start gap-2 rounded-xl px-2.5 text-left text-ui font-normal";
+
+const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
   { key: "overview", icon: OverviewIcon, fallback: "Overview" },
   { key: "appearance", icon: AppearanceIcon, fallback: "Appearance" },
   { key: "notifications", icon: Bell, fallback: "Notifications" },
@@ -45,6 +53,7 @@ export function standaloneSectionTitle(section: SettingsSectionKey): string {
   if (section === "automations") return "Automations";
   if (section === "skills") return "Skills";
   if (section === "channels") return "Channels";
+  if (section === "extensions") return "Extensions";
   return SETTINGS_NAV_ITEMS.find((item) => item.key === section)?.fallback ?? "Settings";
 }
 
@@ -58,6 +67,8 @@ interface SettingsSidebarProps {
   isRestarting?: boolean;
   restartPending?: boolean;
   isNativeHost?: boolean;
+  hideHostSwitcher?: boolean;
+  hideBackButton?: boolean;
 }
 
 export function SettingsSidebar(props: SettingsSidebarProps) {
@@ -71,6 +82,8 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
     isRestarting,
     restartPending,
     isNativeHost,
+    hideHostSwitcher = false,
+    hideBackButton = false,
   } = props;
   const { t } = useTranslation();
   const hostNavigation = useContext(HostNavigationContext);
@@ -94,21 +107,23 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
   return (
     <aside
       className={cn(
-        "flex w-full shrink-0 select-none flex-col bg-settings-surface px-3 pb-2 lg:w-48 lg:px-3 lg:pb-4",
-        hostChromeInset ? "pt-10 lg:pt-10" : "pt-4 lg:pt-4",
+        "flex w-full shrink-0 select-none flex-col bg-settings-canvas px-3 pb-2 lg:sticky lg:top-0 lg:w-48 lg:px-0 lg:pb-10",
+        hostChromeInset ? "pt-10 lg:pt-[4.75rem]" : "pt-4 lg:pt-10",
       )}
     >
-      <button
-        type="button"
-        onClick={onBackToChat}
-        aria-label={t("settings.backToChat")}
-        className={cn(
-          "touch-target mb-2 inline-flex h-9 w-9 items-center justify-center rounded-xl text-ui text-sidebar-content transition-colors duration-150 motion-reduce:transition-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring hover:text-foreground lg:mb-3",
-          hostChromeInset && "-ml-1",
-        )}
-      >
-        <ChevronLeft className="h-4 w-4" aria-hidden />
-      </button>
+      {!hideBackButton ? (
+        <button
+          type="button"
+          onClick={onBackToChat}
+          aria-label={t("settings.backToChat")}
+          className={cn(
+            "touch-target mb-2 inline-flex h-9 w-9 items-center justify-center rounded-xl text-ui text-sidebar-content transition-colors duration-150 motion-reduce:transition-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring hover:text-foreground lg:mb-3",
+            hostChromeInset && "-ml-1",
+          )}
+        >
+          <ChevronLeft className="h-4 w-4" aria-hidden />
+        </button>
+      ) : null}
 
       <nav
         aria-label={t("settings.sidebar.ariaLabel")}
@@ -130,14 +145,14 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
                 aria-current={active ? "page" : undefined}
                 onClick={() => onSelectSection(key)}
                 className={cn(
-                  "touch-target flex h-9 w-full items-center gap-2 rounded-xl px-2.5 text-left text-ui",
+                  SIDEBAR_ROW,
                   SIDEBAR_SELECTION_ITEM_CLASS,
                   active
                     ? "text-sidebar-accent-foreground"
                     : "text-sidebar-content settings-hover hover:text-foreground",
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                <Icon className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="truncate">
                   {t(`settings.nav.${key}`, { defaultValue: fallback })}
                 </span>
@@ -147,9 +162,9 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
         </SidebarSelectionHighlight>
       </nav>
 
-      <div className="pt-2 lg:mt-auto lg:pt-4">
+      <div className="mt-4 grid gap-1 border-t border-border/35 pt-4 dark:border-white/[0.06]">
         {onRestart ? (
-          <div>
+          <>
             {restartPending ? (
               <p id="settings-restart-status" role="status" className="sr-only">
                 {t("settings.status.savedRestartApply")}
@@ -161,29 +176,29 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
               onClick={onRestart}
               disabled={isRestarting}
               aria-describedby={restartPending ? "settings-restart-status" : undefined}
-              className={cn("h-9 w-full justify-start gap-2 rounded-control px-2.5 text-ui settings-hover",
+              className={cn(SIDEBAR_ROW, "settings-hover",
                 restartPending && !isRestarting
                   ? "settings-restart-pending text-orange-600 hover:text-orange-700 dark:text-orange-400 dark:hover:text-orange-300"
                   : "text-sidebar-content hover:text-foreground")}
             >
-              {isRestarting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              {isRestarting ? <LoadingRing className="h-4 w-4" />
                 : <RestartIcon className="h-4 w-4" aria-hidden />}
               <span>{restartLabel}</span>
             </Button>
-          </div>
+          </>
         ) : null}
-        {onLogout && !hostChromeInset ? (
+        {onLogout ? (
           <Button
             type="button"
             variant="ghost"
             onClick={onLogout}
-            className="hidden h-9 w-full justify-start gap-2 rounded-control px-2.5 text-ui text-sidebar-content hover:bg-destructive/8 hover:text-destructive lg:flex"
+            className={cn(SIDEBAR_ROW, "text-sidebar-content hover:bg-destructive/10 hover:text-destructive")}
           >
             <LogOut className="h-4 w-4" aria-hidden />
             <span>{t("app.account.logout")}</span>
           </Button>
         ) : null}
-        {hostNavigation && <div className="mt-2 flex min-w-0"><HostSwitcher /></div>}
+        {!hideHostSwitcher && hostNavigation && <HostSwitcher className={SIDEBAR_ROW} />}
       </div>
     </aside>
   );
@@ -200,6 +215,8 @@ function MobileSettingsNavigation({
   onRestart,
   isRestarting,
   restartPending,
+  hideHostSwitcher = false,
+  hideBackButton = false,
 }: SettingsSidebarProps & {
   navSection: SettingsSectionKey;
   activeLabel: string;
@@ -212,7 +229,7 @@ function MobileSettingsNavigation({
   const restartTone = restartPending && !isRestarting
     ? "text-orange-600 hover:text-orange-700 dark:text-orange-400 dark:hover:text-orange-300"
     : "text-muted-foreground hover:text-foreground";
-  const restartIcon = isRestarting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+  const restartIcon = isRestarting ? <LoadingRing className="h-4 w-4" />
     : <RestartIcon className="h-4 w-4" aria-hidden />;
   const restartAction = onRestart ? (
     <Button type="button" variant="ghost" disabled={isRestarting}
@@ -225,21 +242,23 @@ function MobileSettingsNavigation({
   ) : null;
 
   return (
-    <aside className={cn("shrink-0 border-b border-border/50 bg-settings-canvas",
+    <aside className={cn("shrink-0 bg-settings-canvas",
       hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
-      <div className="grid h-14 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center px-3">
-        <Button size="icon" type="button" variant="ghost" onClick={onBackToChat}
-          aria-label={t("settings.backToChat")}
-          className="h-11 w-11 rounded-xl p-0 text-sidebar-content"
-        >
-          <ChevronLeft className="h-5 w-5" aria-hidden />
-        </Button>
+      <div className="grid h-11 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center px-3">
+        {!hideBackButton ? (
+          <Button size="icon" type="button" variant="ghost" onClick={onBackToChat}
+            aria-label={t("settings.backToChat")}
+            className="h-9 w-9 rounded-xl p-0 text-sidebar-content"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </Button>
+        ) : <span aria-hidden />}
         <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost"
               aria-label={`${t("settings.sidebar.title")}: ${activeLabel}`}
-              className="h-11 min-w-0 max-w-full justify-self-center gap-1.5 px-2 text-base font-medium"
+              className="h-9 min-w-0 max-w-full justify-self-center gap-1.5 px-2.5 text-[14.5px] font-medium"
             >
               <span className="truncate">{activeLabel}</span>
               <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
@@ -274,7 +293,7 @@ function MobileSettingsNavigation({
             </> : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        {hostNavigation && <HostSwitcher collapsed />}
+        {!hideHostSwitcher && hostNavigation && <HostSwitcher collapsed />}
       </div>
       {onRestart && (restartPending || isRestarting) ? (
         <div className="flex min-h-11 items-center justify-between gap-2 px-4 pb-1">

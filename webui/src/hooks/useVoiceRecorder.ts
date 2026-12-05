@@ -38,7 +38,6 @@ export type VoiceRecorderErrorKey =
 
 interface VoiceRecorderOptions {
   disabled?: boolean;
-  onClearError: () => void;
   onError: (key: VoiceRecorderErrorKey) => void;
   onTranscript: (text: string) => void;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
@@ -48,7 +47,6 @@ interface VoiceRecorderOptions {
 
 export function useVoiceRecorder({
   disabled,
-  onClearError,
   onError,
   onTranscript,
   onTranscribeAudio,
@@ -163,7 +161,6 @@ export function useVoiceRecorder({
 
   const startRecording = useCallback(async () => {
     if (!onTranscribeAudio || state !== "idle" || startPendingRef.current) return;
-    onClearError();
     if (window.isSecureContext === false) {
       onError("insecureContext");
       return;
@@ -212,7 +209,6 @@ export function useVoiceRecorder({
       };
       recorder.start();
       setState("recording");
-      onClearError();
       maxTimerRef.current = setTimeout(stopRecording, VOICE_RECORDING_MAX_MS);
     } catch (error) {
       cleanupRecording();
@@ -221,7 +217,6 @@ export function useVoiceRecorder({
     }
   }, [
     cleanupRecording,
-    onClearError,
     onError,
     onTranscribeAudio,
     onTranscript,
@@ -416,16 +411,12 @@ async function convertBlobToWav(blob: Blob): Promise<string> {
   }
 }
 
-/**
- * Encode an AudioBuffer as a 16-bit PCM WAV Blob.
- */
 function audioBufferToWav(buffer: AudioBuffer): Blob {
   const numChannels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
   const format = 1; // PCM
   const bitsPerSample = 16;
 
-  // Interleave channels
   const channels: Float32Array[] = [];
   for (let ch = 0; ch < numChannels; ch++) {
     channels.push(buffer.getChannelData(ch));
@@ -450,12 +441,10 @@ function audioBufferToWav(buffer: AudioBuffer): Blob {
   const buffer2 = new ArrayBuffer(totalSize);
   const view = new DataView(buffer2);
 
-  // RIFF header
   writeString(view, 0, "RIFF");
   view.setUint32(4, totalSize - 8, true);
   writeString(view, 8, "WAVE");
 
-  // fmt sub-chunk
   writeString(view, 12, "fmt ");
   view.setUint32(16, 16, true); // sub-chunk size
   view.setUint16(20, format, true);
@@ -465,7 +454,6 @@ function audioBufferToWav(buffer: AudioBuffer): Blob {
   view.setUint16(32, blockAlign, true);
   view.setUint16(34, bitsPerSample, true);
 
-  // data sub-chunk
   writeString(view, 36, "data");
   view.setUint32(40, dataSize, true);
 

@@ -16,7 +16,7 @@ describe("settings provider icons", () => {
 
   it.each([
     "openai_codex", "anthropic", "deepseek", "gemini", "xai_grok", "longcat", "openrouter", "github_copilot",
-    "edenai", "opencode", "opencode_zen", "opencode_go", "kimi_coding",
+    "aimlapi_gateway", "edenai", "opencode", "opencode_zen", "opencode_go", "kimi_coding",
   ])(
     "shows %s on a single white tile with a small inset after loading",
     (provider) => {
@@ -48,7 +48,7 @@ describe("settings provider icons", () => {
 
   it.each([
     "aihubmix", "bedrock", "exa", "groq", "lm_studio", "minimax", "minimax_anthropic",
-    "modelscope", "moonshot", "olostep", "tavily", "xiaomi_mimo", "zhipu",
+    "modelscope", "moonshot", "olostep", "shengsuanyun", "tavily", "xiaomi_mimo", "zhipu",
   ])(
     "does not double-frame %s's primary tile, but preserves unknown fallback assets",
     (provider) => {

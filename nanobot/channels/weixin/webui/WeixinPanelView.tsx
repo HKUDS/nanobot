@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Loader2, Plus } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
@@ -61,7 +61,7 @@ export function WeixinPanelView({
               className="h-8 rounded-full px-3 text-[12px] font-semibold"
             >
               {enabledBusy ? (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden />
               ) : (
                 <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
               )}
@@ -120,7 +120,7 @@ export function WeixinPanelView({
         >
           {saving ? (
             <>
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+              <Loader2 className="h-3 w-3 motion-safe:animate-spin" aria-hidden />
               {tx("settings.actions.saving", "Saving")}
             </>
           ) : saveState === "saved" ? (

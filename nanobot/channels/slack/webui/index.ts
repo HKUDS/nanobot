@@ -40,7 +40,6 @@ settings:
 
 export default {
   presentation: {
-    logoUrl: "https://slack.com/favicon.ico",
     displayName: "Slack",
     initials: "SL",
     color: "#4A154B",
@@ -56,6 +55,7 @@ export default {
       fields: [
         { key: "channels.slack.appToken", section: "credentials" },
         { key: "channels.slack.botToken", section: "credentials" },
+        { key: "channels.slack.useProxy", section: "connection", control: "switch" },
         { key: "channels.slack.groupPolicy", section: "behavior" },
       ],
     },

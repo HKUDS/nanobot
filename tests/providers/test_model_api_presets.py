@@ -1,5 +1,3 @@
-"""Preset API declarations control requests through OpenAI-compatible gateways."""
-
 import asyncio
 import json
 
@@ -9,6 +7,7 @@ from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 from pydantic import ValidationError
 
+from nanobot.agent.tools.apply_patch import ApplyPatchTool
 from nanobot.agent.tools.web import WebSearchTool
 from nanobot.config.schema import (
     Config,
@@ -76,8 +75,6 @@ async def test_model_override_keeps_request_settings_within_connection(
     before = config.model_dump()
     model = f"{target}/new-model"
     if literal_env_syntax:
-        # SDK/factory arguments are model IDs, not configuration templates.
-        # Auto routing of this literal uses the first configured connection.
         monkeypatch.setenv("NANOBOT_TEST_CALL_MODEL", "tenant_a/env-model")
         model = "${NANOBOT_TEST_CALL_MODEL}"
     if entrypoint == "sdk":
@@ -97,18 +94,23 @@ async def test_model_override_keeps_request_settings_within_connection(
     await provider._ensure_client()
     provider = bind_transport(provider, handler)
     assert (await provider.chat([{"role": "user", "content": "hello"}], model=model)).content == "ok"
-    request = requests[0]
-    body = json.loads(request.content)
-    assert request.headers["X-Connection"] == target
-    assert request.url.params["connection"] == body["connection"] == target
-    if target == "tenant_a":
-        assert request.headers["X-Tenant-Token"] == "source-secret"
-        assert request.url.params["api_key"] == "source-secret"
-        assert body["metadata"] == {"token": "source-secret"}
-    else:
-        assert "X-Tenant-Token" not in request.headers
-        assert "api_key" not in request.url.params
-        assert "metadata" not in body
+    if entrypoint == "sdk":
+        repeated = resolver.resolve_override(model=model, model_preset=None, config=config)
+        assert repeated.provider is provider
+        assert (await repeated.provider.chat([{"role": "user", "content": "again"}], model=model)).content == "ok"
+    assert len(requests) == (2 if entrypoint == "sdk" else 1)
+    for request in requests:
+        body = json.loads(request.content)
+        assert request.headers["X-Connection"] == target
+        assert request.url.params["connection"] == body["connection"] == target
+        if target == "tenant_a":
+            assert request.headers["X-Tenant-Token"] == "source-secret"
+            assert request.url.params["api_key"] == "source-secret"
+            assert body["metadata"] == {"token": "source-secret"}
+        else:
+            assert "X-Tenant-Token" not in request.headers
+            assert "api_key" not in request.url.params
+            assert "metadata" not in body
     assert config.model_dump() == before
 
 
@@ -179,6 +181,37 @@ async def bind_transport():
         await client.close()
 
 
+@pytest.mark.parametrize(("model", "wire_model", "request_api", "path"), [
+    ("deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash", None, "chat/completions"),
+    ("shengsuanyun/deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash", None, "chat/completions"),
+    ("openai/gpt-5.4", "openai/gpt-5.4", "responses", "responses"),
+])
+async def test_shengsuanyun_sends_catalog_model_id_to_router(bind_transport, model, wire_model, request_api, path):
+    preset = ModelPresetConfig(
+        model=model, provider="shengsuanyun",
+        api=ModelAPIConfig(supported_apis=(request_api,)) if request_api else None,
+    )
+    config = Config.model_validate({
+        "providers": {"shengsuanyun": {"apiKey": "fixture"}},
+    })
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return _answer(request)
+
+    provider = make_provider(config, preset=preset)
+    await provider._ensure_client()
+    bind_transport(provider, handler)
+    reply = await provider.chat(messages=[{"role": "user", "content": "hello"}], model=model)
+
+    assert reply.content == "ok"
+    request, = requests
+    assert str(request.url) == f"https://router.shengsuanyun.com/api/v1/{path}"
+    assert request.headers["authorization"] == "Bearer fixture"
+    assert json.loads(request.content)["model"] == wire_model
+
+
 @pytest.mark.parametrize("preset_name", ["chat", "responses", "messages"])
 async def test_preset_overrides_isolate_requests_and_preserve_prompt_prefix(bind_transport, preset_name):
     config = _config()
@@ -205,7 +238,6 @@ async def test_preset_overrides_isolate_requests_and_preserve_prompt_prefix(bind
             await provider._ensure_client()
         bind_transport(provider, handler)
     signature = provider_signature(config, preset=override)
-    # Editing the config cannot change a previously constructed provider.
     override.extra_body["metadata"]["local"] = "later"
     assert signature != provider_signature(config, preset=override)
     messages = [{"role": "system", "content": "stable"}, {"role": "user", "content": "hello"}]
@@ -217,7 +249,7 @@ async def test_preset_overrides_isolate_requests_and_preserve_prompt_prefix(bind
     changed_body = json.loads(by_route["preset"].content)
     assert changed_body.pop("metadata") == {"local": "yes"}
     assert base_body.pop("metadata") == {"shared": "yes"}
-    assert changed_body == base_body  # Includes system/history and serialized tool definitions.
+    assert changed_body == base_body
     assert by_route["preset"].headers.get_list("x-route") == ["preset"]
     assert all(request.headers["x-keep"] == "yes" for request in requests)
     assert by_route["preset"].url.params["route"] == "preset"
@@ -536,15 +568,19 @@ async def test_custom_messages_keeps_connection_options_and_tool_history(bind_tr
 
     provider = bind_transport(make_provider(config, preset_name="messages"), handler)
     invoke = provider.chat_stream if stream else provider.chat
+    previous_edit = {"path": "notes.txt", "old_text": "east", "new_text": "west"}
+    patch_tool = ApplyPatchTool().to_schema()
     result = await invoke([
-        {"role": "system", "content": "Use the lookup result."},
-        {"role": "user", "content": "lookup"},
+        {"role": "system", "content": "Help edit files."},
+        {"role": "user", "content": "Change east to west in notes.txt."},
         {"role": "assistant", "content": "", "tool_calls": [{
             "id": "toolu_fixture", "type": "function",
-            "function": {"name": "lookup", "arguments": "{}"},
+            "function": {"name": "edit_file", "arguments": json.dumps(previous_edit)},
         }]},
-        {"role": "tool", "tool_call_id": "toolu_fixture", "content": "found"},
-    ])
+        {"role": "tool", "tool_call_id": "toolu_fixture", "content": "Patch applied:\n- update notes.txt (+1/-1)"},
+        {"role": "assistant", "content": "Updated notes.txt."},
+        {"role": "user", "content": "Now change west to north."},
+    ], tools=[patch_tool])
     assert result.content == "ok"
     assert len(requests) == 1
     request = requests[0]
@@ -554,10 +590,18 @@ async def test_custom_messages_keeps_connection_options_and_tool_history(bind_tr
     body = json.loads(request.content)
     assert body["metadata"] == {"user_id": "fixture"}
     assert body["model"] == "claude-sonnet-4-6"
-    assert body["system"][0]["text"] == "Use the lookup result."
-    assert body["messages"][-2]["content"][0]["type"] == "tool_use"
-    assert body["messages"][-1]["content"][0]["type"] == "tool_result"
-    assert body["messages"][-1]["content"][0]["tool_use_id"] == "toolu_fixture"
+    assert body["system"][0]["text"] == "Help edit files."
+    _, call, reply, _, new_turn = body["messages"]
+    assert call == {"role": "assistant", "content": [{
+        "type": "tool_use", "id": "toolu_fixture", "name": "edit_file", "input": previous_edit,
+    }]}
+    assert reply == {"role": "user", "content": [{
+        "type": "tool_result", "tool_use_id": "toolu_fixture", "content": "Patch applied:\n- update notes.txt (+1/-1)",
+    }]}
+    assert new_turn == {"role": "user", "content": "Now change west to north."}
+    [offered] = body["tools"]
+    assert offered["name"] == "apply_patch"
+    assert offered["input_schema"] == patch_tool["function"]["parameters"]
 
 
 def test_fixed_provider_validates_preset_api_before_loading_client():
@@ -602,7 +646,8 @@ async def test_custom_messages_uses_its_proxy_and_does_not_inherit_native_creden
     config = _config()
     connection = config.get_provider(preset=config.model_presets["messages"])
     connection.api_key = None
-    connection.proxy = "http://proxy.test:8080"
+    config.network.proxy = "http://proxy.test:8080"
+    connection.use_proxy = True
     monkeypatch.setenv("ANTHROPIC_API_KEY", "native-key")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "native-token")
     requests = []
@@ -612,7 +657,7 @@ async def test_custom_messages_uses_its_proxy_and_does_not_inherit_native_creden
         return _answer(request)
 
     def transport(**kwargs):
-        assert kwargs.pop("proxy") == connection.proxy
+        assert kwargs.pop("proxy") == config.network.proxy
         assert kwargs["trust_env"] is False
         return DefaultAsyncHttpxClient(transport=httpx.MockTransport(handler), **kwargs)
 
@@ -706,17 +751,20 @@ async def test_explicit_model_api_overrides_connection_default(bind_transport, p
     assert paths == [path]
 
 
-@pytest.mark.parametrize("legacy,path", [
+@pytest.mark.parametrize("selector,path", [
     ("auto", "/v1/chat/completions"),
     ("chat_completions", "/v1/chat/completions"),
     ("responses", "/v1/responses"),
 ])
-async def test_migrated_openai_default_routes_and_allows_model_override(bind_transport, tmp_path, legacy, path):
+async def test_openai_connection_api_round_trip_and_model_override(bind_transport, tmp_path, selector, path):
     from nanobot.config.loader import load_config, save_config
 
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps({
-        "providers": {"openai": {"apiKey": "fixture", "apiType": legacy}},
+        "providers": {"openai": {
+            "apiKey": "fixture",
+            "api": None if selector == "auto" else {"supportedApis": [selector]},
+        }},
         "agents": {"defaults": {"model": "gpt-4o", "provider": "openai"}},
     }), encoding="utf-8")
     config = load_config(config_path)
@@ -732,9 +780,9 @@ async def test_migrated_openai_default_routes_and_allows_model_override(bind_tra
     assert (await provider.chat([{"role": "user", "content": "hello"}])).content == "ok"
     assert requests == [path]
     assert resolve_automatic_model_api(config, preset=config.resolve_preset())[1] == (
-        "responses" if legacy == "responses" else "chat_completions"
+        "responses" if selector == "responses" else "chat_completions"
     )
-    opposite = "chat_completions" if legacy == "responses" else "responses"
+    opposite = "chat_completions" if selector == "responses" else "responses"
     config.model_presets["override"] = ModelPresetConfig(
         model="gpt-4o", provider="openai", api=ModelAPIConfig(supported_apis=(opposite,)),
     )
@@ -743,18 +791,21 @@ async def test_migrated_openai_default_routes_and_allows_model_override(bind_tra
     assert requests[-1] == ("/v1/responses" if opposite == "responses" else "/v1/chat/completions")
 
 
-@pytest.mark.parametrize("env_field", ["API_TYPE", "APITYPE"])
-@pytest.mark.parametrize("legacy,path", [
+@pytest.mark.parametrize("selector,path", [
     ("auto", "/v1/chat/completions"),
     ("chat_completions", "/v1/chat/completions"),
     ("responses", "/v1/responses"),
 ])
-async def test_legacy_openai_environment_selector_keeps_request_api(
-    bind_transport, tmp_path, monkeypatch, env_field, legacy, path,
+async def test_openai_environment_api_object_selects_request_api(
+    bind_transport, tmp_path, monkeypatch, selector, path,
 ):
     from nanobot.config.loader import load_config
 
-    monkeypatch.setenv(f"NANOBOT_PROVIDERS__OPENAI__{env_field}", legacy)
+    if selector != "auto":
+        monkeypatch.setenv(
+            "NANOBOT_PROVIDERS__OPENAI__API",
+            json.dumps({"supportedApis": [selector]}),
+        )
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps({
         "providers": {"openai": {"apiKey": "fixture", "apiBase": "https://tenant.test/v1"}},

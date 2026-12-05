@@ -1,42 +1,44 @@
-"""Tests for /restart slash command."""
-
 from __future__ import annotations
 
 import asyncio
 import os
 import sys
-import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.context import TranscriptInput
 from nanobot.bus.events import InboundMessage
-from nanobot.providers.base import LLMResponse, LLMUsage
+from nanobot.command.results import message_text
+from nanobot.providers.base import GenerationSettings, LLMResponse, LLMUsage
 from nanobot.session.manager import Session
 from nanobot.session.state import SessionState
 
 
 def _make_loop():
     """Create a minimal AgentLoop with mocked dependencies."""
-    from nanobot.agent.loop import AgentLoop
     from nanobot.bus.queue import MessageBus
 
     bus = MessageBus()
-    provider = MagicMock(aclose=AsyncMock())
+    provider = MagicMock(aclose=AsyncMock(), generation=GenerationSettings())
     provider.get_default_model.return_value = "test-model"
     workspace = MagicMock()
     workspace.__truediv__ = MagicMock(return_value=MagicMock())
 
-    with patch("nanobot.agent.loop.ContextBuilder"), \
-         patch("nanobot.agent.loop.SessionManager") as mock_sessions, \
-         patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
-        mock_sessions.return_value.state = MagicMock(spec=SessionState)
-        mock_sessions.return_value.state.get = AsyncMock(side_effect=lambda key: Session(key))
-        mock_sessions.return_value.state.peek.return_value = None
+    sessions = MagicMock()
+    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
+        sessions.state = MagicMock(spec=SessionState)
+        sessions.state.get = AsyncMock(side_effect=lambda key: Session(key))
+        sessions.state.peek.return_value = None
+        sessions.state.project_history = AsyncMock(return_value=None)
         mock_sub_mgr.return_value.close = AsyncMock()
-        loop = AgentLoop(bus=bus, provider=provider, workspace=workspace)
+        mock_sub_mgr.return_value.get_running_count_by_session.return_value = 0
+        loop = make_agent_loop(
+            bus=bus, provider=provider, workspace=workspace,
+            context_builder=MagicMock(workspace=workspace), session_manager=sessions,
+        )
     return loop, bus
 
 
@@ -46,6 +48,7 @@ class TestRestartCommand:
     async def test_restart_sends_message_and_calls_execv(self):
         from nanobot.command.builtin import cmd_restart
         from nanobot.command.router import CommandContext
+        from nanobot.config.schema import Config
         from nanobot.utils.restart import (
             RESTART_NOTIFY_CHANNEL_ENV,
             RESTART_NOTIFY_CHAT_ID_ENV,
@@ -53,36 +56,26 @@ class TestRestartCommand:
         )
 
         loop, _bus = _make_loop()
-        loop.restart_mode = "exec"
+        saved = Config()
+        saved.gateway.restart_mode = "exec"
+        paths = frozenset({"gateway.restart_mode"})
+        assert loop.settings_store.apply_config(saved, paths) == paths
         msg = InboundMessage(channel="cli", sender_id="user", chat_id="direct", content="/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
 
-        async def _fast_sleep(_delay: float) -> None:
-            return None
-
-        scheduled: list[asyncio.Task] = []
-
-        def _capture_task(coro):
-            task = asyncio.create_task(coro)
-            scheduled.append(task)
-            return task
-
-        fake_asyncio = SimpleNamespace(
-            sleep=_fast_sleep,
-            create_task=_capture_task,
-        )
-
-        with patch.dict(os.environ, {}, clear=False), \
-             patch("nanobot.command.builtin.asyncio", new=fake_asyncio), \
+        with patch.dict(os.environ, {}, clear=False), patch("nanobot.command.builtin.os._exit"), \
              patch("nanobot.command.builtin.os.execv") as mock_execv:
             out = await cmd_restart(ctx)
-            assert "Restarting" in out.content
+            assert "Restarting" in message_text(out)
+            mock_execv.assert_not_called()
+            saved.gateway.restart_mode = "exit"
+            loop.settings_store.apply_config(saved, paths)
+            out.confirm_sent()
+            await asyncio.sleep(0)
             assert os.environ.get(RESTART_NOTIFY_CHANNEL_ENV) == "cli"
             assert os.environ.get(RESTART_NOTIFY_CHAT_ID_ENV) == "direct"
             assert os.environ.get(RESTART_STARTED_AT_ENV)
 
-            assert scheduled
-            await scheduled[0]
             mock_execv.assert_called_once()
 
     @pytest.mark.asyncio
@@ -94,23 +87,14 @@ class TestRestartCommand:
         msg = InboundMessage(channel="cli", sender_id="user", chat_id="direct", content="/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
 
-        async def _fast_sleep(_delay: float) -> None:
-            return None
-
-        scheduled: list[asyncio.Task] = []
-        fake_asyncio = SimpleNamespace(
-            sleep=_fast_sleep,
-            create_task=lambda coro: scheduled.append(asyncio.create_task(coro)) or scheduled[-1],
-        )
-
-        with patch("nanobot.command.builtin.asyncio", new=fake_asyncio), \
+        with patch.dict(os.environ), \
              patch("nanobot.command.builtin.sys.platform", "win32"), \
              patch("nanobot.command.builtin.subprocess.CREATE_NEW_PROCESS_GROUP", 512, create=True), \
              patch("nanobot.command.builtin.subprocess.Popen") as mock_popen, \
              patch("nanobot.command.builtin.os._exit") as mock_exit, \
              patch("nanobot.command.builtin.os.execv") as mock_execv:
-            await cmd_restart(ctx)
-            await scheduled[0]
+            (await cmd_restart(ctx)).confirm_sent()
+            await asyncio.sleep(0)
 
         mock_popen.assert_called_once_with(
             [sys.executable, "-m", "nanobot"] + sys.argv[1:],
@@ -125,25 +109,16 @@ class TestRestartCommand:
         from nanobot.command.router import CommandContext
 
         loop, _bus = _make_loop()
-        loop.restart_mode = "exit"
+        loop.settings_store.update(restart_mode="exit")
         msg = InboundMessage(channel="cli", sender_id="user", chat_id="direct", content="/restart")
         ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/restart", loop=loop)
 
-        async def _fast_sleep(_delay: float) -> None:
-            return None
-
-        scheduled: list[asyncio.Task] = []
-        fake_asyncio = SimpleNamespace(
-            sleep=_fast_sleep,
-            create_task=lambda coro: scheduled.append(asyncio.create_task(coro)) or scheduled[-1],
-        )
-
-        with patch("nanobot.command.builtin.asyncio", new=fake_asyncio), \
+        with patch.dict(os.environ), \
              patch("nanobot.command.builtin.subprocess.Popen") as mock_popen, \
              patch("nanobot.command.builtin.os._exit") as mock_exit, \
              patch("nanobot.command.builtin.os.execv") as mock_execv:
-            await cmd_restart(ctx)
-            await scheduled[0]
+            (await cmd_restart(ctx)).confirm_sent()
+            await asyncio.sleep(0)
 
         mock_exit.assert_called_once_with(0)
         mock_popen.assert_not_called()
@@ -151,29 +126,14 @@ class TestRestartCommand:
 
     @pytest.mark.asyncio
     async def test_restart_intercepted_in_run_loop(self):
-        """Verify /restart is handled at the run-loop level, without starting a session worker."""
         loop, bus = _make_loop()
-        loop.restart_mode = "exec"
+        loop.settings_store.update(restart_mode="exec")
         msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/restart")
 
-        async def _fast_sleep(_delay: float) -> None:
-            return None
-
-        scheduled: list[asyncio.Task] = []
-
-        def _capture_task(coro):
-            task = asyncio.create_task(coro)
-            scheduled.append(task)
-            return task
-
-        fake_asyncio = SimpleNamespace(
-            sleep=_fast_sleep,
-            create_task=_capture_task,
-        )
+        from nanobot.channels.manager import ChannelManager
 
         with patch.object(loop, "_enqueue_session_message", new_callable=MagicMock) as mock_dispatch, \
-             patch("nanobot.command.builtin.asyncio", new=fake_asyncio), \
-             patch("nanobot.command.builtin.os.execv"):
+             patch.dict(os.environ), patch("nanobot.command.builtin.os.execv") as mock_execv:
             await bus.publish_inbound(msg)
 
             loop._running = True
@@ -187,13 +147,44 @@ class TestRestartCommand:
                 pass
 
             mock_dispatch.assert_not_called()
-            assert "Restarting" in out.content
-            assert scheduled
-            await scheduled[0]
+            assert "Restarting" in message_text(out)
+            mock_execv.assert_not_called()
+            channel = AsyncMock()
+            channel.send_command_result.return_value = None
+            await ChannelManager._send_once(channel, out)
+            channel.send_command_result.assert_awaited_once_with(out)
+            await asyncio.sleep(0)
+            mock_execv.assert_called_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failure", ["disconnected", "cancelled", "failed"])
+    async def test_unconfirmed_restart_falls_back_once(self, monkeypatch, failure):
+        from nanobot.command.builtin import cmd_restart
+        from nanobot.command.router import CommandContext
+
+        loop, _ = _make_loop()
+        loop.settings_store.update(restart_mode="exec")
+        msg = InboundMessage("telegram", "user", "chat", "/restart")
+        ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw=msg.content, loop=loop)
+        restarted = asyncio.Event()
+        monkeypatch.setattr("nanobot.command.builtin._RESTART_ACK_TIMEOUT_S", 0.05)
+        with patch.dict(os.environ), \
+             patch("nanobot.command.builtin.os.execv", side_effect=lambda *_: restarted.set()) as execv:
+            out = await cmd_restart(ctx)
+            assert out.sent is not None
+            if failure == "cancelled":
+                out.sent.cancel()
+            elif failure == "failed":
+                out.sent.set_exception(OSError("send failed"))
+            await asyncio.sleep(0)
+            execv.assert_not_called()
+            await asyncio.wait_for(restarted.wait(), 1)
+            out.confirm_sent()  # A write can finish after the deadline.
+            await asyncio.sleep(0)
+            execv.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_status_intercepted_in_run_loop(self):
-        """Verify /status is handled at the run-loop level for immediate replies."""
         loop, bus = _make_loop()
         msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/status")
 
@@ -211,11 +202,10 @@ class TestRestartCommand:
                 pass
 
             mock_dispatch.assert_not_called()
-            assert "nanobot" in out.content.lower() or "Model" in out.content
+            assert "nanobot" in message_text(out).lower() or "Model" in message_text(out)
 
     @pytest.mark.asyncio
     async def test_run_propagates_external_cancellation(self):
-        """External task cancellation should not be swallowed by the inbound wait loop."""
         loop, _bus = _make_loop()
 
         run_task = asyncio.create_task(loop.run())
@@ -233,20 +223,21 @@ class TestRestartCommand:
         response = await loop._process_message(msg)
 
         assert response is not None
-        assert "/restart" in response.content
-        assert "/status" in response.content
-        assert response.metadata == {"render_as": "text"}
+        assert "/restart" in message_text(response)
+        assert "/status" in message_text(response)
+        assert response.metadata == {}
 
     @pytest.mark.asyncio
     async def test_status_reports_runtime_info(self):
         loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = [{"role": "user"}] * 3
+        session = Session("telegram:c1")
+        session.add_message("user", [{"type": "image_attachment", "id": "a" * 64}])
+        session.add_message("assistant", "Image received")
+        session.add_message("user", "Continue")
         session.metadata = {
             "_last_usage": LLMUsage.reported(input_tokens=0, output_tokens=0).to_dict()
         }
         loop.sessions.state.get = AsyncMock(return_value=session)
-        loop._start_time = time.time() - 125
         loop.consolidator.estimate_session_prompt_tokens = MagicMock(
             return_value=(20500, "tiktoken")
         )
@@ -262,16 +253,18 @@ class TestRestartCommand:
             reasoning_effort=None,
         )
 
-        response = await loop._process_message(msg, runtime=runtime)
+        with patch("nanobot.command.status.time") as clock:
+            clock.time.return_value = loop._start_time + 125
+            response = await loop._process_message(msg, runtime=runtime)
 
         assert response is not None
-        assert "Model: test-model" in response.content
-        assert "Tokens: 0 in / 0 out" in response.content
-        assert "Context: 20k/200k (10% of input budget)" in response.content
-        assert "Session: 3 messages" in response.content
-        assert "Uptime: 2m 5s" in response.content
-        assert "Tasks: 0 active" in response.content
-        assert response.metadata == {"render_as": "text"}
+        assert "Model: test-model" in message_text(response)
+        assert "Tokens: 0 in / 0 out" in message_text(response)
+        assert "Context: ≈20500/200000 (≈10%)" in message_text(response)
+        assert "Session: 3 messages" in message_text(response)
+        assert "Uptime: 0:02:05" in message_text(response)
+        assert "Tasks: 0 active" in message_text(response)
+        assert response.metadata == {}
         loop.consolidator.estimate_session_prompt_tokens.assert_called_once_with(
             session,
             runtime=runtime,
@@ -280,8 +273,8 @@ class TestRestartCommand:
     @pytest.mark.asyncio
     async def test_status_counts_running_dispatch_and_subagent_tasks(self):
         loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = [{"role": "user"}]
+        session = Session("telegram:c1")
+        session.add_message("user", "Hello")
         loop.sessions.state.get = AsyncMock(return_value=session)
         loop.consolidator.estimate_session_prompt_tokens = MagicMock(
             return_value=(1000, "tiktoken")
@@ -299,7 +292,7 @@ class TestRestartCommand:
         response = await loop._process_message(msg)
 
         assert response is not None
-        assert "Tasks: 3 active" in response.content
+        assert "Tasks: 3 active" in message_text(response)
 
     @pytest.mark.asyncio
     async def test_run_agent_loop_estimates_usage_when_provider_omits_it(self, monkeypatch):
@@ -329,126 +322,60 @@ class TestRestartCommand:
         )
         assert second.usage == LLMUsage.estimated(input_tokens=123, output_tokens=7)
 
+    @pytest.mark.parametrize(
+        "has_request_history, expected", [
+            (True, "Context (last request): 80000/204800 (39%)"),
+            (False, "Context: unavailable (last recorded request: 80000 tokens)"),
+        ]
+    )
     @pytest.mark.asyncio
-    async def test_status_falls_back_to_session_usage_when_context_estimate_missing(self):
+    async def test_status_uses_request_context_after_model_switch(
+        self, tmp_path, has_request_history: bool, expected: str
+    ):
+        from nanobot.session.display_history import HistoryFact, HistoryKind
+        from nanobot.session.manager import SessionManager
+
         loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = [{"role": "user"}]
-        session.metadata = {
-            "_last_usage": LLMUsage.reported(input_tokens=1200, output_tokens=34).to_dict()
-        }
+        loop.set_runtime_context_window(128_000)
+        channel = "websocket" if has_request_history else "telegram"
+        session = Session(f"{channel}:c1")
+        session.add_message("user", "Hello")
+        usage = LLMUsage.reported(input_tokens=82_000, output_tokens=500)
+        for _ in range(16):
+            usage += LLMUsage.reported(input_tokens=82_000, output_tokens=500)
+        usage += LLMUsage.reported(input_tokens=80_000, output_tokens=500)
+        session.metadata["_last_usage"] = usage.to_dict()
+        sessions = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "sessions")
+        sessions.save(session)
+        if has_request_history:
+            await sessions.state.append_history(session.key, [HistoryFact(HistoryKind.MODEL_REQUEST, {
+                "phase": "completed", "request_usage": {"context_tokens": 80_000},
+                "usage": usage.to_turn_dict(), "context_window_tokens": 204_800,
+            })], expected_generation=session.generation)
+        loop.sessions.state.project_history = sessions.state.project_history
         loop.sessions.state.get = AsyncMock(return_value=session)
-        loop.consolidator.estimate_session_prompt_tokens = MagicMock(
-            return_value=(0, "none")
-        )
-        loop.subagents.get_running_count_by_session.return_value = 0
+        loop.consolidator.estimate_session_prompt_tokens = MagicMock(side_effect=RuntimeError("unavailable"))
 
         response = await loop._process_message(
-            InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/status")
+            InboundMessage(channel=channel, sender_id="u1", chat_id="c1", content="/status")
         )
 
         assert response is not None
-        assert "Tokens: 1200 in / 34 out" in response.content
-        assert "Context: 1k/200k (0% of input budget)" in response.content
-        assert "Tasks: 0 active" in response.content
-
-    @pytest.mark.asyncio
-    async def test_history_shows_recent_messages(self):
-        loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = [
-            {"role": "user", "content": "Hello"},
-            {"role": "assistant", "content": "Hi there!"},
-            {"role": "tool", "content": "tool result"},  # should be filtered out
-            {"role": "user", "content": "How are you?"},
-            {"role": "assistant", "content": "I am doing well."},
-        ]
-        loop.sessions.state.get = AsyncMock(return_value=session)
-
-        msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/history")
-        response = await loop._process_message(msg)
-
-        assert response is not None
-        assert "👤 You: Hello" in response.content
-        assert "🤖 Bot: Hi there!" in response.content
-        assert "tool result" not in response.content  # tool messages filtered
-        assert response.metadata == {"render_as": "text"}
-
-    @pytest.mark.asyncio
-    async def test_history_respects_count_argument(self):
-        loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = [
-            {"role": "user", "content": f"message {i}"} for i in range(20)
-        ]
-        loop.sessions.state.get = AsyncMock(return_value=session)
-
-        msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/history 3")
-        response = await loop._process_message(msg)
-
-        assert response is not None
-        assert "Last 3 message(s)" in response.content
-        assert "message 19" in response.content  # most recent
-        assert "message 0" not in response.content  # too old
-
-    @pytest.mark.asyncio
-    async def test_history_clamps_count_and_extracts_text_blocks(self):
-        loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": "visible text"},
-                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}},
-                ],
-            },
-            *({"role": "assistant", "content": f"reply {i}"} for i in range(60)),
-        ]
-        loop.sessions.state.get = AsyncMock(return_value=session)
-
-        msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/history 999")
-        response = await loop._process_message(msg)
-
-        assert response is not None
-        assert "Last 50 message(s)" in response.content
-        assert "visible text" not in response.content
-        assert "reply 59" in response.content
-        assert "reply 9" not in response.content
-
-    @pytest.mark.asyncio
-    async def test_history_invalid_count_returns_usage(self):
-        loop, _bus = _make_loop()
-
-        msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/history nope")
-        response = await loop._process_message(msg)
-
-        assert response is not None
-        assert response.content.startswith("Usage: /history [count]")
-
-    @pytest.mark.asyncio
-    async def test_history_empty_session(self):
-        loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = []
-        loop.sessions.state.get = AsyncMock(return_value=session)
-
-        msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/history")
-        response = await loop._process_message(msg)
-
-        assert response is not None
-        assert "No conversation history yet." in response.content
+        assert "Tokens: 1474000 in / 9000 out" in message_text(response)
+        assert expected in message_text(response)
+        if has_request_history:
+            loop.consolidator.estimate_session_prompt_tokens.assert_not_called()
+        await sessions.state.aclose()
 
     @pytest.mark.asyncio
     async def test_process_direct_preserves_render_metadata(self):
         loop, _bus = _make_loop()
-        session = MagicMock()
-        session.get_history.return_value = []
-        loop.sessions.state.get = AsyncMock(return_value=session)
+        loop.sessions.state.get = AsyncMock(return_value=Session("cli:test"))
         loop.subagents.get_running_count.return_value = 0
         loop.subagents.get_running_count_by_session.return_value = 0
 
         response = await loop.process_direct("/status", session_key="cli:test")
 
         assert response is not None
-        assert response.metadata == {"render_as": "text"}
+        assert "Tasks:" in response.content
+        assert response.metadata["render_as"] == "text"

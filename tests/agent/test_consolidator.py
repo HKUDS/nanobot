@@ -1,13 +1,16 @@
-"""Tests for Memory checkpoint consolidation and history journaling."""
-
+import asyncio
 from dataclasses import replace
+from threading import Event
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import tiktoken
 
+from nanobot.agent.context_governance import MeasuredArchivePrefix
 from nanobot.agent.memory import (
     _ARCHIVE_TOOL_RESULT,
     _HISTORY_ENTRY_HARD_CAP,
+    ArchiveError,
     Consolidator,
     MemoryStore,
 )
@@ -18,12 +21,6 @@ from nanobot.providers.base import (
     ProviderConversationState,
     ToolCallRequest,
 )
-from nanobot.runtime_context import (
-    RUNTIME_CONTEXT_HISTORY_META,
-    RuntimeContextBlock,
-    append_runtime_context,
-)
-from nanobot.session.keys import UNIFIED_SESSION_KEY, remember_last_channel
 from nanobot.session.manager import Session
 from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.prompt_templates import render_template
@@ -49,7 +46,7 @@ def runtime(mock_provider):
     return LLMRuntime.capture(
         mock_provider,
         "test-model",
-        context_window_tokens=1000,
+        context_window_tokens=4096,
     )
 
 
@@ -57,7 +54,6 @@ def runtime(mock_provider):
 def consolidator(store):
     sessions = MagicMock()
     sessions.save = MagicMock()
-    # Store sessions by key so refreshes observe the same test object.
     _session_cache: dict[str, MagicMock] = {}
     sessions.get_or_create = MagicMock(side_effect=lambda key: _session_cache.get(key, MagicMock()))
     sessions._session_cache = _session_cache
@@ -112,7 +108,6 @@ async def _archive(
     runtime,
     *,
     session_key="test:session",
-    previous_summary=None,
 ):
     return await consolidator.archiver.archive(
         messages,
@@ -123,7 +118,6 @@ async def _archive(
             *messages,
         ],
         request_tools=[],
-        previous_summary=previous_summary,
     )
 
 
@@ -136,7 +130,6 @@ class TestTurnTranscriptSummary:
         runtime,
         summary,
     ):
-        runtime = replace(runtime, context_window_tokens=4096)
         accepted = [
             {"role": "system", "content": "stable system"},
             {"role": "user", "content": "accepted history"},
@@ -156,12 +149,10 @@ class TestTurnTranscriptSummary:
 
         assert result == summary
         call = mock_provider.chat_stream_with_retry.await_args.kwargs
-        assert call["messages"][:-1] == accepted
-        assert call["messages"][-1]["role"] == "user"
-        assert "SNIP" in call["messages"][-1]["content"]
+        assert call["messages"] == [*accepted, {"role": "user", "content": _ARCHIVE_PROMPT}]
         assert call["tools"] == tools
 
-    async def test_nonpersistent_failure_returns_raw_checkpoint_without_journaling(
+    async def test_nonpersistent_summary_retries_without_journaling(
         self,
         consolidator,
         mock_provider,
@@ -172,21 +163,22 @@ class TestTurnTranscriptSummary:
             {"role": "system", "content": "stable system"},
             {"role": "user", "content": "accepted history"},
         ]
-        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="")
-        consolidator._SAFETY_BUFFER = 0
+        mock_provider.chat_stream_with_retry.side_effect = [
+            ConnectionError("provider unavailable"),
+            LLMResponse(content="Ephemeral checkpoint."),
+        ]
 
-        result = await consolidator.summarize_transcript(
-            accepted,
-            None,
-            runtime=runtime,
-            session_key="test:ephemeral-turn",
-            tools=[],
-            persist=False,
-        )
+        async def summarize():
+            return await consolidator.summarize_transcript(
+                accepted, None, runtime=runtime, session_key="test:ephemeral-turn",
+                tools=[], persist=False,
+            )
 
-        assert result is not None
-        assert "[RAW]" in result
-        assert "accepted history" in result
+        with pytest.raises(ArchiveError):
+            await summarize()
+        assert store.read_unprocessed_history(since_cursor=0) == []
+
+        assert await summarize() == "Ephemeral checkpoint."
         assert store.read_unprocessed_history(since_cursor=0) == []
 
     async def test_native_compaction_appends_only_archive_prompt(
@@ -280,20 +272,6 @@ class TestTurnTranscriptSummary:
 
 
 class TestConsolidatorSummarize:
-    def test_format_messages_keeps_media_only_user_turn(self):
-        path = "/home/user/.nanobot/media/websocket/clip.mp4"
-
-        formatted = MemoryStore._format_messages([
-            {
-                "role": "user",
-                "content": "",
-                "media": [path],
-                "timestamp": "2026-07-27",
-            }
-        ])
-
-        assert formatted == f"[2026-07-27] USER: [image: {path}]"
-
     async def test_archive_uses_captured_generation(
         self, consolidator, mock_provider, runtime
     ):
@@ -323,22 +301,6 @@ class TestConsolidatorSummarize:
         assert call["max_tokens"] == 321
         assert call["reasoning_effort"] == "medium"
 
-    async def test_summarize_appends_to_history(
-        self, consolidator, mock_provider, store, runtime
-    ):
-        """Consolidator should persist the LLM summary in history.jsonl."""
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content="User fixed a bug in the auth module."
-        )
-        messages = [
-            {"role": "user", "content": "fix the auth bug"},
-            {"role": "assistant", "content": "Done, fixed the race condition."},
-        ]
-        result = await _archive(consolidator, messages, runtime)
-        assert result == "User fixed a bug in the auth module."
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) == 1
-
     async def test_summarize_appends_session_key_to_history(
         self,
         consolidator,
@@ -361,63 +323,6 @@ class TestConsolidatorSummarize:
 
         entries = store.read_unprocessed_history(since_cursor=0)
         assert entries[0]["session_key"] == "telegram:chat-1"
-
-    async def test_summarize_raw_dumps_on_llm_failure(
-        self, consolidator, mock_provider, store, runtime
-    ):
-        """On LLM failure, append raw messages to memory/history.jsonl."""
-        mock_provider.chat_stream_with_retry.side_effect = Exception("API error")
-        messages = [{"role": "user", "content": "hello"}]
-        result = await _archive(consolidator, messages, runtime)
-        assert result is not None
-        assert "[RAW]" in result
-        assert "hello" in result
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) == 1
-        assert "[RAW]" in entries[0]["content"]
-
-    async def test_raw_dump_fallback_appends_session_key(
-        self,
-        consolidator,
-        mock_provider,
-        store,
-        runtime,
-    ):
-        mock_provider.chat_stream_with_retry.side_effect = Exception("API error")
-        messages = [{"role": "user", "content": "hello"}]
-
-        await _archive(
-            consolidator,
-            messages,
-            runtime,
-            session_key="slack:chat-2",
-        )
-
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert entries[0]["session_key"] == "slack:chat-2"
-
-    async def test_raw_fallback_represents_previous_checkpoint_and_new_chunk(
-        self,
-        consolidator,
-        mock_provider,
-        runtime,
-    ):
-        runtime = replace(runtime, generation=GenerationSettings(max_tokens=256))
-        mock_provider.chat_stream_with_retry.side_effect = RuntimeError("API error")
-
-        result = await _archive(
-            consolidator,
-            [{"role": "user", "content": "NEW_MARKER " + "new " * 200}],
-            runtime,
-            previous_summary="OLD_MARKER " + "old " * 200,
-        )
-
-        assert result is not None
-        assert "[Previous archived context]" in result
-        assert "OLD_MARKER" in result
-        assert "[Newly archived raw context]" in result
-        assert "NEW_MARKER" in result
-        assert "... (truncated)" in result
 
     async def test_summarize_skips_empty_messages(self, consolidator, runtime):
         result = await _archive(consolidator, [], runtime)
@@ -444,43 +349,87 @@ class TestConsolidatorPromptContract:
 
 
 class TestConsolidatorArchiveErrorHandling:
-    """archive() must fall back when the LLM does not complete its overview.
-
-    Error responses include overloaded / quota failures from #3244; length
-    responses contain a partial overview that is likewise unsafe to persist.
-    """
-
-    @pytest.mark.parametrize("finish_reason", ["error", "length"])
-    async def test_archive_falls_back_on_incomplete_finish_reason(
+    @pytest.mark.parametrize(("finish_reason", "content", "error_kind"), [
+        ("error", "quota exceeded", None),
+        ("error", "input too large", "context_window_exceeded"),
+        ("length", "partial summary", None),
+        ("stop", "", None),
+        ("stop", "<think>private reasoning only</think>", None),
+    ])
+    async def test_invalid_overview_raises_without_journaling(
         self,
         consolidator,
         mock_provider,
         store,
         runtime,
         finish_reason: str,
+        content: str,
+        error_kind: str | None,
     ):
-        """Incomplete LLM output should trigger raw_archive, not persist partial text."""
-        invalid_output = f"INVALID_{finish_reason.upper()}_OUTPUT"
-        mock_provider.chat_stream_with_retry.return_value = MagicMock(
-            content=invalid_output,
-            finish_reason=finish_reason,
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(
+            content=content, finish_reason=finish_reason, error_kind=error_kind,
         )
         messages = [
             {"role": "user", "content": "fix the auth bug"},
             {"role": "assistant", "content": "Done, fixed the race condition."},
         ]
-        result = await _archive(consolidator, messages, runtime)
-        assert result is not None
-        assert "[RAW]" in result
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) == 1
-        assert "[RAW]" in entries[0]["content"]
-        assert invalid_output not in entries[0]["content"]
+        with pytest.raises(ArchiveError):
+            await _archive(consolidator, messages, runtime)
+        mock_provider.chat_stream_with_retry.assert_awaited_once()
+        assert store.read_unprocessed_history(since_cursor=0) == []
+
+    async def test_cold_tokenizer_admits_archive_that_fits_in_tokens_not_bytes(
+        self, consolidator, mock_provider, runtime, monkeypatch,
+    ):
+        loop = asyncio.get_running_loop()
+        encoding = tiktoken.get_encoding("cl100k_base")
+
+        def load():
+            # A cold archive must wait for the loader without blocking its event loop.
+            release = Event()
+            loop.call_soon_threadsafe(release.set)
+            assert release.wait(5), "archive token counting blocked the event loop"
+            return encoding
+
+        monkeypatch.setattr("nanobot.utils.token_encoding._encoding", None)
+        monkeypatch.setattr("nanobot.utils.token_encoding._build_encoding", load)
+        mock_provider.estimate_prompt_tokens = None
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+        messages = [{"role": "user", "content": " hello" * 2_000}]
+        result = await consolidator.archiver.archive(
+            messages, runtime=runtime, session_key="test:cold-archive", history=messages,
+            request_tools=[], input_token_budget=4_096, persist=False,
+        )
+        assert result == "Checkpoint."
+        assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][0] == messages[0]
+
+    async def test_archive_counts_only_the_delta_of_a_matching_request(self, consolidator, mock_provider, runtime):
+        history = [{"role": "user", "content": "old question"}, {"role": "assistant", "content": "done"}]
+        tools = [{"type": "function", "function": {"name": "inspect"}}]
+        prefix = MeasuredArchivePrefix(mock_provider, runtime.model, history[:1], tools, 120)
+        mock_provider.estimate_prompt_tokens.return_value = (10, "provider")
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+
+        async def archive():
+            return await consolidator.archiver.archive(
+                history, runtime=runtime, session_key="test:archive", history=history, request_tools=tools,
+                input_token_budget=125, measured_prefix=prefix, persist=False,
+            )
+
+        with pytest.raises(ArchiveError, match="130/125 via reported input plus archive delta"):
+            await archive()
+        delta, counted_tools, _ = mock_provider.estimate_prompt_tokens.call_args.args
+        assert delta[:-1] == history[1:] and delta[-1]["role"] == "user" and counted_tools is None
+        mock_provider.chat_stream_with_retry.assert_not_awaited()
+
+        history[0] = {"role": "user", "content": "changed question"}
+        assert await archive() == "Checkpoint."
+        full, counted_tools, _ = mock_provider.estimate_prompt_tokens.call_args.args
+        assert full[:-1] == history and counted_tools == tools
 
     async def test_archive_preserves_summary_on_success(
         self, consolidator, mock_provider, store, runtime
     ):
-        """Normal LLM response should still produce a proper summary entry."""
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
             content="User fixed a bug in the auth module.",
             finish_reason="stop",
@@ -493,7 +442,7 @@ class TestConsolidatorArchiveErrorHandling:
         assert result == "User fixed a bug in the auth module."
         entries = store.read_unprocessed_history(since_cursor=0)
         assert len(entries) == 1
-        assert "[RAW]" not in entries[0]["content"]
+        assert entries[0]["content"] == result
 
     async def test_archive_propagates_history_write_failure(
         self, consolidator, mock_provider, runtime
@@ -503,7 +452,6 @@ class TestConsolidatorArchiveErrorHandling:
             finish_reason="stop",
         )
         consolidator.store.append_history = MagicMock(side_effect=OSError("disk full"))
-        consolidator.store.raw_archive = MagicMock()
 
         with pytest.raises(OSError, match="disk full"):
             await _archive(
@@ -512,13 +460,12 @@ class TestConsolidatorArchiveErrorHandling:
                 runtime,
             )
 
-        consolidator.store.raw_archive.assert_not_called()
+        assert consolidator.store.read_unprocessed_history(0) == []
 
-    async def test_archive_propagates_template_failure_without_raw_archive(
+    async def test_archive_propagates_template_failure_without_journaling(
         self, consolidator, mock_provider, runtime, monkeypatch
     ):
         runtime = replace(runtime, context_window_tokens=128_000)
-        consolidator.store.raw_archive = MagicMock()
         monkeypatch.setattr(
             "nanobot.agent.memory.render_template",
             MagicMock(side_effect=RuntimeError("template failed")),
@@ -534,12 +481,11 @@ class TestConsolidatorArchiveErrorHandling:
             )
 
         mock_provider.chat_stream_with_retry.assert_not_awaited()
-        consolidator.store.raw_archive.assert_not_called()
+        assert consolidator.store.read_unprocessed_history(0) == []
 
 
 class TestConsolidatorPromptEstimate:
     async def test_estimate_uses_full_unarchived_tail(self, consolidator, runtime):
-        """Consolidation pressure must account for the full unarchived tail."""
         session = Session(key="test:full-tail")
         for i in range(160):
             session.add_message("user", f"msg-{i}")
@@ -576,7 +522,6 @@ class TestConsolidatorPromptEstimate:
         assert captured["history"] == []
 
 class TestCompactIdleSession:
-    """Idle compaction tests."""
 
     @pytest.fixture
     def runtime(self, mock_provider):
@@ -600,44 +545,32 @@ class TestCompactIdleSession:
             get_tool_definitions=MagicMock(return_value=[]),
         )
 
-    async def test_partial_raw_write_does_not_advance_checkpoint(
-        self, real_consolidator, store, runtime, mock_provider, monkeypatch
+    async def test_archive_and_token_probe_use_image_markers_without_reading_attachments(
+        self, real_consolidator, runtime, mock_provider, monkeypatch,
     ):
-        runtime = replace(runtime, context_window_tokens=1_000)
-        sessions = real_consolidator.sessions
-        session = sessions.get_or_create("cli:partial-raw")
-        session.add_message("user", "x " * 20_000 + "TAIL_MARKER")
-        expected = store._format_messages(session.messages)
-        sessions.save(session)
-        append = store._append_history_record
-        writes = 0
+        from nanobot.session.image_attachments import persist_user_image_blocks
 
-        def fail_second(content, *, session_key=None):
-            nonlocal writes
-            writes += 1
-            if writes == 2:
-                raise OSError("disk full")
-            return append(content, session_key=session_key)
+        session = Session(key="cli:archive-images")
+        session.add_message("user", persist_user_image_blocks([
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}},
+            {"type": "text", "text": "compare"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,Yg=="}},
+        ]))
+        monkeypatch.setattr(
+            "nanobot.session.image_attachments.read_atomic_bytes",
+            lambda *_: pytest.fail("text history opened an image"),
+        )
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Compared two images.")
 
-        with monkeypatch.context() as patcher:
-            patcher.setattr(store, "_append_history_record", fail_second)
-            with pytest.raises(OSError, match="disk full"):
-                await real_consolidator.compact_idle_session(session.key, runtime=runtime)
+        real_consolidator.estimate_session_prompt_tokens(session, runtime=runtime)
+        summary = await real_consolidator.archive_session(session, archive_end=1, runtime=runtime)
 
-        sessions.invalidate(session.key)
-        unchanged = sessions.get_or_create(session.key)
-        assert unchanged.last_archived == 0
-        assert unchanged.messages == session.messages
-        partial_cursor = store.get_latest_cursor()
-        assert partial_cursor == 1
-
-        await real_consolidator.compact_idle_session(session.key, runtime=runtime)
-
-        entries = MemoryStore(store.workspace).read_unprocessed_history(partial_cursor)
-        assert "".join(entry["content"].split("\n", 1)[1] for entry in entries) == expected
-        sessions.invalidate(session.key)
-        assert sessions.get_or_create(session.key).last_archived == 1
-        mock_provider.chat_stream_with_retry.assert_not_awaited()
+        assert summary == "Compared two images."
+        assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][1]["content"] == [
+            {"type": "text", "text": "[image]"},
+            {"type": "text", "text": "compare"},
+            {"type": "text", "text": "[image]"},
+        ]
 
     @pytest.mark.asyncio
     async def test_archives_full_tail_preserves_messages_and_replays_checkpoint(
@@ -657,7 +590,7 @@ class TestCompactIdleSession:
         sessions.save(session)
 
         result = await real_consolidator.compact_idle_session(
-            "cli:test", runtime=runtime, max_suffix=8
+            "cli:test", runtime=runtime
         )
         assert result == "Summary of old conversation."
 
@@ -906,51 +839,6 @@ class TestCompactIdleSession:
         assert reloaded.metadata["_last_summary"]["text"] == second
 
     @pytest.mark.asyncio
-    async def test_raw_fallback_preserves_previous_checkpoint_and_new_chunk(
-        self,
-        real_consolidator,
-        mock_provider,
-        store,
-        runtime,
-    ):
-        runtime = replace(runtime, generation=GenerationSettings(max_tokens=256))
-        mock_provider.chat_stream_with_retry.side_effect = [
-            LLMResponse(content="Earlier durable checkpoint.", finish_reason="stop"),
-            RuntimeError("LLM unavailable"),
-        ]
-        sessions = real_consolidator.sessions
-        session = sessions.get_or_create("cli:cumulative-fallback")
-        session.add_message("user", "first user")
-        session.add_message("assistant", "first answer")
-        sessions.save(session)
-
-        await real_consolidator.compact_idle_session(
-            "cli:cumulative-fallback",
-            runtime=runtime,
-        )
-        current = await sessions.state.get("cli:cumulative-fallback")
-        current.add_message("user", "second user")
-        current.add_message("assistant", "newest working state")
-        await sessions.state.finish_turn(current)
-
-        fallback = await real_consolidator.compact_idle_session(
-            "cli:cumulative-fallback",
-            runtime=runtime,
-        )
-
-        assert fallback is not None
-        assert "[Previous archived context]" in fallback
-        assert "Earlier durable checkpoint." in fallback
-        assert "[Newly archived raw context]" in fallback
-        assert "newest working state" in fallback
-        entries = store.read_unprocessed_history(0)
-        assert entries[0]["content"] == "Earlier durable checkpoint."
-        assert entries[1]["content"].startswith("[RAW] 2 messages")
-        sessions.invalidate("cli:cumulative-fallback")
-        reloaded = sessions.get_or_create("cli:cumulative-fallback")
-        assert reloaded.metadata["_last_summary"]["text"] == fallback
-
-    @pytest.mark.asyncio
     async def test_nothing_replaces_previous_checkpoint(
         self,
         real_consolidator,
@@ -987,9 +875,8 @@ class TestCompactIdleSession:
         assert reloaded.metadata["_last_summary"]["text"] == result
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("max_suffix", [8, 0])
     async def test_concurrent_append_remains_unarchived(
-        self, real_consolidator, mock_provider, runtime, max_suffix
+        self, real_consolidator, mock_provider, runtime
     ):
         sessions = real_consolidator.sessions
         session = sessions.get_or_create("cli:concurrent")
@@ -1008,7 +895,7 @@ class TestCompactIdleSession:
         mock_provider.chat_stream_with_retry.side_effect = append_during_archive
 
         await real_consolidator.compact_idle_session(
-            "cli:concurrent", runtime=runtime, max_suffix=max_suffix,
+            "cli:concurrent", runtime=runtime,
         )
 
         sessions.invalidate("cli:concurrent")
@@ -1037,13 +924,12 @@ class TestCompactIdleSession:
         for i in range(18):
             session.add_message("user", f"user msg {i}")
             session.add_message("assistant", f"assistant msg {i}")
-        # The latest correction must be included in the replacement summary.
         session.add_message("user", "no, that's wrong, use approach B")
         session.add_message("assistant", "CORRECTED_FINAL_RESULT_alpha")
         sessions.save(session)
 
         await real_consolidator.compact_idle_session(
-            "cli:correction", runtime=runtime, max_suffix=8
+            "cli:correction", runtime=runtime
         )
 
         sent_messages = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
@@ -1051,35 +937,6 @@ class TestCompactIdleSession:
             message.get("content") == "CORRECTED_FINAL_RESULT_alpha"
             for message in sent_messages
         )
-
-    @pytest.mark.asyncio
-    async def test_raw_dumps_full_archive_batch_on_llm_failure(
-        self, real_consolidator, mock_provider, store, runtime
-    ):
-        """The fallback covers the same full range as successful idle archival."""
-        mock_provider.chat_stream_with_retry.side_effect = RuntimeError("LLM unavailable")
-        sessions = real_consolidator.sessions
-        session = sessions.get_or_create("cli:rawdrop")
-        session.provider_state = _provider_state()
-        for i in range(18):
-            session.add_message("user", f"user msg {i}")
-            session.add_message("assistant", f"assistant msg {i}")
-        session.add_message("user", "final user follow-up")
-        session.add_message("assistant", "RETAINED_SUFFIX_marker")
-        sessions.save(session)
-
-        await real_consolidator.compact_idle_session(
-            "cli:rawdrop", runtime=runtime, max_suffix=8
-        )
-
-        raw = "\n".join(e["content"] for e in store.read_unprocessed_history(since_cursor=0))
-        assert "[RAW]" in raw
-        assert "user msg 0" in raw
-        assert "RETAINED_SUFFIX_marker" in raw
-        reloaded = sessions.get_or_create("cli:rawdrop")
-        assert len(reloaded.messages) == 39
-        assert reloaded.messages[-2]["content"] == "RETAINED_SUFFIX_marker"
-        assert reloaded.provider_state is None
 
     @pytest.mark.asyncio
     async def test_idle_compact_writes_session_key_to_history(
@@ -1099,7 +956,7 @@ class TestCompactIdleSession:
         real_consolidator.sessions.save(session)
 
         await real_consolidator.compact_idle_session(
-            "cli:test", runtime=runtime, max_suffix=4
+            "cli:test", runtime=runtime
         )
 
         entries = store.read_unprocessed_history(since_cursor=0)
@@ -1109,7 +966,6 @@ class TestCompactIdleSession:
     async def test_empty_session_does_not_refresh_timestamp(
         self, real_consolidator, runtime
     ):
-        """Empty session with old updated_at does not look active after compaction."""
         from datetime import datetime, timedelta
 
         sessions = real_consolidator.sessions
@@ -1128,10 +984,9 @@ class TestCompactIdleSession:
         assert reloaded.metadata == {}
 
     @pytest.mark.asyncio
-    async def test_nothing_commits_checkpoint_once_without_raw_archive(
+    async def test_nothing_commits_checkpoint_once_without_journaling(
         self, real_consolidator, mock_provider, runtime
     ):
-        """A model's decision to retain nothing is a successful replacement."""
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
             content="(nothing)", finish_reason="stop"
         )
@@ -1143,10 +998,10 @@ class TestCompactIdleSession:
         sessions.save(session)
 
         result = await real_consolidator.compact_idle_session(
-            "cli:nothing", runtime=runtime, max_suffix=4
+            "cli:nothing", runtime=runtime
         )
         second = await real_consolidator.compact_idle_session(
-            "cli:nothing", runtime=runtime, max_suffix=4
+            "cli:nothing", runtime=runtime
         )
         assert result == "(nothing)"
         assert second == ""
@@ -1159,40 +1014,9 @@ class TestCompactIdleSession:
         mock_provider.chat_stream_with_retry.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_llm_failure_preserves_history_but_advances_replay_boundary(
-        self, real_consolidator, mock_provider, store, runtime
-    ):
-        mock_provider.chat_stream_with_retry.side_effect = RuntimeError("LLM unavailable")
-        sessions = real_consolidator.sessions
-        session = sessions.get_or_create("cli:fail")
-        session.add_message("user", "/compact", _command=True)
-        session.add_message("assistant", "Nothing to compact.", _command=True)
-        for i in range(10):
-            session.add_message("user", f"u{i}")
-            session.add_message("assistant", f"a{i}")
-        sessions.save(session)
-
-        result = await real_consolidator.compact_idle_session(
-            "cli:fail", runtime=runtime, max_suffix=4
-        )
-        assert result is not None
-        assert "[RAW]" in result
-
-        # raw_archive should have been called (history.jsonl gets an entry)
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert entries[0]["content"].startswith("[RAW] 20 messages")
-
-        reloaded = sessions.get_or_create("cli:fail")
-        assert reloaded.messages[:-1] == session.messages
-        assert reloaded.last_archived == 22
-        assert reloaded.metadata["_last_summary"]["text"] == result
-        assert reloaded.get_history(max_messages=20) == []
-
-    @pytest.mark.asyncio
     async def test_respects_last_archived(
         self, real_consolidator, mock_provider, runtime
     ):
-        """30 turns with last_archived=50 → only the unarchived tail is considered."""
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
             content="Tail summary.", finish_reason="stop"
         )
@@ -1201,23 +1025,20 @@ class TestCompactIdleSession:
         for i in range(30):
             session.add_message("user", f"u{i}")
             session.add_message("assistant", f"a{i}")
-        session.last_archived = 50  # Only 10 messages remain unarchived
+        session.last_archived = 50
         sessions.save(session)
 
         result = await real_consolidator.compact_idle_session(
-            "cli:offset", runtime=runtime, max_suffix=4
+            "cli:offset", runtime=runtime
         )
         assert result == "Tail summary."
         reloaded = sessions.get_or_create("cli:offset")
         assert len(reloaded.messages) == 61
         assert reloaded.last_archived == 60
 
-        # Verify only the unarchived tail was processed:
-        # All 10 unarchived messages (50-59) are archived exactly once.
         archived_call = mock_provider.chat_stream_with_retry.call_args
         sent_messages = archived_call.kwargs["messages"]
         sent_content = [message.get("content") for message in sent_messages]
-        # The replacement overview covers all model-visible conversation context.
         assert "u0" not in sent_content
         assert "u26" in sent_content
         assert sent_messages[-1]["content"] == _ARCHIVE_PROMPT
@@ -1241,7 +1062,7 @@ class TestCompactIdleSession:
         sessions.save(session)
 
         result = await real_consolidator.compact_idle_session(
-            "cli:noncontiguous", runtime=runtime, max_suffix=6
+            "cli:noncontiguous", runtime=runtime
         )
         assert result == "Tail summary."
 
@@ -1250,7 +1071,6 @@ class TestCompactIdleSession:
         assert reloaded.last_archived == 25
         assert reloaded.get_history(max_messages=25) == []
 
-        # Both the first question and the final tool-heavy exchange are summarized.
         archived_call = mock_provider.chat_stream_with_retry.call_args
         sent_content = [message.get("content") for message in archived_call.kwargs["messages"]]
         assert "user-00" in sent_content
@@ -1374,7 +1194,7 @@ class TestCompactIdleSession:
         assert sessions.get_or_create("cli:unexpected-tool").last_archived == 2
 
     @pytest.mark.asyncio
-    async def test_repeated_tool_call_response_uses_raw_fallback(
+    async def test_repeated_tool_call_response_preserves_replay(
         self,
         real_consolidator,
         mock_provider,
@@ -1393,77 +1213,69 @@ class TestCompactIdleSession:
         session.add_message("assistant", "important answer")
         sessions.save(session)
 
-        result = await real_consolidator.compact_idle_session(
-            "cli:repeated-tool",
-            runtime=runtime,
-        )
+        with pytest.raises(ArchiveError):
+            await real_consolidator.compact_idle_session(session.key, runtime=runtime)
 
-        assert result is not None
-        assert "[RAW]" in result
         assert mock_provider.chat_stream_with_retry.await_count == 2
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) == 1
-        assert "important answer" in entries[0]["content"]
-        assert sessions.get_or_create("cli:repeated-tool").last_archived == 2
+        assert store.read_unprocessed_history(since_cursor=0) == []
+        sessions.invalidate(session.key)
+        reloaded = sessions.get_or_create(session.key)
+        assert reloaded.last_archived == 0
+        assert reloaded.messages == session.messages
 
     @pytest.mark.asyncio
-    async def test_empty_response_uses_raw_fallback(
+    async def test_oversized_prefix_is_archived_only_with_a_fitting_budget(
         self,
         real_consolidator,
         mock_provider,
         store,
         runtime,
     ):
-        mock_provider.chat_stream_with_retry.return_value = LLMResponse(
-            content="",
-            finish_reason="stop",
-        )
-        sessions = real_consolidator.sessions
-        session = sessions.get_or_create("cli:empty-summary")
-        session.add_message("user", "remember this")
-        session.add_message("assistant", "important answer")
-        sessions.save(session)
-
-        result = await real_consolidator.compact_idle_session(
-            "cli:empty-summary",
-            runtime=runtime,
-        )
-
-        assert result is not None
-        assert "[RAW]" in result
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) == 1
-        assert entries[0]["content"].startswith("[RAW] ")
-        assert "important answer" in entries[0]["content"]
-        assert sessions.get_or_create("cli:empty-summary").last_archived == 2
-
-    @pytest.mark.asyncio
-    async def test_oversized_prefix_raw_archives_without_flattened_llm_retry(
-        self,
-        real_consolidator,
-        mock_provider,
-        store,
-        runtime,
-    ):
-        runtime = replace(runtime, context_window_tokens=1_000)
+        small_runtime = replace(runtime, context_window_tokens=4096)
         sessions = real_consolidator.sessions
         session = sessions.get_or_create("sdk:oversized")
-        session.add_message("user", "x" * 100_000)
+        session.add_message("user", "First decision")
+        previous = "Earlier durable checkpoint."
+        session.commit_summary_checkpoint(previous)
+        store.append_history(previous, session_key=session.key)
+        transcript = [
+            ("user", "Collect findings."),
+            ("assistant", " ".join(f"finding-{i}" for i in range(3000))),
+            ("user", "Use the last finding."),
+        ]
+        for role, content in transcript:
+            session.add_message(role, content)
+        session.provider_state = _provider_state()
         sessions.save(session)
+        chat = mock_provider.chat_stream_with_retry
+        chat.return_value = LLMResponse(content="Replacement checkpoint.")
 
-        result = await real_consolidator.compact_idle_session(
-            "sdk:oversized",
-            runtime=runtime,
-        )
+        with pytest.raises(ArchiveError):
+            await real_consolidator.compact_idle_session(session.key, runtime=small_runtime)
 
-        assert result is not None
-        assert "[RAW]" in result
-        mock_provider.chat_stream_with_retry.assert_not_awaited()
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) > 1
-        assert all(entry["content"].startswith("[RAW] ") for entry in entries)
-        assert "x" * 100_000 in "".join(entry["content"].split("\n", 1)[1] for entry in entries)
-        assert sessions.get_or_create("sdk:oversized").last_archived == 1
+        chat.assert_not_awaited()
+        assert [e["content"] for e in store.read_unprocessed_history(0)] == [previous]
+        sessions.invalidate(session.key)
+        unchanged = sessions.get_or_create(session.key)
+        assert unchanged.last_archived == session.last_archived
+        assert unchanged.metadata["_last_summary"]["text"] == previous
+        assert unchanged.messages == session.messages
+        assert unchanged.provider_state == _provider_state()
+
+        result = await real_consolidator.compact_idle_session(session.key, runtime=runtime)
+
+        chat.assert_awaited_once()
+        request = chat.await_args.kwargs["messages"]
+        assert previous in request[0]["content"]
+        assert [(m["role"], m["content"]) for m in request[1:-1]] == transcript
+        assert result == "Replacement checkpoint."
+        assert [e["content"] for e in store.read_unprocessed_history(0)] == [previous, result]
+        sessions.invalidate(session.key)
+        archived = sessions.get_or_create(session.key)
+        assert archived.last_archived == len(session.messages)
+        assert archived.messages[:archived.last_archived] == session.messages
+        assert archived.metadata["_last_summary"]["text"] == result
+        assert archived.get_history() == []
 
     @pytest.mark.asyncio
     async def test_archive_context_contains_only_model_visible_messages(
@@ -1500,7 +1312,7 @@ class TestCompactIdleSession:
         assert sent[-1]["content"] == _ARCHIVE_PROMPT
 
     @pytest.mark.asyncio
-    async def test_reuses_real_prefix_for_unified_session_workspace(
+    async def test_reuses_real_prefix_for_webui_session_workspace(
         self,
         loop_factory,
         mock_provider,
@@ -1510,14 +1322,13 @@ class TestCompactIdleSession:
         project.mkdir()
         (tmp_path / "AGENTS.md").write_text("GLOBAL_WORKSPACE_MARKER", encoding="utf-8")
         (project / "AGENTS.md").write_text("PROJECT_WORKSPACE_MARKER", encoding="utf-8")
-        loop = loop_factory(provider=mock_provider, unified_session=True)
+        loop = loop_factory(provider=mock_provider)
         runtime = loop.llm_runtime()
         runtime.provider.chat_stream_with_retry.return_value = LLMResponse(
             content="Summary.",
             finish_reason="stop",
         )
-        session = loop.sessions.get_or_create(UNIFIED_SESSION_KEY)
-        remember_last_channel(session.metadata, "websocket", "scope")
+        session = loop.sessions.get_or_create("websocket:scope")
         session.metadata["workspace_scope"] = {
             "project_path": str(project),
             "access_mode": "restricted",
@@ -1530,6 +1341,7 @@ class TestCompactIdleSession:
             current_message="next project question",
             channel="websocket",
             workspace=project,
+            has_cron=False,
         )
 
         await loop.consolidator.compact_idle_session(
@@ -1548,10 +1360,8 @@ class TestCompactIdleSession:
     async def test_acquires_consolidation_lock(
         self, real_consolidator, mock_provider, runtime
     ):
-        """Verify lock is held during execution."""
         import asyncio
 
-        # Use a slow LLM response to ensure the lock is held while we check
         started = asyncio.Event()
         release_chat = asyncio.Event()
 
@@ -1574,7 +1384,7 @@ class TestCompactIdleSession:
 
         task = asyncio.ensure_future(
             real_consolidator.compact_idle_session(
-                "cli:lock", runtime=runtime, max_suffix=4
+                "cli:lock", runtime=runtime
             )
         )
         await started.wait()
@@ -1582,103 +1392,6 @@ class TestCompactIdleSession:
         release_chat.set()
         await task
         assert not lock.locked()
-
-
-class TestRawArchiveChunks:
-    """raw_archive() keeps complete journal content with bounded individual entries."""
-
-    @pytest.mark.parametrize("boundary", ["A ", "\n\n", "<think>PRIVATE</think>"])
-    def test_raw_chunks_preserve_sanitized_boundaries(self, store, boundary):
-        from nanobot.utils.helpers import strip_think
-
-        message = {"role": "assistant", "content": ""}
-        prefix_len = len(store._format_messages([{**message, "content": "x"}])) - 1
-        message["content"] = "x" * (16_000 - prefix_len - 2) + boundary + "PUBLIC_TAIL"
-        expected = strip_think(store._format_messages([message]))
-
-        store.raw_archive([message])
-
-        # Reload the real journal, rather than observing append call arguments.
-        entries = MemoryStore(store.workspace).read_unprocessed_history(since_cursor=0)
-        joined = "".join(entry["content"].split("\n", 1)[1] for entry in entries)
-        assert joined == expected
-        assert "PRIVATE" not in joined
-        assert "PUBLIC_TAIL" in joined
-
-    def test_raw_archive_splits_large_content_into_bounded_entries(self, store):
-        """Large messages are split across bounded journal entries."""
-        big = "x" * 50_000
-        messages = [{"role": "user", "content": big}]
-        store.raw_archive(messages)
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) > 1
-        assert len(entries[0]["content"]) < 50_000
-        assert "[RAW]" in entries[0]["content"]
-
-    def test_raw_archive_preserves_small_content(self, store):
-        """Small messages should not be truncated."""
-        messages = [{"role": "user", "content": "hello"}]
-        store.raw_archive(messages)
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries) == 1
-        assert "hello" in entries[0]["content"]
-
-    def test_raw_archive_returns_the_sanitized_persisted_checkpoint(self, store):
-        messages = [
-            {
-                "role": "user",
-                "content": "<think>PRIVATE_REASONING</think>visible result",
-            }
-        ]
-
-        checkpoint = store.raw_archive(messages, session_key="cli:test")
-
-        persisted = store.read_unprocessed_history(since_cursor=0)[0]["content"]
-        assert checkpoint == persisted
-        assert "PRIVATE_REASONING" not in checkpoint
-        assert "visible result" in checkpoint
-
-    def test_raw_archive_excludes_model_only_runtime_context(self, store):
-        content, marker = append_runtime_context(
-            "ship the feature",
-            [RuntimeContextBlock(source="goal", content="host-only goal guidance")],
-        )
-
-        store.raw_archive([{
-            "role": "user",
-            "content": content,
-            RUNTIME_CONTEXT_HISTORY_META: marker,
-        }])
-
-        entry = store.read_unprocessed_history(since_cursor=0)[0]["content"]
-        assert "ship the feature" in entry
-        assert "host-only goal guidance" not in entry
-
-    def test_raw_archive_preserves_session_key(self, store):
-        messages = [{"role": "user", "content": "hello"}]
-        store.raw_archive(messages, session_key="websocket:chat-1")
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert entries[0]["session_key"] == "websocket:chat-1"
-
-    def test_raw_archive_custom_max_chars(self, store):
-        """max_chars parameter should override default limit."""
-        messages = [{"role": "user", "content": "a" * 200}]
-        store.raw_archive(messages, max_chars=100)
-        entries = store.read_unprocessed_history(since_cursor=0)
-        assert len(entries[0]["content"]) < 200
-
-    @pytest.mark.parametrize("limit", [100, 100_000])
-    def test_raw_chunks_keep_tail_with_custom_limit(self, store, limit):
-        messages = [{"role": "user", "content": "x " * 40_000 + "TAIL_MARKER"}]
-        expected = store._format_messages(messages)
-
-        checkpoint = store.raw_archive(messages, max_chars=limit, session_key="cli:chunks")
-
-        entries = MemoryStore(store.workspace).read_unprocessed_history(since_cursor=0)
-        assert "".join(entry["content"].split("\n", 1)[1] for entry in entries) == expected
-        assert all(len(entry["content"]) <= _HISTORY_ENTRY_HARD_CAP for entry in entries)
-        assert all(entry["session_key"] == "cli:chunks" for entry in entries)
-        assert checkpoint == store._build_raw_checkpoint(messages, max_chars=limit)
 
 
 class TestArchivePersistence:
@@ -1704,9 +1417,7 @@ class TestArchivePersistence:
     async def test_oversized_summary_uses_history_emergency_cap(
         self, consolidator, mock_provider, store, runtime
     ):
-        """A pathologically large LLM summary must not land full-length in
-        history.jsonl — that would re-open the #3412 bloat vector from the
-        *success* path instead of the fallback path."""
+        """Keep pathological model output from bloating history.jsonl (#3412)."""
         mock_provider.chat_stream_with_retry.return_value = MagicMock(
             content="S" * (_HISTORY_ENTRY_HARD_CAP * 2),
             finish_reason="stop",

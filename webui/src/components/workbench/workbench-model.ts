@@ -25,11 +25,6 @@ export interface WorkbenchTabMatch {
   tab: WorkbenchTabState;
 }
 
-export interface OrderedWorkbenchTab extends WorkbenchTabMatch {
-  paneKeys: string[];
-  updatedAt: string | null;
-}
-
 export const EMPTY_WORKBENCH_STATE: WorkbenchState = {
   version: 1,
   tabs: {},
@@ -214,27 +209,31 @@ export function detachWorkbenchPane(
 ): WorkbenchState {
   const tab = state.tabs[tabKey];
   if (!tab || !tab.paneKeys.includes(paneKey)) return state;
-  if (tab.paneKeys.length === 1) {
-    const tabs = { ...state.tabs };
-    delete tabs[tabKey];
-    return { version: 1, tabs };
-  }
+  const paneKeys = tab.paneKeys.filter(key => key !== paneKey);
+  if (!paneKeys.length || (!tab.explicit && paneKeys.length === 1)) return dissolveWorkbenchTab(state, tabKey);
+  return updateTab(state, tabKey, () => ({
+    ...tab, paneKeys, layoutPaneKeys: tab.layoutPaneKeys.filter(key => key !== paneKey), splitRatios: [],
+  }));
+}
 
-  const paneKeys = tab.paneKeys.filter((key) => key !== paneKey);
-  const layoutPaneKeys = tab.layoutPaneKeys.filter((key) => key !== paneKey);
-  const tabs = { ...state.tabs };
-  const nextTab = {
-    ...tab,
-    paneKeys,
-    layoutPaneKeys,
-    splitRatios: [],
+/** Detach archive targets; Undo must not overwrite a group edited or regrouped in the meantime. */
+export function detachArchivePanes(before: WorkbenchState, keys: readonly string[]) {
+  let state = before;
+  const changed = Object.entries(before.tabs).filter(([, tab]) => tab.paneKeys.some(key => keys.includes(key)));
+  for (const [tabKey, tab] of changed) {
+    for (const key of tab.paneKeys) if (keys.includes(key)) state = detachWorkbenchPane(state, tabKey, key);
+  }
+  const restore = (current: WorkbenchState, restoring: readonly string[]): WorkbenchState => {
+    let next = current;
+    for (const [tabKey, tab] of changed) {
+      if (JSON.stringify(next.tabs[tabKey]) !== JSON.stringify(state.tabs[tabKey])) continue;
+      if (tab.paneKeys.some(key => keys.includes(key) && !restoring.includes(key))) continue;
+      if (Object.entries(next.tabs).some(([other, group]) => other !== tabKey && group.paneKeys.some(key => tab.paneKeys.includes(key)))) continue;
+      next = { ...next, tabs: { ...next.tabs, [tabKey]: tab } };
+    }
+    return next;
   };
-  if (nextTab.explicit || paneKeys.length > 1) tabs[tabKey] = nextTab;
-  else delete tabs[tabKey];
-  return {
-    version: 1,
-    tabs,
-  };
+  return { state, restore };
 }
 
 export function dissolveWorkbenchTab(
@@ -389,46 +388,4 @@ export function reconcileWorkbench(
   return JSON.stringify(state.tabs) === JSON.stringify(tabs)
     ? state
     : { version: 1, tabs };
-}
-
-export function orderWorkbenchTabs(
-  state: WorkbenchState,
-  orderedSessionKeys: readonly string[],
-  updatedAtByKey: ReadonlyMap<string, string | null | undefined>,
-): OrderedWorkbenchTab[] {
-  const rank = new Map(orderedSessionKeys.map((key, index) => [key, index]));
-  const validKeys = new Set(orderedSessionKeys);
-  const reconciled = reconcileWorkbench(state, validKeys);
-  const projectedTabs = { ...reconciled.tabs };
-  const claimedPaneKeys = new Set(
-    Object.values(projectedTabs).flatMap((tab) => tab.paneKeys),
-  );
-  for (const paneKey of orderedSessionKeys) {
-    if (claimedPaneKeys.has(paneKey)) continue;
-    const tabKey = availableStandaloneTabKey(projectedTabs, paneKey);
-    projectedTabs[tabKey] = defaultWorkbenchTab(paneKey);
-  }
-  const tabs = Object.entries(projectedTabs).map(([tabKey, tab]) => {
-    const paneKeys = tab.paneKeys
-      .filter((key) => validKeys.has(key))
-      .sort((left, right) => (rank.get(left) ?? Infinity) - (rank.get(right) ?? Infinity));
-    const updatedAt = paneKeys.reduce<string | null>((latest, paneKey) => {
-      const candidate = updatedAtByKey.get(paneKey) ?? null;
-      return dateToTime(candidate) > dateToTime(latest) ? candidate : latest;
-    }, null);
-    return { tabKey, tab, paneKeys, updatedAt };
-  });
-
-  return tabs.sort((left, right) => {
-    const updateOrder = dateToTime(right.updatedAt) - dateToTime(left.updatedAt);
-    if (updateOrder !== 0) return updateOrder;
-    const leftRank = Math.min(...left.paneKeys.map((key) => rank.get(key) ?? Infinity));
-    const rightRank = Math.min(...right.paneKeys.map((key) => rank.get(key) ?? Infinity));
-    return leftRank - rightRank;
-  });
-}
-
-function dateToTime(value: string | null | undefined): number {
-  const timestamp = Date.parse(value ?? "");
-  return Number.isFinite(timestamp) ? timestamp : 0;
 }

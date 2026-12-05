@@ -1,11 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { RuntimeSettings } from "@/components/settings/system/RuntimeSettings";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
 import runtimeConfigKeys from "../../../tests/webui/fixtures/runtime-config-keys.json";
 import { TimezonePicker } from "@/components/settings/shared/TimezonePicker";
-import { DEFAULT_AGENT_SETTINGS_DRAFT } from "@/components/settings/models/ModelsSettings";
 import type { SettingsPayload } from "@/lib/types";
 import { installSettingsViewTestHooks, jsonResponse, renderSettingsView, requestMutationMock, settingsPayload } from "@/tests/settings-test-utils";
 
@@ -17,6 +15,7 @@ function runtimeSettings() {
     "agents.defaults.timezone_mode": "auto",
     "agents.defaults.timezone": "UTC",
     "agents.defaults.dream.enabled": true,
+    "agents.defaults.session_ttl_minutes": 15,
     "gateway.heartbeat.enabled": true,
     "tools.exec.timeout": 60,
     "tools.exec.allowed_env_keys": ["TERM"],
@@ -25,7 +24,8 @@ function runtimeSettings() {
     "tools.exec.sandbox_ro_binds": [],
     "tools.exec.sandbox_rw_binds": [],
     "agents.defaults.max_tool_iterations": 200,
-    "tools.web.proxy": "http://localhost:8080",
+    "network.proxy": "http://localhost:8080",
+    "tools.web.use_proxy": false,
   };
   return { ...payload, advanced: { ...payload.advanced, exec_max_runtime_limit: 86400 }, runtime_config: runtimeConfig };
 }
@@ -42,7 +42,24 @@ describe("Runtime configuration settings", () => {
     expect([...paths, visibilityOnly].sort()).toEqual([...runtimeConfigKeys].sort());
   });
 
-  it("keeps local service controls available when tool families are disabled", () => {
+  it("saves Langfuse tracing permission independently of environment credentials", async () => {
+    const payload = runtimeSettings();
+    payload.runtime_config["agents.defaults.langfuse_enabled"] = true;
+    requestMutationMock.mockResolvedValue({ ...payload, requires_restart: true,
+      runtime_config: { ...payload.runtime_config, "agents.defaults.langfuse_enabled": false } });
+    renderSettingsView({ initialSection: "runtime", initialSettings: payload });
+
+    const permission = screen.getByRole("switch", { name: "Allow Langfuse tracing" });
+    expect(permission).toBeChecked(); // The fixture has no environment credentials.
+    fireEvent.click(permission);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "agents.defaults.langfuse_enabled": false } }, 20_000,
+    ));
+    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
+    expect(permission).not.toBeChecked();
+  });
+
+  it("keeps chat permissions and local services available when tool families are disabled", () => {
     const payload = runtimeSettings();
     renderSettingsView({ initialSection: "advanced", initialSettings: {
       ...payload, runtime_config: {
@@ -51,20 +68,20 @@ describe("Runtime configuration settings", () => {
       },
     } });
     expect(screen.getByRole("switch", { name: "Local services" })).toBeVisible();
-  });
-
-  it("keeps chat permission settings discoverable within the advanced page", () => {
-    renderSettingsView({ initialSection: "advanced", initialSettings: runtimeSettings() });
-    expect(screen.getByRole("switch", { name: "Local services" })).toBeInTheDocument();
+    expect(screen.getByText("Default access")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Default Permission" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Full Access" })).toBeVisible();
   });
 
   it("places common settings in their feature pages and reserves advanced for low-frequency controls", () => {
-    renderSettingsView({ initialSection: "runtime", initialSettings: runtimeSettings() });
+    const payload = runtimeSettings();
+    payload.image_generation.enabled = true;
+    renderSettingsView({ initialSection: "runtime", initialSettings: payload });
     expect(document.getElementById("runtime-tools.exec.enable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(document.getElementById("runtime-tools.exec.sandbox")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Capabilities" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Image generation" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Image generation" })).getByRole("button", { name: "Configure" }));
     expect(document.getElementById("runtime-tools.image_generation.save_dir")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByRole("switch", { name: "Web access" })).toBeInTheDocument();
@@ -132,24 +149,6 @@ describe("Runtime configuration settings", () => {
     expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
     fireEvent.click(trigger);
     expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("TERM\nCOLORTERM");
-  });
-
-  it("starts the API with newly saved advanced settings", async () => {
-    const payload = runtimeSettings();
-    payload.api = { ...payload.api, host: "192.168.1.7", port: 8900, timeout: 77.5, api_key_hint: "set" };
-    const action = vi.fn();
-    render(<RuntimeSettings form={DEFAULT_AGENT_SETTINGS_DRAFT} settings={payload}
-      requiresRestartPending={false} apiService={{
-        installed: true, running: false, managed: false, host: "127.0.0.1", port: 8900,
-        timeout: 120, endpoint: "http://127.0.0.1:8900/v1", command: "nanobot serve",
-        api_key_hint: "set",
-      }} apiServiceLoading={false} apiServiceAction={null} apiServiceError={null}
-      capabilitiesLoading={false} capabilityAction={null} capabilityError={null}
-      onApiServiceAction={action} onInstallCapability={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start API server" }));
-    expect(action).toHaveBeenCalledWith("start", {
-      host: "192.168.1.7", port: 8900, timeout: 77.5, apiKey: undefined,
-    });
   });
 
   it("saves only edited fields using the existing settings footer", async () => {
@@ -298,33 +297,66 @@ describe("Runtime configuration settings", () => {
   });
 
   it("preserves drafts when navigating away and supports explicit clearing", async () => {
-    renderSettingsView({ initialSection: "capabilities", initialSettings: runtimeSettings() });
-    const openWebSettings = () => {
-      fireEvent.click(within(screen.getByRole("region", { name: "Web access" })).getByRole("button", { name: "Configure" }));
-      fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
-    };
-    openWebSettings();
-    const proxy = screen.getByRole("textbox", { name: "Web proxy" });
+    let payload = runtimeSettings();
+    requestMutationMock.mockImplementation(async (_method, update) => {
+      payload = { ...payload, runtime_config: { ...payload.runtime_config, ...update.values } };
+      return payload;
+    });
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    const proxy = screen.getByRole("textbox", { name: "Shared proxy" });
+    expect(proxy).toHaveAttribute("type", "text");
+    expect(proxy).toHaveValue("http://localhost:8080");
     fireEvent.change(proxy, { target: { value: "" } });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Web access" })).getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("button", { name: "System" }));
-    fireEvent.click(screen.getByRole("button", { name: "Capabilities" }));
-    openWebSettings();
-    expect(screen.getByRole("textbox", { name: "Web proxy" })).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.getByLabelText("Shared proxy", { selector: "input" })).toHaveValue("");
+    fireEvent.click(within(screen.getByRole("region", { name: "Shared proxy" })).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.runtime_config.update", { values: { "tools.web.proxy": null } }, 20_000,
+      "settings.runtime_config.update", { values: { "network.proxy": null } }, 20_000,
     ));
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.getByLabelText("Shared proxy", { selector: "input" })).toHaveValue("");
   });
 
-  it("keeps an existing timezone alias selectable and accepts only listed search results", () => {
+  it("saves proxy address and authentication together without exposing the password in the address", async () => {
+    const payload = runtimeSettings();
+    payload.runtime_config!["network.proxy"] = "http://old:p%40ss@proxy:8080";
+    requestMutationMock.mockImplementation(async (_method, update) => ({
+      ...payload, runtime_config: { ...payload.runtime_config, ...update.values }, requires_restart: true,
+    }));
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    const group = within(screen.getByRole("region", { name: "Shared proxy" }));
+    expect(group.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://proxy:8080");
+    expect(group.getByLabelText("Password")).toHaveAttribute("type", "password");
+    expect(group.getByLabelText("Password")).toHaveValue("p@ss");
+    fireEvent.change(group.getByLabelText("Username"), { target: { value: "new@user" } });
+    fireEvent.change(group.getByLabelText("Password"), { target: { value: "p:@ %密" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(group.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "network.proxy": "http://new%40user:p%3A%40%20%25%E5%AF%86@proxy:8080" } }, 20_000,
+    ));
+    expect(group.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://proxy:8080");
+  });
+
+  it("keeps an existing timezone alias selectable and accepts only listed search results", async () => {
     const onChange = vi.fn();
     render(<TimezonePicker value="Asia/Calcutta" aria-label="Timezone" onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Timezone" }));
     const search = screen.getByRole("combobox", { name: "Search" });
     fireEvent.change(search, { target: { value: "invalid timezone" } });
-    expect(screen.getByRole("status")).toHaveTextContent("No matching timezones.");
+    const empty = await screen.findByText("No matching timezones");
+    expect(empty).toBeVisible();
+    expect(empty).toHaveClass("text-center");
+    expect(screen.getByRole("status")).toHaveTextContent("Results: 0");
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
+    const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
+    expect(clearButtons).toHaveLength(1);
+    fireEvent.click(clearButtons[0]);
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
     fireEvent.change(search, { target: { value: "Asia/Calcutta" } });
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith("Asia/Calcutta");

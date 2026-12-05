@@ -195,7 +195,7 @@ def test_delete_webui_skill_only_deletes_workspace_skills(
     assert saved == [config]
 
     with pytest.raises(SkillManagementError) as exc_info:
-        delete_webui_skill(tmp_path, "cron", disabled_skills=disabled)
+        delete_webui_skill(tmp_path, "weather", disabled_skills=disabled)
     assert exc_info.value.status == 403
 
 

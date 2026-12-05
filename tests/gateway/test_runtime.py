@@ -49,6 +49,39 @@ def _paths(tmp_path: Path) -> GatewayRuntimePaths:
     return GatewayRuntimePaths.for_instance(data_dir=tmp_path)
 
 
+def test_runtime_state_publish_keeps_existing_snapshot_readable(tmp_path):
+    from nanobot.utils.atomic_file import _open_snapshot
+
+    runtime = GatewayRuntime(paths=_paths(tmp_path / "网关 home"))
+    previous = {"pid": os.getpid(), "identity": "fixture", "command": ["nanobot", "gateway"]}
+    current = {**previous, "health_host": "127.0.0.1"}
+    runtime._write_state(previous)
+    with _open_snapshot(runtime.paths.state_path) as snapshot:
+        runtime._write_state(current)
+        assert json.loads(snapshot.read()) == previous
+        assert runtime._read_state() == current
+    assert list(runtime.paths.run_dir.glob("*.tmp")) == []
+    if os.name != "nt":
+        assert runtime.paths.state_path.stat().st_mode & 0o777 == 0o600
+
+
+def test_runtime_state_reader_does_not_block_publish_while_decoding(tmp_path, monkeypatch):
+    runtime = GatewayRuntime(paths=_paths(tmp_path))
+    previous = {"pid": os.getpid(), "identity": "fixture"}
+    current = {**previous, "health_host": "127.0.0.1"}
+    runtime._write_state(previous)
+    decode = json.loads
+
+    def publish_during_decode(value, **kwargs):
+        runtime._write_state(current)
+        return decode(value, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("nanobot.process_runtime.json.loads", publish_during_decode)
+        assert runtime._read_state() == previous
+    assert runtime._read_state() == current
+
+
 _FOREGROUND_CHILD = r"""
 import os
 import signal
@@ -95,6 +128,8 @@ def _foreground_child(
     runtime_dir: Path,
     duration_s: float,
     marker: Path,
+    *,
+    process_group: int | None = None,
 ) -> subprocess.Popen[str]:
     env = os.environ.copy()
     root = str(Path(__file__).resolve().parents[2])
@@ -111,7 +146,8 @@ def _foreground_child(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         env=env,
-        start_new_session=os.name != "nt",
+        process_group=process_group,
+        start_new_session=os.name != "nt" and process_group is None,
     )
 
 
@@ -201,6 +237,22 @@ def test_custom_instance_round_trips_the_same_child_selectors(tmp_path: Path) ->
 
     assert child == parent
     assert parent.paths.state_path.name.startswith("gateway.")
+
+
+@pytest.mark.parametrize("operation", ["start_background", "start_on_demand", "restart"])
+def test_live_home_selector_mismatch_does_not_replace_or_promote_gateway(tmp_path, operation):
+    paths = _paths(tmp_path)
+    runtime = GatewayRuntime(paths=paths, popen=lambda *_args, **_kwargs: pytest.fail("unexpected child"))
+    active = GatewayStartOptions(home=str(tmp_path), config_path=str(tmp_path / "external.json"), port=18790)
+    new = GatewayStartOptions(home=str(tmp_path), workspace=str(tmp_path / "project"), port=18790)
+    with runtime.foreground_instance(active):
+        lease = GatewayClientLease(runtime, kind="test")
+        lease.mark_ephemeral()
+        before = paths.state_path.read_bytes()
+        result = getattr(runtime, operation)(new)
+        assert not result.ok and "different --config or --workspace" in result.message
+        assert paths.state_path.read_bytes() == before
+        assert lease.snapshot().auto_stop
 
 
 def test_start_background_writes_state_and_child_command(tmp_path, monkeypatch):
@@ -360,6 +412,28 @@ def test_stop_allows_a_foreground_gateway_to_release_before_timeout(tmp_path):
             child.wait(timeout=3)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX process groups")
+def test_foreground_stop_spares_other_processes_in_the_same_group(tmp_path):
+    runtime = GatewayRuntime(paths=_paths(tmp_path))
+    marker = tmp_path / "foreground.marker"
+    # Model the launcher with a disposable group, never pytest's actual group.
+    peer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], process_group=0)
+    try:
+        child = _foreground_child(tmp_path, 30, marker, process_group=peer.pid)
+        try:
+            assert _wait_for_claim(child, marker) == child.pid
+            assert os.getpgid(child.pid) == peer.pid
+            assert runtime.stop(timeout_s=2).ok
+            assert child.wait(timeout=3) == 0
+            assert peer.poll() is None
+        finally:
+            child.kill()
+            child.wait(timeout=3)
+    finally:
+        peer.kill()
+        peer.wait(timeout=3)
+
+
 def test_competing_foreground_claim_preserves_the_live_gateway(tmp_path):
     runtime = GatewayRuntime(paths=_paths(tmp_path))
     first_marker = tmp_path / "first.marker"
@@ -401,7 +475,7 @@ def test_stop_reaps_an_owned_child_without_consuming_the_shutdown_timeout(
     )
     monkeypatch.setattr(runtime, "_process_identity", lambda _pid: 12345)
     monkeypatch.setattr(
-        "nanobot.process_runtime.os.getpgid",
+        "nanobot.process_runtime.os.getsid",
         lambda _pid: process.pid,
         raising=False,
     )
@@ -516,6 +590,31 @@ def test_restart_stops_then_starts_the_background_gateway(tmp_path, monkeypatch)
     result = runtime.restart(GatewayStartOptions(port=18790))
 
     assert result.ok is True
+
+
+def test_client_lease_reader_keeps_snapshot_during_replacement(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    from nanobot.utils import atomic_file
+
+    runtime = GatewayRuntime(paths=_paths(tmp_path))
+    client = GatewayClientLease(runtime, kind="tui", token="client")
+    client.acquire()
+    previous = client._read_state()
+    current = {**previous, "auto_stop": True}
+    open_snapshot = atomic_file._open_snapshot
+
+    @contextmanager
+    def publish_while_reading(path):
+        with open_snapshot(path) as snapshot:
+            client._write_state(current)
+            yield snapshot
+
+    with monkeypatch.context() as patch:
+        patch.setattr(atomic_file, "_open_snapshot", publish_while_reading)
+        assert client._read_state() == previous
+    assert client._read_state() == current
+    assert list(runtime.paths.run_dir.glob("*.tmp")) == []
 
 
 def test_last_interactive_client_stops_an_on_demand_gateway(tmp_path, monkeypatch):
@@ -728,7 +827,10 @@ def test_failed_last_client_shutdown_remains_retryable(tmp_path, monkeypatch):
     assert state == {"auto_stop": True, "clients": {}}
 
 
-def test_lease_snapshot_prunes_a_reused_client_pid(tmp_path, monkeypatch):
+@pytest.mark.parametrize("auto_stop", [False, True])
+def test_lease_queries_filter_a_reused_client_pid_without_writing(
+    tmp_path, monkeypatch, auto_stop,
+):
     runtime = GatewayRuntime(paths=_paths(tmp_path), platform_name="Linux")
     identity = "same-pid:first-process"
     monkeypatch.setattr(runtime, "_is_pid_running", lambda _pid: True)
@@ -736,16 +838,23 @@ def test_lease_snapshot_prunes_a_reused_client_pid(tmp_path, monkeypatch):
     client = GatewayClientLease(runtime, kind="tui", pid=12345, token="client")
 
     client.acquire()
-    client.mark_ephemeral()
-    identity = "same-pid:replacement-process"
+    if auto_stop:
+        client.mark_ephemeral()
+    original = client.state_path.read_bytes()
+    os.utime(client.state_path, (1, 1))
+    modified_at = client.state_path.stat().st_mtime_ns
 
-    snapshot = client.snapshot()
-    assert snapshot.auto_stop is True
-    assert snapshot.clients == 0
-    assert json.loads(client.state_path.read_text(encoding="utf-8")) == {
-        "auto_stop": True,
-        "clients": {},
-    }
+    for identity, expected_clients in (
+        ("same-pid:first-process", 1),
+        ("same-pid:replacement-process", 0),
+    ):
+        snapshot = client.snapshot()
+        status = runtime.status()
+        assert snapshot.auto_stop is auto_stop
+        assert snapshot.clients == status.clients == expected_clients
+        assert status.lifetime == ("on_demand" if auto_stop else "explicit")
+        assert client.state_path.read_bytes() == original
+        assert client.state_path.stat().st_mtime_ns == modified_at
 
 
 def test_lease_snapshot_keeps_a_legacy_localized_darwin_client(tmp_path, monkeypatch):
@@ -781,7 +890,7 @@ def test_darwin_lease_keeps_old_readers_compatible_and_detects_pid_reuse(
     state = json.loads(client.state_path.read_text(encoding="utf-8"))
     record = state["clients"]["client"]
 
-    assert record["identity"] is None  # Pre-upgrade lease readers keep the live PID.
+    assert record["identity"] is None
     assert record["stable_identity"] == identity
 
     identity = "darwin:42:1786992348:654321"
@@ -806,6 +915,51 @@ def test_lease_snapshot_keeps_a_client_when_identity_probe_is_unavailable(
 
     assert snapshot.auto_stop is True
     assert snapshot.clients == 1
+
+
+@pytest.mark.parametrize("auto_stop", [False, True])
+def test_client_monitor_persists_only_lease_changes(tmp_path, monkeypatch, auto_stop):
+    runtime = GatewayRuntime(paths=_paths(tmp_path), platform_name="Linux")
+    live_pids = {12345, 12346}
+    monkeypatch.setattr(runtime, "_is_pid_running", lambda pid: pid in live_pids)
+    monkeypatch.setattr(runtime, "_process_identity", lambda pid: pid)
+    first = GatewayClientLease(runtime, kind="tui", pid=12345, token="first")
+    second = GatewayClientLease(runtime, kind="webui", pid=12346, token="second")
+    first.acquire()
+    second.acquire()
+    if auto_stop:
+        first.mark_ephemeral()
+    monitor = GatewayClientLease(runtime, kind="gateway-monitor")
+
+    def poll_without_writing():
+        before = monitor.state_path.read_bytes()
+        os.utime(monitor.state_path, (1, 1))
+        modified_at = monitor.state_path.stat().st_mtime_ns
+        assert monitor.begin_orphan_shutdown() is False
+        assert monitor.state_path.read_bytes() == before
+        assert monitor.state_path.stat().st_mtime_ns == modified_at
+
+    poll_without_writing()
+    poll_without_writing()
+    live_pids.remove(first.pid)
+    assert monitor.begin_orphan_shutdown() is False
+    state = json.loads(monitor.state_path.read_text(encoding="utf-8"))
+    assert set(state["clients"]) == {"second"}
+    assert bool(state.get("auto_stop")) is auto_stop
+    poll_without_writing()
+
+    live_pids.remove(second.pid)
+    assert monitor.begin_orphan_shutdown() is auto_stop
+    if auto_stop:
+        assert json.loads(monitor.state_path.read_text(encoding="utf-8")) == {
+            "auto_stop": True,
+            "clients": {},
+            "stopping": True,
+        }
+    else:
+        assert not monitor.state_path.exists()
+        assert monitor.begin_orphan_shutdown() is False
+        assert not monitor.state_path.exists()
 
 
 async def test_client_monitor_stops_an_orphaned_on_demand_gateway(tmp_path):
@@ -905,6 +1059,32 @@ def test_managed_background_hands_off_virtualenv_launcher_pid(tmp_path: Path) ->
         if runtime.status().running:
             runtime.stop(timeout_s=3)
         launcher.wait(timeout=3)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows process identity APIs")
+def test_windows_identity_polling_reuses_pointer_types(tmp_path, monkeypatch):
+    import ctypes
+
+    pointer_types = set()
+    pointer = ctypes.POINTER
+
+    def record_pointer_type(cls):
+        result = pointer(cls)
+        pointer_types.add(result)
+        return result
+
+    monkeypatch.setattr(ctypes, "POINTER", record_pointer_type)
+    runtime = GatewayRuntime(paths=_paths(tmp_path))
+    pid = os.getpid()
+    identity = runtime.process_identity(pid)
+    assert isinstance(identity, str) and identity.isdecimal()
+    warmed_types = pointer_types.copy()
+
+    for _ in range(100):
+        assert runtime.process_identity(pid) == identity
+
+    # Fresh pointer types remain cached on Python versions before 3.14.
+    assert pointer_types == warmed_types
 
 
 def test_windows_process_probe_never_sends_ctrl_c(monkeypatch):
@@ -1277,7 +1457,6 @@ def test_terminate_windows_targets_only_the_recorded_process_tree(tmp_path, monk
 
     def fake_wait_for_exit(_pid, _timeout_s):
         wait_timeouts.append(_timeout_s)
-        # Simulate a process that exits only after its tree is forcibly terminated.
         return bool(taskkill_calls)
 
     monkeypatch.setattr(runtime, "_wait_for_exit", fake_wait_for_exit)
@@ -1346,7 +1525,7 @@ def test_terminate_posix_tolerates_process_group_disappearing_before_sigkill(
     )
     waits = iter([False, True])
     monkeypatch.setattr(
-        "nanobot.process_runtime.os.getpgid",
+        "nanobot.process_runtime.os.getsid",
         lambda _pid: 1234,
         raising=False,
     )

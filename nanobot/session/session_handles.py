@@ -1,5 +1,3 @@
-"""Short, pronounceable public handles for persisted sessions."""
-
 from __future__ import annotations
 
 import hashlib
@@ -103,7 +101,6 @@ def _tier_size(syllable_count: int) -> int:
 
 
 def _name_parts_at(syllable_count: int, index: int) -> tuple[str, ...]:
-    """Decode one permutation index without materializing the candidate space."""
     size = _tier_size(syllable_count)
     if not 0 <= index < size:
         raise ValueError("session handle candidate index is invalid")
@@ -118,7 +115,6 @@ def _name_parts_at(syllable_count: int, index: int) -> tuple[str, ...]:
 
 
 def _candidate_indexes(syllable_count: int):
-    """Visit every candidate once in a stable, non-alphabetical order."""
     size = _tier_size(syllable_count)
     seed = hashlib.sha256(f"nanobot-handle-v1:{syllable_count}".encode()).digest()
     start = int.from_bytes(seed[:8], "big") % size
@@ -210,16 +206,14 @@ class SessionHandleResolver:
         }
 
     def handles_from_metadata(
-        self, rows: list[dict[str, Any]],
+        self, rows: list[dict[str, Any]], *, filtered: bool = False,
     ) -> dict[str, SessionHandle] | None:
-        """Resolve a detached snapshot, or request allocation through the owner."""
-        names, updates = allocate_session_handles(rows, self._sessions.types)
+        """Validate global names but only build handles for the requested rows."""
+        headers = self._sessions.list_handle_metadata() if filtered and rows else rows
+        names, updates = allocate_session_handles(headers, self._sessions.types)
         if updates:
             return None
-        return {
-            key: session_handle_for_name(key, name)
-            for key, name in names.items()
-        }
+        return {key: session_handle_for_name(key, names[key]) for row in rows if (key := row["key"]) in names}
 
     def handle_for_session(self, session_key: str) -> SessionHandle | None:
         """Offline compatibility API; runtime callers must use ahandle_for_session()."""

@@ -34,7 +34,6 @@ class Violation:
 
 
 _ADAPTERS = (
-    "nanobot.api",
     "nanobot.channels",
     "nanobot.cli",
     "nanobot.gateway",
@@ -52,10 +51,52 @@ _TOOL_CONFIG_MODULES = (
 
 IMPORT_RULES = (
     ImportRule(
+        "update-policy-direction",
+        ("nanobot.agent", "nanobot.session", "nanobot.runtime_admission",
+         "nanobot.data_access", "nanobot.installation_lock"),
+        ("nanobot.update_service", "nanobot.update_plan", "nanobot.update_jobs",
+         "nanobot.update_worker", "nanobot.update_stop", "nanobot.update_restart"),
+    ),
+    ImportRule(
+        "update-domain",
+        ("nanobot.update_service", "nanobot.update_plan", "nanobot.update_jobs",
+         "nanobot.update_worker", "nanobot.update_stop",
+         "nanobot.update_profiles", "nanobot.update_handoff", "nanobot.update_guidance"),
+        ("nanobot.agent", "nanobot.session", "nanobot.cli",
+         "nanobot.channels", "nanobot.webui"),
+    ),
+    ImportRule(
+        "update-restart-adapter",
+        ("nanobot.update_restart",),
+        (*_ADAPTERS, "nanobot.agent", "nanobot.session"),
+        # This protected-startup entry composes the existing CLI, not a second
+        # agent runtime. Keep its frozen worker entry and launch semantics stable.
+        allowed_targets=("nanobot.gateway.runtime", "nanobot.cli.gateway_runtime._run_gateway",
+                         "nanobot.cli.entry.configure_windows_console",
+                         "nanobot.cli.process_identity.set_cli_process_identity",
+                         "nanobot.cli.runtime_config._load_runtime_config"),
+    ),
+    ImportRule(
         "core-execution",
         ("nanobot.agent.loop", "nanobot.agent.runner", "nanobot.agent.turn_delivery"),
         _ADAPTERS,
         allowed_targets=("nanobot.channels.notification_routes",),
+    ),
+    ImportRule(
+        "process-execution",
+        ("nanobot.execution.processes", "nanobot.execution._windows_job"),
+        (*_ADAPTERS, "nanobot.agent", "nanobot.config", "nanobot.security", "nanobot.session"),
+    ),
+    ImportRule(
+        "http-execution",
+        ("nanobot.execution.http",),
+        (*_ADAPTERS, "nanobot.agent", "nanobot.config", "nanobot.providers", "nanobot.session"),
+    ),
+    ImportRule(
+        "sandbox-execution",
+        ("nanobot.execution.sandbox",),
+        (*_ADAPTERS, "nanobot.agent", "nanobot.config", "nanobot.session"),
+        allowed_targets=("nanobot.config.paths.get_media_dir",),
     ),
     ImportRule(
         "channel-routing-contracts",
@@ -71,7 +112,18 @@ IMPORT_RULES = (
     ImportRule(
         "security-primitives",
         ("nanobot.security",),
+        (*_ADAPTERS, "nanobot.agent", "nanobot.execution", "nanobot.session"),
+    ),
+    ImportRule(
+        "resource-execution",
+        ("nanobot.execution",),
         (*_ADAPTERS, "nanobot.agent", "nanobot.session"),
+    ),
+    ImportRule(
+        "file-tool-execution",
+        ("nanobot.agent.tools.filesystem", "nanobot.agent.tools.apply_patch",
+         "nanobot.agent.tools.search", "nanobot.utils.file_edit_events"),
+        ("nanobot.security", "nanobot.agent.tools.path_utils", "os", "shutil", "glob"),
     ),
     ImportRule(
         "websocket-transport",
@@ -81,14 +133,18 @@ IMPORT_RULES = (
             "nanobot.command",
             "nanobot.runtime_context",
             "nanobot.security.workspace_access",
+            "nanobot.pairing.events",
             "nanobot.session.goal_state",
+            "nanobot.session.webui_turns",
+            "nanobot.webui.metadata",
+            "nanobot.webui.outbound_wire",
+            "nanobot.webui.transcript",
             "nanobot.webui.cli_apps_api",
             "nanobot.webui.forking",
             "nanobot.webui.mcp_presets_api",
             "nanobot.webui.sidebar_state",
             "nanobot.webui.transcription_ws",
         ),
-        type_only_allowed=("nanobot.bus.outbound_events.ProgressEvent",),
     ),
     ImportRule(
         "tool-config-base",
@@ -177,8 +233,7 @@ class ImportCollector(ast.NodeVisitor):
                         self.builtin_import_calls.add(binding)
 
     def _add(self, target: str, line: int) -> None:
-        if _within(target, "nanobot"):
-            self.edges.append(ImportEdge(target, line, self.type_only))
+        self.edges.append(ImportEdge(target, line, self.type_only))
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:

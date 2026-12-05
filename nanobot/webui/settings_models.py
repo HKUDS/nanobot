@@ -5,9 +5,6 @@ updates, model discovery, and OAuth workflows. It deliberately has no
 dependency on the WebSocket transport.
 """
 
-# oauth-cli-kit does not publish type stubs.
-# pyright: reportMissingTypeStubs=false
-
 from __future__ import annotations
 
 import asyncio
@@ -15,19 +12,17 @@ import json
 import math
 import os
 import re
-import secrets
 import time
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Callable, NotRequired, TypedDict, cast
 
 import httpx
 
 from nanobot.config.loader import resolve_config_env_vars
-from nanobot.config.provider_api_migration import migrate_legacy_provider_api
 from nanobot.config.schema import (
+    AgentDefaults,
     Config,
     FallbackCandidate,
     ModelAPIConfig,
@@ -35,30 +30,45 @@ from nanobot.config.schema import (
     ProviderConfig,
 )
 from nanobot.providers.image_generation import get_image_gen_provider
-from nanobot.providers.oauth_guidance import OAUTH_CLI_KIT_MISSING_MESSAGE
+from nanobot.providers.model_options import (
+    CODEX_ULTRAFAST_MODELS,
+    CodexFastMode,
+    codex_supports_ultrafast,
+)
 from nanobot.providers.oauth_model_catalog import (
     get_oauth_model_catalog,
     invalidate_oauth_model_catalog,
 )
 from nanobot.providers.registry import (
+    KIMI_K3_MODELS,
     PROVIDERS,
     ProviderModelSpec,
     ProviderSpec,
     create_dynamic_spec,
     find_by_name,
 )
-from nanobot.providers.request_overrides import isolate_request_overrides
+from nanobot.providers.request_overrides import apply_request_overrides, isolate_request_overrides
 from nanobot.providers.routing import resolve_automatic_model_api, resolve_model_api
+from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.webui import request_settings
 from nanobot.webui.settings_contracts import (
     QueryParams,
     SettingsRequest,
     SettingsRouteResult,
     WebUISettingsError,
+    parameter_json,
+    parameter_value,
     parse_bool,
     query_first,
     query_first_alias,
     query_has_alias,
+)
+from nanobot.webui.settings_model_oauth import (
+    OAuthProviderAdapter,
+    oauth_provider_adapter,
+)
+from nanobot.webui.settings_model_oauth import (
+    oauth_provider_status as oauth_provider_status,
 )
 
 if TYPE_CHECKING:
@@ -88,10 +98,6 @@ class ModelSettingsOperations:
     oauth_login: SettingsOperation
     oauth_complete: SettingsOperation
     oauth_logout: SettingsOperation
-    apply_image_runtime_change: Callable[
-        [dict[str, Any]],
-        Awaitable[tuple[dict[str, Any], bool]],
-    ]
 
 
 class ModelSettingsPayload(TypedDict):
@@ -99,6 +105,7 @@ class ModelSettingsPayload(TypedDict):
     model_presets: list[dict[str, Any]]
     model_call_order: list[str]
     model_call_order_editable: bool
+    image_fallback_configured: bool
     model_configuration_migratable: bool
     model_api_resolution_supported: bool
     provider_api_configuration_supported: bool
@@ -122,19 +129,23 @@ class ProviderModelRowPayload(ProviderModelMetadataPayload):
     description: NotRequired[str]
 
 
-_OAUTH_PROXY_PROVIDERS = {"openai_codex", "xai_grok"}
-_WEBUI_OAUTH_TIMEOUT_S = 600
 _MODEL_CONFIGURATION_SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 _ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _PROVIDER_STRUCTURED_FIELDS = ("extra_headers", "extra_body", "extra_query")
 
 
-def _provider_config_updates(query: QueryParams) -> dict[str, Any]:
+def _provider_config_updates(
+    query: QueryParams, *, ignore_retired_api_type: bool = False,
+) -> dict[str, Any]:
+    if not ignore_retired_api_type and query_has_alias(query, "api_type", "apiType"):
+        raise WebUISettingsError(
+            "This client sent the retired apiType setting. Update the client or use the WebUI "
+            "served by the gateway to save the provider settings."
+        )
     updates: dict[str, Any] = {}
     string_fields = (
         ("api_key", "apiKey"),
         ("api_base", "apiBase"),
-        ("proxy", "proxy"),
         ("thinking_style", "thinkingStyle"),
         ("region", "region"),
         ("profile", "profile"),
@@ -145,6 +156,9 @@ def _provider_config_updates(query: QueryParams) -> dict[str, Any]:
             value = (query_first_alias(query, snake, camel) or "").strip()
             updates[snake] = value or None
 
+    if query_has_alias(query, "use_proxy", "useProxy"):
+        updates["use_proxy"] = parse_bool(query_first_alias(query, "use_proxy", "useProxy") or "", "use_proxy")
+
     for snake, camel in (
         ("extra_headers", "extraHeaders"),
         ("extra_body", "extraBody"),
@@ -154,12 +168,9 @@ def _provider_config_updates(query: QueryParams) -> dict[str, Any]:
             updates[snake] = request_settings.parse_request_object(query, snake, camel)
     if query_has_alias(query, "api", "api"):
         try:
-            updates["api"] = json.loads(query_first(query, "api") or "null")
+            updates["api"] = parameter_json(query, "api")
         except ValueError as exc:
             raise WebUISettingsError("api must declare supportedApis and a preferredApi from that list") from exc
-    # Temporary input compatibility for older clients during the two-release window.
-    if query_has_alias(query, "api_type", "apiType"):
-        updates["api_type"] = query_first_alias(query, "api_type", "apiType") or "auto"
     return updates
 
 
@@ -174,19 +185,11 @@ def mask_secret_hint(secret: str | None) -> str | None:
 def _resolve_env_placeholders(value: str | None) -> str | None:
     if not value:
         return None
-    missing = False
 
     def replace(match: re.Match[str]) -> str:
-        nonlocal missing
-        env_value = os.environ.get(match.group(1))
-        if env_value is None:
-            missing = True
-            return ""
-        return env_value
+        return os.environ.get(match.group(1), "")
 
     resolved = _ENV_REF_RE.sub(replace, value).strip()
-    if missing and not resolved:
-        return None
     return resolved or None
 
 
@@ -204,86 +207,6 @@ def provider_requires_api_base(spec: Any) -> bool:
     if spec.name == "azure_openai":
         return True
     return bool(spec.backend == "openai_compat" and spec.is_direct and not spec.default_api_base)
-
-
-def oauth_provider_status(spec: Any) -> dict[str, Any]:
-    if not getattr(spec, "is_oauth", False):
-        return {"configured": False, "account": None, "expires_at": None, "login_supported": False}
-
-    if spec.name == "openai_codex":
-        try:
-            from oauth_cli_kit.providers import OPENAI_CODEX_PROVIDER
-            from oauth_cli_kit.storage import FileTokenStorage
-        except Exception:
-            return {
-                "configured": False,
-                "account": None,
-                "expires_at": None,
-                "login_supported": False,
-            }
-        token = None
-        with suppress(Exception):
-            token = FileTokenStorage(token_filename=OPENAI_CODEX_PROVIDER.token_filename).load()
-        expires_at = getattr(token, "expires", None) if token else None
-        now_ms = int(time.time() * 1000)
-        return {
-            "configured": bool(
-                token
-                and token.access
-                and (getattr(token, "refresh", None) or (expires_at and expires_at > now_ms))
-            ),
-            "account": getattr(token, "account_id", None) if token else None,
-            "expires_at": expires_at,
-            "login_supported": True,
-        }
-
-    if spec.name == "github_copilot":
-        try:
-            from nanobot.providers.github_copilot_provider import get_github_copilot_login_status
-        except Exception:
-            return {
-                "configured": False,
-                "account": None,
-                "expires_at": None,
-                "login_supported": False,
-            }
-        token = None
-        with suppress(Exception):
-            token = get_github_copilot_login_status()
-        return {
-            "configured": bool(token and token.access and token.expires > int(time.time() * 1000)),
-            "account": getattr(token, "account_id", None) if token else None,
-            "expires_at": getattr(token, "expires", None) if token else None,
-            "login_supported": True,
-        }
-
-    if spec.name == "xai_grok":
-        try:
-            from nanobot.providers.xai_oauth import get_xai_oauth_login_status
-        except Exception:
-            return {
-                "configured": False,
-                "account": None,
-                "expires_at": None,
-                "login_supported": False,
-            }
-        token = None
-        with suppress(Exception):
-            token = get_xai_oauth_login_status()
-        expires_at = getattr(token, "expires", None) if token else None
-        now_ms = int(time.time() * 1000)
-        return {
-            "configured": bool(
-                token
-                and token.access
-                and (getattr(token, "refresh", None) or (expires_at and expires_at > now_ms))
-            ),
-            "account": getattr(token, "account_id", None) if token else None,
-            "expires_at": expires_at,
-            "login_supported": True,
-        }
-
-    return {"configured": False, "account": None, "expires_at": None, "login_supported": False}
 
 
 def provider_configured_for_settings(
@@ -322,7 +245,7 @@ def resolve_settings_provider(
     if spec is not None:
         provider_config = getattr(config.providers, spec.name, None)
         if isinstance(provider_config, ProviderConfig):
-            return spec, spec.name, provider_config
+            return spec.for_connection(provider_config), spec.name, provider_config
         return None
 
     normalized = provider_name.replace("-", "_")
@@ -340,19 +263,20 @@ def resolve_settings_provider(
     return None
 
 
-def _provider_advanced_field_names(name: str, spec: Any) -> list[str]:
+def _provider_advanced_field_names(spec: ProviderSpec) -> list[str]:
     fields: list[str] = []
     if spec.backend in {"openai_compat", "anthropic"}:
         fields.append("extra_headers")
     if spec.backend in {"openai_compat", "anthropic", "bedrock", "openai_codex", "xai_grok"}:
         fields.append("extra_body")
     if spec.backend in {"openai_compat", "anthropic"}:
-        fields.extend(("extra_query", "proxy"))
-    if spec.name in _OAUTH_PROXY_PROVIDERS and "proxy" not in fields:
-        fields.append("proxy")
+        fields.extend(("extra_query", "use_proxy"))
+    adapter = oauth_provider_adapter(spec)
+    if adapter is not None and adapter.supports_proxy and "use_proxy" not in fields:
+        fields.append("use_proxy")
     if spec.backend == "bedrock":
         fields.extend(("region", "profile"))
-    if find_by_name(name) is None:
+    if spec.is_named_custom:
         fields.append("thinking_style")
     return fields
 
@@ -364,7 +288,6 @@ def _provider_settings_row(
     oauth_status_reader: OAuthStatusReader,
 ) -> dict[str, Any]:
     oauth_status = oauth_status_reader(spec) if spec.is_oauth else None
-    is_custom = find_by_name(name) is None
     request_apis = (
         provider_config.api.supported_apis
         if provider_config.api is not None and spec.is_direct else spec.request_apis
@@ -372,7 +295,7 @@ def _provider_settings_row(
     row = {
         "name": name,
         "label": spec.label,
-        "is_custom": is_custom,
+        "is_custom": spec.is_named_custom,
         "configured": (
             bool(oauth_status["configured"])
             if oauth_status is not None
@@ -390,15 +313,18 @@ def _provider_settings_row(
         "api": provider_config.api.model_dump(mode="json") if provider_config.api else None,
         "provider_api_configurable": spec.provider_api_configurable,
         "model_api_configurable": len(request_apis) > 1,
-        "advanced_fields": _provider_advanced_field_names(name, spec),
+        "codex_fast_mode_supported": spec.backend == "openai_codex",
+        "advanced_fields": _provider_advanced_field_names(spec),
         "extra_headers": request_settings.redact_request_secrets(provider_config.extra_headers),
         "extra_body": request_settings.redact_request_secrets(provider_config.extra_body),
         "extra_query": request_settings.redact_request_secrets(provider_config.extra_query),
         "thinking_style": provider_config.thinking_style,
         "region": getattr(provider_config, "region", None),
         "profile": getattr(provider_config, "profile", None),
-        "proxy": provider_config.proxy,
+        "use_proxy": provider_config.use_proxy,
     }
+    if spec.backend == "openai_codex":
+        row["codex_ultrafast_models"] = list(CODEX_ULTRAFAST_MODELS)
     if oauth_status is not None:
         row["oauth_account"] = oauth_status["account"]
         row["oauth_expires_at"] = oauth_status["expires_at"]
@@ -411,7 +337,6 @@ def _provider_settings_rows(
     selected_provider: str | None,
     oauth_status: OAuthStatusReader,
 ) -> list[dict[str, Any]]:
-    """Return one Settings row per provider family while preserving legacy configs."""
     aliases: dict[str, list[Any]] = {}
     for spec in PROVIDERS:
         if spec.settings_alias_for:
@@ -436,8 +361,10 @@ def _provider_settings_rows(
         provider_config = getattr(config.providers, chosen.name, None)
         if provider_config is None:
             continue
-        row = _provider_settings_row(chosen.name, chosen, provider_config, oauth_status)
-        row["label"] = canonical.label
+        spec = chosen.for_connection(provider_config)
+        row = _provider_settings_row(chosen.name, spec, provider_config, oauth_status)
+        if not spec.is_named_custom:
+            row["label"] = canonical.label
         rows.append(row)
     return rows
 
@@ -529,7 +456,6 @@ def _model_shutdown_date(row: object) -> date | None:
 
 
 def _model_catalog_row_active(row: object, *, on: date | None = None) -> bool:
-    """True when a provider catalog row should stay in the advisory model list."""
     shutdown = _model_shutdown_date(row)
     if shutdown is None:
         return True
@@ -592,16 +518,30 @@ def _model_row_payload(
     model_id = _model_id_from_row(row)
     if not model_id:
         return None
+    normalized_row: object = row
+    if spec is not None and spec.name == "aimlapi_gateway" and isinstance(row, dict):
+        row_mapping = cast(dict[str, object], row)
+        info = row_mapping.get("info")
+        if isinstance(info, dict):
+            info_mapping = cast(dict[str, object], info)
+            row_mapping = dict(row_mapping)
+            if _model_context_window(row_mapping) is None:
+                row_mapping["context_window"] = info_mapping.get("contextLength")
+            if _model_positive_int(row_mapping.get("max_output_tokens")) is None:
+                row_mapping["max_output_tokens"] = info_mapping.get("outputMax")
+            if not row_mapping.get("name"):
+                row_mapping["name"] = info_mapping.get("name")
+            normalized_row = row_mapping
     metadata = spec.model_metadata(model_id) if spec is not None else None
-    context_window = _model_context_window(row)
+    context_window = _model_context_window(normalized_row)
     if context_window is None and metadata is not None:
         context_window = metadata.context_window
-    metadata_payload = _model_metadata_payload(row, metadata)
+    metadata_payload = _model_metadata_payload(normalized_row, metadata)
     label: str | None = None
     description: str | None = None
     owned_by: str | None = None
-    if isinstance(row, dict):
-        row_mapping = cast(dict[str, object], row)
+    if isinstance(normalized_row, dict):
+        row_mapping = cast(dict[str, object], normalized_row)
         raw_label = row_mapping.get("display_name") or row_mapping.get("label") or row_mapping.get("name")
         if isinstance(raw_label, str) and raw_label.strip() and raw_label.strip() != model_id:
             label = raw_label.strip()
@@ -633,10 +573,15 @@ def _extract_model_rows(
         return []
     rows: list[ProviderModelRowPayload] = []
     seen: set[str] = set()
+    allowed_types = spec.model_catalog_types if spec is not None else ()
     for raw_row in cast(list[object], raw_rows):
         if not _model_catalog_row_active(raw_row):
             continue
-        row = _model_row_payload(raw_row, spec=spec)
+        if allowed_types and isinstance(raw_row, dict):
+            model_type = cast(dict[str, object], raw_row).get("type")
+            if model_type is not None and model_type not in allowed_types:
+                continue
+        row = _model_row_payload(cast(object, raw_row), spec=spec)
         if row is None or row["id"] in seen:
             continue
         seen.add(row["id"])
@@ -694,7 +639,7 @@ def provider_models_payload(
             "model_count": len(rows),
         }
     if catalog_kind == "hybrid":
-        proxy = _resolve_env_placeholders(provider_config.proxy)
+        proxy = config.network.resolve_proxy(provider_config.use_proxy)
         catalog = get_oauth_model_catalog(
             spec.name, proxy=proxy, refresh=query_first(query, "refresh") == "1",
         )
@@ -757,11 +702,13 @@ def provider_models_payload(
         models_url = f"{api_base.rstrip('/')}/v1/models"
 
     try:
+        proxy = config.network.resolve_proxy(provider_config.use_proxy)
         response = http_get(
             models_url,
             headers=headers,
             timeout=10.0,
             follow_redirects=False,
+            **({"proxy": proxy, "trust_env": False} if proxy else {}),
         )
         response.raise_for_status()
         rows = _extract_model_rows(response.json(), spec=spec)
@@ -830,7 +777,6 @@ def _model_configuration_slug(label: str) -> str:
 
 
 def _model_configuration_name(value: str) -> str:
-    """Validate a user-facing preset name without inventing a second identity."""
     name = value.strip()
     if not name:
         raise WebUISettingsError("configuration name is required")
@@ -857,7 +803,6 @@ def _model_configuration_name_exists(
 
 
 def _rename_model_configuration(config: Config, old_name: str, new_name: str) -> bool:
-    """Rename one preset and every config reference to it."""
     if old_name == new_name:
         return False
     if _model_configuration_name_exists(config, new_name, exclude=old_name):
@@ -903,8 +848,12 @@ def _provider_display_name_exists(
     exclude_key: str | None = None,
 ) -> bool:
     normalized = display_name.strip().casefold()
-    if any(spec.label.strip().casefold() == normalized for spec in PROVIDERS):
-        return True
+    for base_spec in PROVIDERS:
+        if base_spec.name == exclude_key:
+            continue
+        provider_config = getattr(config.providers, base_spec.name)
+        if base_spec.for_connection(provider_config).label.strip().casefold() == normalized:
+            return True
     for provider_key, provider_config in _dynamic_provider_items(config):
         if provider_key == exclude_key:
             continue
@@ -918,7 +867,6 @@ def _provider_display_name_exists(
 
 
 def _unique_model_configuration_name(config: Config, label: str) -> str:
-    """Return a stable, unused preset name for a migrated model configuration."""
     try:
         base = _model_configuration_slug(label)
     except WebUISettingsError:
@@ -1017,7 +965,7 @@ def reasoning_effort_values_for(provider_name: str, model: str) -> list[str]:
         return list(_DEFAULT_REASONING_EFFORT_VALUES)
 
     model_lower = (model or "").lower()
-    if model_lower.rsplit("/", 1)[-1] == "kimi-k3":
+    if model_lower.rsplit("/", 1)[-1] in KIMI_K3_MODELS:
         return ["", "low", "high", "max"]
 
     implicit = getattr(spec, "implicit_reasoning_models", ())
@@ -1039,6 +987,43 @@ def reasoning_effort_values_for(provider_name: str, model: str) -> list[str]:
     return list(_DEFAULT_REASONING_EFFORT_VALUES)
 
 
+class ReasoningOption(TypedDict):
+    default: str | None
+    values: list[str]
+
+
+class FastModeOption(TypedDict):
+    default: CodexFastMode
+    ultrafast_supported: NotRequired[bool]
+
+
+class ModelOptionsCapabilities(TypedDict):
+    reasoning_effort: ReasoningOption
+    codex_fast_mode: NotRequired[FastModeOption]
+
+
+def model_options_capabilities(config: Config, preset: ModelPresetConfig) -> ModelOptionsCapabilities:
+    provider_name = config.get_provider_name(preset.model, preset=preset) or preset.provider
+    options: ModelOptionsCapabilities = {
+        "reasoning_effort": {
+            "default": preset.reasoning_effort,
+            "values": [value for value in reasoning_effort_values_for(provider_name, preset.model) if value],
+        },
+    }
+    spec = find_by_name(provider_name)
+    if spec is not None and spec.backend == "openai_codex":
+        connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
+        tier = (connection.extra_body or {}).get("service_tier") if connection else None
+        inherited = "ultrafast" if tier == "ultrafast" else tier == "priority"
+        fast: FastModeOption = {
+            "default": inherited if preset.codex_fast_mode is None else preset.codex_fast_mode,
+        }
+        if codex_supports_ultrafast(preset.model):
+            fast["ultrafast_supported"] = True
+        options["codex_fast_mode"] = fast
+    return options
+
+
 def model_api_resolution_payload(config: Config, query: QueryParams) -> dict[str, Any]:
     """Resolve a draft's automatic API using provider-owned routing rules."""
     model = (query_first(query, "model") or "").strip()
@@ -1056,6 +1041,44 @@ def model_api_resolution_payload(config: Config, query: QueryParams) -> dict[str
     except ValueError as exc:
         raise WebUISettingsError(str(exc)) from exc
     return {"provider": provider, "api": api}
+
+
+def _generation_fields(preset: ModelPresetConfig) -> dict[str, Any]:
+    return {
+        "model": preset.model,
+        "max_tokens": preset.max_tokens,
+        "context_window_tokens": preset.context_window_tokens,
+        "temperature": preset.temperature,
+        "supports_images": preset.supports_images,
+        "reasoning_effort": preset.reasoning_effort,
+        "api": preset.api.model_dump(mode="json") if preset.api is not None else None,
+    }
+
+
+def _preset_settings_row(
+    config: Config, preset: ModelPresetConfig, active: str, *, name: str | None = None,
+) -> dict[str, Any]:
+    resolved = config.get_provider_name(preset.model, preset=preset)
+    provider = resolved or preset.provider
+    key = "default" if name is None else name
+    row = {
+        **_generation_fields(preset),
+        "name": key,
+        "label": "Default" if name is None else name,  # Kept for older WebUI clients.
+        "active": active == key,
+        "is_default": name is None,
+        "provider": preset.provider,
+        "resolved_provider": resolved if name is None else provider,
+        "model_options": model_options_capabilities(config, preset),
+        "reasoning_effort_values": reasoning_effort_values_for(provider, preset.model),
+    }
+    if name is not None:
+        row["codex_fast_mode"] = preset.codex_fast_mode
+        row.update({
+            field: request_settings.redact_request_secrets(getattr(preset, field))
+            for field in _PROVIDER_STRUCTURED_FIELDS
+        })
+    return row
 
 
 def model_settings_payload(
@@ -1091,82 +1114,22 @@ def model_settings_payload(
             )
         )
 
-    model_presets = [
-        {
-            "name": "default",
-            # Kept on the wire for older WebUI clients. It is no longer a
-            # separate product concept and always mirrors the canonical name.
-            "label": "Default",
-            "active": active_preset_name == "default",
-            "is_default": True,
-            "model": defaults.model,
-            "provider": defaults.provider,
-            "resolved_provider": config.get_provider_name(
-                defaults.model,
-                preset=config.resolve_default_preset(),
-            ),
-            "max_tokens": defaults.max_tokens,
-            "context_window_tokens": defaults.context_window_tokens,
-            "temperature": defaults.temperature,
-            "reasoning_effort": defaults.reasoning_effort,
-            "api": defaults.api.model_dump(mode="json") if defaults.api is not None else None,
-            "reasoning_effort_values": reasoning_effort_values_for(
-                config.get_provider_name(
-                    defaults.model,
-                    preset=config.resolve_default_preset(),
-                )
-                or defaults.provider,
-                defaults.model,
-            ),
-        }
-    ]
-    for name, preset in config.model_presets.items():
-        resolved_preset_provider = (
-            config.get_provider_name(preset.model, preset=preset) or preset.provider
-        )
-        model_presets.append(
-            {
-                "name": name,
-                "label": name,
-                "active": active_preset_name == name,
-                "is_default": False,
-                "model": preset.model,
-                "provider": preset.provider,
-                "resolved_provider": resolved_preset_provider,
-                "max_tokens": preset.max_tokens,
-                "context_window_tokens": preset.context_window_tokens,
-                "temperature": preset.temperature,
-                "reasoning_effort": preset.reasoning_effort,
-                "api": preset.api.model_dump(mode="json") if preset.api is not None else None,
-                **{
-                    field: request_settings.redact_request_secrets(getattr(preset, field))
-                    for field in _PROVIDER_STRUCTURED_FIELDS
-                },
-                "reasoning_effort_values": reasoning_effort_values_for(
-                    resolved_preset_provider,
-                    preset.model,
-                ),
-            }
-        )
+    model_presets = [_preset_settings_row(config, config.resolve_default_preset(), active_preset_name)]
+    model_presets.extend(
+        _preset_settings_row(config, preset, active_preset_name, name=name)
+        for name, preset in config.model_presets.items()
+    )
 
     model_call_order, model_call_order_editable = _model_call_order_state(config)
     return {
         "model_api_resolution_supported": True,
         "provider_api_configuration_supported": True,
         "agent": {
-            "model": effective_preset.model,
+            **_generation_fields(effective_preset),
             "provider": selected_provider,
             "resolved_provider": provider_name,
             "has_api_key": bool(provider and provider.api_key),
             "model_preset": active_preset_name,
-            "max_tokens": effective_preset.max_tokens,
-            "context_window_tokens": effective_preset.context_window_tokens,
-            "temperature": effective_preset.temperature,
-            "reasoning_effort": effective_preset.reasoning_effort,
-            "api": (
-                effective_preset.api.model_dump(mode="json")
-                if effective_preset.api is not None else None
-            ),
             "timezone": defaults.timezone,
             "tool_hint_max_length": defaults.tool_hint_max_length,
         },
@@ -1174,6 +1137,10 @@ def model_settings_payload(
         "model_request_overrides_supported": True,
         "model_call_order": model_call_order,
         "model_call_order_editable": model_call_order_editable,
+        "image_fallback_configured": any(
+            (config.model_presets[fallback] if isinstance(fallback, str) else fallback).supports_images
+            for fallback in defaults.fallback_models
+        ),
         "model_configuration_migratable": _legacy_model_configuration_migratable(
             config,
             oauth_status,
@@ -1201,12 +1168,44 @@ def _preset_with_request_updates(
     # The provider validator already owns structured JSON validation and safe errors.
     validated = request_settings.validate_request_config(None, updates)
     candidate = preset.model_copy(update={key: getattr(validated, key) for key in updates})
-    if any(getattr(candidate, key) for key in _PROVIDER_STRUCTURED_FIELDS):
+    if query_has_alias(query, "codex_fast_mode", "codexFastMode"):
+        value = query_first_alias(query, "codex_fast_mode", "codexFastMode")
+        if value == "ultrafast":
+            candidate.codex_fast_mode = "ultrafast"
+        else:
+            candidate.codex_fast_mode = parse_bool(value, "codex_fast_mode") if value else None
+    if candidate.codex_fast_mode is not None or any(getattr(candidate, key) for key in _PROVIDER_STRUCTURED_FIELDS):
         try:
             resolve_provider_route(config, preset=candidate)
         except ValueError as exc:
             raise WebUISettingsError(str(exc)) from None
     return candidate
+
+
+def _update_model_selection(
+    config: Config, target: AgentDefaults | ModelPresetConfig, query: QueryParams, oauth_status: OAuthStatusReader,
+) -> None:
+    previous = (target.model, target.provider)
+    model = query_first(query, "model")
+    if model is not None:
+        if not model.strip():
+            raise WebUISettingsError("model is required")
+        target.model = model.strip()
+    provider = query_first(query, "provider")
+    if provider is not None:
+        if not provider.strip():
+            raise WebUISettingsError("provider is required")
+        _validate_configured_provider(config, provider.strip(), oauth_status)
+        target.provider = provider.strip()
+    window = _parse_positive_int(
+        query_first_alias(query, "context_window_tokens", "contextWindowTokens"), "context_window_tokens",
+    )
+    if window is not None:
+        target.context_window_tokens = window
+    if "api" in query:
+        target.api = _parse_preset_api(config, target.model, target.provider, query)
+    elif previous != (target.model, target.provider):
+        target.api = None
 
 
 def update_agent_model_settings(
@@ -1216,66 +1215,23 @@ def update_agent_model_settings(
     oauth_status: OAuthStatusReader,
 ) -> bool:
     defaults = config.agents.defaults
-    changed = False
-    identity_changed = False
+    before = defaults.model_copy()
 
     if "model_preset" in query or "modelPreset" in query:
         preset = (query_first_alias(query, "model_preset", "modelPreset") or "").strip()
         preset_value = None if not preset or preset == "default" else preset
         if preset_value is not None and preset_value not in config.model_presets:
             raise WebUISettingsError("unknown model preset")
-        if defaults.model_preset != preset_value:
-            defaults.model_preset = preset_value
-            changed = True
-
-    model = query_first(query, "model")
-    if model is not None:
-        model = model.strip()
-        if not model:
-            raise WebUISettingsError("model is required")
-        if defaults.model != model:
-            defaults.model = model
-            changed = True
-            identity_changed = True
-
-    provider = query_first(query, "provider")
-    if provider is not None:
-        provider = provider.strip()
-        if not provider:
-            raise WebUISettingsError("provider is required")
-        _validate_configured_provider(config, provider, oauth_status)
-        if defaults.provider != provider:
-            defaults.provider = provider
-            changed = True
-            identity_changed = True
-
-    context_window_tokens = _parse_positive_int(
-        query_first_alias(query, "context_window_tokens", "contextWindowTokens"),
-        "context_window_tokens",
-    )
-    if (
-        context_window_tokens is not None
-        and defaults.context_window_tokens != context_window_tokens
-    ):
-        defaults.context_window_tokens = context_window_tokens
-        changed = True
-    if "api" in query:
-        api = _parse_preset_api(config, defaults.model, defaults.provider, query_first(query, "api"))
-        if defaults.api != api:
-            defaults.api = api
-            changed = True
-    elif identity_changed:
-        defaults.api = None
-    return changed
+        defaults.model_preset = preset_value
+    _update_model_selection(config, defaults, query, oauth_status)
+    return defaults != before
 
 
 def _parse_preset_api(
-    config: Config, model: str, provider: str, raw: str | None,
+    config: Config, model: str, provider: str, query: QueryParams,
 ) -> ModelAPIConfig | None:
-    if not raw:
-        return None
     try:
-        value: object = json.loads(raw)
+        value: object = parameter_json(query, "api")
         api = ModelAPIConfig.model_validate(value) if value is not None else None
     except ValueError:
         raise WebUISettingsError(
@@ -1353,7 +1309,10 @@ def create_model_configuration(
         ),
         temperature=temperature if temperature is not None else base.temperature,
         reasoning_effort=reasoning_effort,
-        api=_parse_preset_api(config, model, provider, query_first(query, "api")),
+        supports_images=parse_bool(
+            query_first_alias(query, "supports_images", "supportsImages") or "true", "supports_images",
+        ),
+        api=_parse_preset_api(config, model, provider, query),
     )
     config.model_presets[name] = _preset_with_request_updates(config, candidate, query)
     if activate_as_primary:
@@ -1376,79 +1335,41 @@ def update_model_configuration(
     if preset is None:
         raise WebUISettingsError("unknown model configuration")
 
-    has_request_settings = any((preset.extra_headers, preset.extra_query, preset.extra_body))
+    has_request_settings = preset.codex_fast_mode is not None or any(
+        (preset.extra_headers, preset.extra_query, preset.extra_body),
+    )
     previous_provider = None
     if has_request_settings:
         resolved_config = resolve_config_env_vars(config)
         previous_provider = resolved_config.get_provider_name(preset=resolved_config.model_presets[name])
-    changed = False
-    identity_changed = False
+    before = preset.model_copy(deep=True)
+    renamed = False
     new_name_value = query_first_alias(query, "new_name", "newName")
     if new_name_value is not None:
         new_name = _model_configuration_name(new_name_value)
-        changed = _rename_model_configuration(config, name, new_name) or changed
+        renamed = _rename_model_configuration(config, name, new_name)
         name = new_name
         preset = config.model_presets[name]
 
-    model = query_first(query, "model")
-    if model is not None:
-        model = model.strip()
-        if not model:
-            raise WebUISettingsError("model is required")
-        if preset.model != model:
-            preset.model = model
-            changed = True
-            identity_changed = True
-
-    provider = query_first(query, "provider")
-    if provider is not None:
-        provider = provider.strip()
-        if not provider:
-            raise WebUISettingsError("provider is required")
-        _validate_configured_provider(config, provider, oauth_status)
-        if preset.provider != provider:
-            preset.provider = provider
-            changed = True
-            identity_changed = True
-
-    context_window_tokens = _parse_positive_int(
-        query_first_alias(query, "context_window_tokens", "contextWindowTokens"),
-        "context_window_tokens",
-    )
-    if (
-        context_window_tokens is not None
-        and preset.context_window_tokens != context_window_tokens
-    ):
-        preset.context_window_tokens = context_window_tokens
-        changed = True
+    _update_model_selection(config, preset, query, oauth_status)
 
     max_tokens = _parse_positive_int(
         query_first_alias(query, "max_tokens", "maxTokens"),
         "max_tokens",
     )
-    if max_tokens is not None and preset.max_tokens != max_tokens:
+    if max_tokens is not None:
         preset.max_tokens = max_tokens
-        changed = True
 
     temperature = _parse_temperature(query_first(query, "temperature"))
-    if temperature is not None and preset.temperature != temperature:
+    if temperature is not None:
         preset.temperature = temperature
-        changed = True
 
     if "reasoning_effort" in query or "reasoningEffort" in query:
-        reasoning_effort = (
-            query_first_alias(query, "reasoning_effort", "reasoningEffort") or ""
-        ).strip() or None
-        if preset.reasoning_effort != reasoning_effort:
-            preset.reasoning_effort = reasoning_effort
-            changed = True
-    if "api" in query:
-        api = _parse_preset_api(config, preset.model, preset.provider, query_first(query, "api"))
-        if preset.api != api:
-            preset.api = api
-            changed = True
-    elif identity_changed:
-        preset.api = None
+        preset.reasoning_effort = (query_first_alias(query, "reasoning_effort", "reasoningEffort") or "").strip() or None
+    if "supports_images" in query or "supportsImages" in query:
+        preset.supports_images = parse_bool(
+            query_first_alias(query, "supports_images", "supportsImages") or "", "supports_images",
+        )
     candidate = preset
     if has_request_settings:
         resolved_config = resolve_config_env_vars(config)
@@ -1457,10 +1378,38 @@ def update_model_configuration(
             provider=resolved_config.get_provider_name(preset=resolved_config.model_presets[name]),
         )
     candidate = _preset_with_request_updates(config, candidate, query)
-    if candidate != preset:
-        config.model_presets[name] = candidate
-        changed = True
-    return changed
+    config.model_presets[name] = candidate
+    return renamed or candidate != before
+
+
+@dataclass(frozen=True)
+class _ModelCallOrderRequest:
+    order: tuple[str, ...]
+
+    @classmethod
+    def from_query(cls, query: QueryParams) -> _ModelCallOrderRequest:
+        key = "order"
+        if parameter_value(query, key) is None and query_first(query, key) is None:
+            key = "presetNames"
+        raw = parameter_value(query, key)
+        if raw is None and query_first(query, key) is None:
+            raise WebUISettingsError("model call order is required")
+        if raw is None or raw == "":
+            # Explicit null and empty text were both blank on the scalar wire.
+            raise WebUISettingsError("model call order must be a JSON array")
+        try:
+            order: object = parameter_json(query, key)
+        except json.JSONDecodeError:
+            raise WebUISettingsError("model call order must be a JSON array") from None
+        error = "model call order must contain at least one preset"
+        if not isinstance(order, list) or not order:
+            raise WebUISettingsError(error)
+        names: list[str] = []
+        for name in cast(list[object], order):
+            if not isinstance(name, str) or not (clean := name.strip()):
+                raise WebUISettingsError(error)
+            names.append(clean)
+        return cls(tuple(names))
 
 
 def update_model_call_order(
@@ -1469,24 +1418,20 @@ def update_model_call_order(
     *,
     oauth_status: OAuthStatusReader,
 ) -> bool:
-    raw_order = query_first_alias(query, "order", "presetNames")
-    if raw_order is None:
-        raise WebUISettingsError("model call order is required")
-    try:
-        order: object = json.loads(raw_order)
-    except json.JSONDecodeError:
-        raise WebUISettingsError("model call order must be a JSON array") from None
-    if (
-        not isinstance(order, list)
-        or not order
-        or any(
-            not isinstance(name, str) or not name.strip()
-            for name in cast(list[object], order)
-        )
-    ):
-        raise WebUISettingsError("model call order must contain at least one preset")
+    request = _ModelCallOrderRequest.from_query(query)
+    return _set_model_call_order(config, list(request.order), oauth_status=oauth_status)
 
-    normalized_order = [cast(str, name).strip() for name in cast(list[object], order)]
+
+def append_model_call_order(config: Config, name: str, *, oauth_status: OAuthStatusReader) -> None:
+    order, _ = _model_call_order_state(config)
+    if name not in order:
+        order.append(name)
+    _set_model_call_order(config, order, oauth_status=oauth_status)
+
+
+def _set_model_call_order(
+    config: Config, normalized_order: list[str], *, oauth_status: OAuthStatusReader,
+) -> bool:
     unknown = [name for name in normalized_order if name not in config.model_presets]
     if unknown:
         raise WebUISettingsError(f"unknown model preset: {unknown[0]}")
@@ -1529,15 +1474,7 @@ def migrate_model_configurations(
     if not defaults.model_preset or defaults.model_preset == "default":
         label = _model_configuration_label(primary.model)
         name = _unique_model_configuration_name(config, label)
-        config.model_presets[name] = ModelPresetConfig(
-            model=primary.model,
-            provider=primary.provider,
-            max_tokens=primary.max_tokens,
-            context_window_tokens=primary.context_window_tokens,
-            temperature=primary.temperature,
-            reasoning_effort=primary.reasoning_effort,
-            api=primary.api,
-        )
+        config.model_presets[name] = primary
         defaults.model_preset = name
         created.append(name)
 
@@ -1548,28 +1485,7 @@ def migrate_model_configurations(
             continue
         label = _model_configuration_label(fallback.model)
         name = _unique_model_configuration_name(config, label)
-        config.model_presets[name] = ModelPresetConfig(
-            model=fallback.model,
-            provider=fallback.provider,
-            max_tokens=(
-                fallback.max_tokens if fallback.max_tokens is not None else primary.max_tokens
-            ),
-            context_window_tokens=(
-                fallback.context_window_tokens
-                if fallback.context_window_tokens is not None
-                else primary.context_window_tokens
-            ),
-            temperature=(
-                fallback.temperature
-                if fallback.temperature is not None
-                else primary.temperature
-            ),
-            reasoning_effort=fallback.reasoning_effort,
-            api=fallback.api,
-            extra_headers=fallback.extra_headers,
-            extra_query=fallback.extra_query,
-            extra_body=fallback.extra_body,
-        )
+        config.model_presets[name] = fallback.to_preset(primary)
         fallback_models.append(name)
         created.append(name)
 
@@ -1601,10 +1517,15 @@ def create_provider_settings(config: Config, query: QueryParams) -> str:
     if len(display_name) > 80:
         raise WebUISettingsError("provider name must be 80 characters or fewer")
     updates = _provider_config_updates(query)
+    if updates.get("use_proxy"):
+        try:
+            config.network.resolve_proxy(True)
+        except ValueError as exc:
+            raise WebUISettingsError(str(exc)) from None
     allowed = {
         "api_key",
         "api_base",
-        "proxy",
+        "use_proxy",
         "extra_headers",
         "extra_body",
         "extra_query",
@@ -1641,28 +1562,32 @@ def update_provider_settings(
     if resolved_provider is None:
         raise WebUISettingsError("unknown provider")
     spec, provider_key, provider_config = resolved_provider
-    updates = _provider_config_updates(query)
-    if not spec.is_oauth and spec.name != "openai":
-        updates.pop("api_type", None)
-    try:
-        updates = migrate_legacy_provider_api(updates, provider_name=provider_key)
-    except ValueError as exc:
-        raise WebUISettingsError(str(exc)) from None
+    # Keep the current declaration authoritative and preserve saves from old
+    # clients that also sent this irrelevant field for other providers.
+    updates = _provider_config_updates(
+        query, ignore_retired_api_type="api" in query or (not spec.is_oauth and spec.name != "openai"),
+    )
+    if updates.get("use_proxy"):
+        try:
+            config.network.resolve_proxy(True)
+        except ValueError as exc:
+            raise WebUISettingsError(str(exc)) from None
     if spec.is_oauth:
-        if spec.name not in _OAUTH_PROXY_PROVIDERS:
+        adapter = oauth_provider_adapter(spec)
+        if adapter is None or not adapter.supports_proxy:
             raise WebUISettingsError("unknown provider")
-        unsupported = set(updates) - {"proxy", "extra_body"}
+        unsupported = set(updates) - {"use_proxy", "extra_body"}
         if unsupported:
             raise WebUISettingsError(
-                "OAuth provider only supports proxy and extra_body settings"
+                "OAuth provider only supports use_proxy and extra_body settings"
             )
     else:
         allowed = {
             "api_key",
             "api_base",
-            *_provider_advanced_field_names(provider_key, spec),
+            *_provider_advanced_field_names(spec),
         }
-        if find_by_name(provider_key) is None:
+        if spec.is_named_custom:
             allowed.add("display_name")
         if spec.provider_api_configurable:
             allowed.add("api")
@@ -1707,120 +1632,35 @@ def update_provider_settings(
     return changed, restart_required
 
 
+def _requested_oauth_provider(
+    query: QueryParams, operation: str,
+) -> tuple[ProviderSpec, OAuthProviderAdapter]:
+    provider_name = (query_first(query, "provider") or "").strip()
+    if not provider_name and operation != "completion":
+        raise WebUISettingsError("provider is required")
+    spec = find_by_name(provider_name)
+    if spec is None or not spec.is_oauth:
+        if operation != "completion":
+            raise WebUISettingsError("unknown OAuth provider")
+    elif (adapter := oauth_provider_adapter(spec)) is not None:
+        return spec, adapter
+    raise WebUISettingsError(f"OAuth {operation} is not supported for this provider")
+
+
 def login_oauth_provider(
     config: Config,
     query: QueryParams,
     *,
     oauth_flows: WebUIOAuthFlowRegistry,
     config_path: Path | None,
-    settings_payload: SettingsPayloadBuilder,
 ) -> dict[str, Any]:
-    provider_name = (query_first(query, "provider") or "").strip()
-    if not provider_name:
-        raise WebUISettingsError("provider is required")
-    spec = find_by_name(provider_name)
-    if spec is None or not spec.is_oauth:
-        raise WebUISettingsError("unknown OAuth provider")
+    spec, adapter = _requested_oauth_provider(query, "login")
 
-    if spec.name == "openai_codex":
-        try:
-            from nanobot.providers.openai_codex_oauth import start_openai_codex_oauth_login
-        except ImportError:
-            raise WebUISettingsError(OAUTH_CLI_KIT_MISSING_MESSAGE, status=500) from None
+    def remote_browser() -> bool:
+        value = query_first(query, "remote_browser")
+        return parse_bool(value, "remote_browser") if value is not None else False
 
-        try:
-            proxy = resolve_config_env_vars(
-                config,
-                config_path=config_path,
-            ).providers.openai_codex.proxy or None
-        except ValueError as exc:
-            raise WebUISettingsError(str(exc), status=400) from exc
-        remote_browser_value = query_first(query, "remote_browser")
-        remote_browser = (
-            parse_bool(remote_browser_value, "remote_browser")
-            if remote_browser_value is not None
-            else False
-        )
-        try:
-            flow = start_openai_codex_oauth_login(
-                proxy=proxy,
-                timeout_s=_WEBUI_OAUTH_TIMEOUT_S,
-                open_browser=not remote_browser,
-            )
-        except Exception as exc:
-            raise WebUISettingsError(
-                f"OpenAI Codex OAuth login failed: {exc}",
-                status=502,
-            ) from exc
-        flow_id = secrets.token_urlsafe(24)
-        oauth_flows.register(spec.name, flow_id, flow)
-        return {
-            "status": "authorization_required",
-            "provider": spec.name,
-            "flow_id": flow_id,
-            "authorization_url": flow.authorization_url,
-            "expires_in": flow.remaining_seconds,
-            "completion_input": "callback_url",
-        }
-
-    if spec.name == "github_copilot":
-        try:
-            from nanobot.providers.github_copilot_oauth import GitHubCopilotOAuthFlow
-        except ImportError:
-            raise WebUISettingsError(OAUTH_CLI_KIT_MISSING_MESSAGE, status=500) from None
-
-        # An existing token can be revoked. Expose the device prompt immediately
-        # instead of waiting for approval inside a blocking CLI login request.
-        oauth_flows.clear(spec.name)
-        copilot_flow = GitHubCopilotOAuthFlow()
-        flow_id = secrets.token_urlsafe(24)
-        # Own the flow before network I/O, so logout/replacement also cancels a
-        # login that is still waiting for GitHub to return its device prompt.
-        oauth_flows.register(spec.name, flow_id, copilot_flow)
-        try:
-            copilot_flow.start()
-        except Exception:
-            oauth_flows.remove(spec.name, flow_id, copilot_flow)
-            raise WebUISettingsError("GitHub sign-in failed. Start again.", status=502) from None
-        return {
-            "status": "authorization_required",
-            "provider": spec.name,
-            "flow_id": flow_id,
-            "authorization_url": copilot_flow.authorization_url,
-            "user_code": copilot_flow.user_code,
-            "expires_in": copilot_flow.remaining_seconds,
-            "completion_input": "device_code",
-        }
-
-    if spec.name == "xai_grok":
-        from nanobot.providers.xai_oauth import start_xai_oauth_login
-
-        try:
-            proxy = resolve_config_env_vars(
-                config,
-                config_path=config_path,
-            ).providers.xai_grok.proxy or None
-        except ValueError as exc:
-            raise WebUISettingsError(str(exc), status=400) from exc
-        try:
-            flow = start_xai_oauth_login(
-                proxy=proxy,
-                timeout_s=_WEBUI_OAUTH_TIMEOUT_S,
-            )
-        except Exception as exc:
-            raise WebUISettingsError(f"xAI OAuth login failed: {exc}", status=502) from exc
-        flow_id = secrets.token_urlsafe(24)
-        oauth_flows.register(spec.name, flow_id, flow)
-        return {
-            "status": "authorization_required",
-            "provider": spec.name,
-            "flow_id": flow_id,
-            "authorization_url": flow.authorization_url,
-            "expires_in": flow.remaining_seconds,
-            "completion_input": "authorization_code",
-        }
-
-    raise WebUISettingsError("OAuth login is not supported for this provider")
+    return adapter.start_login(spec.name, config, config_path, remote_browser, oauth_flows)
 
 
 def complete_oauth_provider(
@@ -1831,11 +1671,8 @@ def complete_oauth_provider(
     config_path: Path | None,
     settings_payload: SettingsPayloadBuilder,
 ) -> dict[str, Any]:
-    provider_name = (query_first(query, "provider") or "").strip()
+    spec, adapter = _requested_oauth_provider(query, "completion")
     flow_id = (query_first(query, "flow_id") or "").strip()
-    spec = find_by_name(provider_name)
-    if spec is None or spec.name not in {"openai_codex", "xai_grok", "github_copilot"}:
-        raise WebUISettingsError("OAuth completion is not supported for this provider")
     if not flow_id:
         raise WebUISettingsError("flow_id is required")
 
@@ -1849,26 +1686,7 @@ def complete_oauth_provider(
         return {"status": "cancelled", "provider": spec.name, "flow_id": flow_id}
 
     try:
-        if spec.name == "openai_codex":
-            from nanobot.providers.openai_codex_oauth import (
-                OpenAICodexOAuthInputError,
-                complete_openai_codex_oauth_login,
-            )
-
-            try:
-                token = complete_openai_codex_oauth_login(flow, authorization_response)
-            except OpenAICodexOAuthInputError as exc:
-                raise WebUISettingsError(str(exc), status=400) from exc
-        elif spec.name == "github_copilot":
-            from nanobot.providers.github_copilot_oauth import GitHubCopilotOAuthFlow
-
-            if not isinstance(flow, GitHubCopilotOAuthFlow):
-                raise WebUISettingsError("Invalid GitHub sign-in session. Start again.")
-            token = flow.complete()
-        else:
-            from nanobot.providers.xai_oauth import complete_xai_oauth_login
-
-            token = complete_xai_oauth_login(flow, authorization_response)
+        token = adapter.complete(flow, authorization_response)
     except WebUISettingsError:
         raise
     except Exception as exc:
@@ -1897,43 +1715,8 @@ def logout_oauth_provider(
     config_path: Path | None,
     settings_payload: SettingsPayloadBuilder,
 ) -> dict[str, Any]:
-    provider_name = (query_first(query, "provider") or "").strip()
-    if not provider_name:
-        raise WebUISettingsError("provider is required")
-    spec = find_by_name(provider_name)
-    if spec is None or not spec.is_oauth:
-        raise WebUISettingsError("unknown OAuth provider")
-
-    if spec.name == "openai_codex":
-        try:
-            from oauth_cli_kit.providers import OPENAI_CODEX_PROVIDER
-            from oauth_cli_kit.storage import FileTokenStorage
-        except ImportError:
-            raise WebUISettingsError(OAUTH_CLI_KIT_MISSING_MESSAGE, status=500) from None
-        oauth_flows.clear(spec.name)
-        token_path = FileTokenStorage(
-            token_filename=OPENAI_CODEX_PROVIDER.token_filename
-        ).get_token_path()
-    elif spec.name == "github_copilot":
-        try:
-            from nanobot.providers.github_copilot_provider import get_storage
-        except ImportError:
-            raise WebUISettingsError(OAUTH_CLI_KIT_MISSING_MESSAGE, status=500) from None
-        oauth_flows.clear(spec.name)
-        token_path = get_storage().get_token_path()
-    elif spec.name == "xai_grok":
-        from nanobot.providers.xai_oauth import logout_xai_oauth
-
-        oauth_flows.clear(spec.name)
-        logout_xai_oauth()
-        invalidate_oauth_model_catalog(spec.name)
-        return settings_payload(config_path=config_path)
-    else:
-        raise WebUISettingsError("OAuth logout is not supported for this provider")
-
-    for path in (token_path, token_path.with_suffix(".lock")):
-        with suppress(FileNotFoundError):
-            path.unlink()
+    spec, adapter = _requested_oauth_provider(query, "logout")
+    adapter.logout(spec.name, oauth_flows)
     invalidate_oauth_model_catalog(spec.name)
     return settings_payload(config_path=config_path)
 
@@ -1941,14 +1724,26 @@ def logout_oauth_provider(
 class ModelSettingsHandler:
     """Handle model/provider commands after transport authentication and decoding."""
 
-    def __init__(self, settings: WebUISettingsServices, logger: Any) -> None:
+    def __init__(
+        self, settings: WebUISettingsServices, logger: Any, admission: RuntimeAdmission,
+    ) -> None:
         self.settings = settings
         self.logger = logger
+        self._admission = admission
+        self._remove_pending_work: Callable[[], None] | None = None
+        self._close_task: asyncio.Task[None] | None = None
 
-    def _refresh_runtime_config(self) -> None:
-        """Make a successful model-settings mutation visible to live clients now."""
-        if self.settings.refresh_runtime_config is not None:
-            self.settings.refresh_runtime_config()
+    async def close(self) -> None:
+        """Keep the registry owned even if its shutdown awaiter is cancelled."""
+        if self._close_task is None or self._close_task.done():
+            self._close_task = asyncio.create_task(asyncio.to_thread(self.settings.oauth_flows.close))
+            self._close_task.add_done_callback(
+                lambda task: task.exception() if not task.cancelled() else None,
+            )
+        await asyncio.shield(self._close_task)
+        if self._remove_pending_work is not None:
+            self._remove_pending_work()
+            self._remove_pending_work = None
 
     async def handle(
         self,
@@ -1956,31 +1751,17 @@ class ModelSettingsHandler:
         request: SettingsRequest,
         operations: ModelSettingsOperations,
     ) -> SettingsRouteResult:
+        if action in {"oauth-login", "oauth-complete", "oauth-logout"}:
+            self._admission.check()
+            if self._remove_pending_work is None:
+                self._remove_pending_work = self._admission.register_pending_work(
+                    lambda: self.settings.oauth_flows.has_pending_work,
+                )
         try:
-            if action == "agent-update":
-                payload = await asyncio.to_thread(
-                    self.settings.mutate,
-                    operations.update_agent,
-                    request.query,
-                )
-                self._refresh_runtime_config()
-                return SettingsRouteResult.success(
-                    payload,
-                    decorate_restart=True,
-                    restart_section="runtime",
-                )
-
-            if action == "model-update":
-                payload = await asyncio.to_thread(
-                    self.settings.mutate,
-                    operations.update_model,
-                    request.query,
-                    rename_model_preset=self.settings.rename_model_preset,
-                )
-                self._refresh_runtime_config()
-                return SettingsRouteResult.success(payload, decorate_restart=True)
-
             mutation = {
+                "agent-update": operations.update_agent,
+                "model-update": operations.update_model,
+                "provider-update": operations.update_provider,
                 "model-create": operations.create_model,
                 "model-delete": operations.delete_model,
                 "models-migrate": operations.migrate_models,
@@ -1992,28 +1773,11 @@ class ModelSettingsHandler:
                     self.settings.mutate,
                     mutation,
                     request.query,
+                    **({"rename_model_preset": self.settings.rename_model_preset} if action == "model-update" else {}),
                 )
-                self._refresh_runtime_config()
+                if self.settings.refresh_runtime_config is not None:
+                    self.settings.refresh_runtime_config()
                 return SettingsRouteResult.success(payload, decorate_restart=True)
-
-            if action == "provider-update":
-                payload = await asyncio.to_thread(
-                    self.settings.mutate,
-                    operations.update_provider,
-                    request.query,
-                )
-                payload, image_restart_cleared = await operations.apply_image_runtime_change(
-                    payload
-                )
-                self._refresh_runtime_config()
-                return SettingsRouteResult.success(
-                    payload,
-                    decorate_restart=True,
-                    restart_section="image",
-                    clear_restart_section=(
-                        "image" if image_restart_cleared else None
-                    ),
-                )
 
             if action == "model-api":
                 payload = await asyncio.to_thread(

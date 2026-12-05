@@ -1,14 +1,19 @@
-import { ChevronLeft } from "lucide-react";
+import { useSettledSearch } from "@/components/ui/search";
+import { ChevronLeft } from "@/icons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogLayoutContext, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import type { SettingsExitGuard } from "@/components/settings/contracts";
-import { isCapabilitySection, type SettingsSectionKey } from "@/components/settings/contracts";
+import { imageInputPresetFromFocus, type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
+import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsSectionKey } from "@/components/settings/contracts";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
+import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
+import { SharedProxySetupDialog } from "@/components/settings/shared/SharedProxySetupDialog";
 import { SettingsSectionSkeleton } from "@/components/settings/shared/SettingsSectionSkeleton";
 
 import { ExtensionsCatalogSettings } from "@/components/settings/ExtensionsCatalogSettings";
-import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettings";
+import { SkillsCatalogPage, useSkillsCatalogSearch } from "@/components/settings/SkillsCatalogSettings";
+import { CatalogSearch } from "@/components/settings/shared/CatalogToolbar";
 import { ImageGenerationSettings } from "@/components/settings/capabilities/ImageGenerationSettings";
 import { AdvancedSettings } from "@/components/settings/capabilities/SecuritySettings";
 import { TranscriptionSettings } from "@/components/settings/capabilities/TranscriptionSettings";
@@ -24,6 +29,7 @@ import {
 } from "@/components/settings/models/ProviderSettings";
 import { providerFormFromRow } from "@/components/settings/models/providerForm";
 import { AboutSettings, AppearanceSettings, OverviewSettings } from "@/components/settings/overview/OverviewSettings";
+import { TokenUsageOverview } from "@/components/settings/TokenUsageOverview";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
 import { SettingsSidebar, standaloneSectionTitle } from "@/components/settings/SettingsSidebar";
 import {
@@ -33,7 +39,7 @@ import {
   SettingsSectionTitle,
   RestartRequiredNotice,
 } from "@/components/settings/shared/SettingsControls";
-import { AppsCatalogSettings } from "@/components/settings/system/AppsSettings";
+import { AppsCatalogPage } from "@/components/settings/system/AppsSettings";
 import {
   AutomationDeleteDialog,
   AutomationEditDialog,
@@ -42,19 +48,22 @@ import {
 import { ChannelsSettings } from "@/components/settings/system/ChannelsSettings";
 import { RUNTIME_CONFIG_FIELDS, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
 import { RuntimeConfigSettings } from "@/components/settings/system/RuntimeConfigSettings";
+import { useClient } from "@/providers/ClientProvider";
 import { RuntimeSettings } from "@/components/settings/system/RuntimeSettings";
 import type { SettingsController } from "@/components/settings/useSettingsController";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
+import type { ThemePreference } from "@/hooks/useTheme";
 import type { ChatSummary, SessionAutomationJob, SkillSummary, WebUIExtensionSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface SettingsPageProps {
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
+  focusTarget?: SettingsFocusTarget;
   controller: SettingsController;
-  theme: "light" | "dark";
+  themePreference: ThemePreference;
   showSidebar: boolean;
   mainNavigationExpanded: boolean;
-  onToggleTheme: () => void;
+  onChangeTheme: (value: ThemePreference) => void;
   onBackToChat: () => void;
   skills: SkillSummary[];
   skillsLoading: boolean;
@@ -75,15 +84,18 @@ interface SettingsPageProps {
   onLogout?: () => void;
   isRestarting: boolean;
   hostChromeInset: boolean;
+  hideHostSwitcher?: boolean;
+  hideBackButton?: boolean;
 }
 
 export function SettingsPage({
   registerExitGuard,
+  focusTarget,
   controller,
-  theme,
+  themePreference,
   showSidebar,
   mainNavigationExpanded,
-  onToggleTheme,
+  onChangeTheme,
   onBackToChat,
   skills,
   skillsLoading,
@@ -99,11 +111,17 @@ export function SettingsPage({
   onLogout,
   isRestarting,
   hostChromeInset,
+  hideHostSwitcher = false,
+  hideBackButton = false,
 }: SettingsPageProps) {
+  const { client, webuiCapabilities } = useClient();
   const [dialogLayoutAnchor, setDialogLayoutAnchor] = useState<HTMLDivElement | null>(null);
   const [mcpSetupName, setMcpSetupName] = useState<string | null>(null);
+  const [channelsQuery, setChannelsQuery] = useState("");
+  const skillsSearch = useSkillsCatalogSearch();
   const presetDeletedCallback = useRef<(() => void) | null>(null);
   const [providerPanel, setProviderPanel] = useState<ProviderSettingsEntry | null>(null);
+  const [proxySetupOpen, setProxySetupOpen] = useState(false);
   const providerSetupOrigin = useRef<{
     trigger: HTMLButtonElement | null;
     onAdded?: (provider: string) => void;
@@ -128,38 +146,87 @@ export function SettingsPage({
     localPrefs,
     modelDirty,
     networkSafetyDirty,
-    pendingRestartSections: controllerPendingRestartSections,
     remoteBrowserAccess,
     restartViaSettingsSurface,
-    selectSection,
+    selectSection: selectSectionNow,
     setLocalPrefs,
     settings,
     t,
     token,
     transcriptionDirty,
   } = controller;
+  const channelSearch = useSettledSearch(channelsQuery);
+  const appsSearch = useSettledSearch(systemState.appsQuery);
+  const installedSearch = useSettledSearch(skillsSearch.view === "installed" ? skillsSearch.search.value : "");
+  const catalogSearchRef = useRef<HTMLInputElement>(null);
   const { providerOAuthFlow } = modelState;
+  const configureProxy = settings?.runtime_config && !String(settings.runtime_config["network.proxy"] ?? "").trim()
+    ? () => setProxySetupOpen(true)
+    : undefined;
 
   const restartInProgress = isRestarting || hostEngineApplying;
-  const requestExit = useCallback<SettingsExitGuard>((leave) => {
-    if (settings?.requires_restart && !restartInProgress) setPendingExit(() => leave);
-    else leave();
-  }, [settings?.requires_restart, restartInProgress]);
+  const latestExitState = useRef({ requiresRestart: settings?.requires_restart, restartInProgress });
+  latestExitState.current = { requiresRestart: settings?.requires_restart, restartInProgress };
+  const channelCompletion = useRef<(() => Promise<boolean>) | null>(null);
+  const registerChannelCompletion = useCallback((handler: (() => Promise<boolean>) | null) => {
+    channelCompletion.current = handler;
+  }, []);
+  const editOwners = new Map<SettingsSectionKey, EditCompletion[]>([
+    ["models", [controller.modelEdits]],
+    ["advanced", [controller.safetyEdits]],
+    ["capabilities", [controller.imageEdits, controller.transcriptionEdits, controller.webEdits]],
+  ]);
+  const latestEditOwners = useRef(editOwners);
+  latestEditOwners.current = editOwners;
+  const flushEdits = useCallback(async () => {
+    const results = await Promise.all([
+      ...[...latestEditOwners.current.values()].flat().map((edits) => edits.commit()),
+      channelCompletion.current?.() ?? true,
+    ]);
+    return results.every(Boolean);
+  }, []);
+  const needsCompletion = useCallback(() => {
+    return Boolean(channelCompletion.current) ||
+      [...latestEditOwners.current.values()].flat().some((edits) => edits.needsCompletion());
+  }, []);
+  const selectSection = (section: SettingsSectionKey) => {
+    const owners = editOwners.get(isCapabilitySection(activeSection) ? "capabilities" : activeSection) ?? [];
+    const channel = activeSection === "channels" ? channelCompletion.current : null;
+    if (!channel && !owners.some((edits) => edits.needsCompletion())) {
+      selectSectionNow(section);
+      return;
+    }
+    void Promise.all([...owners.map((edits) => edits.commit()), channel?.() ?? true]).then((results) => {
+      if (results.every(Boolean)) selectSectionNow(section);
+    });
+  };
+  // Credential repair retains the capability draft in this controller rather than discarding it.
+  const configureCapabilityProviders = () => selectSectionNow("models");
+  const requestExit = useCallback<SettingsExitGuard>((leave, { promptRestart = true } = {}) => {
+    const finish = () => {
+      const current = latestExitState.current;
+      if (promptRestart && current.requiresRestart && !current.restartInProgress) setPendingExit(() => leave);
+      else leave();
+    };
+    if (!needsCompletion()) finish();
+    else void flushEdits().then((saved) => { if (saved) finish(); });
+  }, [flushEdits, needsCompletion]);
   useEffect(() => {
     registerExitGuard?.(requestExit);
     return () => registerExitGuard?.(null);
   }, [registerExitGuard, requestExit]);
   const backToChat = () => registerExitGuard ? onBackToChat() : requestExit(onBackToChat);
-  const pendingRestartSections = showSidebar
-    ? { runtime: false, image: false, browser: false }
-    : controllerPendingRestartSections;
+  const sectionPending = (section: string) => !showSidebar && Boolean(settings?.restart_required_sections.includes(section));
 
   const runtimeConfiguration = (page: RuntimeConfigPage) => settings && (
-    <RuntimeConfigSettings page={page} settings={settings} state={controller.runtimeConfigState}
+    <RuntimeConfigSettings page={page} settings={settings} state={controller.runtimeConfigState} client={client}
+      focusTarget={page === "advanced" ? focusTarget : undefined}
+      sandboxSupported={webuiCapabilities.includes("webui.sandbox-settings.v1")}
       onRestart={showSidebar ? undefined : restartViaSettingsSurface} isRestarting={restartInProgress}
       remoteBrowserAccess={remoteBrowserAccess}>
       {page === "advanced" ? (
         <AdvancedSettings
+          editCompletion={controller.safetyEdits}
           error={capabilityState.capabilityErrors.safety}
           form={capabilityState.networkSafetyForm}
           dirty={networkSafetyDirty}
@@ -169,7 +236,7 @@ export function SettingsPage({
           onSave={capabilityActions.saveNetworkSafetySettings}
           onRestart={restartViaSettingsSurface}
           isRestarting={restartInProgress}
-          requiresRestartPending={pendingRestartSections.runtime}
+          requiresRestartPending={!showSidebar && settings.restart_required_reasons.includes("tools.webui_allow_local_service_access")}
         />
       ) : null}
     </RuntimeConfigSettings>
@@ -180,6 +247,9 @@ export function SettingsPage({
     switch (section) {
       case "capabilities": {
         const state = controller.runtimeConfigState;
+        const pending = activeSection === "capabilities"
+          ? ["image", "browser", "voice"].some(sectionPending)
+          : sectionPending(activeSection);
         const toggleRuntime = (path: string, enabled: boolean) => {
           const field = RUNTIME_CONFIG_FIELDS.find((item) => item.path === path);
           if (field) state.change(field, enabled);
@@ -188,23 +258,23 @@ export function SettingsPage({
           <section className="settings-stack">
             <div className="settings-section-heading">
               <SettingsSectionTitle>{t("settings.nav.capabilities")}</SettingsSectionTitle>
-              {!showSidebar && settings.requires_restart ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}
+              {pending ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}
                 onRestart={restartViaSettingsSurface} isRestarting={restartInProgress} /> : null}
             </div>
-            <SettingsFeature title={t("settings.rows.imageGeneration")} enabled={capabilityState.imageGenerationForm.enabled}
+            <SettingsFeature onClose={() => { void controller.imageEdits.commit(); }} title={t("settings.rows.imageGeneration")} enabled={capabilityState.imageGenerationForm.enabled}
               error={capabilityState.imageGenerationForm.enabled && !settings.image_generation.providers.find((provider) => provider.name === capabilityState.imageGenerationForm.provider)?.configured
                 ? t("settings.image.missingCredential") : capabilityState.capabilityErrors.image}
               disabled={restartInProgress || capabilityState.imageGenerationSaving} initialOpen={activeSection === "image"}
               onChange={(enabled) => capabilityState.setImageGenerationForm((prev) => ({ ...prev, enabled }))}>
               {renderSection("image", true)}
             </SettingsFeature>
-            <SettingsFeature title={t("settings.rows.transcription")} enabled={capabilityState.transcriptionForm.enabled}
+            <SettingsFeature onClose={() => { void controller.transcriptionEdits.commit(); }} title={t("settings.rows.transcription")} enabled={capabilityState.transcriptionForm.enabled}
               error={capabilityState.capabilityErrors.voice}
               disabled={restartInProgress || capabilityState.transcriptionSaving} initialOpen={activeSection === "voice"}
               onChange={(enabled) => capabilityState.setTranscriptionForm((prev) => ({ ...prev, enabled }))}>
               {renderSection("voice", true)}
             </SettingsFeature>
-            <SettingsFeature title={t("settings.runtimeConfig.groups.web.title")}
+            <SettingsFeature onClose={() => { void controller.webEdits.commit(); }} title={t("settings.runtimeConfig.groups.web.title")}
               enabled={settings.runtime_config ? state.value("tools.web.enable") === true : settings.web.enable}
               disabled={restartInProgress || state.saving === "web" || !settings.runtime_config}
               initialOpen={activeSection === "browser"} error={state.errors.web || capabilityState.capabilityErrors.web}
@@ -225,30 +295,26 @@ export function SettingsPage({
             settings={settings}
             showBrandLogos={localPrefs.brandLogos}
             onSelectSection={selectSection}
+            usageCard={<TokenUsageOverview initialUsage={settings.usage} timeZone={settings.agent.timezone} />}
           />
         );
       case "about":
         return <AboutSettings settings={settings} />;
       case "notifications":
         return <NotificationSettings localPrefs={localPrefs} onChangeLocalPrefs={setLocalPrefs} />;
-      case "appearance":
-        return (
-          <AppearanceSettings
-            theme={theme}
-            onToggleTheme={onToggleTheme}
-            localPrefs={localPrefs}
-            onChangeLocalPrefs={setLocalPrefs}
-          />
-        );
       case "models":
         return (
           <div className="settings-stack">
             <ModelsSettings
+              editCompletion={controller.modelEdits}
               token={token}
               form={modelState.form}
               setForm={modelState.setForm}
               editingPresetName={modelState.modelPresetEditingName}
+              presetPreview={modelState.presetPreview}
+              imageInputPreset={imageInputPresetFromFocus(focusTarget)}
               presetNameError={modelState.modelPresetNameError}
+              error={error}
               settings={settings}
               dirty={modelDirty}
               creating={modelState.modelPresetCreating}
@@ -288,10 +354,12 @@ export function SettingsPage({
               }}
               onDeleteConfiguration={(preset, onDeleted) => {
                 presetDeletedCallback.current = onDeleted;
+                modelState.setModelPresetDeleteError(null);
                 modelState.setModelPresetPendingDelete(preset);
               }}
             />
             {providerPanel ? <ProvidersSettings
+              onConfigureProxy={configureProxy}
               entry={providerPanel}
               onClose={() => setProviderPanel(null)}
               onProviderAdded={providerSetupOrigin.current?.onAdded
@@ -340,6 +408,7 @@ export function SettingsPage({
         return (
           <div className="settings-stack">
             <ImageGenerationSettings
+              editCompletion={controller.imageEdits}
               error={capabilityState.capabilityErrors.image}
               embedded={embedded}
               token={token}
@@ -350,11 +419,11 @@ export function SettingsPage({
               onChangeForm={capabilityState.setImageGenerationForm}
               onSave={capabilityActions.saveImageGenerationSettings}
               onSaveRequestSettings={capabilityActions.saveImageRequestSettings}
-              onOpenProviders={() => selectSection("models")}
+              onOpenProviders={configureCapabilityProviders}
               showBrandLogos={localPrefs.brandLogos}
               onRestart={restartViaSettingsSurface}
               isRestarting={restartInProgress}
-              requiresRestartPending={pendingRestartSections.image}
+              requiresRestartPending={sectionPending("image")}
             >
               {capabilityState.imageGenerationForm.enabled ? runtimeConfiguration("image") : null}
             </ImageGenerationSettings>
@@ -363,6 +432,7 @@ export function SettingsPage({
       case "voice":
         return (
           <TranscriptionSettings
+            editCompletion={controller.transcriptionEdits}
             error={capabilityState.capabilityErrors.voice}
             embedded={embedded}
             settings={settings}
@@ -371,11 +441,11 @@ export function SettingsPage({
             saving={capabilityState.transcriptionSaving}
             onChangeForm={capabilityState.setTranscriptionForm}
             onSave={capabilityActions.saveTranscriptionSettings}
-            onOpenProviders={() => selectSection("models")}
+            onOpenProviders={configureCapabilityProviders}
             showBrandLogos={localPrefs.brandLogos}
             onRestart={restartViaSettingsSurface}
             isRestarting={restartInProgress}
-            requiresRestartPending={pendingRestartSections.browser}
+            requiresRestartPending={sectionPending("voice")}
           />
         );
       case "browser":
@@ -383,6 +453,7 @@ export function SettingsPage({
           <div className="settings-stack">
             {!embedded ? runtimeConfiguration("browser") : null}
             <WebSettings
+              editCompletion={controller.webEdits}
               error={capabilityState.capabilityErrors.web || controller.runtimeConfigState.errors.web}
               embedded={embedded}
               enabled={settings.runtime_config
@@ -406,7 +477,7 @@ export function SettingsPage({
               showBrandLogos={localPrefs.brandLogos}
               onRestart={restartViaSettingsSurface}
               isRestarting={restartInProgress}
-              requiresRestartPending={pendingRestartSections.browser}
+              requiresRestartPending={sectionPending("browser")}
               olostepFeature={featureCatalog.find((feature) => feature.name === "olostep")}
               olostepInstalling={systemState.nanobotFeatureAction === "enable:olostep"}
               capabilityError={systemState.nanobotFeaturesError}
@@ -415,161 +486,21 @@ export function SettingsPage({
             </WebSettings>
           </div>
         );
-      case "channels":
-        return (
-          <ChannelsSettings
-            onConfigureMcp={(name) => {
-              setMcpSetupName(name);
-              systemState.setAppsKindFilter("mcp");
-              systemState.setAppsQuery(name);
-              selectSection("apps");
-            }}
-            token={token}
-            nanobotFeatures={systemState.nanobotFeatures}
-            loading={systemState.nanobotFeaturesLoading}
-            actionKey={systemState.nanobotFeatureAction}
-            chatAppsDocsUrl={settings.docs?.chat_apps_url}
-            showBrandLogos={localPrefs.brandLogos}
-            error={systemState.nanobotFeaturesError}
-            requiresRestartPending={pendingRestartSections.runtime}
-            onAction={systemActions.handleNanobotFeatureAction}
-            onFeaturesUpdate={systemState.setNanobotFeatures}
-            onDismissStatus={() => {
-              systemState.setNanobotFeaturesError(null);
-            }}
-            onRestart={restartViaSettingsSurface}
-            isRestarting={restartInProgress}
-          />
-        );
-      case "apps":
-        return (
-          <div className="settings-stack">
-            <AppsCatalogSettings
-              setupName={mcpSetupName}
-              onSetupOpened={() => setMcpSetupName(null)}
-              cliApps={systemState.cliApps}
-              mcpPresets={systemState.mcpPresets}
-              cliAppsLoading={systemState.cliAppsLoading}
-              mcpPresetsLoading={systemState.mcpPresetsLoading}
-              query={systemState.appsQuery}
-              filter={systemState.appsKindFilter}
-              cliActionKey={systemState.cliAppsAction}
-              mcpActionKey={systemState.mcpPresetAction}
-              mcpOAuthFlow={systemState.mcpOAuthFlow}
-              mcpOAuthPopupBlocked={systemState.mcpOAuthPopupBlocked}
-              mcpOAuthCallbackUrl={systemState.mcpOAuthCallbackUrl}
-              mcpOAuthCompleting={systemState.mcpOAuthCompleting}
-              mcpOAuthCallbackError={systemState.mcpOAuthCallbackError}
-              cliMessage={systemState.cliAppsMessage}
-              cliError={systemState.cliAppsError}
-              cliFocusName={systemState.cliAppsFocusName}
-              mcpMessage={systemState.mcpMessage}
-              mcpError={systemState.mcpError}
-              mcpFieldValues={systemState.mcpFieldValues}
-              customMcpForm={systemState.customMcpForm}
-              mcpConfigImport={systemState.mcpConfigImport}
-              showBrandLogos={localPrefs.brandLogos}
-              requiresRestartPending={pendingRestartSections.runtime}
-              onQueryChange={systemState.setAppsQuery}
-              onFilterChange={systemState.setAppsKindFilter}
-              onCliAction={systemActions.handleCliAppAction}
-              onMcpAction={systemActions.handleMcpPresetAction}
-              onMcpOAuthConnect={systemActions.handleMcpOAuthConnect}
-              onMcpOAuthCancel={() => void systemActions.handleMcpOAuthCancel()}
-              onMcpOAuthOpen={systemActions.handleMcpOAuthOpen}
-              onMcpOAuthCallbackUrlChange={(value) => {
-                systemState.setMcpOAuthCallbackUrl(value);
-                systemState.setMcpOAuthCallbackError(null);
-              }}
-              onMcpOAuthComplete={() => void systemActions.handleMcpOAuthComplete()}
-              onDismissStatus={() => {
-                systemState.setCliAppsMessage(null);
-                systemState.setCliAppsError(null);
-                systemState.setMcpMessage(null);
-                systemState.setMcpError(null);
-              }}
-              onBackToChat={onBackToChat}
-              onMcpFieldChange={(presetName, fieldName, value) => {
-                systemState.setMcpFieldValues((prev) => ({
-                  ...prev,
-                  [presetName]: {
-                    ...(prev[presetName] ?? {}),
-                    [fieldName]: value,
-                  },
-                }));
-              }}
-              onCustomMcpFormChange={systemState.setCustomMcpForm}
-              onMcpConfigImportChange={systemState.setMcpConfigImport}
-              onSaveCustomMcp={systemActions.handleSaveCustomMcp}
-              onImportMcpConfig={systemActions.handleImportMcpConfig}
-              onMcpToolsChange={systemActions.handleMcpToolsChange}
-              onRestart={restartViaSettingsSurface}
-              isRestarting={restartInProgress}
-            />
-          </div>
-        );
-      case "automations":
-        return (
-          <div className="settings-stack">
-            <AutomationsSettings
-              token={token}
-              payload={systemState.automations}
-              titleOverrides={titleOverrides}
-              sessions={sessions}
-              settingsSnapshot={controller.settings}
-              onStartChat={onStartAutomationChat}
-              loading={systemState.automationsLoading}
-              filter={systemState.automationsFilter}
-              actionKey={systemState.automationAction}
-              error={systemState.automationsError}
-              onFilterChange={systemState.setAutomationsFilter}
-              onAction={systemActions.handleAutomationAction}
-              onRequestEdit={(job) => {
-                setAutomationDetailReturn(null);
-                systemState.setAutomationPendingEdit(job);
-              }}
-              onRequestDelete={systemState.setAutomationPendingDelete}
-              onChangeChat={systemActions.handleAutomationChat}
-              onManageModels={() => selectSection("models")}
-              returnToDetailJob={automationDetailReturn}
-              onReturnToDetailHandled={() => setAutomationDetailReturn(null)}
-            />
-          </div>
-        );
-      case "skills":
-        return <SkillsCatalogSettings skills={skills} loading={skillsLoading} error={skillsError} />;
-      case "extensions":
-        return (
-          <ExtensionsCatalogSettings
-            extensions={extensions}
-            onOpenExtension={(extensionId) => {
-              selectSection("extensions");
-              onOpenExtension?.(extensionId);
-            }}
-            onToggleExtension={onToggleExtension}
-            onEditExtension={onEditExtension}
-            onDeleteExtension={onDeleteExtension}
-          />
-        );
       case "runtime":
         return (
           <div className="settings-stack">
             {runtimeConfiguration("runtime")}
             <RuntimeSettings
               form={modelState.form}
+              runtimeConfig={controller.runtimeConfigState}
               settings={settings}
               onRestart={showSidebar ? undefined : restartViaSettingsSurface}
               isRestarting={restartInProgress}
-              requiresRestartPending={pendingRestartSections.runtime}
-              apiService={systemState.apiService}
-              apiServiceLoading={systemState.apiServiceLoading}
-              apiServiceAction={systemState.apiServiceAction}
-              apiServiceError={systemState.apiServiceError}
+              requiresRestartPending={sectionPending("runtime")}
               langfuseFeature={featureCatalog.find((feature) => feature.name === "langfuse")}
               capabilitiesLoading={systemState.nanobotFeaturesLoading}
               capabilityAction={systemState.nanobotFeatureAction}
               capabilityError={systemState.nanobotFeaturesError}
-              onApiServiceAction={systemActions.handleApiServiceAction}
               onInstallCapability={(name) => void systemActions.installCapabilities([name])}
             />
           </div>
@@ -585,12 +516,16 @@ export function SettingsPage({
 
   const renderSection = (section: SettingsSectionKey, embedded = false): ReactNode => {
     switch (section) {
+      case "appearance":
+        return <AppearanceSettings themePreference={themePreference} onChangeTheme={onChangeTheme}
+          localPrefs={localPrefs} onChangeLocalPrefs={setLocalPrefs} />;
       case "channels":
         return (
           <ChannelsSettings
+            query={channelSearch.query} searchPending={channelSearch.pending}
+            onBeforeCloseChange={registerChannelCompletion}
             onConfigureMcp={(name) => {
               setMcpSetupName(name);
-              systemState.setAppsKindFilter("mcp");
               systemState.setAppsQuery(name);
               selectSection("apps");
             }}
@@ -601,9 +536,9 @@ export function SettingsPage({
             chatAppsDocsUrl={settings?.docs?.chat_apps_url}
             showBrandLogos={localPrefs.brandLogos}
             error={systemState.nanobotFeaturesError}
-            requiresRestartPending={pendingRestartSections.runtime}
+            restartReasons={settings?.restart_required_reasons ?? []}
             onAction={systemActions.handleNanobotFeatureAction}
-            onFeaturesUpdate={systemState.setNanobotFeatures}
+            onFeaturesUpdate={systemActions.applyFeatureAction}
             onDismissStatus={() => {
               systemState.setNanobotFeaturesError(null);
             }}
@@ -613,16 +548,15 @@ export function SettingsPage({
         );
       case "apps":
         return (
-          <div className="settings-stack">
-            <AppsCatalogSettings
+            <AppsCatalogPage
+              onConfigureProxy={configureProxy}
               setupName={mcpSetupName}
               onSetupOpened={() => setMcpSetupName(null)}
               cliApps={systemState.cliApps}
               mcpPresets={systemState.mcpPresets}
               cliAppsLoading={systemState.cliAppsLoading}
               mcpPresetsLoading={systemState.mcpPresetsLoading}
-              query={systemState.appsQuery}
-              filter={systemState.appsKindFilter}
+              query={appsSearch.query} searchPending={appsSearch.pending} searchRef={catalogSearchRef}
               cliActionKey={systemState.cliAppsAction}
               mcpActionKey={systemState.mcpPresetAction}
               mcpOAuthFlow={systemState.mcpOAuthFlow}
@@ -639,9 +573,8 @@ export function SettingsPage({
               customMcpForm={systemState.customMcpForm}
               mcpConfigImport={systemState.mcpConfigImport}
               showBrandLogos={localPrefs.brandLogos}
-              requiresRestartPending={pendingRestartSections.runtime}
+              requiresRestartPending={!showSidebar && Boolean(settings?.restart_required_reasons.includes("mcp"))}
               onQueryChange={systemState.setAppsQuery}
-              onFilterChange={systemState.setAppsKindFilter}
               onCliAction={systemActions.handleCliAppAction}
               onMcpAction={systemActions.handleMcpPresetAction}
               onMcpOAuthConnect={systemActions.handleMcpOAuthConnect}
@@ -676,7 +609,6 @@ export function SettingsPage({
               onRestart={restartViaSettingsSurface}
               isRestarting={restartInProgress}
             />
-          </div>
         );
       case "automations":
         return (
@@ -696,9 +628,13 @@ export function SettingsPage({
               onAction={systemActions.handleAutomationAction}
               onRequestEdit={(job) => {
                 setAutomationDetailReturn(null);
+                systemState.setAutomationDialogError(null);
                 systemState.setAutomationPendingEdit(job);
               }}
-              onRequestDelete={systemState.setAutomationPendingDelete}
+              onRequestDelete={(job) => {
+                systemState.setAutomationDialogError(null);
+                systemState.setAutomationPendingDelete(job);
+              }}
               onChangeChat={systemActions.handleAutomationChat}
               onManageModels={() => selectSection("models")}
               returnToDetailJob={automationDetailReturn}
@@ -707,17 +643,74 @@ export function SettingsPage({
           </div>
         );
       case "skills":
-        return <SkillsCatalogSettings skills={skills} loading={skillsLoading} error={skillsError} />;
+        return <SkillsCatalogPage skills={skills} loading={skillsLoading} error={skillsError}
+          searchPending={skillsSearch.view === "installed" ? installedSearch.pending : false}
+          searchState={skillsSearch.view === "installed" ? { ...skillsSearch, search: { ...skillsSearch.search, value: installedSearch.query } } : skillsSearch} />;
+      case "extensions":
+        return (
+          <ExtensionsCatalogSettings
+            extensions={extensions}
+            onOpenExtension={(extensionId) => {
+              selectSection("extensions");
+              onOpenExtension?.(extensionId);
+            }}
+            onToggleExtension={onToggleExtension}
+            onEditExtension={onEditExtension}
+            onDeleteExtension={onDeleteExtension}
+          />
+        );
       default:
         return renderSettingsSection(section, embedded);
     }
   };
-  const sectionReady = settings !== null || activeSection === "skills" || activeSection === "apps"
-    || activeSection === "channels" || activeSection === "automations";
+  // Appearance reads only browser-local preferences, not the gateway settings snapshot.
+  const appsSection = isAppsSection(activeSection);
+  const breadcrumbPage = !showSidebar && (
+    appsSection || activeSection === "automations" || activeSection === "extensions"
+  );
+  const catalogSearch = activeSection === "skills" ? {
+      ...skillsSearch.search,
+      ...(skillsSearch.view === "installed" ? installedSearch.inputProps : {}),
+      onClear: () => { skillsSearch.clear(); catalogSearchRef.current?.focus(); },
+    }
+    : activeSection === "channels" ? {
+      type: "search", ...channelSearch.inputProps,
+      value: channelsQuery,
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => setChannelsQuery(event.target.value),
+      onClear: () => { setChannelsQuery(""); catalogSearchRef.current?.focus(); },
+      placeholder: t("settings.channels.search"),
+    } : activeSection === "apps" ? {
+      ...appsSearch.inputProps, value: systemState.appsQuery,
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => systemState.setAppsQuery(event.target.value),
+      onClear: () => { systemState.setAppsQuery(""); catalogSearchRef.current?.focus(); },
+      placeholder: t("settings.apps.searchPlaceholder"),
+    } : null;
+  const localSection = activeSection === "appearance";
+  const sectionReady = localSection || settings !== null || activeSection === "skills" || activeSection === "apps"
+    || activeSection === "channels" || activeSection === "automations" || activeSection === "extensions";
+  const sectionKey = appsSection ? "apps" : activeSection;
+  const initialSectionKeyRef = useRef(sectionKey);
+  const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
+
+  const sidebarNode = showSidebar ? (
+    <SettingsSidebar
+      activeSection={activeSection}
+      onSelectSection={selectSection}
+      onBackToChat={backToChat}
+      onLogout={onLogout ? () => requestExit(onLogout) : undefined}
+      hostChromeInset={hostChromeInset}
+      onRestart={settings ? restartViaSettingsSurface : undefined}
+      isRestarting={restartInProgress}
+      restartPending={settings?.requires_restart}
+      isNativeHost={(settings?.surface ?? settings?.runtime_surface) === "native"}
+      hideHostSwitcher={hideHostSwitcher}
+      hideBackButton={hideBackButton}
+    />
+  ) : null;
 
   return (
     <DialogLayoutContext.Provider value={dialogLayoutAnchor}>
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas lg:flex-row">
+    <div className="zen-surface-enter flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas">
       <Dialog open={pendingExit !== null} onOpenChange={(open) => { if (!open) setPendingExit(null); }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
@@ -730,23 +723,11 @@ export function SettingsPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {showSidebar ? (
-        <SettingsSidebar
-          activeSection={activeSection}
-          onSelectSection={selectSection}
-          onBackToChat={backToChat}
-          onLogout={onLogout ? () => requestExit(onLogout) : undefined}
-          hostChromeInset={hostChromeInset}
-          onRestart={settings ? restartViaSettingsSurface : undefined}
-          isRestarting={restartInProgress}
-          restartPending={settings?.requires_restart}
-          isNativeHost={(settings?.surface ?? settings?.runtime_surface) === "native"}
-        />
-      ) : null}
 
       <ModelPresetDeleteDialog
         preset={modelState.modelPresetPendingDelete}
         deleting={modelState.saving}
+        error={modelState.modelPresetPendingDelete ? modelState.modelPresetDeleteError : null}
         onOpenChange={(open) => {
           if (!open) {
             modelState.setModelPresetPendingDelete(null);
@@ -806,6 +787,7 @@ export function SettingsPage({
       <AutomationDeleteDialog
         job={systemState.automationPendingDelete}
         deleting={systemState.automationAction === `delete:${systemState.automationPendingDelete?.id ?? ""}`}
+        error={systemState.automationPendingDelete ? systemState.automationDialogError : null}
         onOpenChange={(open) => {
           if (!open) systemState.setAutomationPendingDelete(null);
         }}
@@ -815,6 +797,7 @@ export function SettingsPage({
       <AutomationEditDialog
         job={systemState.automationPendingEdit}
         saving={systemState.automationAction === `update:${systemState.automationPendingEdit?.id ?? ""}`}
+        error={systemState.automationPendingEdit ? systemState.automationDialogError : null}
         onOpenChange={(open) => {
           if (!open) systemState.setAutomationPendingEdit(null);
         }}
@@ -823,24 +806,33 @@ export function SettingsPage({
       />
 
       <div
+        data-settings-scrollport=""
         className={cn(
-          "min-w-0 flex-1 bg-settings-canvas [scrollbar-gutter:stable]",
-          "overflow-y-auto",
+          "min-w-0 flex-1 overflow-y-auto bg-settings-canvas [scrollbar-gutter:stable]",
+          breadcrumbPage && "sm:[scrollbar-gutter:stable_both-edges]",
         )}
       >
         <div
-          key={activeSection}
+          className={cn(
+            showSidebar
+              ? "mx-auto flex w-full max-w-[960px] flex-col lg:flex-row lg:items-start lg:gap-8 lg:px-6"
+              : "w-full",
+          )}
+        >
+        {sidebarNode}
+        <div
+          key={sectionKey}
           data-testid="settings-section-transition"
+          data-animate-section={animateSectionSwitch ? "true" : undefined}
           ref={setDialogLayoutAnchor}
           data-settings-section={activeSection}
           data-main-navigation-expanded={mainNavigationExpanded}
           className={cn(
-            "mx-auto w-full animate-in fade-in-0 slide-in-from-bottom-1 py-6 duration-200 ease-out",
-            "motion-reduce:animate-none sm:py-8 lg:py-12",
+            "zen-settings-section-enter w-full min-w-0 py-6",
+            showSidebar ? "flex-1 sm:py-8 lg:py-10" : "mx-auto sm:py-8 lg:py-12",
             "settings-grid",
-            activeSection === "about" && "flex min-h-full flex-col",
             !showSidebar && "settings-feature-page",
-            !showSidebar && activeSection === "automations" && "settings-automations-grid",
+            breadcrumbPage && "settings-breadcrumb-page",
             hostChromeInset && "pt-[4.25rem] sm:pt-[4.25rem] lg:pt-[4.75rem]",
           )}
         >
@@ -855,7 +847,7 @@ export function SettingsPage({
                 {t("settings.backToChat")}
               </button>
               {activeSection !== "automations" ? <h1 className="text-[24px] font-normal leading-tight tracking-normal text-foreground sm:text-[28px]">
-                {t(`settings.nav.${activeSection}`, {
+                {t(`settings.nav.${appsSection ? "apps" : activeSection}`, {
                   defaultValue: standaloneSectionTitle(activeSection),
                 })}
               </h1> : null}
@@ -863,7 +855,8 @@ export function SettingsPage({
           ) : null}
 
           {loading && !sectionReady ? (
-            <SettingsSectionSkeleton section={activeSection} showRestart={!showSidebar} />
+            <SettingsSectionSkeleton section={activeSection} showRestart={!showSidebar}
+              sandboxSupported={webuiCapabilities.includes("webui.sandbox-settings.v1")} />
           ) : error && !sectionReady ? (
             <SettingsGroup>
               <SettingsRow title={t("settings.status.loadError")}>
@@ -873,23 +866,43 @@ export function SettingsPage({
           ) : sectionReady ? (
             <div
               className={cn(
-                "settings-stack",
+                appsSection ? "apps-catalog-layout" : "settings-stack",
                 activeSection === "about" && "flex flex-1 flex-col",
-                activeSection === "channels" &&
-                  "flex min-h-0 flex-1 flex-col xl:overflow-hidden",
               )}
             >
-              {error ? (
-                <div className="rounded-floating border border-destructive/20 bg-destructive/5 px-4 py-3 text-[13px] text-destructive">
+              {error && (!localSection || settings !== null) ? (
+                <div className="col-span-full rounded-floating border border-destructive/20 bg-destructive/5 px-4 py-3 text-[13px] text-destructive">
                   {error}
                 </div>
               ) : null}
+              {appsSection && !showSidebar ? (
+                <SegmentedControl<AppsSectionKey>
+                  value={activeSection}
+                  onChange={selectSection}
+                  ariaLabel={t("settings.nav.apps")}
+                  className="catalog-tabs min-h-9 shrink-0 rounded-control"
+                  itemClassName="min-h-7 rounded-compact px-3 py-0"
+                  indicatorClassName="rounded-compact"
+                  options={[
+                    { value: "apps", label: t("settings.apps.featured") },
+                    { value: "skills", label: t("settings.nav.skills") },
+                    { value: "channels", label: t("settings.nav.channels") },
+                  ]}
+                />
+              ) : null}
+              {catalogSearch && <CatalogSearch inputRef={catalogSearchRef} {...catalogSearch} />}
               {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
             </div>
           ) : null}
         </div>
+        </div>
       </div>
     </div>
+    {proxySetupOpen ? <SharedProxySetupDialog
+      busy={controller.runtimeConfigState.saving !== null}
+      onClose={() => setProxySetupOpen(false)}
+      onSave={controller.runtimeConfigState.saveProxy}
+    /> : null}
     </DialogLayoutContext.Provider>
   );
 }

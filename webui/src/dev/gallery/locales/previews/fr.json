@@ -1,18 +1,18 @@
 {
+  "goal": {
+    "title": "GoalIsland · Objectif",
+    "description": "Prévisualisez l’objectif et ses détails.",
+    "options": "Fournissez l’état, le résumé, l’objectif et un bilan facultatif.",
+    "state": "État",
+    "summary": "Préparer la publication",
+    "objective": "Examinez les modifications et vérifiez la publication.\n\n- Vérifier les tests\n- Relire la documentation\n- Confirmer que tout est prêt",
+    "recap": "En attente d’approbation."
+  },
   "rename": {
     "title": "RenameDialog · Renommer groupes et projets",
     "description": "Essayez le renommage des groupes et projets. Les sujets se renomment dans la liste des discussions.",
     "options": "L’appelant fournit dialogTitle, description et placeholder. title définit la valeur initiale ; onConfirm reçoit le titre sans espaces aux extrémités. Un titre vide ne peut pas être enregistré.",
     "hint": "L’enregistrement met à jour le titre ci-dessus."
-  },
-  "delete": {
-    "title": "DeleteConfirm · Confirmation de suppression",
-    "description": "Comparez la suppression d’une discussion, de plusieurs discussions ou d’une discussion avec automatisations.",
-    "options": "count détermine le texte de suppression groupée. automations affiche les tâches liées, leur planification et leur prochaine exécution. La confirmation appelle onConfirm.",
-    "scenario": "Scénario de suppression",
-    "open": "Ouvrir la confirmation de suppression",
-    "confirmed": "Suppression d’exemple confirmée.",
-    "hint": "Choisissez une discussion, plusieurs discussions ou une discussion avec automatisations."
   },
   "inlineTokens": {
     "title": "Inline tokens · Commandes et identifiants de session",
@@ -60,16 +60,6 @@
     "options": "path est le texte de référence. metadata fournit le chemin complet et, éventuellement, relatif. La galerie fournit ces métadonnées sans charger le fichier.",
     "scope": "Emplacement du fichier",
     "hint": "Ouvrez le menu de copie par clic droit, ou placez le focus sur le fichier et appuyez sur Maj+F10."
-  },
-  "webLinks": {
-    "title": "Web links · Menu des liens",
-    "description": "Ouvrez le véritable menu des liens pour sélectionner un lien et copier son adresse.",
-    "options": "WebLink reçoit les attributs du lien. useMessageWebLinks collecte les liens affichés. MessageLinksMenu reçoit les entrées et les rappels de retour et de fermeture ; expanded contrôle la largeur. Les liens pointent vers des ressources locales de la galerie.",
-    "width": "Largeur du menu des liens",
-    "message": "Consultez la <gallery>galerie de composants</gallery> et l’<brand>image de marque</brand>.",
-    "close": "Fermer le menu des liens",
-    "open": "Voir les liens du message",
-    "hint": "Un clic droit permet de copier l’adresse d’un lien. Le menu collecte les liens du message affiché."
   },
   "workbench": {
     "title": "PaneWorkbench · Volets multiples",
@@ -189,6 +179,18 @@
     "reset": "Réinitialiser l’aperçu",
     "hint": "Sélectionnez un état de reprise, puis essayez de continuer ou de fermer."
   },
+  "sandbox": {
+    "gateway": "Passerelle d’exemple",
+    "unknownGateway": "Non précisée",
+    "title": "Avis de commande",
+    "description": "Comparez les composants manquants, les installations non protégées et les échecs de démarrage avec le composant réel.",
+    "options": "L’avis ne prend pas le focus et ne relance aucune commande. Changez son état, fermez-le et continuez à saisir.",
+    "missing": "Composant introuvable",
+    "permissions": "Installation à vérifier",
+    "startup": "Démarrage indisponible",
+    "hint": "Démonstration uniquement. Aucune commande ni modification des paramètres.",
+    "settingsAction": "Paramètres du bac à sable demandés (démonstration)."
+  },
   "fallback": {
     "title": "ModelFallbackNotice · Modèle de secours",
     "description": "Consultez les avis de modèle de secours et d’autorisation expirée, puis les actions associées.",
@@ -234,14 +236,6 @@
     "description": "Comparez texte, images, troncature, chargement et erreurs. Sélectionnez une image pour zoomer.",
     "options": "state fournit l’état d’affichage ; path détermine le type et le nom du fichier. Les rappels d’ouverture et d’erreur d’image actualisent l’aperçu.",
     "state": "État de l’aperçu du fichier"
-  },
-  "webPreview": {
-    "title": "WebPreviewPanelView · Contenu web",
-    "description": "Explorez le titre, l’isolation et les restrictions ; actualisez un document local.",
-    "options": "Le runtime choisit restriction avant de fournir le contenu. children fournit le contenu ; onRefresh demande une actualisation. Cet iframe utilise un srcDoc local.",
-    "state": "État de l’aperçu web",
-    "frame": "Page web d’exemple locale",
-    "refreshes": "Actualisations : {{amount}}"
   },
   "session": {
     "title": "SessionInfoPopoverView · Automatisations de session",
@@ -312,15 +306,6 @@
     "manage": "Gestion des connexions ouverte.",
     "cancelled": "Changement d’hôte d’exemple annulé.",
     "selected": "Hôte de l’aperçu : {{name}}"
-  },
-  "chats": {
-    "title": "ChatList · Liste des discussions",
-    "description": "Sélectionnez des discussions, puis essayez l’épinglage, l’archivage et la suppression.",
-    "options": "L’appelant fournit sessions, activeKey et les clés épinglées ou archivées. Les rappels modifient la liste d’exemple.",
-    "state": "État de la liste des discussions",
-    "renamed": "Nouveau nom : {{name}}",
-    "selected": "Discussion sélectionnée : {{name}}",
-    "none": "Aucune"
   },
   "sidebarResize": {
     "title": "SidebarResizeHandle · Taille de la barre latérale",

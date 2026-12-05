@@ -2,12 +2,14 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useSessionHistory, useSessions } from "@/hooks/useSessions";
+import { useSessionHistory } from "@/hooks/useSessionHistory";
+import { useSessions } from "@/hooks/useSessions";
 import * as api from "@/lib/api";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
 import { ClientProvider } from "@/providers/ClientProvider";
 import { canonicalThreadPayload } from "./thread-test-payload";
+import type { WebuiThreadPersistedPayload } from "@/lib/types";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -21,6 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 function fakeClient() {
   const sessionUpdateHandlers = new Set<(chatId: string, scope?: string) => void>();
+  const archiveHandlers = new Set<() => void>();
   return {
     status: "open" as const,
     defaultChatId: null as string | null,
@@ -28,16 +31,21 @@ function fakeClient() {
     onRunCompletion: () => () => {},
     onError: () => () => {},
     onChat: () => () => {},
-    getRunStartedAt: () => null,
     onSessionUpdate: (handler: (chatId: string, scope?: string) => void) => {
       sessionUpdateHandlers.add(handler);
       return () => sessionUpdateHandlers.delete(handler);
     },
+    onSessionsChanged: (handler: () => void) => {
+      archiveHandlers.add(handler);
+      return () => archiveHandlers.delete(handler);
+    },
+    emitSessionsChanged: () => archiveHandlers.forEach(handler => handler()),
     emitSessionUpdate: (chatId: string, scope?: string) => {
       for (const handler of sessionUpdateHandlers) handler(chatId, scope);
     },
     sendMessage: vi.fn(),
     newChat: vi.fn(),
+    sendSystemCommand: vi.fn(),
     forkChat: vi.fn(),
     attach: vi.fn(),
     connect: vi.fn(),
@@ -67,20 +75,22 @@ describe("useSessions", () => {
   it("distinguishes initial loading from revalidating a successfully loaded empty list", async () => {
     let finish!: (rows: Awaited<ReturnType<typeof api.listSessions>>) => void;
     vi.mocked(api.listSessions).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    const { result } = renderHook(() => useSessions(), { wrapper: wrap(fakeClient()) });
+    const { result, rerender } = renderHook((full: boolean) => useSessions(full), { initialProps: false, wrapper: wrap(fakeClient()) });
     expect(result.current.initialLoading).toBe(true);
     await act(async () => finish([]));
     expect(result.current.initialLoading).toBe(false);
-    let refresh!: Promise<void>;
-    act(() => { refresh = result.current.refresh(); });
+    expect(api.listSessions).toHaveBeenLastCalledWith("tok", false);
+    rerender(true);
     expect(result.current.loading).toBe(true);
     expect(result.current.initialLoading).toBe(false);
-    await act(async () => { finish([]); await refresh; });
+    expect(api.listSessions).toHaveBeenLastCalledWith("tok", undefined);
+    await act(async () => finish([{ key: "websocket:a", chatId: "a", channel: "websocket", archived: true, preview: "A", createdAt: null, updatedAt: null }]));
+    expect(result.current.archivedKeys).toEqual(["websocket:a"]);
   });
 
   it("shows tab-cached sessions while revalidating and removes server-deleted rows", async () => {
     activateReloadCache("ws://localhost:8765/");
-    writeReloadCache("sessions", [{
+    writeReloadCache("activeSessions", [{
       key: "websocket:cached", channel: "websocket", chatId: "cached", preview: "Saved answer",
       createdAt: null, updatedAt: null,
     }]);
@@ -112,7 +122,8 @@ describe("useSessions", () => {
     try {
       for (let index = 0; index < 20; index++) {
         await act(async () => {
-          client.emitSessionUpdate("burst");
+          if (index % 2) client.emitSessionsChanged();
+          else client.emitSessionUpdate("burst");
           await vi.advanceTimersByTimeAsync(10);
         });
       }
@@ -257,18 +268,9 @@ describe("useSessions", () => {
     expect(result.current.sessions.map((s) => s.key)).toEqual(["websocket:chat-a"]);
   });
 
-  it("refreshes sessions when the websocket reports a session update", async () => {
+  it("locks a draft project when a session update reports it persisted", async () => {
     vi.mocked(api.listSessions)
-      .mockResolvedValueOnce([
-      {
-        key: "websocket:chat-a",
-        channel: "websocket",
-        chatId: "chat-a",
-        createdAt: "2026-04-16T10:00:00Z",
-        updatedAt: "2026-04-16T10:00:00Z",
-        preview: "",
-      },
-      ])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
           key: "websocket:chat-a",
@@ -278,21 +280,26 @@ describe("useSessions", () => {
           updatedAt: "2026-04-16T10:01:00Z",
           title: "生成的小标题",
           preview: "用户第一句话",
+          projectLocked: true,
         },
       ]);
     const client = fakeClient();
+    client.newChat.mockResolvedValue("chat-a");
 
     const { result } = renderHook(() => useSessions(), {
       wrapper: wrap(client),
     });
 
-    await waitFor(() => expect(result.current.sessions[0]?.title).toBeUndefined());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => { await result.current.createChat(); });
+    expect(result.current.sessions[0].projectLocked).toBe(false);
 
     act(() => {
-      client.emitSessionUpdate("chat-a");
+      client.emitSessionUpdate("chat-a", "metadata");
     });
 
     await waitFor(() => expect(result.current.sessions[0]?.title).toBe("生成的小标题"));
+    expect(result.current.sessions[0].projectLocked).toBe(true);
     expect(api.listSessions).toHaveBeenCalledTimes(2);
   });
 
@@ -438,10 +445,31 @@ describe("useSessions", () => {
     expect(result.current.sessions[0]?.workspaceScope).toEqual(workspaceScope);
   });
 
-  it("stores an optimistic model preset when creating a chat", async () => {
+  it.each(["host", "project", "access"])("does not reuse a failed draft after a %s change", async (change) => {
+    vi.mocked(api.listSessions).mockResolvedValue([]);
+    const local = fakeClient();
+    const remote = fakeClient();
+    local.newChat.mockResolvedValueOnce("failed").mockResolvedValueOnce("other-scope");
+    remote.newChat.mockResolvedValue("other-host");
+    local.sendSystemCommand.mockRejectedValue(new Error("Rejected"));
+    remote.sendSystemCommand.mockRejectedValue(new Error("Rejected"));
+    let owner = local;
+    const { result, rerender } = renderHook(() => useSessions(), { wrapper: (props) => wrap(owner)(props) });
+    const scope = { project_path: "/project", access_mode: "restricted" as const };
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await expect(result.current.createChat(scope, "fast")).rejects.toThrow("Rejected");
+    if (change === "host") { owner = remote; rerender(); }
+    const nextScope = change === "project" ? { ...scope, project_path: "/another" }
+      : change === "access" ? { ...scope, access_mode: "full" as const } : scope;
+    await expect(result.current.createChat(nextScope, "fast")).rejects.toThrow("Rejected");
+    expect(owner.sendSystemCommand).toHaveBeenLastCalledWith(change === "host" ? "other-host" : "other-scope", "/model fast");
+  });
+
+  it("stores the confirmed model preset when creating a chat", async () => {
     vi.mocked(api.listSessions).mockResolvedValue([]);
     const client = fakeClient();
     client.newChat.mockResolvedValue("chat-fast");
+    client.sendSystemCommand.mockResolvedValue({ command_result: { command: "/model", switched_preset: "fast" } });
 
     const { result } = renderHook(() => useSessions(), {
       wrapper: wrap(client),
@@ -925,6 +953,46 @@ describe("useSessions", () => {
     expect(result.current.hasPendingToolCalls).toBe(false);
   });
 
+  it("clears the body and paging metadata when no session is selected", async () => {
+    vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
+      schemaVersion: 3,
+      has_pending_tool_calls: true,
+      active_turn_id: "selected-turn",
+      messages: [{ id: "selected-user", role: "user", content: "selected question", turnId: "selected-turn", createdAt: 1 }],
+      fork_boundary_message_count: 1,
+      page: {
+        before_cursor: "selected-cursor", has_more_before: true,
+        loaded_event_count: 1, user_message_offset: 4,
+      },
+    }));
+    const { result, rerender } = renderHook(({ sessionKey }) => useSessionHistory(sessionKey), {
+      initialProps: { sessionKey: "websocket:selected" as string | null },
+      wrapper: wrap(fakeClient()),
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.messages[0]?.id).toBe("selected-user");
+    expect(result.current.messagesKey).toBe("websocket:selected");
+    expect(result.current.hasMoreBefore).toBe(true);
+    expect(result.current.userMessageOffset).toBe(4);
+    expect(result.current.hasPendingToolCalls).toBe(true);
+    expect(result.current.activeTurnId).toBe("selected-turn");
+    expect(result.current.forkBoundaryMessageCount).toBe(1);
+
+    rerender({ sessionKey: null });
+
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.messagesKey).toBeNull();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.hasMoreBefore).toBe(false);
+    expect(result.current.userMessageOffset).toBe(0);
+    expect(result.current.hasPendingToolCalls).toBe(false);
+    expect(result.current.activeTurnId).toBeNull();
+    expect(result.current.forkBoundaryMessageCount).toBeNull();
+    act(() => result.current.refresh());
+    await act(async () => { await result.current.loadOlder(); });
+    expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
+  });
+
   it("does not reload history when only the auth token rotates", async () => {
     const tokenSource = { current: "tok-old" };
     vi.mocked(api.fetchWebuiThread).mockResolvedValue(canonicalThreadPayload({
@@ -959,6 +1027,45 @@ describe("useSessions", () => {
       "websocket:token-rotation",
       expect.any(Object),
     );
+  });
+
+  it("ignores an old client's pending response after the provider switches clients", async () => {
+    let oldSignal: AbortSignal | undefined;
+    let finishOld!: (body: Awaited<ReturnType<typeof api.fetchWebuiThread>>) => void;
+    const currentBody = canonicalThreadPayload({
+      schemaVersion: 3,
+      messages: [{ id: "current-host-answer", role: "assistant", content: "current host", createdAt: 2 }],
+    });
+    vi.mocked(api.fetchWebuiThread)
+      .mockImplementationOnce((_token, _key, optionsOrBase) => new Promise((resolve) => {
+        if (typeof optionsOrBase !== "string") oldSignal = optionsOrBase?.signal;
+        finishOld = resolve;
+      }))
+      .mockResolvedValueOnce(currentBody);
+    let client = fakeClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ClientProvider client={client as unknown as import("@/lib/nanobot-client").NanobotClient} token="tok">
+        {children}
+      </ClientProvider>
+    );
+    const { result, rerender } = renderHook(() => useSessionHistory("websocket:host-switch"), { wrapper });
+    await waitFor(() => expect(oldSignal).toBeDefined());
+
+    client = fakeClient();
+    rerender();
+
+    expect(oldSignal?.aborted).toBe(true);
+    await waitFor(() => expect(result.current.messages[0]?.id).toBe("current-host-answer"));
+    await act(async () => {
+      finishOld(canonicalThreadPayload({
+        schemaVersion: 3,
+        messages: [{ id: "old-host-answer", role: "assistant", content: "old host", createdAt: 1 }],
+      }));
+    });
+    expect(api.fetchWebuiThread).toHaveBeenCalledTimes(2);
+    expect(result.current.messages.map((message) => message.id)).toEqual(["current-host-answer"]);
+    expect(result.current.error).toBeNull();
+    expect(webuiThreadCache.get("websocket:host-switch")).toBe(currentBody);
   });
 
   it("aborts a superseded latest-history request without surfacing an error", async () => {
@@ -1039,7 +1146,6 @@ describe("useSessions", () => {
     expect(result.current.userMessageOffset).toBe(1);
     const latestVersion = result.current.version;
     const latestLineage = result.current.lineage;
-    expect(result.current.continuity).toBe("initial");
 
     await act(async () => {
       await result.current.loadOlder();
@@ -1064,7 +1170,78 @@ describe("useSessions", () => {
     expect(result.current.userMessageOffset).toBe(0);
     expect(result.current.version).toBe(latestVersion);
     expect(result.current.lineage).toBe(latestLineage);
-    expect(result.current.continuity).toBe("initial");
+  });
+
+  it("continues past an empty latest fragment to the visible history", async () => {
+    vi.mocked(api.fetchWebuiThread)
+      .mockResolvedValueOnce({
+        schemaVersion: 3, projection: "events", completed_turn_ids: ["long"],
+        events: [
+          { event: "model_request", chat_id: "empty-tail", projection_id: "request", turn_id: "long", turn_seq: 4,
+            request_id: "request", run_id: "run", sequence: 1, phase: "completed" },
+          { event: "turn_end", chat_id: "empty-tail", projection_id: "end", turn_id: "long", turn_seq: 5 },
+        ],
+        page: { before_cursor: "inside", has_more_before: true, truncated_oversized_turn: true,
+          record_range: { turn: 0, start: 3, end: 5 } },
+      })
+      .mockResolvedValueOnce({
+        schemaVersion: 3, projection: "events",
+        events: [{ event: "user_message", chat_id: "empty-tail", projection_id: "question", turn_id: "long",
+          turn_seq: 1, text: "Question", starts_turn: true }],
+        page: { before_cursor: null, has_more_before: false, truncated_oversized_turn: true,
+          record_range: { turn: 0, start: 0, end: 3 } },
+      });
+    const { result } = renderHook(() => useSessionHistory("websocket:empty-tail"), {
+      wrapper: wrap(fakeClient()),
+    });
+    await waitFor(() => expect(result.current.messages.map((row) => row.content)).toEqual(["Question"]));
+    expect(api.fetchWebuiThread).toHaveBeenCalledTimes(2);
+    expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("tok", "websocket:empty-tail",
+      expect.objectContaining({ before: "inside", limit: 120 }));
+    expect(result.current.hasMoreBefore).toBe(false);
+  });
+
+  it("keeps one pull pending through telemetry pages and retries from its failed continuation", async () => {
+    const initial: WebuiThreadPersistedPayload = {
+      schemaVersion: 3, projection: "events",
+      events: [{ event: "message", chat_id: "ready", projection_id: "answer", turn_id: "turn", turn_seq: 1, text: "Visible answer" }],
+      page: { before_cursor: "telemetry", has_more_before: true },
+    };
+    let fail!: (error: Error) => void;
+    vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(initial).mockResolvedValueOnce({
+      ...initial, events: [
+        { event: "model_request", chat_id: "ready", projection_id: "request", turn_id: "turn", turn_seq: 2,
+          request_id: "request", run_id: "run", sequence: 1, phase: "completed" },
+        { event: "turn_end", chat_id: "ready", projection_id: "end", turn_id: "turn", turn_seq: 3, latency_ms: 1000 },
+      ], page: { before_cursor: "content", has_more_before: true },
+    }).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    const loading: boolean[] = [];
+    const { result } = renderHook(() => {
+      const history = useSessionHistory("websocket:ready");
+      loading.push(history.loadingOlder);
+      return history;
+    }, { wrapper: wrap(fakeClient()) });
+    await waitFor(() => expect(result.current.messages[0]?.content).toBe("Visible answer"));
+    loading.length = 0;
+    let finished = false;
+    act(() => { void result.current.loadOlder().then(() => { finished = true; }); });
+    await waitFor(() => expect(api.fetchWebuiThread).toHaveBeenCalledTimes(3));
+    expect(finished).toBe(false);
+    expect(result.current.loadingOlder).toBe(true);
+    expect(loading).not.toContain(false);
+    expect(result.current.messages.map((row) => row.content)).toEqual(["Visible answer"]);
+    await act(async () => { fail(new Error("offline")); });
+    expect(finished).toBe(true);
+    expect(result.current.olderError).toBe("offline");
+    vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce({ ...initial,
+      events: [{ event: "user_message", chat_id: "ready", projection_id: "old", text: "Earlier question", starts_turn: true }],
+      page: { before_cursor: null, has_more_before: false },
+    });
+    await act(async () => { await result.current.loadOlder(); });
+    expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("tok", "websocket:ready", expect.objectContaining({ before: "content" }));
+    expect(result.current.messages.map((row) => row.content)).toEqual(["Earlier question", "Visible answer"]);
+    expect(result.current.loadingOlder).toBe(false);
+    expect(result.current.olderError).toBeNull();
   });
 
   it("keeps older-history failures separate and retries them explicitly", async () => {
@@ -1144,9 +1321,50 @@ describe("useSessions", () => {
     expect(result.current.error).toBeNull();
 
     rerender({ sessionKey: "websocket:other-history" });
+    expect(result.current.messages).toEqual([]);
     expect(result.current.olderError).toBeNull();
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.messages).toEqual([]);
+  });
+
+  it("releases a superseded older read when the replacement latest read fails", async () => {
+    const latest = canonicalThreadPayload({
+      schemaVersion: 3,
+      messages: [{ id: "current", role: "assistant", content: "current answer", createdAt: 2 }],
+      page: { before_cursor: "previous-page", has_more_before: true, user_message_offset: 1 },
+    });
+    const older = canonicalThreadPayload({
+      schemaVersion: 3,
+      messages: [{ id: "previous", role: "assistant", content: "previous answer", createdAt: 1 }],
+      page: { before_cursor: null, has_more_before: false, user_message_offset: 0 },
+    });
+    let olderSignal: AbortSignal | undefined;
+    vi.mocked(api.fetchWebuiThread)
+      .mockResolvedValueOnce(latest)
+      .mockImplementationOnce((_token, _key, options) => new Promise((_resolve, reject) => {
+        if (typeof options !== "string") olderSignal = options?.signal;
+        olderSignal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }))
+      .mockRejectedValueOnce(new Error("latest unavailable"))
+      .mockResolvedValueOnce(older);
+    const { result } = renderHook(() => useSessionHistory("websocket:superseded-older"), {
+      wrapper: wrap(fakeClient()),
+    });
+    await waitFor(() => expect(result.current.messages[0]?.content).toBe("current answer"));
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.loadOlder(); });
+    expect(result.current.loadingOlder).toBe(true);
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe("latest unavailable"));
+    await act(async () => { await pending; });
+    expect(olderSignal?.aborted).toBe(true);
+    expect(result.current.loadingOlder).toBe(false);
+    expect(result.current.hasMoreBefore).toBe(true);
+    expect(result.current.messages.map((row) => row.content)).toEqual(["current answer"]);
+    await act(async () => { await result.current.loadOlder(); });
+    expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("tok", "websocket:superseded-older",
+      expect.objectContaining({ before: "previous-page" }));
+    expect(result.current.messages.map((row) => row.content)).toEqual(["previous answer", "current answer"]);
   });
 
   it("aborts an older-history request when the consumer unmounts", async () => {
@@ -1195,8 +1413,8 @@ describe("useSessions", () => {
         schemaVersion: 3,
         has_pending_tool_calls: true,
         messages: [
-          { id: "u2", role: "user", content: "middle question", createdAt: 2 },
-          { id: "a2", role: "assistant", content: "middle answer", createdAt: 3 },
+          { id: "u2", role: "user", content: "middle question", turnId: "turn-2", turnSeq: 1, createdAt: 2 },
+          { id: "a2", role: "assistant", content: "middle answer", turnId: "turn-2", turnSeq: 2, createdAt: 3 },
         ],
         page: {
           before_cursor: "cursor-middle",
@@ -1223,7 +1441,7 @@ describe("useSessions", () => {
         has_pending_tool_calls: false,
         completed_turn_ids: ["turn-3"],
         messages: [
-          { id: "a2-replayed", role: "assistant", content: "middle answer", createdAt: 3 },
+          { id: "a2-replayed", role: "assistant", content: "middle answer", turnId: "turn-2", turnSeq: 2, createdAt: 3 },
           {
             id: "u3",
             role: "user",
@@ -1273,23 +1491,24 @@ describe("useSessions", () => {
     expect(result.current.userMessageOffset).toBe(0);
     expect(result.current.hasPendingToolCalls).toBe(false);
     expect(result.current.completedTurnIds).toEqual(["turn-3"]);
-    expect(result.current.continuity).toBe("overlap");
     expect(result.current.lineage).toBe(loadedLineage);
   });
 
-  it("starts a new lineage when more than 160 new rows remove all latest-page overlap", async () => {
+  it("starts a new lineage for a disjoint latest window even when row text repeats", async () => {
     const oldWindow = Array.from({ length: 160 }, (_, index) => ({
       id: `old-${index}`,
       role: index % 2 === 0 ? "user" as const : "assistant" as const,
-      content: `old window row ${index}`,
+      content: `window row ${index}`,
       turnId: `old-turn-${Math.floor(index / 2)}`,
+      turnSeq: index % 2 + 1,
       createdAt: index,
     }));
     const newWindow = Array.from({ length: 160 }, (_, index) => ({
       id: `new-${index}`,
       role: index % 2 === 0 ? "user" as const : "assistant" as const,
-      content: `new window row ${index}`,
+      content: `window row ${index}`,
       turnId: `new-turn-${Math.floor(index / 2)}`,
+      turnSeq: index % 2 + 1,
       createdAt: 1_000 + index,
     }));
     vi.mocked(api.fetchWebuiThread)
@@ -1323,23 +1542,22 @@ describe("useSessions", () => {
 
     expect(result.current.messages).toHaveLength(160);
     expect(result.current.messages.at(-1)?.id).toBe("new-159");
-    expect(result.current.continuity).toBe("reset");
     expect(result.current.lineage).toBeGreaterThan(initialLineage);
     expect(result.current.hasMoreBefore).toBe(true);
   });
 
-  it("uses the longest consecutive semantic overlap for legacy unstable replay metadata", async () => {
+  it("preserves repeated prompts by stable turn sources when replay IDs change", async () => {
     vi.mocked(api.fetchWebuiThread)
       .mockResolvedValueOnce(canonicalThreadPayload({
         schemaVersion: 3,
         messages: [
-          { id: "repeat-1-old", role: "user", content: "repeat", createdAt: 10 },
-          { id: "answer-1-old", role: "assistant", content: "first answer", createdAt: 11 },
-          { id: "repeat-2-old", role: "user", content: "repeat", createdAt: 12 },
-          { id: "answer-2-old", role: "assistant", content: "second answer", createdAt: 13 },
+          { id: "repeat-1-old", role: "user", content: "repeat", turnId: "repeat-turn-1", turnSeq: 1, createdAt: 10 },
+          { id: "answer-1-old", role: "assistant", content: "first answer", turnId: "repeat-turn-1", turnSeq: 2, createdAt: 11 },
+          { id: "repeat-2-old", role: "user", content: "repeat", turnId: "repeat-turn-2", turnSeq: 1, createdAt: 12 },
+          { id: "answer-2-old", role: "assistant", content: "second answer", turnId: "repeat-turn-2", turnSeq: 2, createdAt: 13 },
         ],
         page: {
-          before_cursor: "legacy-cursor",
+          before_cursor: "source-cursor",
           has_more_before: true,
         },
       }))
@@ -1356,17 +1574,17 @@ describe("useSessions", () => {
       .mockResolvedValueOnce(canonicalThreadPayload({
         schemaVersion: 3,
         messages: [
-          { id: "repeat-2-new", role: "user", content: "repeat", createdAt: 9_012 },
-          { id: "answer-2-new", role: "assistant", content: "second answer", createdAt: 9_013 },
+          { id: "repeat-2-new", role: "user", content: "repeat", turnId: "repeat-turn-2", turnSeq: 1, createdAt: 9_012 },
+          { id: "answer-2-new", role: "assistant", content: "second answer", turnId: "repeat-turn-2", turnSeq: 2, createdAt: 9_013 },
           { id: "new-tail", role: "assistant", content: "new tail", createdAt: 9_014 },
         ],
         page: {
-          before_cursor: "shifted-legacy-cursor",
+          before_cursor: "shifted-source-cursor",
           has_more_before: true,
         },
       }));
 
-    const { result } = renderHook(() => useSessionHistory("websocket:legacy-overlap"), {
+    const { result } = renderHook(() => useSessionHistory("websocket:source-overlap"), {
       wrapper: wrap(fakeClient()),
     });
 
@@ -1387,7 +1605,6 @@ describe("useSessions", () => {
       "answer-2-new",
       "new-tail",
     ]);
-    expect(result.current.continuity).toBe("overlap");
     expect(result.current.lineage).toBe(lineage);
   });
 
@@ -1434,7 +1651,6 @@ describe("useSessions", () => {
 
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.messages[0]?.id).toBe("new-latest"));
-    expect(result.current.continuity).toBe("reset");
     expect(result.current.lineage).toBeGreaterThan(oldLineage);
 
     await act(async () => {

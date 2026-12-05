@@ -4,8 +4,11 @@ import { useTranslation } from "react-i18next";
 import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { ComposerUsagePopover, type ComposerRoundUsage } from "@/components/thread/ComposerUsagePopover";
+import type { ContextSnapshot } from "@/lib/types";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
+import { GoalIsland } from "@/components/thread/GoalIsland";
 import { ModelFallbackNotice } from "@/components/thread/ModelFallbackNotice";
+import { SandboxNotice, type SandboxIssue } from "@/components/thread/SandboxNotice";
 import { ModelPresetBadge, type ModelPresetOption } from "@/components/thread/ModelPresetBadge";
 import { PromptNavigator } from "@/components/thread/PromptNavigator";
 import { RecoveryNotice } from "@/components/thread/RecoveryNotice";
@@ -15,12 +18,13 @@ import { ThreadHeader } from "@/components/thread/ThreadHeader";
 import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
-import { WorkspaceAccessToggle, WorkspaceProjectPicker } from "@/components/thread/WorkspaceControls";
+import { WorkspaceAccessMenu, WorkspaceProjectPicker } from "@/components/thread/WorkspaceControls";
 import { WebSearchRun } from "@/components/thread/activity/WebSearchRun";
+import { ThreadToastViewport } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import type { StreamError } from "@/lib/nanobot-client";
 import { formatToolCallTrace } from "@/lib/tool-traces";
-import type { RecoveryState, SlashCommand, ToolProgressEvent, UIContextCompaction, UIMessage, WorkspaceScopePayload, WorkspacesPayload } from "@/lib/types";
+import type { RecoveryState, SkillSummary, SlashCommand, ToolProgressEvent, UIContextCompaction, UIMessage, WorkspaceScopePayload, WorkspacesPayload } from "@/lib/types";
 import { Sample, StatePicker, type ComponentExample } from "./example";
 import { useGalleryTranslation } from "./i18n";
 
@@ -30,14 +34,19 @@ const presets: ModelPresetOption[] = [
   { name: "推理", provider: "anthropic", model: "claude-sonnet-4", reasoningEffort: "high", contextWindowTokens: 200_000 },
 ];
 const rounds: ComposerRoundUsage[] = [
-  { id: "gallery-round-1", timestamp: createdAt, inputTokens: 8_200, cachedTokens: 6_000, outputTokens: 620, generationMs: 3_100 },
-  { id: "gallery-round-2", timestamp: createdAt + 60_000, inputTokens: 12_000, cachedTokens: 8_200, outputTokens: 980, generationMs: 5_400 },
-  { id: "gallery-round-3", timestamp: createdAt + 120_000, inputTokens: 18_500, cachedTokens: 12_000, outputTokens: 1_240, generationMs: 7_200 },
+  { inputTokens: 8_200, cachedTokens: 6_000, generationMs: 3_100 },
+  { inputTokens: 12_000, cachedTokens: 8_200, generationMs: 5_400 },
+  { inputTokens: 18_500, cachedTokens: 12_000, generationMs: 7_200 },
 ];
 const commands: SlashCommand[] = [
   { command: "/status", title: "previews.composer.statusCommand", description: "previews.composer.statusDescription", icon: "activity", lifecycle: "side_channel", acceptsArgs: false },
   { command: "/compact", title: "previews.composer.compactCommand", description: "previews.composer.compactDescription", icon: "archive", lifecycle: "finalize_active_turn", acceptsArgs: false },
   { command: "/help", title: "previews.composer.helpCommand", description: "previews.composer.helpDescription", icon: "circle-help", lifecycle: "side_channel", acceptsArgs: false },
+];
+const gallerySkills: SkillSummary[] = [
+  { name: "frontend-design", description: "Build refined interfaces with balanced typography, motion, and responsive layout.", source: "workspace", enabled: true, available: true },
+  { name: "nanobot-document", description: "Look up nanobot configuration, architecture, and troubleshooting guides.", source: "builtin", enabled: true, available: true },
+  { name: "skill-creator", description: "Create or update reusable AgentSkills in the workspace.", source: "builtin", enabled: true, available: true },
 ];
 const projectScope: WorkspaceScopePayload = { project_path: "D:\\Projects\\nanobot", project_name: "nanobot", access_mode: "restricted" };
 const workspaceCatalog: WorkspacesPayload = {
@@ -71,17 +80,33 @@ function ComposerPreview() {
   return <div className="space-y-4">
     <StatePicker label={t("previews.composer.state")} value={mode} options={["thread", "hero", "streaming", "disabled"]} onChange={setMode} />
     <Button variant="outline" size="sm" onClick={() => setQuoted("组件接收状态，并把操作交给调用方。")}>{t("previews.composer.addQuote")}</Button>
-    <ThreadComposer disabled={mode === "disabled"} isStreaming={mode === "streaming"} variant={mode === "hero" ? "hero" : "thread"}
-      inputAriaLabel={t("previews.composer.input")} placeholder={t("previews.composer.placeholder")}
-      modelLabel={selected.name} modelDetail={selected.model} modelProvider={selected.provider} modelPreset={preset}
-      modelPresets={presets} onModelPresetChange={setPreset} slashCommands={commands.map((command) => ({ ...command, title: t(command.title), description: t(command.description) }))}
-      contextUsage={{ contextTokens: 18_500, contextWindowTokens: 200_000 }} recentRoundUsage={rounds}
-      workspaceScope={projectScope} workspaceControlsHidden quotedContext={quoted} onQuotedContextChange={setQuoted}
-      onStop={() => { setMode("thread"); setSent({ kind: "stopped" }); }}
-      onSend={(content, attachments) => { setSent({ kind: "sent", content, attachments: attachments?.length ?? 0 }); return true; }} />
+    <ComposerUsagePopover context={{ contextTokens: 18_500, contextWindowTokens: 200_000 }} rounds={rounds}>
+      {(renderContextUsage) => <ThreadComposer disabled={mode === "disabled"} isStreaming={mode === "streaming"} variant={mode === "hero" ? "hero" : "thread"}
+        inputAriaLabel={t("previews.composer.input")} placeholder={t("previews.composer.placeholder")}
+        modelLabel={selected.name} modelDetail={selected.model} modelProvider={selected.provider} modelPreset={preset}
+        modelPresets={presets} onModelPresetChange={setPreset} slashCommands={commands.map((command) => ({ ...command, title: t(command.title), description: t(command.description) }))}
+        skills={gallerySkills}
+        renderContextUsage={renderContextUsage}
+        workspaceScope={projectScope} workspaceControlsHidden quotedContext={quoted} onQuotedContextChange={setQuoted}
+        onStop={() => { setMode("thread"); setSent({ kind: "stopped" }); }}
+        onSend={(content, attachments) => { setSent({ kind: "sent", content, attachments: attachments?.length ?? 0 }); return true; }} />}
+    </ComposerUsagePopover>
     <p role="status" className="text-sm text-muted-foreground">{sent?.kind === "stopped" ? t("previews.composer.stopped")
       : sent ? t("previews.composer.sent", { content: sent.content, attachments: sent.attachments ? t("previews.composer.attachments", { amount: sent.attachments }) : "" })
         : t("previews.composer.hint")}</p>
+  </div>;
+}
+
+function GoalPreview() {
+  const { t } = useGalleryTranslation();
+  const [status, setStatus] = useState<"active" | "blocked">("active");
+  const [cancelled, setCancelled] = useState(false);
+  return <div>
+    <StatePicker label={t("previews.goal.state")} value={status} options={["active", "blocked"]} onChange={(next) => { setStatus(next); setCancelled(false); }} />
+    <div className="thread-header-container relative h-56 overflow-hidden rounded-control border bg-background">
+      {!cancelled && <GoalIsland goal={{ active: status === "active", status, ui_summary: t("previews.goal.summary"), objective: t("previews.goal.objective"),
+        ...(status === "blocked" ? { recap: t("previews.goal.recap") } : {}) }} cancelDisabled={false} onCancel={async () => setCancelled(true)} />}
+    </div>
   </div>;
 }
 
@@ -102,14 +127,30 @@ function ModelPresetPreview() {
   </div>;
 }
 
+const contextSnapshots: ContextSnapshot[] = [0, 1, 2].map((round) => ({
+  id: `context-example-${round}`, contextWindowTokens: 128000,
+  usage: { prompt_tokens: 28000 + round * 7300, context_tokens: 28000 + round * 7300, cached_tokens: 20000 + round * 7000, generation_ms: 8200 },
+  graph: {
+    nodes: [
+      { path: "/workspace/MEMORY.md", name: "MEMORY.md", state: "loaded", tokens: 2100 },
+      { path: "/workspace/SOUL.md", name: "SOUL.md", state: "loaded", tokens: 380 },
+      { path: "/workspace/AGENTS.md", name: "AGENTS.md", state: "loaded", tokens: 1400 },
+      { path: "/workspace/skills/nanobot-document/SKILL.md", name: "nanobot-document", state: "loaded", tokens: 550 },
+      { path: "/workspace/skills/nanobot-document/references/architecture.md", name: "architecture.md", state: round ? "loaded" : "discovered", tokens: round * 1600 },
+      { path: "/workspace/skills/nanobot-document/references/configuration.md", name: "configuration.md", state: "discovered", tokens: 0 },
+    ],
+    edges: ["architecture.md", "configuration.md"].map((name) => ({ source: "/workspace/skills/nanobot-document/SKILL.md", target: `/workspace/skills/nanobot-document/references/${name}` })),
+  },
+}));
+
 function UsagePreview() {
   const { t } = useGalleryTranslation();
-  const [mode, setMode] = useState<"normal" | "caution" | "critical" | "rounds_only" | "sheet">("normal");
+  const [mode, setMode] = useState<"normal" | "caution" | "critical" | "rounds_only">("normal");
   const tokens = mode === "critical" ? 192_000 : mode === "caution" ? 162_000 : 18_500;
   return <div className="space-y-4">
-    <StatePicker label={t("previews.usage.state")} value={mode} options={["normal", "caution", "critical", "rounds_only", "sheet"]} onChange={setMode} />
+    <StatePicker label={t("previews.usage.state")} value={mode} options={["normal", "caution", "critical", "rounds_only"]} onChange={setMode} />
     <ComposerUsagePopover context={mode === "rounds_only" ? null : { contextTokens: tokens, contextWindowTokens: 200_000 }}
-      rounds={rounds} showLabel bottomSheet={mode === "sheet"} />
+      rounds={rounds} snapshots={contextSnapshots} showLabel />
     <p className="text-sm text-muted-foreground">{t("previews.usage.hint")}</p>
   </div>;
 }
@@ -119,14 +160,15 @@ function WorkspacePreview() {
   const { t: g } = useGalleryTranslation();
   const [scope, setScope] = useState(projectScope);
   const [mode, setMode] = useState<"ready" | "disabled">("ready");
+  const hintBoundaryRef = useRef<HTMLDivElement>(null);
   return <div className="space-y-4">
     <StatePicker label={g("previews.workspace.state")} value={mode} options={["ready", "disabled"]} onChange={setMode} />
-    <div className="flex flex-wrap items-center gap-3">
-      <WorkspaceProjectPicker isHero scope={scope} defaultScope={projectScope} controls={workspaceCatalog.controls}
+    <div ref={hintBoundaryRef} className="flex min-w-0 flex-wrap items-center gap-1">
+      <WorkspaceProjectPicker scope={scope} defaultScope={projectScope} controls={workspaceCatalog.controls}
         disabled={mode === "disabled"} onLoadProjects={loadExampleProjects} onChange={setScope} />
-      <WorkspaceAccessToggle scope={scope} isHero disabled={mode === "disabled"} onChange={setScope} />
+      <WorkspaceAccessMenu scope={scope} disabled={mode === "disabled"} onChange={setScope} hintBoundaryRef={hintBoundaryRef} />
     </div>
-    <p role="status" className="text-sm text-muted-foreground">{scope.project_path} · {t(scope.access_mode === "full" ? "thread.composer.workspace.full" : "thread.composer.workspace.default")}</p>
+    <p role="status" className="text-sm text-muted-foreground">{scope.project_path} · {t("thread.composer.workspace.full")}: {t(scope.access_mode === "full" ? "settings.values.on" : "settings.values.off")}</p>
   </div>;
 }
 
@@ -208,13 +250,37 @@ function RecoveryPreview() {
   const [action, setAction] = useState("");
   const [visible, setVisible] = useState(true);
   const state: RecoveryState = { recovery_id: `gallery-recovery-${mode}`, status: mode === "unavailable" ? "failed" : mode, can_continue: mode !== "unavailable" };
-  return <div className="space-y-4">
+  return <div className="relative space-y-4 pt-16">
     <StatePicker label={t("previews.recovery.state")} value={mode} options={["awaiting_user", "resuming", "failed", "unavailable"]}
       onChange={(value) => { setMode(value); setVisible(true); setAction(""); }} />
-    {visible ? <RecoveryNotice state={state} onContinue={() => { setVisible(false); setAction("previews.recovery.continued"); return Promise.resolve(); }}
-      onDismiss={() => { setVisible(false); setAction("previews.recovery.dismissed"); return Promise.resolve(); }} /> : null}
+    <ThreadToastViewport>{visible ? <RecoveryNotice state={state} onContinue={() => { setVisible(false); setAction("previews.recovery.continued"); return Promise.resolve(); }}
+      onDismiss={() => { setVisible(false); setAction("previews.recovery.dismissed"); return Promise.resolve(); }} /> : null}</ThreadToastViewport>
     <Button variant="outline" size="sm" onClick={() => { setVisible(true); setAction(""); }}>{t("previews.recovery.reset")}</Button>
     <p role="status" className="text-sm text-muted-foreground">{t(action || "previews.recovery.hint")}</p>
+  </div>;
+}
+
+function SandboxPreview() {
+  const { t } = useGalleryTranslation();
+  const [backend, setBackend] = useState<"bwrap" | "seatbelt" | null>("bwrap");
+  const gateway = backend === "bwrap" ? "Linux / fnOS" : backend === "seatbelt" ? "macOS" : t("previews.sandbox.unknownGateway");
+  const [issue, setIssue] = useState<SandboxIssue>("missing");
+  const [dismissed, setDismissed] = useState(false);
+  const [opened, setOpened] = useState(false);
+  return <div className="space-y-4">
+    <StatePicker label={t("previews.sandbox.gateway")} value={gateway} options={["Linux / fnOS", "macOS", t("previews.sandbox.unknownGateway")]}
+      onChange={(value) => setBackend(value === "Linux / fnOS" ? "bwrap" : value === "macOS" ? "seatbelt" : null)} />
+    <div className="flex flex-wrap gap-2">
+      {(["missing", "permissions", "startup"] as const).map((value) => <Button key={value}
+        variant={issue === value ? "secondary" : "outline"} size="sm" className="rounded-full"
+        onClick={() => { setIssue(value); setDismissed(false); setOpened(false); }}>{t(`previews.sandbox.${value}`)}</Button>)}
+    </div>
+    <div className="thread-composer-stack">
+      {!dismissed ? <SandboxNotice issue={issue} backend={backend} onDismiss={() => setDismissed(true)} onOpenSettings={() => setOpened(true)} /> : null}
+      <ThreadComposer workspaceControlsHidden onSend={() => false} onStop={() => {}} />
+    </div>
+    <Button variant="outline" size="sm" onClick={() => setDismissed(false)}>{t("previews.fallback.showAgain")}</Button>
+    <p role="status" className="text-caption text-muted-foreground">{t(`previews.sandbox.${opened ? "settingsAction" : "hint"}`)}</p>
   </div>;
 }
 
@@ -298,7 +364,10 @@ function ResponseSourcesPreview() {
 
 const components = "webui/src/components/";
 export const conversationExamples: ComponentExample[] = [
-  { title: "previews.composer.title", files: ["thread/ThreadComposer"], Preview: ComposerPreview,
+  { title: "previews.goal.title", files: ["thread/GoalIsland"], Preview: GoalPreview,
+    description: "previews.goal.description", options: "previews.goal.options",
+    code: '<GoalIsland goal={{ active: true, status: "active", ui_summary: summary, objective }} />' },
+  { title: "previews.composer.title", files: ["thread/ThreadComposer", "thread/ComposerPalette"], Preview: ComposerPreview,
     description: "previews.composer.description", options: "previews.composer.options",
     code: '<ThreadComposer onSend={send} modelPresets={presets} onModelPresetChange={setPreset} slashCommands={commands} />' },
   { title: "previews.modelPreset.title", files: ["thread/ModelPresetBadge"], Preview: ModelPresetPreview,
@@ -309,7 +378,7 @@ export const conversationExamples: ComponentExample[] = [
     code: '<ComposerUsagePopover context={{ contextTokens: 18500, contextWindowTokens: 200000 }} rounds={rounds} showLabel />' },
   { title: "previews.workspace.title", files: ["thread/WorkspaceControls"], Preview: WorkspacePreview,
     description: "previews.workspace.description", options: "previews.workspace.options",
-    code: '<WorkspaceProjectPicker isHero scope={scope} defaultScope={defaultScope} controls={controls} onLoadProjects={loadProjects} onChange={setScope} />\n<WorkspaceAccessToggle scope={scope} isHero onChange={setScope} />' },
+    code: '<WorkspaceAccessMenu scope={scope} onChange={setScope} />\n<WorkspaceProjectPicker scope={scope} defaultScope={defaultScope} controls={controls} onLoadProjects={loadProjects} onChange={setScope} />' },
   { title: "previews.navigator.title", files: ["thread/PromptNavigator"], Preview: NavigatorPreview,
     description: "previews.navigator.description", options: "previews.navigator.options",
     code: '<PromptNavigator messages={messages} onJumpToPrompt={jumpToPrompt} />' },
@@ -327,10 +396,13 @@ export const conversationExamples: ComponentExample[] = [
     code: '<ThreadHistoryStatus loading={loading} error={error} onRetry={retry} />' },
   { title: "previews.recovery.title", files: ["thread/RecoveryNotice"], Preview: RecoveryPreview,
     description: "previews.recovery.description", options: "previews.recovery.options",
-    code: '<RecoveryNotice state={recoveryState} onContinue={continueTask} onDismiss={dismissRecovery} />' },
+    code: '<ThreadToastViewport><RecoveryNotice state={recoveryState} onContinue={continueTask} onDismiss={dismissRecovery} /></ThreadToastViewport>' },
   { title: "previews.fallback.title", files: ["thread/ModelFallbackNotice"], Preview: FallbackPreview,
     description: "previews.fallback.description", options: "previews.fallback.options",
     code: '<ModelFallbackNotice model="gpt-4.1" onDismiss={dismiss} onOpenSettings={openModelSettings} />' },
+  { title: "previews.sandbox.title", files: ["thread/SandboxNotice"], Preview: SandboxPreview,
+    description: "previews.sandbox.description", options: "previews.sandbox.options",
+    code: '<SandboxNotice issue="missing" backend="bwrap" onDismiss={dismiss} onOpenSettings={openSandboxSettings} />' },
   { title: "previews.compaction.title", files: ["thread/ContextCompactionNotice"], Preview: CompactionPreview,
     description: "previews.compaction.description", options: "previews.compaction.options",
     code: '<ContextCompactionNotice compaction={{ id: "compaction-1", phase: "succeeded", announce: true }} />' },

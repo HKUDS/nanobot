@@ -8,6 +8,7 @@ import sys
 import time
 from contextlib import suppress
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -19,6 +20,7 @@ from nanobot.agent.tools.exec_session import (
 )
 from nanobot.agent.tools.registry import is_tool_error_result
 from nanobot.agent.tools.shell import ExecTool
+from nanobot.execution import processes
 
 
 def _python(code: str) -> list[str]:
@@ -73,7 +75,7 @@ def _pid_running(pid: int) -> bool:
         kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         kernel32.WaitForSingleObject.restype = wintypes.DWORD
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        handle = kernel32.OpenProcess(0x00100000, False, pid)
         if not handle:
             error = ctypes.get_last_error()
             assert error == 87, f"OpenProcess({pid}) failed: {error}"
@@ -81,7 +83,7 @@ def _pid_running(pid: int) -> bool:
         try:
             status = kernel32.WaitForSingleObject(handle, 0)
             assert status in (0, 258), f"WaitForSingleObject({pid}) failed: {status}"
-            return status == 258  # WAIT_TIMEOUT
+            return status == 258
         finally:
             kernel32.CloseHandle(handle)
 
@@ -122,6 +124,20 @@ async def _pid_stopped(pid: int, *, timeout: float = 6) -> None:
     assert not _pid_running(pid), f"subprocess {pid} is still running after {timeout}s"
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux /proc process probe")
+@pytest.mark.parametrize("disappeared", [FileNotFoundError, ProcessLookupError])
+async def test_pid_stopped_tolerates_exit_during_proc_read(monkeypatch, disappeared):
+    stat = Mock()
+    stat.exists.return_value = True
+    stat.read_text.side_effect = disappeared("process exited during stat read")
+    monkeypatch.setattr(sys.modules[__name__], "Path", Mock(return_value=stat))
+    monkeypatch.setattr(os, "kill", Mock(side_effect=[None, ProcessLookupError, ProcessLookupError]))
+
+    await _pid_stopped(123, timeout=1)
+
+    stat.read_text.assert_called_once()
+
+
 async def _cleanup_pidfiles(*paths: Path) -> None:
     pids = [int(path.read_text()) for path in paths if path.exists() and path.read_text()]
     for pid in pids:
@@ -152,9 +168,12 @@ async def test_trusted_default_runtime_can_exceed_model_request_limit():
         max_runtime=12, max_runtime_limit=1, idle_timeout=0, session_manager=manager,
     )
     try:
-        result = await tool.execute(command=_python(
+        initial = await tool.execute(command=_python(
             "import time; time.sleep(1.2); print('trusted default completed')"
         ))
+        result = await ExecSessionTool(manager=manager).execute(
+            session_id=_session_id(initial), until_exit=True, timeout_ms=5000,
+        )
 
         assert not is_tool_error_result(result), result
         assert "trusted default completed" in result
@@ -284,7 +303,6 @@ async def test_partial_stdout_and_stderr_bytes_refresh_idle_without_log_reads(tm
                 info, = await manager.list()
                 assert info.session_id == sid
                 assert info.returncode is None
-                # This anchor stays fixed between bytes, even if observation is delayed.
                 output_at = info.elapsed_s - info.idle_s
                 if output_at > after:
                     return output_at
@@ -302,7 +320,9 @@ async def test_partial_stdout_and_stderr_bytes_refresh_idle_without_log_reads(tm
         assert await _file_text(stderr_ack) == "stderr"
         await wait_for_output_activity(stdout_at)
 
-        finish_gate.write_text("finish")
+        pending_finish = finish_gate.with_suffix(".tmp")
+        pending_finish.write_text("finish")
+        pending_finish.replace(finish_gate)
         final = await session_tool.execute(session_id=sid, until_exit=True, timeout_ms=5000)
         assert not is_tool_error_result(final), final
         assert "byte-gated complete" in final
@@ -331,7 +351,6 @@ async def test_idle_termination_stops_owned_tree_without_tool_activity(tmp_path)
         assert _pid_running(parent_pid)
         assert _pid_running(child_pid)
 
-        # Observe OS process exit before making another tool or manager call.
         await _pid_stopped(parent_pid)
         await _pid_stopped(child_pid, timeout=3)
         final = await session_tool.execute(session_id=sid, until_exit=True, timeout_ms=3000)
@@ -402,6 +421,7 @@ async def test_hard_budget_counts_down_despite_output_and_repeated_waits(tmp_pat
         pytest.param(False, "max_runtime", id="ordinary-root-hard-budget"),
         pytest.param(True, "max_runtime", id="early-root-hard-budget"),
         pytest.param(True, "owner_closed", id="early-root-owner-close"),
+        pytest.param(True, "preempted_capacity", id="early-root-preemption"),
     ],
 )
 async def test_execution_stop_stops_pipe_inheriting_child_after_root_exits(
@@ -427,13 +447,13 @@ async def test_execution_stop_stops_pipe_inheriting_child_after_root_exits(
     if not early_root_exit:
         parent_code += f"while not Path({str(release_root)!r}).exists(): time.sleep(0.02)\n"
 
-    real_spawn = ExecTool._spawn
+    real_spawn = processes.spawn_process_tree
     spawn_returned = asyncio.Event()
 
     async def spawn_with_exit_order(*args, **kwargs):
-        process = await real_spawn(*args, **kwargs)
+        tree = await real_spawn(*args, **kwargs)
+        process = tree.process
         if early_root_exit:
-            # Root exit may precede spawn return; inherited pipes must remain intact.
             async with asyncio.timeout(5):
                 while process.returncode is None:
                     await asyncio.sleep(0.005)
@@ -441,27 +461,37 @@ async def test_execution_stop_stops_pipe_inheriting_child_after_root_exits(
         else:
             assert process.returncode is None
         spawn_returned.set()
-        return process
+        return tree
 
-    monkeypatch.setattr(ExecTool, "_spawn", staticmethod(spawn_with_exit_order))
+    monkeypatch.setattr(processes, "spawn_process_tree", spawn_with_exit_order)
     owner = RequestContext(channel="cli", chat_id="pipe-budget", session_key="cli:pipe-budget")
-    manager = ExecSessionManager()
-    max_runtime = 12 if stop_reason == "owner_closed" else 2
+    manager = ExecSessionManager(max_sessions=1)
+    preempt = stop_reason == "preempted_capacity"
+    max_runtime = 2 if stop_reason == "max_runtime" else 12
     tool = ExecTool(
         working_dir=str(tmp_path), max_runtime=max_runtime, max_runtime_limit=max_runtime,
         idle_timeout=1, session_manager=manager,
     )
     initial_exec_task = None
+    initial = ""
     try:
         with request_context(owner):
-            initial_exec_task = asyncio.create_task(tool.execute(command=_python(parent_code)))
+            initial_exec_task = asyncio.create_task(tool.execute(
+                command=_python(parent_code), yield_time_ms=0 if preempt else 10000,
+            ))
         await asyncio.wait_for(spawn_returned.wait(), timeout=5)
         parent_pid = int(await _file_text(parent_pidfile))
         child_pid = int(await _file_text(child_pidfile))
         release_root.write_text("root may exit")
         await _pid_stopped(parent_pid, timeout=1)
         assert _pid_running(child_pid)
-        assert not initial_exec_task.done()
+        if preempt:
+            initial = await initial_exec_task
+            monkeypatch.setattr(processes, "spawn_process_tree", real_spawn)
+            promoted = await tool.execute(command=_python("input()"), yield_time_ms=0)
+            assert _session_id(promoted) != _session_id(initial)
+        else:
+            assert not initial_exec_task.done()
 
         if stop_reason == "owner_closed":
             assert await asyncio.wait_for(
@@ -469,7 +499,11 @@ async def test_execution_stop_stops_pipe_inheriting_child_after_root_exits(
             ) == 1
         await _pid_stopped(child_pid, timeout=5)
         release_child.write_text("perform the delayed write")
-        final = await asyncio.wait_for(initial_exec_task, timeout=3)
+        if preempt:
+            with request_context(owner):
+                final = await ExecSessionTool(manager=manager).execute(session_id=_session_id(initial))
+        else:
+            final = await asyncio.wait_for(initial_exec_task, timeout=3)
 
         if stop_reason == "max_runtime":
             assert is_tool_error_result(final), final
@@ -477,9 +511,9 @@ async def test_execution_stop_stops_pipe_inheriting_child_after_root_exits(
             assert 1.5 <= _elapsed_seconds(final) <= 3.5
         else:
             assert not is_tool_error_result(final), final
-            assert "Session terminated. Reason: owner_closed." in final
-        assert "worker launched" in final
-        assert _exit_code(final) == 0  # Only the root exited successfully.
+            assert f"Session terminated. Reason: {stop_reason}." in final
+        assert "worker launched" in initial + final
+        assert _exit_code(final) == 0
         assert not delayed_effect.exists()
         assert await manager.list(owner_session_key=owner.session_key) == []
     finally:
@@ -494,7 +528,7 @@ async def test_execution_stop_stops_pipe_inheriting_child_after_root_exits(
                     await asyncio.gather(initial_exec_task, return_exceptions=True)
 
 
-async def test_inline_work_reports_silence_then_hits_same_fixed_hard_budget(tmp_path):
+async def test_default_yield_reports_silence_then_hits_same_fixed_hard_budget(tmp_path):
     pidfile = tmp_path / "process.pid"
     gate = tmp_path / "emit-output"
     ticks = tmp_path / "ticks"
@@ -525,13 +559,17 @@ async def test_inline_work_reports_silence_then_hits_same_fixed_hard_budget(tmp_
         assert len(_listed_ids(listing)) == 1, listing
         assert "| running |" in listing
         assert (await manager.list())[0].idle_s >= 1
-        assert not inline_task.done()
+        initial = await asyncio.wait_for(inline_task, timeout=2)
+        sid = _session_id(initial)
+        assert _listed_ids(listing) == [sid]
         assert _pid_running(pid)
 
         gate.write_text("emit")
         assert int(await _file_text(ticks)) >= 1
+        final = await ExecSessionTool(manager=manager).execute(
+            session_id=sid, until_exit=True, timeout_ms=6000,
+        )
         await _pid_stopped(pid)
-        final = await asyncio.wait_for(inline_task, timeout=3)
 
         assert is_tool_error_result(final), final
         assert "inline-progress:" in final
@@ -573,23 +611,22 @@ async def test_owner_close_stops_inline_tree_and_preserves_other_owner_work(tmp_
     try:
         with request_context(owner_a):
             inline_task = asyncio.create_task(tool.execute(
-                command=_python(_waiting_tree(parent_pidfile, child_pidfile)),
+                command=_python(_waiting_tree(parent_pidfile, child_pidfile)), yield_time_ms=10000,
             ))
             parent_pid = int(await _file_text(parent_pidfile))
             child_pid = int(await _file_text(child_pidfile))
-            owner_listing = await list_tool.execute()
-            owner_ids = _listed_ids(owner_listing)
-            assert len(owner_ids) == 1, owner_listing
-            sid_a = owner_ids[0]
+            assert await list_tool.execute() == "No active exec sessions."
 
         with request_context(owner_b):
             initial_b = await tool.execute(command=_python(survivor_code), yield_time_ms=0)
             sid_b = _session_id(initial_b)
             survivor_pid = int(await _file_text(survivor_pidfile))
             assert _listed_ids(await list_tool.execute()) == [sid_b]
-            denied = await session_tool.execute(session_id=sid_a, terminate=True)
+
+        with request_context(owner_a):
+            denied = await session_tool.execute(session_id=sid_b, terminate=True)
             assert is_tool_error_result(denied), denied
-            assert denied == f"Error: exec session not found: {sid_a!r}"
+            assert denied == f"Error: exec session not found: {sid_b!r}"
 
         assert _pid_running(parent_pid)
         assert _pid_running(child_pid)

@@ -1,84 +1,55 @@
 import { Fragment } from "react";
-import { useTranslation } from "react-i18next";
+import { HoverHint } from "@/components/ui/hover-hint";
+import { WebLink } from "@/components/WebLink";
+import { userWebLinkRanges } from "@/lib/user-web-links";
 
 import {
   CapabilityMentionToken,
   splitCapabilityMentionSegments,
 } from "@/components/CliAppMentionText";
-import {
-  INLINE_TOKEN_HIGHLIGHT_COLOR,
-  InlineTokenHighlight,
-} from "@/components/InlineTokenHighlight";
+import { SkillReferenceToken, withSkillReferences } from "@/components/SkillReferenceText";
 import type { CliAppInfo, McpPresetInfo, SessionMention } from "@/lib/types";
-import type { CapabilityMentionSegment } from "@/lib/composer-mention-text";
+import { splitRanges, type SentAttachmentRange } from "@/lib/inline-attachments";
 
-type SkillReferenceSegment =
-  | { kind: "text"; text: string }
-  | { kind: "skill"; text: string; name: string };
-
-type UserMessageSegment =
-  | CapabilityMentionSegment
-  | { kind: "skill"; text: string; name: string };
-
-function splitSkillReferenceSegments(value: string): SkillReferenceSegment[] {
-  if (!value) return [];
-  const segments: SkillReferenceSegment[] = [];
-  const referenceRe = /\$([A-Za-z0-9_-]+)/g;
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = referenceRe.exec(value)) !== null) {
-    const name = match[1] ?? "";
-    if (match.index > cursor) {
-      segments.push({ kind: "text", text: value.slice(cursor, match.index) });
-    }
-    segments.push({
-      kind: "skill",
-      text: value.slice(match.index, referenceRe.lastIndex),
-      name,
-    });
-    cursor = referenceRe.lastIndex;
-  }
-  if (cursor < value.length) {
-    segments.push({ kind: "text", text: value.slice(cursor) });
-  }
-  return segments.length ? segments : [{ kind: "text", text: value }];
-}
-
-function splitUserMessageSegments(
-  value: string,
-  cliApps: CliAppInfo[],
-  mcpPresets: McpPresetInfo[],
-  sessionMentions: SessionMention[],
-): UserMessageSegment[] {
-  const segments: UserMessageSegment[] = [];
-  for (const segment of splitCapabilityMentionSegments(
-    value,
-    cliApps,
-    mcpPresets,
-    sessionMentions,
-  )) {
-    if (segment.kind === "text") {
-      segments.push(...splitSkillReferenceSegments(segment.text));
-    } else {
-      segments.push(segment);
-    }
-  }
-  return segments;
-}
-
-export function UserMessageText({
-  text,
-  cliApps,
-  mcpPresets,
-  sessionMentions = [],
-}: {
+interface Props {
   text: string;
   cliApps: CliAppInfo[];
   mcpPresets: McpPresetInfo[];
   sessionMentions?: SessionMention[];
+}
+
+export function UserMessageText({ text, attachments = [], ...mentions }: Props & {
+  attachments?: SentAttachmentRange[];
 }) {
-  const { t } = useTranslation();
-  const segments = splitUserMessageSegments(text, cliApps, mcpPresets, sessionMentions);
+  if (!attachments.length) return <MentionedText text={text} {...mentions} />;
+  return splitRanges(text, attachments).map(({ text: part, ref }, i) => ref
+    ? <HoverHint key={i} content={ref.label}>
+        <button type="button" aria-label={ref.label} aria-controls={ref.target}
+          className="select-text rounded-sm bg-muted/70 px-0.5 underline decoration-dotted underline-offset-2 focus-visible:outline"
+          onClick={() => document.getElementById(ref.target)?.focus()}>{ref.name}</button>
+      </HoverHint>
+    : <MentionedText key={i} text={part} {...mentions} />);
+}
+
+function MentionedText({ text, ...mentions }: Props) {
+  const links = userWebLinkRanges(text);
+  if (!links.length) return <MentionTokens text={text} {...mentions} />;
+  let cursor = 0;
+  return <>{links.map(({ start, end }) => {
+    const before = text.slice(cursor, start);
+    const href = text.slice(start, end);
+    cursor = end;
+    return <Fragment key={start}>
+      <MentionTokens text={before} {...mentions} />
+      <WebLink href={href} className="text-content-link underline underline-offset-2 hover:text-content-link-hover">{href}</WebLink>
+    </Fragment>;
+  })}<MentionTokens text={text.slice(cursor)} {...mentions} /></>;
+}
+
+function MentionTokens({ text, cliApps, mcpPresets, sessionMentions = [] }: Props) {
+  const segments = withSkillReferences(
+    splitCapabilityMentionSegments(text, cliApps, mcpPresets, sessionMentions),
+  );
   return (
     <>
       {segments.map((segment, index) => {
@@ -86,14 +57,11 @@ export function UserMessageText({
           return <Fragment key={`text-${index}`}>{segment.text}</Fragment>;
         }
         if (segment.kind === "skill") return (
-          <InlineTokenHighlight
+          <SkillReferenceToken
             key={`skill-${segment.name}-${index}`}
+            name={segment.name}
             testId={`message-skill-reference-${segment.name.toLowerCase()}`}
-            title={t("message.skill", { name: segment.name })}
-            color={INLINE_TOKEN_HIGHLIGHT_COLOR}
-          >
-            {segment.name}
-          </InlineTokenHighlight>
+          />
         );
         return (
           <CapabilityMentionToken

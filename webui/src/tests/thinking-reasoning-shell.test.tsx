@@ -18,7 +18,7 @@ function renderShell(expanded: boolean) {
 }
 
 describe("ThinkingReasoningShell", () => {
-  it.each([false, true])("shows activity without clipping or edge fades (active: %s)", (active) => {
+  it.each([false, true])("renders the full activity list (active: %s)", (active) => {
     render(
       <ThinkingReasoningShell
         active={active}
@@ -32,8 +32,6 @@ describe("ThinkingReasoningShell", () => {
     const content = screen.getByTestId("agent-activity-content");
     expect(content).not.toHaveClass("max-h-[180px]");
     expect(content).not.toHaveClass("overflow-y-auto");
-    expect(screen.queryByTestId("activity-scroll-fade-top")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("activity-scroll-fade-bottom")).not.toBeInTheDocument();
     expect(screen.getByText("Activity 1")).toBeVisible();
     expect(screen.getByText("Activity 16")).toBeVisible();
   });
@@ -50,13 +48,18 @@ describe("ThinkingReasoningShell", () => {
     const content = screen.getByTestId("agent-activity-content");
     const headerClass = button.className;
     const contentClass = content.className;
-    expect(button.querySelector("svg")).toHaveClass("lucide-activity");
+    const activitySvg = button.querySelector("svg");
+    expect(activitySvg).toHaveAttribute("data-icon", "activity");
+    const basePath = activitySvg?.querySelector("path:first-child");
+    const tracePath = activitySvg?.querySelector("path.activity-current-trace");
+    expect(tracePath).toHaveAttribute("d", basePath?.getAttribute("d"));
     expect(screen.getByText("Working")).toHaveAttribute("data-sheen-text", "Working");
     expect(view.container.querySelector("[data-contextual-activity-guide]")).toBeInTheDocument();
 
     view.rerender(shell(false));
 
     expect(screen.getByRole("button", { name: "Worked, Collapse activity details" })).toBe(button);
+    expect(button.querySelector("path.activity-current-trace")).toBeNull();
     expect(screen.getByText("Worked")).toHaveClass("text-muted-foreground");
     expect(screen.getByText("Worked")).not.toHaveAttribute("data-sheen-text");
     expect(button.className).toBe(headerClass);
@@ -72,7 +75,7 @@ describe("ThinkingReasoningShell", () => {
     const view = render(shell(false));
     const status = screen.getByRole("status", { name: "Working" });
     expect(status).toHaveClass("touch-target", "h-7", "px-1.5");
-    expect(status.querySelector("svg")).toHaveClass("lucide-activity");
+    expect(status.querySelector("svg")).toHaveAttribute("data-icon", "activity");
     expect(screen.getByText("Working")).toHaveAttribute("data-sheen-text", "Working");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
 

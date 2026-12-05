@@ -33,10 +33,10 @@ from mcp.shared.auth import (
 )
 from pydantic import AnyHttpUrl, AnyUrl
 
+from nanobot.agent.tools.mcp_oauth_contract import MCP_OAUTH_CALLBACK_PATH, MCPOAuthHandlers
 from nanobot.config.paths import get_data_dir
 from nanobot.utils.helpers import _write_text_atomic  # pyright: ignore[reportPrivateUsage]
 
-MCP_OAUTH_CALLBACK_PATH = "/auth/mcp/callback"
 _STORE_VERSION = 1
 _STORE_LOCK_TIMEOUT_S = 15
 _REFRESH_LOCK_TIMEOUT_S = 60
@@ -68,16 +68,6 @@ class _CredentialStore(TypedDict):
 
 class MCPAuthorizationRequiredError(RuntimeError):
     """Raised when a background MCP connection needs interactive authorization."""
-
-
-@dataclass(frozen=True)
-class MCPOAuthHandlers:
-    """Browser callbacks supplied only for a user-initiated OAuth attempt."""
-
-    redirect_uri: str
-    redirect_handler: Callable[[str], Awaitable[None]]
-    callback_handler: Callable[[], Awaitable[tuple[str, str | None]]]
-    reset_credentials: bool = False
 
 
 @dataclass(frozen=True)
@@ -613,7 +603,6 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         )
 
     async def _initialize(self) -> None:
-        """Restore enough OAuth state to refresh without an interactive flow."""
         self._apply_snapshot(await self._nanobot_storage.get_snapshot())
         self._initialized = True
 
@@ -650,7 +639,6 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         await lease.lock.release()
 
     async def _handle_refresh_response(self, response: httpx.Response) -> bool:
-        """Persist a rotated token pair while retaining credentials on transient errors."""
         lease = self._refresh_claim.get()
         if lease is None:
             raise MCPTokenRefreshError("MCP OAuth refresh response has no storage lease")
@@ -776,7 +764,6 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         self,
         request: httpx.Request,
     ) -> AsyncGenerator[httpx.Request, httpx.Response]:
-        """Let a 401 discover the token endpoint, then restart once to refresh."""
         try:
             for attempt in range(3):
                 self._refresh_attempted.set(False)

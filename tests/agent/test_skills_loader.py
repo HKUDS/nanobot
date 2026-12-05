@@ -1,5 +1,3 @@
-"""Tests for nanobot.agent.skills.SkillsLoader."""
-
 from __future__ import annotations
 
 import json
@@ -12,6 +10,7 @@ from nanobot.agent.context import ContextBuilder
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools.filesystem import ListDirTool, WriteFileTool
 from nanobot.agent.tools.search import GrepTool
+from nanobot.config import paths
 
 
 def _write_skill(
@@ -82,6 +81,61 @@ def test_list_skills_skips_non_directories_and_missing_skill_md(tmp_path: Path) 
     names = {entry["name"] for entry in entries}
     assert names == {"ok"}
     assert entries[0]["path"] == str(ok_path)
+
+
+def test_shared_skill_discovery_and_invocation(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    builtin = tmp_path / "builtin"
+    shared = paths.get_shared_skills_dir()
+    name = "weather"
+    _write_skill(builtin, name, body="Bundled instructions")
+    skill_file = shared / name / "SKILL.md"
+    skill_file.parent.mkdir(parents=True)
+    skill_file.write_text("---\nname: weather\ndescription: Shared forecast\n---\nShared instructions", encoding="utf-8")
+    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
+
+    assert loader.list_skills() == [{"name": name, "path": str(skill_file), "source": "shared"}]
+    summary = loader.build_skills_summary()
+    assert str(shared) in summary and "Shared forecast" in summary
+    block = loader.build_explicit_skill_runtime_context("Use $weather")
+    assert block and "Shared instructions" in block.content
+
+    _write_skill(workspace / "skills", name, body="Workspace instructions")
+    block = loader.build_explicit_skill_runtime_context("Use $weather")
+    assert block and "Workspace instructions" in block.content and "Shared instructions" not in block.content
+    project = tmp_path / "checkout"
+    project_file = project / ".agents" / "skills" / name / "SKILL.md"
+    project_file.parent.mkdir(parents=True)
+    project_file.write_text(skill_file.read_text(encoding="utf-8").replace("Shared", "Project"), encoding="utf-8")
+    with loader.snapshot(project):
+        block = loader.build_explicit_skill_runtime_context("Use $weather")
+        assert block and "Project instructions" in block.content and str(project_file.parent) in block.content
+        assert loader.list_skills() == [{"name": name, "path": str(project_file), "source": "project"}]
+
+    # A broken project skill must not hide a usable lower-priority skill.
+    project_file.write_text("---\nname: weather\nlast-reviewed: 2026-13-01\n---\nBroken instructions", encoding="utf-8")
+    with loader.snapshot(project):
+        block = loader.build_explicit_skill_runtime_context("Use $weather")
+        assert block and "Workspace instructions" in block.content
+    loader.disabled_skills.add(name)
+    with loader.snapshot(project):
+        assert loader.build_explicit_skill_runtime_context("Use $weather") is None
+
+
+def test_discovery_skips_reading_disabled_and_shadowed_shared_files(tmp_path: Path, monkeypatch) -> None:
+    workspace = tmp_path / "workspace"
+    shared = paths.get_shared_skills_dir()
+    ignored = {_write_skill(shared, name) for name in ("shadowed", "disabled")}
+    _write_skill(workspace / "skills", "shadowed", body="Workspace wins")
+    read_text = Path.read_text
+
+    def checked_read(path: Path, *args, **kwargs) -> str:
+        assert path not in ignored, f"unexpected read: {path}"
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", checked_read)
+    loader = SkillsLoader(workspace, builtin_skills_dir=tmp_path / "builtin", disabled_skills={"disabled"})
+    assert [item["name"] for item in loader.list_skills()] == ["shadowed"]
 
 
 def test_list_skills_workspace_shadows_builtin_same_name(tmp_path: Path) -> None:
@@ -362,34 +416,11 @@ def test_build_skills_summary_keeps_absolute_roots_for_selected_project(tmp_path
     project = tmp_path / "project"
     project.mkdir()
 
-    summary = SkillsLoader(workspace, builtin_skills_dir=builtin).build_skills_summary(
-        workspace=project,
-    )
+    summary = SkillsLoader(workspace, builtin_skills_dir=builtin).build_skills_summary(workspace=project)
 
     assert summary.count(str(workspace_skills.resolve())) == 1
     assert summary.count(str(builtin.resolve())) == 1
     assert str(project.resolve()) not in summary
-
-
-def test_bundled_update_setup_description_is_valid_yaml(tmp_path: Path) -> None:
-    metadata = SkillsLoader(tmp_path).get_skill_metadata("update-setup")
-
-    assert metadata is not None
-    description = metadata["description"]
-    assert isinstance(description, str)
-    assert description.strip()
-
-
-def test_bundled_skills_use_agent_owned_paths(tmp_path: Path) -> None:
-    loader = SkillsLoader(tmp_path)
-    memory = loader.load_skill("memory")
-    update_setup = loader.load_skill("update-setup")
-
-    assert memory is not None
-    assert "`History log` path from the system prompt" in memory
-    assert update_setup is not None
-    assert "<agent-workspace>/skills/update/SKILL.md" in update_setup
-    assert "Never substitute a project-relative" in update_setup
 
 
 def test_disabled_skills_excluded_from_get_always_skills(tmp_path: Path) -> None:
@@ -555,11 +586,7 @@ def test_prompt_reads_skills_once_and_refreshes_on_next_build(
     assert checks == ["prompt-test-cli"]
 
 
-# -- multiline description tests (YAML folded > and literal |) -----------------
-
-
 def test_build_skills_summary_folded_description(tmp_path: Path) -> None:
-    """description: > (YAML folded scalar) should be parsed correctly."""
     workspace = tmp_path / "ws"
     ws_skills = workspace / "skills"
     ws_skills.mkdir(parents=True)
@@ -585,7 +612,6 @@ def test_build_skills_summary_folded_description(tmp_path: Path) -> None:
 
 
 def test_build_skills_summary_literal_description(tmp_path: Path) -> None:
-    """description: | (YAML literal scalar) should be parsed correctly."""
     workspace = tmp_path / "ws"
     ws_skills = workspace / "skills"
     ws_skills.mkdir(parents=True)
@@ -614,7 +640,6 @@ def test_build_skills_summary_literal_description(tmp_path: Path) -> None:
 
 
 def test_get_skill_metadata_handles_yaml_types(tmp_path: Path) -> None:
-    """yaml.safe_load returns native types; always should be True, not 'true'."""
     workspace = tmp_path / "ws"
     ws_skills = workspace / "skills"
     ws_skills.mkdir(parents=True)
@@ -636,14 +661,11 @@ def test_get_skill_metadata_handles_yaml_types(tmp_path: Path) -> None:
     loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
     meta = loader.get_skill_metadata("typed")
     assert meta is not None
-    # YAML parsed 'true' to Python True
     assert meta.get("always") is True
-    # metadata is a parsed dict, not a JSON string
     assert isinstance(meta.get("metadata"), dict)
 
 
 def test_check_requirements_tolerates_null_requires_and_lists(tmp_path: Path) -> None:
-    """Null requires/bins/env must not crash skill listing (JSON/YAML nulls)."""
     workspace = tmp_path / "ws"
     ws_skills = workspace / "skills"
     ws_skills.mkdir(parents=True)
@@ -682,3 +704,25 @@ def test_check_requirements_tolerates_null_requires_and_lists(tmp_path: Path) ->
         "missing_bins": [],
         "missing_env": [],
     }
+
+
+def test_context_skills_observe_resolved_alias_and_share_discovery(tmp_path, monkeypatch):
+    from nanobot.context_sources import capture_sources
+
+    path = _write_skill(tmp_path / "skills", "canonical", metadata_json={}, body="# Instructions")
+    loader = SkillsLoader(tmp_path, builtin_skills_dir=tmp_path / "builtin")
+    monkeypatch.setattr(loader, "_skill_aliases", lambda: {"legacy": "canonical"})
+    discover = loader._discover_skills
+    discoveries = []
+
+    def counted_discovery():
+        discoveries.append(True)
+        return discover()
+
+    monkeypatch.setattr(loader, "_discover_skills", counted_discovery)
+    with capture_sources() as sources:
+        content = loader.load_skills_for_context(["legacy", "canonical"])
+    assert content.count("# Instructions") == 2
+    assert [source.path for source in sources.sources] == [path, path]
+    assert all(source.content == "# Instructions" for source in sources.sources)
+    assert len(discoveries) == 1

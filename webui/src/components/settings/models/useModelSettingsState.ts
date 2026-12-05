@@ -13,11 +13,17 @@ export interface ProviderOperation {
   action: "save" | "create" | "login" | "logout";
 }
 
+export interface PresetListPreview {
+  previousName: string | null;
+  preset: SettingsPayload["model_presets"][number] | null;
+}
+
 export function useModelSettingsState(initialSettings: SettingsPayload | null) {
   const initialForm = initialSettings
     ? agentDraftFromPayload(initialSettings)
     : DEFAULT_AGENT_SETTINGS_DRAFT;
   const [saving, setSaving] = useState(false);
+  const [presetPreview, setPresetPreview] = useState<PresetListPreview | null>(null);
   const [modelPresetCreating, setModelPresetCreating] = useState(false);
   const [modelPresetNameError, setModelPresetNameError] = useState<string | null>(null);
   const [modelConfigurationSaving, setModelConfigurationSaving] = useState(false);
@@ -25,6 +31,7 @@ export function useModelSettingsState(initialSettings: SettingsPayload | null) {
   const [modelMigrationSaving, setModelMigrationSaving] = useState(false);
   const [modelPresetPendingDelete, setModelPresetPendingDelete] =
     useState<SettingsPayload["model_presets"][number] | null>(null);
+  const [modelPresetDeleteError, setModelPresetDeleteError] = useState<string | null>(null);
   const modelPresetBeforeCreateRef = useRef<string | null>(null);
   const [providerOperation, setProviderOperation] = useState<ProviderOperation | null>(null);
   const providerSaving = providerOperation?.provider ?? null;
@@ -46,6 +53,8 @@ export function useModelSettingsState(initialSettings: SettingsPayload | null) {
   );
 
   return {
+    presetPreview,
+    setPresetPreview,
     editingProviderKeys,
     form,
     modelCallOrder,
@@ -76,6 +85,8 @@ export function useModelSettingsState(initialSettings: SettingsPayload | null) {
     setModelPresetEditingName,
     setModelPresetNameError,
     setModelPresetPendingDelete,
+    modelPresetDeleteError,
+    setModelPresetDeleteError,
     setProviderForms,
     setProviderOAuthCompleting,
     setProviderOAuthDialogError,

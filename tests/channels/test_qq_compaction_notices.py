@@ -27,7 +27,7 @@ def _make_channel(tmp_path, **config_kwargs) -> QQChannel:
         app_id="test_app", secret="test_secret", media_dir=str(tmp_path), **config_kwargs,
     )
     channel = QQChannel(config, MessageBus())
-    channel._client = object()  # truthy: pass the initialized check
+    channel._client = object()
     return channel
 
 
@@ -101,14 +101,12 @@ def test_config_accepts_camel_case_override() -> None:
 def test_qq_inherits_global_unless_legacy_override_is_explicit(
     tmp_path, global_value, override, typed, legacy_string,
 ):
-    manager = ChannelManager.__new__(ChannelManager)
-    manager.config = Config()
-    manager.config.channels.show_compaction_notices = global_value
-    manager.bus = MessageBus()
+    config = Config.model_validate({"channels": {"websocket": {"enabled": False}, "showCompactionNotices": global_value}})
+    manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
     section = {"appId": "a", "secret": "s", "mediaDir": str(tmp_path)}
     if override is not None:
         section["showCompactionNotices"] = str(override).lower() if legacy_string else override
     if typed:
         section = QQConfig.model_validate(section)
-    channel = manager._build_channel("qq", QQChannel, section)
+    channel = manager._build_channel(QQChannel, section)
     assert channel.show_compaction_notices is (global_value if override is None else override)

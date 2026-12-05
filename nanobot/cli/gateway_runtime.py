@@ -1,13 +1,12 @@
-"""Foreground gateway runtime and lifecycle helpers."""
-
 import asyncio
 import signal
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
-from contextlib import suppress
-from dataclasses import replace
+from contextlib import ExitStack, suppress
+from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
 import typer
 from loguru import logger
@@ -24,9 +23,11 @@ from nanobot.agent.tools.image_generation import (
 from nanobot.agent.tools.mcp import MCPProvider
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.events import OutboundMessage
+from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.bus.queue import MessageBus
-from nanobot.cli import terminal as cli_terminal
+from nanobot.cli.dock import watch_gateway_icon
 from nanobot.cli.runtime_config import _migrate_cron_store
+from nanobot.cli.tty import ensure_interactive_tty_mode
 from nanobot.cli.webui_support import (
     _gateway_health_bind_note,
     _gateway_health_url,
@@ -40,23 +41,24 @@ from nanobot.cli.webui_support import (
     _webui_display_url,
     _webui_endpoint_reachable,
 )
-from nanobot.config.paths import is_default_workspace
+from nanobot.config.paths import get_data_dir, is_default_workspace
 from nanobot.config.schema import Config
-from nanobot.gateway.runtime import GatewayInstance
+from nanobot.gateway.home_endpoints import HomeEndpoints, ListenerSpec, reserve_home_endpoints
+from nanobot.gateway.runtime import GatewayHealthIdentity, GatewayInstance, GatewayRuntime
+from nanobot.installation_lock import installation_access
 from nanobot.security.network import is_loopback_host
-from nanobot.session.keys import (
-    HEARTBEAT_SESSION_KEY,
-    UNIFIED_SESSION_KEY,
-    last_channel_from_metadata,
-    session_key_for_channel,
-)
+from nanobot.session.keys import HEARTBEAT_SESSION_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.utils.evaluator import evaluate_response, resolve_evaluator_prompt
 from nanobot.utils.helpers import sync_workspace_templates
-from nanobot.utils.token_encoding import warmup_token_encoding
 from nanobot.webui.build import BuildMode
+from nanobot.webui.context_source_hook import create_context_source_hook
 from nanobot.webui.dev import WebUIDevError, WebUIDevServer
-from nanobot.webui.sidebar_state import read_webui_sidebar_state
+from nanobot.webui.sidebar_state import ensure_webui_session_archives
+
+if TYPE_CHECKING:
+    from nanobot.update_profiles import ProfileReceipt
+    from nanobot.update_restart import GatewayStartup
 
 __all__ = ["_run_gateway"]
 
@@ -68,12 +70,10 @@ async def _deliver_to_channel(
     *,
     bus: MessageBus,
     session_manager: SessionManager,
-    unified_session: bool = False,
     record: bool = False,
     session_key: str | None = None,
     session_generation: str | None = None,
 ) -> None:
-    """Publish a user-visible message and mirror it into its admitted session."""
     metadata = dict(msg.metadata or {})
     record = record or bool(metadata.pop("_record_channel_delivery", False))
     raw_key = metadata.pop("_session_key", None)
@@ -85,9 +85,7 @@ async def _deliver_to_channel(
     )
     key = session_key or (raw_key if isinstance(raw_key, str) else None)
     if key is None:
-        key = session_key_for_channel(
-            msg.channel, msg.chat_id, unified_session=unified_session,
-        )
+        key = f"{msg.channel}:{msg.chat_id}"
     if msg.channel == "websocket":
         from nanobot.agent.turn_delivery import TurnRoute
         from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
@@ -129,7 +127,6 @@ class _MCPReadinessHook(AgentHook):
 
 
 def _http_endpoint_responding(url: str, *, timeout_s: float = 0.25) -> bool:
-    """Return whether an HTTP endpoint responds, including with an auth error."""
     import urllib.error
     import urllib.request
 
@@ -148,7 +145,6 @@ async def _watch_webui_dev_server(
     *,
     poll_interval_s: float = 0.2,
 ) -> None:
-    """Fail the foreground gateway when its owned Vite sidecar exits."""
     while not shutdown_event.is_set():
         await asyncio.sleep(poll_interval_s)
         if shutdown_event.is_set():
@@ -168,7 +164,6 @@ def _install_gateway_shutdown_handlers(
     tasks: list[asyncio.Task[Any]],
     print_status: Callable[[str], None],
 ) -> Callable[[], None]:
-    """Install foreground gateway signal handlers and return a restore callback."""
     loop_signals: list[int] = []
     previous_handlers: list[tuple[int, Any]] = []
     shutdown_requested = False
@@ -222,20 +217,6 @@ def _advance_dream_cursor_if_behind(memory: Any) -> None:
         memory.set_last_dream_cursor(latest)
 
 
-def _commit_dream_changes(memory: Any) -> str | None:
-    """Commit durable Dream edits, without entering the commit path for a no-op run."""
-    if not memory.git.is_initialized():
-        return None
-    diff_body = memory.dream_content_diff()
-    if not diff_body:
-        return None
-    message = memory.build_dream_commit_message(
-        "dream: periodic memory consolidation",
-        diff_body,
-    )
-    return memory.git.auto_commit(message)
-
-
 _HEARTBEAT_PREAMBLE = (
     "[Your response will be delivered directly to the user's messaging app. "
     "Output ONLY the final user-facing message. Never reference internal "
@@ -246,7 +227,6 @@ _HEARTBEAT_PREAMBLE = (
 
 
 def _heartbeat_has_active_tasks(content: str) -> bool:
-    """True if HEARTBEAT.md has task lines, ignoring headers, blanks and comments."""
     in_comment = False
     in_active_section: bool = False
     for line in content.splitlines():
@@ -275,20 +255,12 @@ def _pick_heartbeat_target_from_sessions(
     enabled_channels: Iterable[str],
     sessions: Iterable[dict[str, Any]],
     archived_keys: Iterable[str],
-    unified_session_metadata: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     enabled = set(enabled_channels)
     archived = set(archived_keys)
     for item in sessions:
         key = item.get("key") or ""
         if key in archived:
-            continue
-        if key == UNIFIED_SESSION_KEY:
-            route = last_channel_from_metadata(unified_session_metadata)
-            if route is not None:
-                channel, chat_id = route
-                if channel not in {"cli", "system"} and channel in enabled:
-                    return channel, chat_id
             continue
         if ":" not in key:
             continue
@@ -305,7 +277,6 @@ _GATEWAY_HEALTH_READ_TIMEOUT_SECONDS = 2.0
 
 
 def _print_gateway_health_endpoint(host: str, port: int) -> None:
-    """Print a usable health URL and make non-loopback binds explicit."""
     console.print(
         f"[green]✓[/green] Health endpoint: {_gateway_health_url(host, port)}"
         f"{_gateway_health_bind_note(host)}"
@@ -320,8 +291,7 @@ def _print_gateway_health_endpoint(host: str, port: int) -> None:
     )
 
 
-def _gateway_readiness_payload(channels: Any) -> tuple[bool, dict[str, object]]:
-    """Describe process liveness separately from required WebSocket readiness."""
+def _gateway_readiness_payload(channels: Any, *, require_websocket: bool = False) -> tuple[bool, dict[str, object]]:
     channel_status: dict[str, Any] = {}
     get_status = getattr(channels, "get_status", None)
     if callable(get_status):
@@ -333,7 +303,7 @@ def _gateway_readiness_payload(channels: Any) -> tuple[bool, dict[str, object]]:
             logger.exception("Gateway readiness could not read channel status")
 
     websocket = channel_status.get("websocket")
-    websocket_required = websocket is not None or "websocket" in getattr(
+    websocket_required = require_websocket or websocket is not None or "websocket" in getattr(
         channels,
         "enabled_channels",
         (),
@@ -414,6 +384,8 @@ def _run_gateway(
     config: Config,
     *,
     port: int | None = None,
+    webui_port: int | None = None,
+    verbose: bool = False,
     open_browser_url: str | None = None,
     open_browser_ready_url: str | None = None,
     webui_static_dist: bool = True,
@@ -424,8 +396,80 @@ def _run_gateway(
     unconfigured_provider_error: str | None = None,
     webui_dev_server: WebUIDevServer | None = None,
     gateway_instance: GatewayInstance | None = None,
+    update_startup: "GatewayStartup | None" = None,
 ) -> None:
-    """Shared gateway runtime; ``open_browser_url`` opens a tab once channels are up."""
+    from nanobot.config.loader import get_config_path
+    from nanobot.update_profiles import record_gateway_profile
+
+    auto_gateway_port = port is None
+    port = port if port is not None else config.gateway.port
+    instance = gateway_instance or GatewayInstance.resolve(config_path=get_config_path())
+    gateway_runtime = GatewayRuntime(paths=instance.paths)
+    with installation_access(allow_incomplete=update_startup is not None), ExitStack() as sockets:
+        if update_startup is not None:
+            update_startup.validate_installation()
+        endpoints = None
+        if instance.home is not None:
+            from nanobot.channels.websocket.runtime import WebSocketConfig
+
+            ws = WebSocketConfig.model_validate(getattr(config.channels, "websocket", None) or {})
+            webui = (ListenerSpec(ws.host, webui_port if webui_port is not None else ws.port, pinned=webui_port is not None)
+                     if ws.enabled and not ws.unix_socket_path else None)
+            health = (ListenerSpec(config.gateway.host, port, pinned=not auto_gateway_port)
+                      if health_server_enabled else None)
+            try:
+                endpoints = sockets.enter_context(reserve_home_endpoints(health=health, webui=webui))
+            except OSError as exc:
+                console.print(f"Gateway listener bind failed: {exc}", style="red", markup=False)
+                raise typer.Exit(1) from exc
+            if endpoints.health is not None:
+                port = int(endpoints.health.getsockname()[1])
+        options = instance.start_options(port=port, verbose=verbose, auto_gateway_port=auto_gateway_port,
+                                         webui_port=webui_port)
+        with (
+            gateway_runtime.foreground_instance(options),
+            record_gateway_profile(instance, gateway_runtime, data_dir=get_data_dir(),
+                                   workspace=config.workspace_path, port=port, verbose=verbose,
+                                   grant=update_startup.grant if update_startup else None,
+                                   cooperative_stop=True) as profile,
+        ):
+            if update_startup is not None:
+                update_startup.validate_profile(profile)
+            _run_claimed_gateway(
+                config, port=port, gateway_instance=instance, gateway_runtime=gateway_runtime,
+                endpoints=endpoints,
+                health_identity=profile.health_identity, update_startup=update_startup,
+                update_profile=profile,
+                open_browser_url=open_browser_url, open_browser_ready_url=open_browser_ready_url,
+                webui_static_dist=webui_static_dist, webui_bundle_mode=webui_bundle_mode,
+                webui_runtime_surface=webui_runtime_surface,
+                webui_runtime_capabilities=webui_runtime_capabilities,
+                health_server_enabled=health_server_enabled,
+                unconfigured_provider_error=unconfigured_provider_error,
+                webui_dev_server=webui_dev_server,
+            )
+
+
+def _run_claimed_gateway(
+    config: Config,
+    *,
+    port: int,
+    gateway_instance: GatewayInstance,
+    gateway_runtime: GatewayRuntime,
+    health_identity: GatewayHealthIdentity,
+    open_browser_url: str | None,
+    open_browser_ready_url: str | None,
+    webui_static_dist: bool,
+    webui_bundle_mode: BuildMode,
+    webui_runtime_surface: str,
+    webui_runtime_capabilities: dict[str, Any] | None,
+    health_server_enabled: bool,
+    unconfigured_provider_error: str | None,
+    webui_dev_server: WebUIDevServer | None,
+    update_startup: "GatewayStartup | None" = None,
+    update_profile: "ProfileReceipt | None" = None,
+    endpoints: HomeEndpoints | None = None,
+) -> None:
     from nanobot.agent.model_presets import load_model_preset_catalog
     from nanobot.agent.tools.message import MessageTool
     from nanobot.agent.turn_delivery import TurnDeliveryFactory
@@ -436,8 +480,11 @@ def _run_gateway(
     from nanobot.cron.service import CronJobSkippedError, CronService
     from nanobot.cron.session_turns import is_bound_cron_job
     from nanobot.cron.types import CronJob, CronRunResult
+    from nanobot.gateway.archive_maintenance import maintain_archives
+    from nanobot.gateway.idle_vocabulary import watch_idle_vocabulary
     from nanobot.llm_usage import record_llm_call
     from nanobot.llm_usage.context import llm_usage_source
+    from nanobot.prompt_assembly import build_context_builder
     from nanobot.providers.factory import (
         ProviderSnapshot,
         build_provider_snapshot,
@@ -455,17 +502,28 @@ def _run_gateway(
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.recovery import RecoveryCoordinator
 
-    port = port if port is not None else config.gateway.port
-    webui_url = _webui_browser_url(config)
-    gateway_host_for_browser = _host_for_local_browser(config.gateway.host)
-    if health_server_enabled and _tcp_endpoint_reachable(gateway_host_for_browser, port):
+    health_socket = endpoints.health if endpoints else None
+    webui_socket = endpoints.webui if endpoints else None
+    health_host = health_socket.getsockname()[0] if health_socket else config.gateway.host
+    advertised_webui = None
+    if webui_socket is not None:
+        ws_host, ws_port = webui_socket.getsockname()[:2]
+        advertised_webui = (ws_host, ws_port, health_identity)
+        webui_url = _webui_browser_url(config, host=ws_host, port=ws_port)
+        console.print(f"WebUI: {_webui_display_url(webui_url)}", style="cyan", markup=False)
+        if open_browser_url:
+            open_browser_url = webui_url
+            open_browser_ready_url = _webui_display_url(webui_url)
+    else:
+        webui_url = _webui_browser_url(config)
+    if endpoints is None and health_server_enabled and _tcp_endpoint_reachable(_host_for_local_browser(health_host), port):
         _print_foreground_port_conflict(
             webui_url=webui_url,
             gateway_host=config.gateway.host,
             gateway_port=port,
         )
         raise typer.Exit(1)
-    if _webui_channel_enabled(config) and _webui_endpoint_reachable(webui_url):
+    if endpoints is None and _webui_channel_enabled(config) and _webui_endpoint_reachable(webui_url):
         _print_foreground_port_conflict(
             webui_url=webui_url,
             gateway_host=config.gateway.host,
@@ -474,7 +532,6 @@ def _run_gateway(
         raise typer.Exit(1)
 
     console.print(f"{__logo__} Starting nanobot gateway version {__version__} on port {port}...")
-    warmup_token_encoding()
     _prepare_webui_bundle_for_gateway(
         config,
         mode=webui_bundle_mode,
@@ -514,27 +571,19 @@ def _run_gateway(
     session_manager = SessionManager(config.workspace_path)
 
     # Use the same runtime identity for foreground and managed gateway processes.
-    from nanobot.config.loader import get_config_path
     from nanobot.gateway.runtime import (
         GatewayClientLease,
-        GatewayRuntime,
         monitor_gateway_clients,
     )
 
-    instance = gateway_instance or GatewayInstance.resolve(
-        config_path=get_config_path(),
-    )
-    config_path = str(instance.config_path)
-    gateway_runtime = GatewayRuntime(paths=instance.paths)
-    gateway_start_options = instance.start_options(port=port)
+    config_path = str(gateway_instance.config_path)
 
     # Preserve existing single-workspace installs, but keep custom workspaces clean.
     if is_default_workspace(config.workspace_path):
         _migrate_cron_store(config)
 
-    # Create cron service with workspace-scoped store
     cron_store_path = config.workspace_path / "cron" / "jobs.json"
-    cron = CronService(cron_store_path)
+    cron = CronService(cron_store_path, admission=bus.admission)
     trigger_store = LocalTriggerStore(config.workspace_path)
 
     webui_route_policy = WebuiTurnRoutePolicy(session_manager)
@@ -551,27 +600,27 @@ def _run_gateway(
     recovery = RecoveryCoordinator(
         sessions=session_manager,
         bus=bus,
-        unified_session=config.agents.defaults.unified_session,
     )
 
-    # Create agent with cron service
+    from nanobot.goal.assembly import install_goal
+
     agent = AgentLoop.from_config(
         config, bus,
-        provider=provider_snapshot.provider,
-        model=provider_snapshot.model,
-        context_window_tokens=provider_snapshot.context_window_tokens,
+        provider=provider_snapshot,
         cron_service=cron,
         session_manager=session_manager,
         provider_snapshot_loader=_load_gateway_provider_snapshot,
         preset_catalog_loader=load_model_preset_catalog,
         turn_delivery_factory=turn_delivery_factory,
-        provider_signature=provider_snapshot.signature,
         local_trigger_store=trigger_store,
         hooks=[_MCPReadinessHook(mcp_provider)],
-        hook_factories=[create_file_edit_activity_hook],
+        hook_factories=[create_file_edit_activity_hook, create_context_source_hook],
         tool_registry=tools,
+        context_builder=build_context_builder(config),
         recovery_admission=recovery,
+        builtin_assembly=install_goal,
     )
+
     def _schedule_webui_background(awaitable: Awaitable[None]) -> None:
         agent.schedule_background(cast(Coroutine[Any, Any, None], awaitable))
 
@@ -581,90 +630,35 @@ def _run_gateway(
         schedule_background=_schedule_webui_background,
         recovery=recovery,
     )
-    def _channel_session_key(channel: str, chat_id: str) -> str:
-        return session_key_for_channel(
-            channel,
-            chat_id,
-            unified_session=config.agents.defaults.unified_session,
-        )
-
     deliver_to_channel = partial(
         _deliver_to_channel,
         bus=bus,
         session_manager=session_manager,
-        unified_session=config.agents.defaults.unified_session,
     )
 
     message_tool = agent.tools.get("message")
     if isinstance(message_tool, MessageTool):
         message_tool.set_send_callback(deliver_to_channel)
 
-    # Set cron callback (needs agent)
     async def on_cron_job(job: CronJob) -> str | CronRunResult | None:
-        """Execute a cron job through the agent."""
         async def _silent(*_args: Any, **_kwargs: Any) -> None:
             pass
 
         # Dream is an internal job — run directly, not through the agent loop.
         if job.name == "dream":
-            from nanobot.agent.memory import MemoryStore
+            from nanobot.agent.dream import run_dream
 
-            dream_session_key = MemoryStore.dream_session_key
-
-            store = agent.context.memory
-            resp = None
-            diff_body = ""
-            try:
-                result = store.build_dream_prompt()
-                if result is None:
-                    logger.info("Dream: nothing to process")
-                    return None
-                prompt, last_cursor = result
-                key = dream_session_key()
-                dream_runtime = agent.dream_runtime()
-                await mcp_provider.connect()
-                resp = await agent.process_direct(
-                    prompt,
-                    session_key=key,
-                    ephemeral=True,
-                    tools=store.build_dream_tools(),
-                    on_progress=_silent,
-                    runtime=dream_runtime,
-                )
-                # The real file delta grounds the audit record; normal completion
-                # decides whether this history batch has finished processing.
-                diff_body = store.dream_content_diff()
-                completed = MemoryStore.dream_run_completed(resp)
-                if completed:
-                    store.set_last_dream_cursor(last_cursor)
-                    if diff_body:
-                        logger.info(
-                            "Dream cron job completed, cursor advanced to {}",
-                            last_cursor,
-                        )
-                    else:
-                        logger.info(
-                            "Dream cron job completed with no memory changes; "
-                            "cursor advanced to {}",
-                            last_cursor,
-                        )
-                else:
-                    logger.warning(
-                        "Dream cron job did not complete ({}); cursor remains at {}",
-                        MemoryStore.dream_incompletion_reason(resp),
-                        store.get_last_dream_cursor(),
-                    )
-            except Exception:
-                logger.exception("Dream cron job failed")
-            finally:
-                sha = _commit_dream_changes(store)
-                if sha:
-                    logger.info("Dream commit: {}", sha)
-                store.compact_history()
-                await agent.sessions.state.prune_dream_sessions()
+            result = await run_dream(agent, commit_prefix="dream: periodic memory consolidation")
+            if result.error:
+                logger.warning("Dream did not complete ({})", result.error)
+            elif not result.had_input:
+                logger.info("Dream: nothing to process")
+            else:
+                logger.info("Dream completed the pending history range")
+            if result.commit_sha:
+                logger.info("Dream commit: {}", result.commit_sha)
             return None
 
-        # Heartbeat is a system job that checks HEARTBEAT.md for active tasks.
         if job.name == "heartbeat":
             heartbeat_file = config.workspace_path / "HEARTBEAT.md"
             try:
@@ -679,7 +673,7 @@ def _run_gateway(
             channel, chat_id = await _pick_heartbeat_target()
             if channel == "cli":
                 return None
-            delivery_key = _channel_session_key(channel, chat_id)
+            delivery_key = f"{channel}:{chat_id}"
             delivery_session = await session_manager.state.read(delivery_key)
             if delivery_session is None:
                 return None
@@ -708,6 +702,11 @@ def _run_gateway(
                 if isinstance(message_tool, MessageTool) and suppress_token is not None:
                     message_tool.reset_suppress_delivery(suppress_token)
 
+            if resp is not None and isinstance(resp.event, TurnFailureNotice):
+                return CronRunResult(
+                    run_id=f"{job.id}:{uuid4().hex}", response="",
+                    error=resp.event.failure_error_kind or resp.event.failure_kind,
+                )
             if not resp or not resp.content:
                 return
 
@@ -770,8 +769,15 @@ def _run_gateway(
             registry=tools,
         )
 
-    # Create channel manager (forwards SessionManager so the WebSocket channel
-    # can serve the embedded webui's REST surface).
+    from nanobot.agent.web_runtime import apply_web_fields
+    from nanobot.config.loader import load_config
+    from nanobot.webui.settings_apply import SettingsApplyState
+
+    load_saved_config = partial(load_config, Path(config_path))
+    apply_state = SettingsApplyState(
+        load_saved_config(), agent.settings_store.apply_config,
+        partial(apply_web_fields, active=config, registry=tools, config_path=Path(config_path)),
+    )
     channels = ChannelManager(
         config,
         bus,
@@ -780,34 +786,41 @@ def _run_gateway(
         local_trigger_store=trigger_store,
         webui_runtime_model_name=_webui_runtime_model_name,
         webui_refresh_runtime_config=_webui_refresh_runtime_config,
+        settings_store=agent.settings_store,
+        webui_apply_state=apply_state,
         webui_cron_pending_job_ids=agent.pending_cron_job_ids_for_session,
         webui_local_trigger_pending_ids=agent.pending_local_trigger_ids_for_session,
         webui_static_dist=webui_static_dist,
+        webui_socket=webui_socket,
         webui_runtime_surface=webui_runtime_surface,
         webui_runtime_capabilities=webui_runtime_capabilities,
-        webui_mcp_runtime_status=mcp_provider.runtime_status,
+        webui_mcp_runtime_snapshot=mcp_provider.runtime_snapshot,
         webui_mcp_reload=mcp_provider.reload,
+        webui_mcp_apply_proxy=mcp_provider.apply_proxy,
         webui_image_generation_reload=_webui_image_generation_reload,
         webui_skill_state_action=_webui_skill_state_action,
         webui_recovery_action=recovery.handle_action,
         webui_subagent_manager=agent.subagents,
         webui_discard_session=agent.discard_session,
+        enqueue_if_idle=agent.enqueue_if_idle,
         config_path=Path(config_path),
     )
 
+    async def _config_file_changed() -> None:
+        agent.invalidate_runtime_config()
+        try:
+            await apply_state.file_changed(load_saved_config, _webui_image_generation_reload)
+        except Exception:
+            # An editor may leave an invalid or incomplete file. Keep the running
+            # configuration and the watcher so the next valid save can recover.
+            logger.exception("Could not apply the changed gateway configuration")
+
     async def _pick_heartbeat_target() -> tuple[str, str]:
-        """Pick a routable channel/chat target for heartbeat-triggered messages."""
-        sidebar_state = await asyncio.to_thread(read_webui_sidebar_state)
-        unified_metadata = None
-        if config.agents.defaults.unified_session:
-            record = await session_manager.state.read_metadata(UNIFIED_SESSION_KEY)
-            if isinstance(record, dict) and isinstance(record.get("metadata"), dict):
-                unified_metadata = record["metadata"]
+        archived_keys = await ensure_webui_session_archives(session_manager.state)
         return _pick_heartbeat_target_from_sessions(
             enabled_channels=channels.enabled_channels,
             sessions=await session_manager.state.list_sessions(),
-            archived_keys=sidebar_state.get("archived_keys", []),
-            unified_session_metadata=unified_metadata,
+            archived_keys=archived_keys,
         )
 
     if channels.enabled_channels:
@@ -822,10 +835,10 @@ def _run_gateway(
         console.print("[yellow]✗[/yellow] Heartbeat: disabled")
 
     async def _health_server(host: str, health_port: int) -> None:
-        """Lightweight HTTP health endpoint on the gateway port."""
         import json as _json
 
         connection_slots = asyncio.Semaphore(_GATEWAY_HEALTH_MAX_CONNECTIONS)
+        binding_home = gateway_instance.home if update_startup is None else None
 
         async def handle(
             reader: asyncio.StreamReader,
@@ -850,7 +863,12 @@ def _run_gateway(
                         method, path = parts[0], parts[1]
 
                     if method == "GET" and path == "/health":
-                        ready, payload = _gateway_readiness_payload(channels)
+                        ready, payload = _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)
+                        if binding_home is not None:
+                            ready = False
+                            payload.update(ready=False, status="degraded")
+                        payload["runtime"] = asdict(health_identity)
+                        payload["maintenance"] = bus.admission.paused
                         body = _json.dumps(payload)
                         status = "200 OK" if ready else "503 Service Unavailable"
                         content_type = "application/json"
@@ -873,11 +891,20 @@ def _run_gateway(
                 finally:
                     writer.close()
 
-        server = await asyncio.start_server(handle, host, health_port)
+        server = (await asyncio.start_server(handle, sock=health_socket) if health_socket is not None
+                  else await asyncio.start_server(handle, host, health_port))
         _print_gateway_health_endpoint(host, health_port)
         async with server:
+            # A PID claim (or even a reserved port) isn't a successful launch.
+            # Publish before reporting ready, even when nobody polls /health.
+            if binding_home is not None:
+                from nanobot.config.selectors import remember_home_selectors
+
+                while not _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)[0]:
+                    await asyncio.sleep(0.1)
+                remember_home_selectors(binding_home, gateway_instance.config_path, gateway_instance.workspace)
+                binding_home = None
             await server.serve_forever()
-    # Register Dream system job (idempotent on restart)
     from nanobot.cron.types import CronJob, CronPayload, CronSchedule
     dream_cfg = config.agents.defaults.dream
     if dream_cfg.enabled:
@@ -894,7 +921,6 @@ def _run_gateway(
         _advance_dream_cursor_if_behind(agent.context.memory)
         cron.remove_system_job("dream")
 
-    # Register Heartbeat system job (idempotent on restart)
     if hb_cfg.enabled:
         cron.register_system_job(CronJob(
             id="heartbeat",
@@ -915,7 +941,6 @@ def _run_gateway(
         console.print(f"[green]✓[/green] Cron: {cron_job_count} scheduled jobs")
 
     async def _open_browser_when_ready() -> None:
-        """Wait for the gateway to bind, then point the user's browser at the webui."""
         if not open_browser_url:
             return
         from urllib.parse import urlparse
@@ -924,7 +949,7 @@ def _run_gateway(
         # readiness route, wait for an actual HTTP response rather than probing
         # the WebSocket listener with an incomplete TCP connection.
         if open_browser_ready_url:
-            for _ in range(40):  # ~4s max per listener
+            for _ in range(40):
                 if await asyncio.to_thread(
                     _http_endpoint_responding,
                     open_browser_ready_url,
@@ -935,7 +960,7 @@ def _run_gateway(
         parsed = urlparse(open_browser_url)
         target_host = parsed.hostname or config.gateway.host or "127.0.0.1"
         target_port = parsed.port or port
-        for _ in range(40):  # ~4s max
+        for _ in range(40):
             try:
                 _reader, writer = await asyncio.open_connection(
                     target_host,
@@ -957,12 +982,13 @@ def _run_gateway(
             console.print(f"[yellow]Could not open browser ({e}); visit {display_url}[/yellow]")
 
     async def run() -> None:
+        startup_gate = ExitStack()
+        desktop_activated = asyncio.Event()
         tasks: list[asyncio.Task[Any]] = []
         shutdown_task: asyncio.Task[Any] | None = None
         runtime_tasks: asyncio.Future[list[Any]] | None = None
-        startup_complete = False
         shutdown_event = asyncio.Event()
-        cli_terminal._ensure_interactive_tty_mode()
+        ensure_interactive_tty_mode()
         restore_shutdown_handlers = _install_gateway_shutdown_handlers(
             asyncio.get_running_loop(),
             shutdown_event,
@@ -971,15 +997,20 @@ def _run_gateway(
         )
         try:
             await agent.subagents.recover_interrupted()
-            await cron.start()
             # Re-read once on first admission to close the watcher subscription window.
             agent.runtime_resolver.invalidate()
             # Recovery must finish before WebSocket and other channels begin
             # accepting new input.  That makes a new user message reliably
             # supersede an old recoverable turn instead of racing its queue.
             await recovery.scan()
+            if update_startup is not None:
+                # Recovery may reconstruct queued work, but no consumer or
+                # external listener has started. Keep that work parked too.
+                startup_gate.enter_context(bus.admission.pause_before_start())
+            await cron.start()
             async def _run_agent() -> None:
                 try:
+                    await bus.admission.wait_until_open()
                     await mcp_provider.connect()
                     await agent.run()
                 finally:
@@ -1001,17 +1032,24 @@ def _run_gateway(
                 asyncio.create_task(
                     watch_config_file(
                         Path(config_path),
-                        lambda: agent.invalidate_runtime_config(),
+                        _config_file_changed,
                     ),
                     name="nanobot-config-watcher",
                 ),
                 asyncio.create_task(_run_agent(), name="nanobot-agent-loop"),
+                asyncio.create_task(watch_idle_vocabulary(
+                    bus, lambda: agent.settings_store.current.session_ttl_minutes, agent.maintenance,
+                ), name="nanobot-idle-vocabulary"),
+                asyncio.create_task(maintain_archives(
+                    session_manager.state, bus.admission, agent.maintenance,
+                ), name="nanobot-archive-maintenance"),
                 asyncio.create_task(channels.start_all(), name="nanobot-channels"),
                 asyncio.create_task(
                     run_local_trigger_queue(
                         store=trigger_store,
-                        submit_turn=agent.submit_local_trigger_turn,
+                        submit_turn=agent.submit_automation_turn,
                         is_channel_enabled=lambda name: channels.get_channel(name) is not None,
+                        admission=bus.admission,
                     ),
                     name="nanobot-local-triggers",
                 ),
@@ -1020,9 +1058,31 @@ def _run_gateway(
                     name="nanobot-gateway-client-monitor",
                 ),
             ])
+            if update_startup is not None:
+                async def activate(startup: "GatewayStartup") -> None:
+                    await startup.wait_for_activation(health_identity)
+                    startup_gate.close()
+                    desktop_activated.set()
+
+                tasks.append(asyncio.create_task(activate(update_startup), name="nanobot-update-activation"))
+            else:
+                desktop_activated.set()
+            if _webui_channel_enabled(config):
+                tasks.append(asyncio.create_task(
+                    watch_gateway_icon(webui_url, instance=gateway_instance.paths.state_path,
+                                       activated=desktop_activated),
+                    name="nanobot-dock",
+                ))
+            if update_profile is not None:
+                from nanobot.update_stop import watch_gateway_stop
+
+                tasks.append(asyncio.create_task(
+                    watch_gateway_stop(update_profile, agent.maintenance, shutdown_event, startup_gate),
+                    name="nanobot-update-stop",
+                ))
             if health_server_enabled:
                 tasks.append(asyncio.create_task(
-                    _health_server(config.gateway.host, port),
+                    _health_server(health_host, port),
                     name="nanobot-health-server",
                 ))
             if open_browser_url:
@@ -1036,7 +1096,6 @@ def _run_gateway(
                     name="nanobot-webui-dev-server",
                 ))
             runtime_tasks = asyncio.gather(*tasks)
-            startup_complete = True
             shutdown_task = asyncio.create_task(
                 shutdown_event.wait(),
                 name="nanobot-gateway-shutdown",
@@ -1058,10 +1117,7 @@ def _run_gateway(
 
             console.print("\n[red]Error: Gateway crashed unexpectedly[/red]")
             console.print(traceback.format_exc())
-            if not startup_complete:
-                # Do not report a successful gateway command when startup
-                # failed before any runtime task or listener was created.
-                raise typer.Exit(1)
+            raise typer.Exit(1)
         finally:
             try:
                 if shutdown_task and not shutdown_task.done():
@@ -1085,12 +1141,12 @@ def _run_gateway(
                 )
                 await bus.drain()
             finally:
+                # On a failed/aborted startup, keep intake closed until all
+                # runtime consumers have been cancelled and cleanup finished.
+                startup_gate.close()
                 restore_shutdown_handlers()
 
-    with (
-        gateway_runtime.foreground_instance(gateway_start_options),
-        webui_turn_coordinator.connected(),
-    ):
+    with webui_turn_coordinator.connected():
         if health_server_enabled:
-            gateway_runtime.publish_health_host(config.gateway.host)
+            gateway_runtime.publish_health_host(health_host, webui=advertised_webui)
         asyncio.run(run())

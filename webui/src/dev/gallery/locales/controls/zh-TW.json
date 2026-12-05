@@ -54,6 +54,11 @@
     "model": "範例模型",
     "disabledModel": "停用的模型選擇器"
   },
+  "codexSpeed": {
+    "title": "Codex 加速",
+    "description": "選擇 Fast 或極速，再按一次目前的選項即可關閉。",
+    "options": "只為支援的模型顯示極速選項。"
+  },
   "segmented": {
     "title": "分段選擇",
     "description": "一組簡短且持續顯示的選項。",
@@ -100,6 +105,15 @@
     "confirm": "確認移除",
     "removed": "已移除範例。",
     "available": "範例可供使用。"
+  },
+  "toast": {
+    "title": "浮動提示",
+    "description": "簡短提示錯誤、成功或可復原的操作。",
+    "options": "掛載 ToastProvider，再呼叫 useToast 顯示提示。附帶操作的提示會停留較久，方便使用者回應。",
+    "showError": "顯示錯誤",
+    "error": "無法儲存範例。",
+    "pending": "即將移除範例。",
+    "restored": "已還原範例。"
   },
   "sheet": {
     "title": "側邊面板",
@@ -165,6 +179,11 @@
     "title": "圖片檢視區",
     "description": "單張圖片的適應、縮放、平移與雙指縮放。",
     "options": "用 className 限定邊界；更換圖片身分時重新掛載。圖庫管理方向鍵導覽時設定 panWithArrows=false。"
+  },
+  "loadingRing": {
+    "title": "執行圓環",
+    "description": "可選底環的共用執行指示器。",
+    "options": "className 設定尺寸和顏色。track=false 隱藏底環；strokeWidth 和 strokeDasharray 調整圓弧。遵循減少動態效果設定。"
   },
   "streaming": {
     "title": "流光文字",
@@ -481,7 +500,10 @@
     "options": "AboutSettingsView 接受版本與支援連結的組合。VersionCheckRowView 顯示 checking/result，並透過 onCheck 請求檢查。實際檢查與診斷連結資料由功能入口負責。",
     "error": "無法取得版本資訊，請重試。",
     "state": "版本狀態",
-    "selectedLink": "已選取 GitHub 連結"
+    "selectedLink": "已選取 GitHub 連結",
+    "preferenceSaved": "已儲存範例偏好；不會安裝或重新啟動。",
+    "updateRequested": "已選擇查看更新；元件預覽不會安裝或重新啟動。",
+    "dismissed": "已收起更新提示"
   },
   "appearance": {
     "title": "外觀選項",
@@ -496,5 +518,12 @@
     "view": "查看邀請",
     "dismissed": "已在預覽中選取不再提醒",
     "starred": "已在預覽中選取 GitHub 連結"
+  },
+  "sidebarPanel": {
+    "title": "側邊面板",
+    "toggle": "切換側邊面板",
+    "content": "詳細資訊保留在目前的窗格內。",
+    "description": "非模態側邊面板，使用統一的展開動畫。",
+    "options": "width, header, isClosing, floating, contentClassName"
   }
 }

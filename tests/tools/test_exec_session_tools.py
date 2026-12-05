@@ -8,9 +8,10 @@ import subprocess
 import sys
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import make_agent_loop
 from loguru import logger
 
 from nanobot.agent.loop import AgentLoop
@@ -27,6 +28,9 @@ from nanobot.agent.tools.exec_session import (
 )
 from nanobot.agent.tools.registry import is_tool_error_result
 from nanobot.agent.tools.shell import ExecTool
+from nanobot.bus.queue import MessageBus
+from nanobot.execution import processes
+from nanobot.providers.base import GenerationSettings
 
 
 def _python_command(code: str) -> str:
@@ -100,21 +104,89 @@ async def _poll_if_running(
         return initial, initial
     final = await tool.execute(
         session_id=_session_id(initial),
-        input="",
+        until_exit=True,
         timeout_ms=timeout_ms,
     )
     return f"{initial}\n{final}", final
 
 
-def test_exec_keeps_one_shot_behavior_without_yield_time_ms(tmp_path):
+@pytest.mark.parametrize("diagnostic", [False, True], ids=["silent", "error-output"])
+def test_exec_default_observation_returns_live_session(tmp_path, diagnostic):
+    async def run() -> None:
+        manager = ExecSessionManager()
+        tool = ExecTool(working_dir=str(tmp_path), timeout=20, session_manager=manager)
+        observer = ExecSessionTool(manager=manager)
+        release = tmp_path / "release"
+        command = _python_command(
+            "import sys,time\n"
+            "from pathlib import Path\n"
+            "assert sys.stdin.read() == ''\n"
+            + ("print('locator failed', file=sys.stderr, flush=True)\n" if diagnostic else "")
+            + "print('ready with stdin EOF', flush=True)\n"
+            "while not Path('release').exists(): time.sleep(0.01)\n"
+            "print('released', flush=True)\n"
+            "sys.exit(7)"
+        )
+        try:
+            initial = await asyncio.wait_for(tool.execute(command=command), timeout=5)
+            sid = _session_id(initial)
+            assert "Initial wait ended; session remains active." in initial
+            assert "Elapsed:" in initial
+            assert "Runtime remaining:" in initial
+            combined = initial
+            expected = ["ready with stdin EOF"]
+            if diagnostic:
+                expected.append("locator failed")
+            for marker in expected:
+                if marker not in combined:
+                    combined += await observer.execute(session_id=sid, wait_for=marker)
+            assert "ready with stdin EOF" in combined
+            if diagnostic:
+                assert "locator failed" in combined
+            assert "released" not in combined
+            release.touch()
+            final = await observer.execute(session_id=sid, until_exit=True, timeout_ms=5000)
+            assert "released" in final
+            assert "Exit code: 7" in final
+        finally:
+            release.touch()
+            await manager.close_all()
+
+    asyncio.run(run())
+
+
+def test_exec_short_command_returns_output_and_exit_code(tmp_path):
     async def run() -> str:
-        tool = ExecTool(working_dir=str(tmp_path), timeout=5)
-        return await tool.execute(command="echo hello")
+        manager = ExecSessionManager()
+        tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
+        try:
+            initial = await tool.execute(command="echo hello")
+            combined, _ = await _poll_if_running(initial, ExecSessionTool(manager=manager), timeout_ms=5000)
+            return combined
+        finally:
+            await manager.close_all()
 
     result = asyncio.run(run())
 
     assert "hello" in result
     assert "Exit code: 0" in result
+
+
+def test_trusted_user_shell_waits_for_complete_result(tmp_path):
+    async def run() -> str:
+        manager = ExecSessionManager()
+        tool = ExecTool(working_dir=str(tmp_path), timeout=10, session_manager=manager)
+        try:
+            return await tool.execute_to_completion(
+                command=_python_command("import time,sys; time.sleep(1.2); print('user result'); sys.exit(7)"),
+                working_dir=str(tmp_path),
+            )
+        finally:
+            await manager.close_all()
+
+    result = asyncio.run(run())
+    assert "user result" in result
+    assert "Exit code: 7" in result
     assert "session_id:" not in result
 
 
@@ -123,7 +195,7 @@ def test_exec_accepts_command_aliases(tmp_path):
         tool = ExecTool(working_dir="/")
         return await tool.execute(
             cmd=_python_command("import os; print(os.getcwd())"),
-            workdir=str(tmp_path),
+            workdir=str(tmp_path), yield_time_ms=10000,
         )
 
     result = asyncio.run(run())
@@ -166,7 +238,6 @@ def test_exec_session_yield_returns_when_process_finishes_early(tmp_path):
                     if pending.done():
                         pytest.fail(f"child exited before readiness: {await pending}")
                     await asyncio.sleep(0.01)
-            # Measure responsiveness only after the actual child is ready to exit.
             release.touch()
             return await asyncio.wait_for(pending, timeout=3)
         finally:
@@ -203,7 +274,7 @@ async def test_exec_session_preserves_utf8_across_stdout_and_stderr_chunks():
     process, exited = _session_process(stdout=stdout, stderr=stderr)
     session = _ExecSession(
         session_id="utf8-output",
-        process=process,
+        process_tree=processes.ProcessTree(process),
         command="test",
         cwd=".",
         timeout=None,
@@ -338,11 +409,12 @@ def test_exec_session_wait_for_searches_before_response_truncation():
     assert len(result.partition("\n")[0]) == 10_000
 
 
-def test_exec_one_shot_accepts_max_output_tokens_alias(tmp_path):
+@pytest.mark.parametrize("limit", [1000, 1000.0])
+def test_exec_one_shot_accepts_max_output_tokens_alias(tmp_path, limit):
     async def run() -> str:
         tool = ExecTool(working_dir=str(tmp_path), timeout=5)
         command = _python_command("print('A' * 2000)")
-        return await tool.execute(command=command, max_output_tokens=1000)
+        return await tool.execute(command=command, max_output_tokens=limit, yield_time_ms=10000)
 
     result = asyncio.run(run())
 
@@ -378,7 +450,7 @@ def test_exec_rejects_unsupported_shell(tmp_path):
 def test_exec_can_continue_with_stdin(tmp_path):
     async def run() -> tuple[str, str, str]:
         manager = ExecSessionManager()
-        exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
+        exec_tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
         stdin_tool = ExecSessionTool(manager=manager)
         command = _python_command(
             "import sys; print('ready', flush=True); "
@@ -386,16 +458,18 @@ def test_exec_can_continue_with_stdin(tmp_path):
         )
 
         try:
-            initial = await exec_tool.execute(command=command, yield_time_ms=500)
+            initial = await exec_tool.execute(command=command, yield_time_ms=0)
             sid = _session_id(initial)
-            result = await stdin_tool.execute(session_id=sid, input="ping\n", timeout_ms=1000)
-            observed, final = await _poll_if_running(result, stdin_tool)
+            if "ready" not in initial:
+                initial += await stdin_tool.execute(session_id=sid, wait_for="ready", timeout_ms=10000)
+            assert "ready" in initial, initial
+            result = await stdin_tool.execute(session_id=sid, input="ping\n", timeout_ms=0)
+            observed, final = await _poll_if_running(result, stdin_tool, timeout_ms=10000)
             return initial, observed, final
         finally:
             await manager.close_all()
 
     initial, result, final = asyncio.run(run())
-    assert "ready" in initial + result
     assert "Process running" in initial
     assert "Elapsed:" in initial
     assert "got:ping" in result
@@ -404,30 +478,37 @@ def test_exec_can_continue_with_stdin(tmp_path):
 
 
 def test_exec_session_can_close_stdin(tmp_path):
-    async def run() -> tuple[str, str]:
+    async def run() -> tuple[str, str, str]:
         manager = ExecSessionManager()
-        exec_tool = ExecTool(working_dir=str(tmp_path), timeout=5, session_manager=manager)
+        exec_tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
         stdin_tool = ExecSessionTool(manager=manager)
         command = _python_command(
             "import sys; print('ready', flush=True); "
             "data=sys.stdin.read(); print('got:' + data, flush=True)"
         )
 
-        initial = await exec_tool.execute(command=command, yield_time_ms=1500)
-        sid = _session_id(initial)
-        result = await stdin_tool.execute(
-            session_id=sid,
-            input="payload",
-            close_stdin=True,
-            timeout_ms=1500,
-        )
-        return initial, result
+        try:
+            initial = await exec_tool.execute(command=command, yield_time_ms=0)
+            sid = _session_id(initial)
+            if "ready" not in initial:
+                initial += await stdin_tool.execute(session_id=sid, wait_for="ready", timeout_ms=10000)
+            assert "ready" in initial, initial
+            # Check the acknowledgement separately from the child's EOF-driven exit.
+            result = await stdin_tool.execute(
+                session_id=sid,
+                input="payload",
+                close_stdin=True,
+                timeout_ms=0,
+            )
+            observed, final = await _poll_if_running(result, stdin_tool, timeout_ms=10000)
+            return result, observed, final
+        finally:
+            await manager.close_all()
 
-    initial, result = asyncio.run(run())
-    assert "ready" in initial + result
-    assert "got:payload" in result
+    result, observed, final = asyncio.run(run())
     assert "Stdin closed." in result
-    assert "Exit code: 0" in result
+    assert "got:payload" in observed
+    assert "Exit code: 0" in final
 
 
 def test_exec_session_can_terminate_session(tmp_path):
@@ -659,7 +740,6 @@ def test_exec_session_wait_for_reports_timeout_without_killing_session(tmp_path)
 
         initial = await exec_tool.execute(command=command, yield_time_ms=0)
         sid = _session_id(initial)
-        # Synchronize on an stdin-gated marker before exercising the immediate timeout below.
         ready = await stdin_tool.execute(
             session_id=sid,
             input="\n",
@@ -908,54 +988,44 @@ def test_exec_session_manager_preserves_single_cleanup_error():
     asyncio.run(run())
 
 
-def test_agent_loop_shutdown_closes_exec_sessions(tmp_path):
-    async def run() -> None:
-        manager = ExecSessionManager()
-        tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
-        initial = await tool.execute(
-            command=_waiting_shell_command("ready"),
-            yield_time_ms=100,
-        )
-        sid = _session_id(initial)
-        process = manager._sessions[sid].process
-
-        loop = object.__new__(AgentLoop)
-        loop.sessions = SimpleNamespace(state=SimpleNamespace(aclose=AsyncMock()))
-        loop._background_tasks = set()
-        loop._exec_session_manager = manager
-        loop.runtime_resolver = SimpleNamespace(aclose=AsyncMock())
-        loop.subagents = SimpleNamespace(close=AsyncMock())
-
-        await loop.aclose()
-        await loop.aclose()
-
-        assert process.returncode is not None
-        assert manager._sessions == {}
-        assert loop.subagents.close.await_count == 2
-
-    asyncio.run(run())
+@pytest.fixture
+def shutdown_loop(tmp_path) -> AgentLoop:
+    provider = MagicMock(aclose=AsyncMock(), generation=GenerationSettings())
+    return make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
 
 
-def test_agent_loop_shutdown_attempts_all_cleanup_after_errors():
-    async def run() -> None:
-        loop = object.__new__(AgentLoop)
-        loop.sessions = SimpleNamespace(state=SimpleNamespace(aclose=AsyncMock()))
-        loop._background_tasks = set()
-        loop.runtime_resolver = SimpleNamespace(aclose=AsyncMock())
-        loop.subagents = SimpleNamespace(
-            close=AsyncMock(side_effect=RuntimeError("subagent cleanup failed")),
-        )
-        loop._exec_session_manager = SimpleNamespace(
-            close_all=AsyncMock(side_effect=OSError("exec cleanup failed")),
-        )
-        with pytest.raises(BaseExceptionGroup) as exc_info:
-            await loop.aclose()
+async def test_agent_loop_shutdown_closes_exec_sessions(shutdown_loop, tmp_path, monkeypatch):
+    manager = shutdown_loop._exec_session_manager
+    close_subagents = AsyncMock(wraps=shutdown_loop.subagents.close)
+    monkeypatch.setattr(shutdown_loop.subagents, "close", close_subagents)
+    tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
+    initial = await tool.execute(
+        command=_waiting_shell_command("ready"),
+        yield_time_ms=100,
+    )
+    sid = _session_id(initial)
+    process = manager._sessions[sid].process
 
-        assert len(exc_info.value.exceptions) == 2
-        loop.subagents.close.assert_awaited_once()
-        loop._exec_session_manager.close_all.assert_awaited_once()
+    await shutdown_loop.aclose()
+    await shutdown_loop.aclose()
 
-    asyncio.run(run())
+    assert process.returncode is not None
+    assert manager._sessions == {}
+    assert close_subagents.await_count == 2
+
+
+async def test_agent_loop_shutdown_attempts_all_cleanup_after_errors(shutdown_loop, monkeypatch):
+    close_subagents = AsyncMock(side_effect=RuntimeError("subagent cleanup failed"))
+    close_exec_sessions = AsyncMock(side_effect=OSError("exec cleanup failed"))
+    monkeypatch.setattr(shutdown_loop.subagents, "close", close_subagents)
+    monkeypatch.setattr(shutdown_loop._exec_session_manager, "close_all", close_exec_sessions)
+
+    with pytest.raises(BaseExceptionGroup) as exc_info:
+        await shutdown_loop.aclose()
+
+    assert len(exc_info.value.exceptions) == 2
+    close_subagents.assert_awaited_once()
+    close_exec_sessions.assert_awaited_once()
 
 
 def test_terminate_by_owner_kills_matching_sessions(tmp_path):
@@ -1089,7 +1159,6 @@ def test_terminate_by_owner_skips_sessions_without_owner_key(tmp_path):
         manager = ExecSessionManager()
         tool = ExecTool(working_dir=str(tmp_path), timeout=30, session_manager=manager)
 
-        # Spawn without owner (no request context)
         initial = await tool.execute(
             command=_waiting_shell_command("ready"),
             yield_time_ms=100,
@@ -1109,29 +1178,23 @@ def test_terminate_by_owner_skips_sessions_without_owner_key(tmp_path):
     asyncio.run(run())
 
 
-def test_agent_loop_shutdown_preserves_single_cleanup_error():
-    async def run() -> None:
-        loop = object.__new__(AgentLoop)
-        loop.sessions = SimpleNamespace(state=SimpleNamespace(aclose=AsyncMock()))
-        loop._background_tasks = set()
-        loop.runtime_resolver = SimpleNamespace(aclose=AsyncMock())
-        loop.subagents = SimpleNamespace(
-            close=AsyncMock(side_effect=RuntimeError("subagent cleanup failed")),
-        )
-        loop._exec_session_manager = SimpleNamespace(close_all=AsyncMock())
-        with pytest.raises(RuntimeError, match="subagent cleanup failed"):
-            await loop.aclose()
+async def test_agent_loop_shutdown_preserves_single_cleanup_error(shutdown_loop, monkeypatch):
+    close_subagents = AsyncMock(side_effect=RuntimeError("subagent cleanup failed"))
+    close_exec_sessions = AsyncMock(wraps=shutdown_loop._exec_session_manager.close_all)
+    monkeypatch.setattr(shutdown_loop.subagents, "close", close_subagents)
+    monkeypatch.setattr(shutdown_loop._exec_session_manager, "close_all", close_exec_sessions)
 
-        loop._exec_session_manager.close_all.assert_awaited_once()
+    with pytest.raises(RuntimeError, match="subagent cleanup failed"):
+        await shutdown_loop.aclose()
 
-    asyncio.run(run())
+    close_exec_sessions.assert_awaited_once()
 
 
 async def test_exec_session_shared_kill_survives_cancelled_caller(monkeypatch):
     process, exited = _session_process()
     session = _ExecSession(
-        session_id="shared-kill", process=process, command="test", cwd=".",
-        timeout=None, process_tree=True,
+        session_id="shared-kill", process_tree=processes.ProcessTree(process), command="test", cwd=".",
+        timeout=None,
     )
     kill_started = asyncio.Event()
     release_kill = asyncio.Event()
@@ -1145,7 +1208,7 @@ async def test_exec_session_shared_kill_survives_cancelled_caller(monkeypatch):
         exited.set()
 
     kill_tree = AsyncMock(side_effect=kill_process_tree)
-    monkeypatch.setattr(ExecTool, "_kill_process_tree", kill_tree)
+    monkeypatch.setattr(processes.ProcessTree, "terminate", lambda tree: kill_tree(tree.process))
 
     async def second_caller():
         second_started.set()
@@ -1179,8 +1242,8 @@ async def test_exec_session_shared_kill_survives_cancelled_caller(monkeypatch):
 async def test_exec_session_failed_kill_can_be_retried(monkeypatch, log_content):
     process, exited = _session_process()
     session = _ExecSession(
-        session_id="retry-kill", process=process, command="test", cwd=".",
-        timeout=None, process_tree=True,
+        session_id="retry-kill", process_tree=processes.ProcessTree(process), command="test", cwd=".",
+        timeout=None,
     )
     attempts = 0
 
@@ -1193,7 +1256,9 @@ async def test_exec_session_failed_kill_can_be_retried(monkeypatch, log_content)
         process.returncode = -9
         exited.set()
 
-    monkeypatch.setattr(ExecTool, "_kill_process_tree", kill_process_tree)
+    monkeypatch.setattr(
+        processes.ProcessTree, "terminate", lambda tree: kill_process_tree(tree.process),
+    )
     records = []
     sink = logger.add(lambda message: records.append(message.record), format="{message}")
     token = bind_request_context(RequestContext(
@@ -1222,8 +1287,8 @@ async def test_exec_session_failed_kill_can_be_retried(monkeypatch, log_content)
 async def test_exec_session_deadline_during_explicit_kill_is_not_timeout(monkeypatch):
     process, exited = _session_process()
     session = _ExecSession(
-        session_id="explicit-kill", process=process, command="test", cwd=".",
-        timeout=None, process_tree=True,
+        session_id="explicit-kill", process_tree=processes.ProcessTree(process), command="test", cwd=".",
+        timeout=None,
     )
     kill_started = asyncio.Event()
     release_kill = asyncio.Event()
@@ -1237,7 +1302,7 @@ async def test_exec_session_deadline_during_explicit_kill_is_not_timeout(monkeyp
         exited.set()
 
     kill_tree = AsyncMock(side_effect=kill_process_tree)
-    monkeypatch.setattr(ExecTool, "_kill_process_tree", kill_tree)
+    monkeypatch.setattr(processes.ProcessTree, "terminate", lambda tree: kill_tree(tree.process))
     explicit_kill = asyncio.create_task(session.kill())
     watcher = None
     try:

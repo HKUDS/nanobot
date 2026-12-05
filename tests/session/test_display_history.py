@@ -1,5 +1,3 @@
-"""One SQLite owner for model messages and durable, generation-bound display facts."""
-
 from __future__ import annotations
 
 import json
@@ -10,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from nanobot.session.display_history import HistoryFact, HistoryKind
+from nanobot.session.location import SessionLocation
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.webui.forking import create_webui_chat_fork
@@ -26,6 +25,30 @@ def _legacy(directory: Path, key: str, records: list[dict]) -> Path:
     path = directory / f"{SessionManager.safe_key(key)}.jsonl"
     path.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
     return path
+
+
+async def test_latest_context_usage_starts_at_successful_compaction(tmp_path):
+    sessions = _manager(tmp_path)
+    session = await sessions.state.get("websocket:compact")
+    await sessions.state.finish_turn(session)
+
+    async def append(kind, content):
+        await sessions.state.append_history(session.key, [HistoryFact(kind, content)], expected_generation=session.generation)
+
+    def meter():
+        return sessions.project_history(session.key, lambda reader: reader.latest_context_usage(session.generation))
+
+    await append(HistoryKind.MODEL_REQUEST, {"phase": "completed", "request_usage": {"prompt_tokens": 800}, "context_window_tokens": 1000})
+    await append(HistoryKind.COMPACTION, {"phase": "succeeded"})
+    assert meter() is None
+    await append(HistoryKind.COMPACTION, {"phase": "succeeded", "context_snapshot": {
+        "estimated_tokens": 200, "context_window_tokens": 1000, "graph": {"nodes": [], "edges": []},
+    }})
+    await append(HistoryKind.MODEL_REQUEST, {"phase": "started", "context_window_tokens": 1000})
+    assert meter() == (200, 1000, True)
+    await append(HistoryKind.MODEL_REQUEST, {"phase": "completed", "request_usage": {"prompt_tokens": 220}, "context_window_tokens": 1000})
+    assert meter() == (220, 1000, False)
+    await sessions.state.aclose()
 
 
 async def test_display_facts_survive_reopen_without_entering_model_history(tmp_path):
@@ -63,6 +86,19 @@ async def test_display_facts_survive_reopen_without_entering_model_history(tmp_p
     assert terminal["round_usages"] == [{"total_tokens": 30}]
     assert any(event.get("edits") == facts[2].content["edits"] for event in payload["events"])
     assert next(event for event in payload["events"] if event["event"] == "stream_end")["response_sources"] == facts[3].content["response_sources"]
+
+
+async def test_unbound_display_append_targets_current_session(tmp_path):
+    sessions = _manager(tmp_path)
+    key = "websocket:current"
+    await sessions.state.get(key)
+    await sessions.state.reset(key)
+    fact = HistoryFact(HistoryKind.INPUT, {"text": "new message"})
+
+    await sessions.state.append_history(key, [fact], expected_generation=None)
+
+    assert await sessions.state.project_history(key, lambda history: list(history.all_facts())) == [fact]
+    await sessions.state.aclose()
 
 
 async def test_delete_reset_reject_old_display_generation(tmp_path):
@@ -234,6 +270,54 @@ asyncio.run(run())
     else:
         assert fork is None and facts == []
     assert reopened.read_session_file(source.key)["messages"] == source.messages
+
+
+async def test_legacy_import_waits_for_unmigrated_workspace_owner(tmp_path, monkeypatch):
+    root = tmp_path / "sessions"
+    directory = tmp_path / "webui"
+    monkeypatch.setattr("nanobot.webui.history.get_webui_dir", lambda: directory)
+    locations = {}
+    sources = {}
+    for name in ("first", "second"):
+        location = SessionLocation(tmp_path / name, sessions_root=root)
+        locations[name] = location
+        key = f"websocket:{name}"
+        source = location.sessions_dir / f"{SessionLocation.storage_key(key)}.jsonl"
+        source.write_text("\n".join(json.dumps(record) for record in [
+            {"_type": "metadata", "key": key, "metadata": {}},
+            {"role": "user", "content": f"question {name}"},
+        ]) + "\n", encoding="utf-8")
+        display = _legacy(directory, key, [
+            {"event": "user", "chat_id": name, "text": f"question {name}"},
+            {"event": "message", "chat_id": name, "text": f"answer {name}"},
+            {"event": "turn_end", "chat_id": name},
+        ])
+        sources.update({path: path.read_bytes() for path in (source, display)})
+
+    async def initialize(name: str):
+        sessions = SessionManager(tmp_path / name, sessions_root=root)
+        key = f"websocket:{name}"
+        try:
+            await WebUITranscriptRecorder(sessions).initialize()
+            assert [row["key"] for row in await sessions.state.list_sessions()] == [key]
+            session = await sessions.state.read(key)
+            assert session is not None
+            assert session.messages == [{"role": "user", "content": f"question {name}"}]
+            facts = await sessions.state.project_history(key, lambda history: history.all_facts())
+            assert [(fact.kind, fact.content.get("text")) for fact in facts] == [
+                (HistoryKind.INPUT, f"question {name}"),
+                (HistoryKind.ANSWER, f"answer {name}"),
+                (HistoryKind.COMPLETION, None),
+            ]
+        finally:
+            await sessions.state.aclose()
+
+    await initialize("second")
+    assert not (locations["first"].sessions_dir / "sessions.sqlite3").exists()
+    await initialize("first")
+    await initialize("second")
+    await initialize("first")
+    assert {path: path.read_bytes() for path in sources} == sources
 
 
 @pytest.mark.asyncio

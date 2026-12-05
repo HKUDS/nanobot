@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -79,6 +80,24 @@ def test_home_rejects_file(tmp_path):
     assert result.exit_code == 2
 
 
+@pytest.mark.parametrize("legacy_args", [[], ["--help"], ["--host", "0.0.0.0", "-p", "8900", "-c", "old-config.json"]])
+def test_retired_serve_prints_migration_hint_without_initializing(tmp_path, legacy_args):
+    instance = tmp_path / "old API instance"
+    result = subprocess.run(
+        [sys.executable, "-m", "nanobot", "--home", str(instance), "serve", *legacy_args],
+        cwd=Path(__file__).parents[2],
+        env=dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path)),
+        capture_output=True, text=True, encoding="utf-8", check=False, timeout=20,
+    )
+    assert result.returncode == 2, result.stderr
+    assert result.stdout == ""
+    assert "'nanobot serve' has been removed" in result.stderr
+    assert "'nanobot webui'" in result.stderr
+    assert "/v1 endpoints have no drop-in replacement" in result.stderr
+    assert "old-config.json" not in result.stderr
+    assert not instance.exists()
+
+
 def test_home_bare_command_starts_agent_and_restores_selection(monkeypatch, tmp_path):
     from nanobot.cli import entry
 
@@ -107,3 +126,74 @@ def test_gateway_child_receives_home_after_cli_selection_ends(tmp_path):
     assert command[:5] == [sys.executable, "-m", "nanobot", "--home", str(home)]
     assert command[5] == "gateway"
     assert options.config_path == str(home / "config.json")
+
+
+def test_selected_home_binds_data_root_independently_of_config(tmp_path):
+    from nanobot.config.paths import get_data_dir
+
+    home = tmp_path / "instance"
+    external = tmp_path / "settings" / "profile.json"
+    loader.set_config_path(external)
+    instance_home.set_home_path(home)
+    config = loader.load_config()
+    assert get_data_dir() == home
+    assert get_media_dir() == home / "media"
+    assert not external.parent.exists()
+    instance_home.set_home_path(None)
+    assert config.runtime_data_dir == home
+    assert loader.load_config().runtime_data_dir == external.parent
+    assert get_data_dir() == external.parent
+
+
+def test_home_identity_ignores_selectors_but_child_keeps_them(tmp_path, monkeypatch):
+    import shlex
+
+    from nanobot.cli.webui_support import _gateway_instance_command
+    from nanobot.gateway import GatewayInstance
+
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    home = tmp_path / "home with spaces"
+    instance_home.set_home_path(home)
+    plain = GatewayInstance.resolve(config_path=home / "config.json")
+    external = Path.home() / ".nanobot" / "config.json"
+    project = tmp_path / "project"
+    overridden = GatewayInstance.resolve(config_path=external, workspace=str(project))
+    assert overridden.paths == plain.paths
+    assert overridden.paths.state_path == home / "run" / "gateway.json"
+    assert overridden.paths.log_path == home / "logs" / "gateway.log"
+    opts = overridden.start_options(port=1234)
+    assert opts.config_path == str(external)
+    assert opts.workspace == str(project)
+    cmd = _gateway_instance_command("stop", config_path=external, workspace=str(project))
+    assert shlex.split(cmd) == ["nanobot", "--home", str(home), "gateway", "stop"]
+
+
+def test_channel_state_probes_keep_shared_config_separate_from_selected_home(tmp_path):
+    from nanobot.channels.linear import state as linear
+    from nanobot.channels.weixin import state as weixin
+    from nanobot.channels.whatsapp import state as whatsapp
+
+    shared, home = tmp_path / "shared", tmp_path / "home"
+    loader.set_config_path(shared / "config.json")
+    for root in (shared, home):
+        instance_home.set_home_path(None if root == shared else home)
+        assert not any(probe.local_state_present({}) for probe in (linear, weixin, whatsapp))
+        assert not root.exists()  # Inspecting state must not create directories.
+        db = root / "whatsapp-auth" / "neonize.db"
+        db.parent.mkdir(parents=True)
+        db.write_bytes(b"saved")
+        account = root / "weixin" / "account.json"
+        account.parent.mkdir()
+        account.write_text('{"token":"example"}')
+        store = linear.LinearStateStore()
+        assert store.path == root / "linear" / "state.sqlite3"
+        store.save_installation(linear.LinearInstallation("org", "client", "app", "a", "r", 1, ()))
+        assert all(probe.local_state_present({}) for probe in (linear, weixin, whatsapp))
+
+    other = tmp_path / "other"
+    instance_home.set_home_path(other)
+    assert not any(probe.local_state_present({}) for probe in (linear, weixin, whatsapp))
+    assert not other.exists()
+    assert whatsapp.local_state_present({"databasePath": str(db)})
+    assert weixin.local_state_present({"stateDir": str(account.parent)})

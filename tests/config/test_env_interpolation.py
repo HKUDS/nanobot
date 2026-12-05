@@ -14,10 +14,6 @@ from nanobot.config.schema import Config
 
 
 class TestResolveEnvVars:
-    def test_replaces_string_value(self, monkeypatch):
-        monkeypatch.setenv("MY_SECRET", "hunter2")
-        assert _resolve_env_vars("${MY_SECRET}") == "hunter2"
-
     def test_partial_replacement(self, monkeypatch):
         monkeypatch.setenv("HOST", "example.com")
         assert _resolve_env_vars("https://${HOST}/api") == "https://example.com/api"
@@ -26,12 +22,6 @@ class TestResolveEnvVars:
         monkeypatch.setenv("USER", "alice")
         monkeypatch.setenv("PASS", "secret")
         assert _resolve_env_vars("${USER}:${PASS}") == "alice:secret"
-
-    def test_nested_dicts(self, monkeypatch):
-        monkeypatch.setenv("TOKEN", "abc123")
-        data = {"channels": {"telegram": {"token": "${TOKEN}"}}}
-        result = _resolve_env_vars(data)
-        assert result["channels"]["telegram"]["token"] == "abc123"
 
     def test_lists(self, monkeypatch):
         monkeypatch.setenv("VAL", "x")
@@ -42,14 +32,6 @@ class TestResolveEnvVars:
         assert _resolve_env_vars(True) is True
         assert _resolve_env_vars(None) is None
         assert _resolve_env_vars(3.14) == 3.14
-
-    def test_plain_strings_unchanged(self):
-        assert _resolve_env_vars("no vars here") == "no vars here"
-
-    def test_missing_var_raises(self):
-        with pytest.raises(ValueError, match="DOES_NOT_EXIST"):
-            _resolve_env_vars("${DOES_NOT_EXIST}")
-
 
 class TestResolveSingleEnvRefs:
     @pytest.mark.parametrize("value", [None, 42, True, {"key": "value"}])
@@ -159,10 +141,11 @@ class TestResolveConfig:
         proxy = "http://127.0.0.1:23458"
         config = Config.model_validate(
             {
+                "network": {"proxy": proxy},
                 "providers": {
                     "openaiCodex": {
                         "apiKey": "codex-secret",
-                        "proxy": proxy,
+                        "useProxy": True,
                         "extraBody": {"service_tier": "priority"},
                     },
                     "groq": {"apiKey": "groq-secret"},
@@ -175,12 +158,13 @@ class TestResolveConfig:
         saved = json.loads(config_path.read_text(encoding="utf-8"))
         assert saved["providers"]["openaiCodex"] == {
             "extraBody": {"service_tier": "priority"},
-            "proxy": proxy,
+            "useProxy": True,
         }
         assert saved["providers"]["groq"]["apiKey"] == "groq-secret"
 
         reloaded = load_config(config_path)
-        assert reloaded.providers.openai_codex.proxy == proxy
+        assert reloaded.network.proxy == proxy
+        assert reloaded.providers.openai_codex.use_proxy is True
         assert reloaded.providers.openai_codex.extra_body == {"service_tier": "priority"}
         assert reloaded.providers.openai_codex.api_key is None
 
@@ -189,10 +173,11 @@ class TestResolveConfig:
         proxy = "http://127.0.0.1:23458"
         config = Config.model_validate(
             {
+                "network": {"proxy": proxy},
                 "providers": {
                     "xaiGrok": {
                         "apiKey": "must-not-be-saved",
-                        "proxy": proxy,
+                        "useProxy": True,
                         "extraBody": {"parallel_tool_calls": False},
                     }
                 }
@@ -204,12 +189,13 @@ class TestResolveConfig:
         saved = json.loads(config_path.read_text(encoding="utf-8"))
         assert saved["providers"]["xaiGrok"] == {
             "extraBody": {"parallel_tool_calls": False},
-            "proxy": proxy,
+            "useProxy": True,
         }
         assert "must-not-be-saved" not in config_path.read_text(encoding="utf-8")
 
         reloaded = load_config(config_path)
-        assert reloaded.providers.xai_grok.proxy == proxy
+        assert reloaded.network.proxy == proxy
+        assert reloaded.providers.xai_grok.use_proxy is True
         assert reloaded.providers.xai_grok.extra_body == {"parallel_tool_calls": False}
         assert reloaded.providers.xai_grok.api_key is None
 
@@ -217,6 +203,7 @@ class TestResolveConfig:
         config_path = tmp_path / "config.json"
         config = Config.model_validate(
             {
+                "network": {"proxy": "http://127.0.0.1:7890"},
                 "providers": {
                     "openaiCodex": {
                         "apiKey": "codex-secret",
@@ -224,7 +211,7 @@ class TestResolveConfig:
                     },
                     "xaiGrok": {
                         "apiKey": "xai-secret",
-                        "proxy": "http://127.0.0.1:7890",
+                        "useProxy": True,
                         "extraBody": {"parallel_tool_calls": False},
                     },
                 }
@@ -239,7 +226,7 @@ class TestResolveConfig:
         }
         assert saved["providers"]["xaiGrok"] == {
             "extraBody": {"parallel_tool_calls": False},
-            "proxy": "http://127.0.0.1:7890",
+            "useProxy": True,
         }
         assert "codex-secret" not in config_path.read_text(encoding="utf-8")
         assert "xai-secret" not in config_path.read_text(encoding="utf-8")

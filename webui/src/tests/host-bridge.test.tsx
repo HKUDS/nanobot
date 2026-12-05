@@ -25,12 +25,13 @@ function parentView(onReveal?: (id: string) => void) {
   const post = vi.spyOn(source, "postMessage").mockImplementation(() => {});
   const nodes = { current: new Map([["host-a", node]]) };
   const restore = vi.fn();
-  const hook = renderHook(({ selectedId }) => useSidebarHostBridge([makeFrame()], selectedId, nodes, restore, {}, false, undefined, onReveal), {
+  const onManagementChange = vi.fn();
+  const hook = renderHook(({ selectedId }) => useSidebarHostBridge([makeFrame()], selectedId, nodes, restore, {}, false, onManagementChange, onReveal), {
     initialProps: { selectedId: "host-a" as string | undefined },
   });
   send(source, { type: "hello" });
   const init = post.mock.calls[0][0] as Record<string, unknown>;
-  return { ...hook, node, source, post, init, restore };
+  return { ...hook, node, source, post, init, restore, onManagementChange };
 }
 afterEach(() => { cleanup(); document.querySelectorAll("iframe").forEach((node) => node.remove()); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -70,10 +71,14 @@ describe("sidebar host bridge", () => {
   });
 
   it("ignores inactive frames and does not accept commands to connect, disconnect or navigate", () => {
-    const { source, init, result, rerender } = parentView();
+    const { source, init, result, rerender, onManagementChange } = parentView();
+    send(source, { type: "open-management", nonce: init.nonce });
+    expect(onManagementChange.mock.calls).toEqual([[true]]);
     for (const type of ["connect", "disconnect", "select", "navigate"]) send(source, { type, nonce: init.nonce, id: "another-host", url: "https://attacker.example" });
     expect(result.current.anchor).toBeNull();
     rerender({ selectedId: undefined });
+    send(source, { type: "open-management", nonce: init.nonce });
+    expect(onManagementChange).toHaveBeenCalledTimes(1);
     send(source, { type: "open", nonce: init.nonce, anchor: rect });
     expect(result.current.anchor).toBeNull();
   });
@@ -108,6 +113,8 @@ describe("sidebar host bridge", () => {
     expect(result.current.embedded).toBeNull();
     send(parent, init, "http://127.0.0.1:8870");
     expect(result.current.embedded?.name).toBe("Team server");
+    act(() => result.current.embedded?.manage());
+    expect(post).toHaveBeenLastCalledWith({ channel: HOST_BRIDGE, type: "open-management", nonce }, "http://127.0.0.1:8870");
     act(() => result.current.embedded?.open(rect));
     expect(post).toHaveBeenLastCalledWith({ channel: HOST_BRIDGE, type: "open", nonce, anchor: rect }, "http://127.0.0.1:8870");
     send(parent, { ...init, name: "Spoofed", nonce: crypto.randomUUID() }, "http://127.0.0.1:8870");

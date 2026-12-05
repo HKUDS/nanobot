@@ -1,4 +1,5 @@
-import { CircleAlert, Loader2, X } from "lucide-react";
+import { CircleAlert, X } from "@/icons";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { AutomationRunRecord } from "@/components/settings/system/AutomationRunDialogView";
@@ -8,6 +9,7 @@ import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SessionAutomationJob } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import "./automation-calendar.css";
 
 type CalendarEntry = {
   id: string;
@@ -132,8 +134,8 @@ function CalendarEntryRow({ entry, locale, copy, onInspect, compact = false }: {
     <>
       <span className="min-w-0 flex-1">
         <span className={cn("block truncate", entry.kind === "recorded" && !failed ? "font-normal text-muted-foreground" : "font-medium text-foreground")}>{name}</span>
-        <span className={cn("mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-4", failed ? "text-destructive" : "text-muted-foreground")}>
-          {running ? <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+        <span className={cn("mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ui-label leading-4", failed ? "text-destructive" : "text-muted-foreground")}>
+          {running ? <LoadingRing className="h-3 w-3" /> : null}
           {failed ? <CircleAlert className="h-3 w-3" aria-hidden /> : null}
           <span className="tabular-nums">{entryTime(entry, locale)}</span>
           {compact || entry.kind === "recorded" ? <span>{status}</span> : null}
@@ -182,7 +184,7 @@ function CalendarOverflowEntries({ entries, dayLabel, locale, copy, onInspect }:
           ref={triggerRef}
           type="button"
           className={cn(
-            "min-h-6 w-full rounded-compact px-2 py-1 text-left text-[10px] text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground motion-reduce:transition-none",
+            "min-h-6 w-full rounded-compact px-2 py-1 text-left text-ui-label text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground motion-reduce:transition-none",
             formControlFocusClassName,
           )}
         >

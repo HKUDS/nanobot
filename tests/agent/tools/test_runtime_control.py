@@ -1,5 +1,3 @@
-"""Contract and security regressions for the MyTool runtime boundary."""
-
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import RequestContext, request_context
@@ -30,13 +29,11 @@ from nanobot.security.workspace_access import (
     build_workspace_scope,
     reset_workspace_scope,
 )
-from nanobot.session.keys import UNIFIED_SESSION_KEY
 from nanobot.utils.llm_runtime import LLMRuntime
 
 
 def _make_loop(
     tmp_path: Path, *, allow_set: bool = False, restricted: bool = False, sandbox: str = "",
-    unified_session: bool = False,
 ) -> AgentLoop:
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
@@ -44,14 +41,12 @@ def _make_loop(
         my=MyToolConfig(allow_set=allow_set), restrict_to_workspace=restricted,
     )
     tools_config.exec.sandbox = sandbox
-    return AgentLoop(
+    return make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
         model="test-model",
         tools_config=tools_config,
-        restrict_to_workspace=restricted,
-        unified_session=unified_session,
     )
 
 
@@ -73,7 +68,6 @@ def wire_request(request):
             max_tokens=100, temperature=0.7, reasoning_effort=None,
             tool_choice=call.get("tool_choice"),
         )
-        # Keep the protocol's real item shape, but use one name for prefix comparisons.
         if "input" in body:
             body["messages"] = body.pop("input")
         return body
@@ -93,7 +87,8 @@ def test_agent_loop_assembles_my_tool_with_runtime_control(tmp_path: Path) -> No
 def test_runtime_snapshot_has_exact_allowlist_and_redacts_secrets(tmp_path: Path) -> None:
     loop = _make_loop(tmp_path)
     loop.web_config.search.api_key = "search-secret"
-    loop.web_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
+    loop.network_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
+    loop.web_config.use_proxy = True
     loop.unlisted_secret = "loop-secret"
 
     snapshot = _my_tool(loop)._runtime_control.snapshot()
@@ -132,7 +127,7 @@ def test_runtime_snapshot_has_exact_allowlist_and_redacts_secrets(tmp_path: Path
     assert "search-secret" not in rendered
     assert "proxy-secret" not in rendered
     assert "loop-secret" not in rendered
-    assert snapshot.web_config["proxy"] == "<configured>"
+    assert snapshot.web_config["use_proxy"] is True
 
 
 def test_runtime_snapshot_is_detached_from_mutable_config(tmp_path: Path) -> None:
@@ -215,7 +210,7 @@ async def test_default_allow_set_and_public_parameter_schema_are_unchanged(
     assert "READ-ONLY MODE" in tool.description
     result = await tool.execute(action="set", key="max_iterations", value=80)
     assert result == "Error: set is disabled (tools.my.allow_set is false)"
-    assert loop.max_iterations != 80
+    assert loop.settings_store.current.max_tool_iterations != 80
 
 
 @pytest.mark.asyncio
@@ -242,9 +237,9 @@ async def test_allowlisted_commands_preserve_runtime_side_effects(tmp_path: Path
     assert max_iterations == "Set max_iterations = 80 (was 200)"
     assert retry_mode == "Set provider_retry_mode = 'persistent' (was 'standard')"
     assert scratchpad == "Set scratchpad.preference = {'concise': True}"
-    assert loop.max_iterations == 80
-    assert loop.subagents.max_iterations == 80
-    assert loop.provider_retry_mode == "persistent"
+    assert loop.settings_store.current.max_tool_iterations == 80
+    assert loop.subagents.settings_store.current.max_tool_iterations == 80
+    assert loop.settings_store.current.provider_retry_mode == "persistent"
     assert tool._runtime_control.snapshot().scratchpad == {
         "preference": {"concise": True},
     }
@@ -262,7 +257,7 @@ async def test_registry_exposes_unchanged_my_tool_actions(tmp_path: Path) -> Non
 
     assert checked == "model: 'test-model'"
     assert changed == "Set max_iterations = 80 (was 200)"
-    assert loop.max_iterations == 80
+    assert loop.settings_store.current.max_tool_iterations == 80
 
 
 @pytest.mark.asyncio
@@ -301,7 +296,6 @@ async def test_workspace_inspection_matches_registered_file_tool(
     definitions = json.dumps(loop.tools.get_definitions(), sort_keys=True)
     token = bind_workspace_scope(build_workspace_scope(project, mode))
     try:
-        # Legacy display writes must not spoof the effective directory or permission.
         await tool.execute(action="set", key="workspace", value=str(outside.parent))
         status = tool._runtime_control.snapshot().workspace_sandbox
         assert status["workspace_root"] == str(project.resolve())
@@ -319,7 +313,6 @@ async def test_workspace_inspection_matches_registered_file_tool(
         assert "project marker" in await loop.tools.execute("read_file", {"path": "marker.txt"})
         result = await loop.tools.execute("read_file", {"path": str(outside)})
         assert ("outside allowed directory" if restricted else "outside marker") in result
-        # The directory and permission enter tool results, not the reusable tool schemas.
         assert json.dumps(loop.tools.get_definitions(), sort_keys=True) == definitions
         status["workspace_root"] = "changed snapshot"
         assert tool._runtime_control.snapshot().workspace_sandbox["workspace_root"] == str(project.resolve())
@@ -428,7 +421,6 @@ async def test_workspace_context_uses_request_scope_not_active_tool_scope(
     loop = _make_loop(tmp_path / "agent", sandbox=sandbox)
     control = _my_tool(loop)._runtime_control
     scope = build_workspace_scope(tmp_path / "new-project", mode)
-    # Pending user inputs are prepared while the earlier turn is still bound.
     token = bind_workspace_scope(build_workspace_scope(tmp_path / "old-project", "restricted"))
     try:
         block = await control.workspace_context(RequestContext("websocket", "chat", workspace_scope=scope))
@@ -436,7 +428,6 @@ async def test_workspace_context_uses_request_scope_not_active_tool_scope(
         assert "old-project" not in block.content
         assert ("File access: project and tool-specific allowed paths only." in block.content) is restricted
         assert ("Shell sandbox configured" in block.content) is bool(sandbox)
-        assert "OS permissions" in block.content
         assert "system-enforced" not in block.content
     finally:
         reset_workspace_scope(token)
@@ -462,7 +453,7 @@ async def test_workspace_context_does_not_require_my_tool(tmp_path: Path) -> Non
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
     await loop.process_direct("Read the current project", ephemeral=True)
     message = provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]
-    assert "File access: no workspace restriction." in message["content"]
+    assert f"Current project (JSON path): {json.dumps(str(tmp_path.resolve()), ensure_ascii=False)}" in message["content"]
 
 
 @pytest.mark.asyncio
@@ -485,10 +476,13 @@ async def test_access_changes_refresh_only_new_message_and_preserve_prefix(tmp_p
         )
     calls = provider.chat_stream_with_retry.await_args_list
     first, second, third = [LLMProvider._sanitize_empty_content(call.kwargs["messages"]) for call in calls]
-    # Access changes belong to the new request, not a rewrite of the cached history.
     assert json.dumps(second[:len(first)]) == json.dumps(first)
     assert "File access: project and tool-specific allowed paths only." in first[-1]["content"]
-    assert "File access: no workspace restriction." in second[-1]["content"]
+    assert second[-1]["content"].endswith(
+        f"{RUNTIME_CONTEXT_TAG}\n"
+        f"Current project (JSON path): {json.dumps(str(project.resolve()), ensure_ascii=False)}\n"
+        f"{RUNTIME_CONTEXT_END}"
+    )
     assert json.dumps(str(other.resolve())) in third[-1]["content"]
     assert json.dumps(str(project.resolve())) not in third[-1]["content"]
     assert all(call.kwargs["tools"] == calls[0].kwargs["tools"] for call in calls)
@@ -506,11 +500,12 @@ async def test_access_changes_refresh_only_new_message_and_preserve_prefix(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_injected_channel_input_reports_active_tool_scope(tmp_path: Path) -> None:
+@pytest.mark.parametrize("same_scope", [True, False])
+async def test_followup_only_joins_matching_tool_scope(tmp_path: Path, same_scope: bool) -> None:
     project = tmp_path / "project"
     project.mkdir()
     (project / "marker.txt").write_text("active project", encoding="utf-8")
-    loop = _make_loop(tmp_path / "agent", unified_session=True)
+    loop = _make_loop(tmp_path / "agent")
     loop.provider.generation = GenerationSettings()
     loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, tool_calls=[
@@ -518,12 +513,13 @@ async def test_injected_channel_input_reports_active_tool_scope(tmp_path: Path) 
         ]),
         LLMResponse(content="done"),
     ])
-    session = await loop.sessions.state.get(UNIFIED_SESSION_KEY)
+    session = await loop.sessions.state.get("websocket:chat")
     session.metadata["workspace_scope"] = {"project_path": str(project), "access_mode": "restricted"}
     session.add_message("user", "Start")
     await loop.sessions.state.prepare_input(session)
     pending = asyncio.Queue()
-    await pending.put(InboundMessage("telegram", "user", "chat", "Read marker.txt"))
+    followup = InboundMessage("websocket" if same_scope else "telegram", "user", "chat", "Read marker.txt")
+    await pending.put(followup)
     await loop._run_agent_loop(
         TranscriptInput(history=session.get_history(), current_message=None),
         runtime=loop.llm_runtime(), session=session, pending_queue=pending,
@@ -531,8 +527,14 @@ async def test_injected_channel_input_reports_active_tool_scope(tmp_path: Path) 
     )
     calls = loop.provider.chat_stream_with_retry.await_args_list
     context = calls[0].kwargs["messages"][-1]["content"]
-    assert json.dumps(str(project.resolve())) in context
-    assert "File access: project and tool-specific allowed paths only." in context
+    if same_scope:
+        assert json.dumps(str(project.resolve())) in context
+        assert "File access: project and tool-specific allowed paths only." in context
+        assert pending.empty()
+    else:
+        assert context == "Start"
+        assert pending.get_nowait() is followup
+        assert pending.empty()
     assert any(message.get("role") == "tool" and "active project" in message["content"]
                for message in calls[1].kwargs["messages"])
 
@@ -585,7 +587,6 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(
     assert compact_wire[:len(first_wire)] == first_wire
     assert compact["tools"] == first["tools"]
     before, after = wire_request(first), wire_request(compact)
-    # JSON object field order is not model input; preserve every value and array order.
     assert json.dumps(
         after["messages"][:len(before["messages"])], sort_keys=True,
     ) == json.dumps(before["messages"], sort_keys=True)
@@ -595,7 +596,6 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(
         await loop.process_direct("Check again", session_key=session.key)
     current = provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]["content"]
     assert current.count("Current project (JSON path):") == 1
-    assert "File access: no workspace restriction." in current
 
 
 @pytest.mark.asyncio
@@ -615,7 +615,6 @@ async def test_workspace_context_transient_retry_keeps_exact_wire_request(
             )
         return LLMResponse(content="done")
 
-    # Keep the production retry policy; replace only transport and backoff waiting.
     monkeypatch.setattr(provider, "chat_stream_with_context", respond)
     monkeypatch.setattr(provider, "_sleep_with_heartbeat", AsyncMock())
     loop.provider.chat_stream_with_retry = provider.chat_stream_with_retry
@@ -652,7 +651,6 @@ async def test_subagent_rejects_missing_action_inputs(tmp_path, runtime, params)
 async def test_subagent_check_is_session_scoped(tmp_path, single_task, runtime):
     loop = _make_loop(tmp_path)
     manager = loop.subagents
-    # Queued tasks must be scoped before their runner starts.
     for _ in range(manager.max_concurrent_subagents):
         await manager._run_slots.acquire()
     await manager.spawn("ALPHA_PRIVATE_TASK", label="ALPHA_LABEL", session_key="owner:a", runtime=runtime)

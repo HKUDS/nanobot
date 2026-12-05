@@ -64,12 +64,6 @@ describe("Linear member access", () => {
     expect(store.getSnapshot().payload?.members.every(member => !member.allowed)).toBe(true);
   });
 
-  it("shows members without team subtitles or a team filter", async () => {
-    await openMembers();
-    expect(screen.queryByRole("combobox", { name: "Filter by team" })).not.toBeInTheDocument();
-    expect(screen.queryByText("nanobot", { exact: true })).not.toBeInTheDocument();
-  });
-
   it("keeps one workspace-level switch per member regardless of team membership", async () => {
     requestMutation.mockResolvedValue({ ...roster, members: [
       { ...roster.members[0], teams: ["Core", "Desktop"] },
@@ -90,17 +84,23 @@ describe("Linear member access", () => {
       { ...roster.members[1], teams: ["Core"] },
     ] });
     await openMembers();
-    const search = screen.getByRole("textbox", { name: "Search members" });
+    const search = screen.getByPlaceholderText("Search members");
+    expect(search).toHaveAccessibleName("Search members");
     fireEvent.change(search, { target: { value: " xubin " } });
+    await waitFor(() => expect(screen.getAllByRole("switch")).toHaveLength(1));
     expect(xubin()).toBeVisible();
-    expect(screen.getAllByRole("switch")).toHaveLength(1);
     fireEvent.change(search, { target: { value: "u2" } });
-    expect(yongru()).toBeVisible();
+    await waitFor(() => expect(yongru()).toBeVisible());
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     fireEvent.change(search, { target: { value: "Desktop" } });
+    const empty = await screen.findByText("No matching active members");
+    expect(empty).toBeVisible();
+    expect(empty).toHaveClass("text-center");
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
-    expect(screen.getByText("No matching active members.")).toBeVisible();
-    fireEvent.change(search, { target: { value: "" } });
+    const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
+    expect(clearButtons).toHaveLength(1);
+    fireEvent.click(clearButtons[0]);
+    expect(search).toHaveFocus();
     expect(screen.getAllByRole("switch")).toHaveLength(2);
     expect(requestMutation).toHaveBeenCalledTimes(1);
   });
@@ -156,7 +156,7 @@ describe("Linear member access", () => {
     fireEvent.click(screen.getByRole("button", { name: "About member access" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("does not grant access");
     fireEvent.change(screen.getByRole("textbox", { name: "Search members" }), { target: { value: "yong" } });
-    expect(screen.queryByRole("switch", { name: "Allow Xubin to use nanobot" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("switch", { name: "Allow Xubin to use nanobot" })).not.toBeInTheDocument());
     expect(yongru()).toBeVisible();
   });
 

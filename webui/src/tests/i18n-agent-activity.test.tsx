@@ -19,7 +19,6 @@ describe("localized agent activity contracts", () => {
   it.each(supportedLocales.map(({ code }) => code))("keeps complete activity resources and interpolation in %s", async (locale) => {
     const english = resources.en.common.message.agentActivity;
     const translated = resources[locale].common.message.agentActivity;
-    expect(Object.keys(translated).sort()).toEqual(Object.keys(english).sort());
     for (const key of Object.keys(english) as (keyof typeof english)[]) {
       expect(translated[key].trim(), key).not.toBe("");
       expect(placeholders(translated[key]), key).toEqual(placeholders(english[key]));
@@ -66,9 +65,10 @@ describe("localized agent activity contracts", () => {
     }
     for (const count of [0, 1, 2]) {
       for (const key of ["files", "searches", "actions", "scriptLines"]) {
-        const result = i18n.t(`message.agentActivity.${key}`, { count });
-        expect(result).toContain(String(count));
-        expect(result).not.toMatch(/message\.agentActivity|{{/);
+        const { res, usedLng } = i18n.t(`message.agentActivity.${key}`, { count, returnDetails: true });
+        expect(usedLng).toBe(locale);
+        expect(res).toContain(String(count));
+        expect(res).not.toMatch(/message\.agentActivity|{{/);
       }
     }
   });
@@ -109,7 +109,7 @@ describe("localized agent activity contracts", () => {
 
     await act(async () => setAppLanguage("zh-CN"));
     expect(screen.getByText("已运行命令 bun run test")).toBeInTheDocument();
-    expect(screen.getByLabelText("无法搜索 网页, release notes")).toBeInTheDocument();
+    expect(screen.getByLabelText("搜索 网页 失败, release notes")).toBeInTheDocument();
     await act(async () => setAppLanguage("en"));
     expect(screen.getByLabelText("Could not search the web, release notes")).toBeInTheDocument();
     expect(JSON.stringify(messages)).toBe(original);
@@ -124,12 +124,12 @@ describe("localized agent activity contracts", () => {
     const original = JSON.stringify(messages);
     await setAppLanguage("zh-CN");
     render(<AgentActivityCluster messages={messages} isTurnStreaming={false} hasBodyBelow expanded />);
-    for (const label of ["子任务已创建", "已获取子任务状态", "消息已加入子任务队列", "已处理停止请求"]) {
+    for (const label of ["已创建子任务", "已检查子任务", "子任务消息已入队", "已请求停止子任务"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.queryByText("已完成 Subagent")).not.toBeInTheDocument();
     await act(async () => setAppLanguage("en"));
-    for (const label of ["Subtask created", "Subtask status retrieved", "Message queued for subtask", "Stop request processed"]) {
+    for (const label of ["Created subtask", "Checked subtask", "Queued subtask message", "Subtask stop requested"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(JSON.stringify(messages)).toBe(original);

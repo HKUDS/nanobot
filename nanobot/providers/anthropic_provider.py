@@ -1,5 +1,3 @@
-"""Anthropic provider — direct SDK integration for Claude models."""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,6 +20,11 @@ from nanobot.providers.base import (
     resolve_stream_idle_timeout_s,
     tool_arguments_object_for_replay,
 )
+from nanobot.providers.claude_models import (
+    ADAPTIVE_ONLY_MIN_VERSIONS,
+    THINKING_DISABLE_MIN_VERSIONS,
+    model_version_at_least,
+)
 from nanobot.providers.images import prepare_message_images
 
 if TYPE_CHECKING:
@@ -36,35 +39,13 @@ def _gen_tool_id() -> str:
 
 _VALID_TOOL_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
 
-_CLAUDE_MODEL_VERSION = re.compile(
-    r"claude-(?P<family>[a-z]+)-(?P<major>\d+)"
-    r"(?:-(?P<minor>\d{1,2})(?=-|$))?"
-)
-_ADAPTIVE_ONLY_MIN_VERSIONS = {
-    "opus": (4, 7),
-    "sonnet": (5, 0),
-    "fable": (5, 0),
-    "mythos": (5, 0),
-}
-_THINKING_DISABLE_MIN_VERSIONS = {
-    "opus": (5, 0),
-    "sonnet": (5, 0),
+_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+# Only models with preserved thinking bind signatures to the request prefix.
+_PREFIX_BOUND_THINKING_MIN_VERSIONS = {
+    "fable": (5, 1), "mythos": (5, 1),
+    "opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5),
 }
 _SAMPLING_DEPRECATED_MODELS = {"claude-mythos-preview"}
-
-
-def _model_version_at_least(
-    model_name: str,
-    minimum_versions: dict[str, tuple[int, int]],
-) -> bool:
-    match = _CLAUDE_MODEL_VERSION.search(model_name.lower())
-    if match is None:
-        return False
-    minimum = minimum_versions.get(match.group("family"))
-    if minimum is None:
-        return False
-    version = (int(match.group("major")), int(match.group("minor") or 0))
-    return version >= minimum
 
 
 def _sanitize_tool_id(tid: str) -> str:
@@ -135,59 +116,10 @@ class AnthropicProvider(LLMProvider):
 
     @classmethod
     def _handle_error(cls, e: Exception) -> LLMResponse:
-        response = getattr(e, "response", None)
-        headers = getattr(response, "headers", None)
-        payload = (
-            getattr(e, "body", None)
-            or getattr(e, "doc", None)
-            or getattr(response, "text", None)
-        )
-        if payload is None and response is not None:
-            response_json = getattr(response, "json", None)
-            if callable(response_json):
-                try:
-                    payload = response_json()
-                except Exception:
-                    payload = None
+        payload = cls._sdk_error_payload(e)
         payload_text = payload if isinstance(payload, str) else str(payload) if payload is not None else ""
         msg = f"Error: {payload_text.strip()[:500]}" if payload_text.strip() else f"Error calling LLM: {e}"
-        retry_after = cls._extract_retry_after_from_headers(headers)
-        if retry_after is None:
-            retry_after = LLMProvider._extract_retry_after(msg)
-
-        status_code = getattr(e, "status_code", None)
-        if status_code is None and response is not None:
-            status_code = getattr(response, "status_code", None)
-
-        should_retry: bool | None = None
-        if headers is not None:
-            raw = headers.get("x-should-retry")
-            if isinstance(raw, str):
-                lowered = raw.strip().lower()
-                if lowered == "true":
-                    should_retry = True
-                elif lowered == "false":
-                    should_retry = False
-
-        error_kind: str | None = None
-        error_name = e.__class__.__name__.lower()
-        if "timeout" in error_name:
-            error_kind = "timeout"
-        elif "connection" in error_name:
-            error_kind = "connection"
-        error_type, error_code = LLMProvider._extract_error_type_code(payload)
-
-        return LLMResponse(
-            content=msg,
-            finish_reason="error",
-            retry_after=retry_after,
-            error_status_code=int(status_code) if status_code is not None else None,
-            error_kind=error_kind,
-            error_type=error_type,
-            error_code=error_code,
-            error_retry_after_s=retry_after,
-            error_should_retry=should_retry,
-        )
+        return cls._sdk_error_response(e, msg, payload)
 
     @staticmethod
     def _strip_prefix(model: str) -> str:
@@ -195,14 +127,10 @@ class AnthropicProvider(LLMProvider):
             return model[len("anthropic/"):]
         return model
 
-    # ------------------------------------------------------------------
-    # Message conversion: OpenAI chat format → Anthropic Messages API
-    # ------------------------------------------------------------------
 
     def _convert_messages(
         self, messages: list[dict[str, Any]],
     ) -> tuple[str | list[dict[str, Any]], list[dict[str, Any]]]:
-        """Return ``(system, anthropic_messages)``."""
         system: str | list[dict[str, Any]] = ""
         raw: list[dict[str, Any]] = []
         seen_tool_ids: set[str] = set()
@@ -481,7 +409,6 @@ class AnthropicProvider(LLMProvider):
         # Recovery for rule 2: if stripping removed every turn, reroute the
         # last popped assistant as a user turn so upstream code still gets a
         # valid request instead of a secondary "messages array empty" 400.
-        # Skip when the message carried ``tool_use`` blocks (see _has_tool_use).
         if (
             not merged
             and last_popped is not None
@@ -504,9 +431,6 @@ class AnthropicProvider(LLMProvider):
 
         return merged
 
-    # ------------------------------------------------------------------
-    # Tool definition conversion
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _convert_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
@@ -546,9 +470,6 @@ class AnthropicProvider(LLMProvider):
                 return {"type": "tool", "name": name}
         return {"type": "auto"}
 
-    # ------------------------------------------------------------------
-    # Prompt caching
-    # ------------------------------------------------------------------
 
     @classmethod
     def _apply_cache_control(
@@ -584,9 +505,6 @@ class AnthropicProvider(LLMProvider):
 
         return system, new_msgs, new_tools
 
-    # ------------------------------------------------------------------
-    # Build API kwargs
-    # ------------------------------------------------------------------
 
     def _build_kwargs(
         self,
@@ -603,6 +521,19 @@ class AnthropicProvider(LLMProvider):
             self._spec.request_model_name(model or self.default_model)
             if self._spec is not None else self._strip_prefix(model or self.default_model)
         )
+        reasoning_effort_lower = reasoning_effort.lower() if reasoning_effort else None
+        disable_thinking = reasoning_effort_lower == "none" and model_version_at_least(
+            model_name, THINKING_DISABLE_MIN_VERSIONS,
+        )
+        check_binding = model_version_at_least(model_name, _PREFIX_BOUND_THINKING_MIN_VERSIONS) and any(
+            msg.get("thinking_blocks") for msg in messages if msg.get("role") == "assistant"
+        )
+        if check_binding and disable_thinking:
+            # Binding controls are not accepted with thinking off.
+            messages = [
+                {k: v for k, v in msg.items() if k != "thinking_blocks"}
+                for msg in messages
+            ]
         system, anthropic_msgs = self._convert_messages(self._sanitize_empty_content(messages))
         anthropic_tools = self._convert_tools(tools)
 
@@ -612,9 +543,8 @@ class AnthropicProvider(LLMProvider):
             )
 
         max_tokens = max(1, max_tokens)
-        reasoning_effort_lower = reasoning_effort.lower() if reasoning_effort else None
         thinking_enabled = reasoning_effort_lower not in (None, "", "none")
-        adaptive_only = _model_version_at_least(model_name, _ADAPTIVE_ONLY_MIN_VERSIONS)
+        adaptive_only = model_version_at_least(model_name, ADAPTIVE_ONLY_MIN_VERSIONS)
         # Mythos Preview rejects sampling parameters but still accepts manual
         # thinking budgets, so it is not part of the adaptive-only capability.
         omit_temperature = (
@@ -630,9 +560,7 @@ class AnthropicProvider(LLMProvider):
         if system:
             kwargs["system"] = system
 
-        if reasoning_effort_lower == "none" and _model_version_at_least(
-            model_name, _THINKING_DISABLE_MIN_VERSIONS
-        ):
+        if disable_thinking:
             # These models think by default, so omission would not honor an
             # explicit request to disable thinking.
             kwargs["thinking"] = {"type": "disabled"}
@@ -663,16 +591,23 @@ class AnthropicProvider(LLMProvider):
             if tc:
                 kwargs["tool_choice"] = tc
 
-        if self.extra_headers:
-            kwargs["extra_headers"] = self.extra_headers
+        headers = self.extra_headers
+        if check_binding and not disable_thinking:
+            # Only Anthropic can tell which replayed signatures still match the request prefix.
+            kwargs.setdefault("thinking", {"type": "adaptive"})["block_binding"] = {
+                "prefix_mismatch_behavior": "drop_block",
+            }
+            key = next((k for k in headers if k.lower() == "anthropic-beta"), "anthropic-beta")
+            betas = [v.strip() for v in headers.get(key, "").split(",") if v.strip()]
+            if _BINDING_BETA not in betas:
+                headers = {**headers, key: ",".join([*betas, _BINDING_BETA])}
+        if headers:
+            kwargs["extra_headers"] = headers
         if self._extra_body:
             kwargs["extra_body"] = self._extra_body
 
         return kwargs
 
-    # ------------------------------------------------------------------
-    # Response parsing
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _parse_response(response: Any) -> LLMResponse:
@@ -739,9 +674,6 @@ class AnthropicProvider(LLMProvider):
             thinking_blocks=thinking_blocks or None,
         )
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _is_streaming_required_error(e: Exception) -> bool:

@@ -9,7 +9,6 @@ import {
   detachWorkbenchPane,
   dissolveWorkbenchTab,
   normalizeWorkbenchState,
-  orderWorkbenchTabs,
   reconcileWorkbench,
   renameWorkbenchTab,
   setWorkbenchLayout,
@@ -125,15 +124,8 @@ describe("workbench model", () => {
     state = addWorkbenchPane(state, "pane-a", "pane-c");
     const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
 
-    const [ordered] = orderWorkbenchTabs(
-      state,
-      ["pane-c", "pane-a", "pane-b"],
-      new Map(),
-    );
-    expect(workbenchTab(state, tabKey)?.paneKeys).toEqual(["pane-a", "pane-b", "pane-c"]);
-    expect(ordered.paneKeys).toEqual(["pane-c", "pane-a", "pane-b"]);
-
     state = setWorkbenchPaneLayoutOrder(state, tabKey, ["pane-b", "pane-c", "pane-a"]);
+    expect(workbenchTab(state, tabKey)?.paneKeys).toEqual(["pane-a", "pane-b", "pane-c"]);
     expect(workbenchTab(state, tabKey)?.layoutPaneKeys).toEqual([
       "pane-b",
       "pane-c",
@@ -149,32 +141,6 @@ describe("workbench model", () => {
     expect(workbenchTab(state, tabKey)?.splitRatios).toEqual([0.35]);
     state = setWorkbenchLayout(state, tabKey, "rows");
     expect(workbenchTab(state, tabKey)?.splitRatios).toEqual([]);
-  });
-
-  it("keeps groups contiguous and ranks them by their latest pane", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-c");
-    state = addWorkbenchPane(state, "pane-b", "pane-d");
-    const alphaTabKey = workbenchTabForPane(state, "pane-a").tabKey;
-    const betaTabKey = workbenchTabForPane(state, "pane-b").tabKey;
-
-    const tabs = orderWorkbenchTabs(
-      state,
-      ["pane-d", "pane-c", "pane-b", "pane-a", "pane-e"],
-      new Map([
-        ["pane-a", "2026-08-01T10:00:00Z"],
-        ["pane-b", "2026-08-03T10:00:00Z"],
-        ["pane-c", "2026-08-05T10:00:00Z"],
-        ["pane-d", "2026-08-04T10:00:00Z"],
-        ["pane-e", "2026-08-02T10:00:00Z"],
-      ]),
-    );
-
-    expect(tabs.map(({ tabKey, paneKeys }) => ({ tabKey, paneKeys }))).toEqual([
-      { tabKey: alphaTabKey, paneKeys: ["pane-c", "pane-a"] },
-      { tabKey: betaTabKey, paneKeys: ["pane-d", "pane-b"] },
-      { tabKey: workbenchTabForPane(state, "pane-e").tabKey, paneKeys: ["pane-e"] },
-    ]);
-    expect(Object.keys(state.tabs)).toHaveLength(2);
   });
 
   it("caps a group at four panes", () => {
@@ -230,9 +196,7 @@ describe("workbench model", () => {
   it("keeps persisted state sparse with thousands of standalone sessions", () => {
     const sessionKeys = Array.from({ length: 2_000 }, (_, index) => `pane-${index}`);
     const reconciled = reconcileWorkbench(EMPTY_WORKBENCH_STATE, new Set(sessionKeys));
-    const ordered = orderWorkbenchTabs(reconciled, sessionKeys, new Map());
 
     expect(reconciled.tabs).toEqual({});
-    expect(ordered).toHaveLength(2_000);
   });
 });

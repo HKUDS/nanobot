@@ -1,7 +1,7 @@
-import { Blocks, ExternalLink, Puzzle, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AppsIcon, ExternalLink, SearchIcon, SkillsIcon, Trash2 } from "@/icons";
 import { SETTINGS_SEARCH_INPUT_CLASS } from "@/components/settings/shared/SettingsControls";
 import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEditor";
 import { ToggleButton } from "@/components/settings/ToggleButton";
@@ -43,7 +43,7 @@ export function ExtensionsCatalogSettings({
   if (extensions.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
-        <Puzzle className="h-10 w-10" aria-hidden />
+        <SkillsIcon className="h-10 w-10" aria-hidden />
         <p className="text-sm">{t("extensions.empty")}</p>
       </div>
     );
@@ -72,7 +72,7 @@ export function ExtensionsCatalogSettings({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <SearchIcon className="pointer-events-none absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             type="search"
             value={query}
@@ -115,7 +115,7 @@ export function ExtensionsCatalogSettings({
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-                      <Blocks className="h-4.5 w-4.5" aria-hidden />
+                      <AppsIcon className="h-4.5 w-4.5" aria-hidden />
                     </span>
                     <div className="min-w-0">
                       <h3 className="truncate text-sm font-semibold text-foreground">

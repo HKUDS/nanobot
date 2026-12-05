@@ -3,8 +3,11 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
 import { useRemoteConnections } from "@/components/remote/remote-context";
-import { RemoteConnectionsPage } from "@/components/remote/RemoteConnectionsPage";
-import { Sidebar } from "@/components/Sidebar";
+import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
+import { PairingCodePopup } from "@/components/pairing/PairingCodePopup";
+import { ToastProvider } from "@/components/ui/toast";
+import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
+import { workspaceTopBarProps } from "@/tests/fixtures/workspace-top-bar";
 import { HOST_BRIDGE } from "@/components/remote/host-bridge";
 import { readSelectedRemote, readRecentRemotes, rememberSelectedRemote, validateRemoteConnection, type RemoteConnection } from "@/lib/remote-instances";
 import i18n from "@/i18n";
@@ -35,7 +38,8 @@ vi.mock("@/lib/remote-instances", async (original) => ({
 const profile = { id: "3b968d52-081d-4898-9970-ff0a1fc93817", name: "Team server", host: "ubuntu@example.test", port: 22, config_path: "~/.nanobot/config.json", ssh_config: "", identity_file: "", runtime_user: "", connected: false };
 const connection: RemoteConnection = { ...profile, hostname: "team-host", gateway_id: "gateway-1", url: "http://127.0.0.1:23456/#/?bootstrapSecret=private-secret" };
 const noop = () => {};
-function LocalShell({ collapsed = false, initialRemote = false }) {
+const topBar = workspaceTopBarProps();
+function LocalShell({ initialRemote = false }) {
   const connections = useRemoteConnections();
   const [remotePage, setRemotePage] = useState(initialRemote);
   useEffect(() => {
@@ -44,20 +48,16 @@ function LocalShell({ collapsed = false, initialRemote = false }) {
     return () => window.removeEventListener("hashchange", route);
   }, []);
   return <>
-  <Sidebar collapsed={collapsed} sessions={[]} activeKey={null} loading={false} newChatActive={false}
-    onNewChat={() => { if (connections?.managing) connections.selectLocal(); window.location.hash = "/new"; setRemotePage(false); }} onSelect={noop} onRequestDelete={noop} onTogglePin={noop}
-    onRequestRename={async () => {}} onToggleArchive={noop} onToggleGroup={noop}
-    onRequestRenameProject={noop} onNewChatInProject={noop} onOpenSettings={noop}
-    onOpenApps={noop} onOpenSkills={noop} onOpenAutomations={noop} onOpenChannels={noop}
-    onOpenSearch={noop} onToggleArchived={noop} />
+  <WorkspaceTopBar {...topBar} view={connections?.managing || remotePage ? "remote" : "chat"} />
   <main><div hidden={connections?.managing} aria-hidden={connections?.managing || undefined}>
-    {remotePage ? <RemoteConnectionsPage onBackToChat={() => setRemotePage(false)} /> : <><p>Local conversations</p><textarea aria-label="Local draft" /></>}
-  </div>{connections?.managing && <RemoteConnectionsPage onBackToChat={connections.closeManagement} />}</main>
+    {remotePage ? <LazyRemoteConnectionsPage onBackToChat={() => setRemotePage(false)} /> : <><p>Local conversations</p><textarea aria-label="Local draft" /></>}
+  </div>{connections?.managing && <LazyRemoteConnectionsPage onBackToChat={connections.closeManagement} />}</main>
   </>;
 }
-const view = (collapsed = false, initialRemote = false) => render(<RemoteInstances><LocalShell collapsed={collapsed} initialRemote={initialRemote} /></RemoteInstances>);
+const view = (initialRemote = false) => render(<RemoteInstances><LocalShell initialRemote={initialRemote} /></RemoteInstances>);
 
 beforeEach(async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   await i18n.changeLanguage("en");
   window.sessionStorage.clear(); window.localStorage.clear();
   window.history.replaceState(null, "", "#/new");
@@ -66,7 +66,12 @@ beforeEach(async () => {
   mocks.discover.mockReset().mockResolvedValue({ hosts: [], files: [], incomplete: false });
   mocks.inspect.mockReset().mockResolvedValue({ hostname: "team-host", candidates: [{ config_path: "~/.nanobot/config.json", runtime_user: "", service: "" }], incomplete: false });
   mocks.request.mockReset().mockImplementation(async (action: string) => {
-    if (action === "remote.connect") return connection;
+    if (action === "remote.connect") {
+      const current = await mocks.read.getMockImplementation()?.("local-token", []);
+      mocks.read.mockResolvedValue({ ...current, profiles: current.profiles.map((item: typeof profile) => item.id === profile.id
+        ? { ...item, connected: true, gateway_id: connection.gateway_id, health_check: 1 } : item) });
+      return connection;
+    }
     if (action === "remote.save") return { id: profile.id };
     if (action === "remote.disconnect") return { available: true, profiles: [profile] };
     return {};
@@ -142,7 +147,7 @@ describe("remote instance UX", () => {
       status: "update_client", client_version: "1.0.0", host_version: "2.0.0",
     } }] });
     mocks.request.mockRejectedValueOnce(new Error("client_update_required"));
-    view(false, true);
+    view(true);
     fireEvent.click(await screen.findByRole("button", { name: "Team server ubuntu@example.test" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Update this computer");
@@ -151,12 +156,41 @@ describe("remote instance UX", () => {
     expect(mocks.request).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["toast", "no provider", "pairing popup"])("reports an attempt to open the local gateway (%s)", async (surface) => {
+    mocks.read.mockResolvedValue({ available: true, profiles: [{ ...profile, paired: true }] });
+    mocks.request.mockRejectedValueOnce(new Error("same_instance"));
+    const shell = <>
+      <LocalShell initialRemote />
+      {surface === "pairing popup" && <PairingCodePopup
+        requests={[{ code: "ABCD-EFGH", channel: "telegram", sender_id: "alice" }]}
+        total={1} busyCode={null} error={null} onApprove={noop} onDismiss={noop} />}
+    </>;
+    render(<RemoteInstances>{surface === "no provider" ? shell : <ToastProvider>{shell}</ToastProvider>}</RemoteInstances>);
+
+    const directory = await screen.findByRole("region", { name: i18n.t("remote.title") });
+    const server = await within(directory).findByRole("button", { name: "Team server ubuntu@example.test" });
+    fireEvent.click(server);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(i18n.t("remote.errors.same_instance"));
+    if (surface === "toast") {
+      expect(alert.closest("[data-toast-tone]")).toHaveAttribute("data-toast-tone", "error");
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(mocks.request).toHaveBeenCalledTimes(1);
+    } else expect(within(directory).getByRole("alert")).toBe(alert);
+    expect(server).toBeEnabled();
+    expect(readSelectedRemote()).toBeNull();
+  });
+
   it.each([false, true])("renames an open server without reloading its view (paired: %s)", async (paired) => {
     let saved = { ...profile, paired, connected: true };
+    let accept!: () => void;
+    const saving = new Promise<void>(resolve => { accept = resolve; });
     mocks.read.mockImplementation(async () => ({ available: true, profiles: [saved] }));
     mocks.request.mockImplementation(async (action, payload) => {
       if (action === "remote.connect") return connection;
-      if (action === "remote.rename") { saved = { ...saved, name: payload.name }; return { available: true, profiles: [saved] }; }
+      if (action === "remote.rename") { await saving; saved = { ...saved, name: payload.name }; return { available: true, profiles: [saved] }; }
       return {};
     });
     view();
@@ -172,12 +206,21 @@ describe("remote instance UX", () => {
     const input = await screen.findByRole("textbox", { name: "Name" });
     expect(input).toHaveValue("Team server");
     expect(input).toHaveAccessibleName("Name");
-    expect(within(screen.getByRole("dialog")).queryByText("Name", { exact: true })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("Name", { exact: true })).toBeVisible();
     expect(input).toHaveFocus();
     expect(input).toHaveAttribute("maxlength", "64");
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    expect(input.closest("form")).toHaveAttribute("novalidate");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a name.");
+    expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: "  腾讯云 nanobot  " } });
     fireEvent.submit(input.closest("form")!);
+    expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);
+    expect(await screen.findByRole("button", { name: "Manage 腾讯云 nanobot" })).toBeVisible();
+    expect(readSelectedRemote()?.name).toBe("Team server");
+    await act(async () => accept());
     await screen.findByRole("button", { name: "Manage 腾讯云 nanobot" });
     expect(mocks.request).toHaveBeenCalledWith("remote.rename", { id: profile.id, name: "腾讯云 nanobot" }, 65_000);
     expect(screen.getByTitle("nanobot on 腾讯云 nanobot")).toBe(frame);
@@ -204,25 +247,42 @@ describe("remote instance UX", () => {
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("rejects a blank name, preserves input on failure and lets the user retry or cancel", async () => {
+  it.each(["retry", "cancel"])("rejects a blank name, preserves input on failure and lets the user retry or cancel (%s)", async (action) => {
     view(); await openDirectory();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Manage Team server" }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const input = await screen.findByRole("textbox", { name: "Name" });
     fireEvent.change(input, { target: { value: "   " } });
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
     fireEvent.submit(input.closest("form")!);
     expect(mocks.request).not.toHaveBeenCalled();
-    mocks.request.mockRejectedValueOnce(new Error("local_io_error"));
-    fireEvent.change(input, { target: { value: "Cloud" } });
+    let rejectRename!: (reason: Error) => void;
+    mocks.request.mockReturnValueOnce(new Promise((_, reject) => { rejectRename = reject; }));
+    const draft = "  Cloud  ";
+    fireEvent.change(input, { target: { value: draft } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("remote.errors.local_io_error"));
-    expect(input).toHaveAccessibleDescription(i18n.t("remote.errors.local_io_error"));
-    expect(input).toHaveValue("Cloud");
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("button", { name: "Manage Team server" })).toBeVisible();
-    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage Cloud" })).toBeDisabled();
+
+    await act(async () => rejectRename(new Error("local_io_error")));
+    const dialog = within(screen.getByRole("dialog"));
+    const restoredInput = dialog.getByRole("textbox", { name: "Name" });
+    const error = i18n.t("remote.errors.local_io_error");
+    expect(dialog.getByRole("alert")).toHaveTextContent(error);
+    expect(restoredInput).toHaveAccessibleDescription(error);
+    expect(restoredInput).toHaveValue(draft);
+    const save = dialog.getByRole("button", { name: "Save changes" });
+    expect(save).toBeEnabled();
+    if (action === "cancel") {
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("button", { name: "Manage Team server" })).toBeEnabled();
+      expect(mocks.request).toHaveBeenCalledTimes(1);
+    } else {
+      mocks.request.mockResolvedValueOnce({ available: true, profiles: [{ ...profile, name: "Cloud" }] });
+      await act(async () => { fireEvent.click(save); });
+      expect(mocks.request).toHaveBeenNthCalledWith(2, "remote.rename", { id: profile.id, name: "Cloud" }, 65_000);
+      expect(screen.getByRole("button", { name: "Manage Cloud" })).toBeEnabled();
+    }
   });
 
   it("offers one instance-level rename for grouped authorizations", async () => {
@@ -275,7 +335,7 @@ describe("remote instance UX", () => {
     expect(screen.queryByRole("button", { name: "Remove connection" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(mocks.request).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
     expect(await screen.findAllByRole("menuitem", { name: "Team server ubuntu@example.test" })).toHaveLength(1);
   });
@@ -321,7 +381,7 @@ describe("remote instance UX", () => {
     expect(readSelectedRemote()?.id).toBe(profile.id);
     expect(window.location.hash).toBe(originalHash);
     expect(document.title).toBe(originalTitle);
-    fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(panel).not.toBeInTheDocument());
     expect(screen.getByTitle("nanobot on Team server")).toBe(frame);
     expect(frame).toBeVisible();
@@ -337,7 +397,7 @@ describe("remote instance UX", () => {
     fireEvent.change(draft, { target: { value: "Keep this unsent draft" } });
     await openDirectory();
     expect(screen.queryByRole("textbox", { name: "Local draft" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument());
     expect(screen.getByRole("textbox", { name: "Local draft" })).toBe(draft);
     expect(draft).toHaveValue("Keep this unsent draft");
@@ -351,7 +411,7 @@ describe("remote instance UX", () => {
     view();
     await chooseHost("Team server ubuntu@example.test");
     await openDirectory();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await act(async () => finish(connection));
     const frame = await readyRemote();
     expect(frame).toBeVisible();
@@ -381,12 +441,12 @@ describe("remote instance UX", () => {
     const frame = await readyRemote();
     expect(frame).not.toBeVisible();
     expect(screen.getByRole("region", { name: "Remote connections" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(frame).toBeVisible();
     expect(readSelectedRemote()?.id).toBe(profile.id);
   });
 
-  it("does not expose local sidebar actions while managing a remote", async () => {
+  it("does not expose local workspace actions while managing a remote", async () => {
     view();
     await chooseHost("Team server ubuntu@example.test");
     const frame = await readyRemote();
@@ -410,7 +470,7 @@ describe("remote instance UX", () => {
     const row = screen.getByRole("button", { name: "Team server ubuntu@example.test" });
     expect(row).not.toHaveAttribute("aria-current");
     expect(within(row).getByRole("status")).toHaveTextContent(label);
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
     const item = await screen.findByRole("menuitem", { name: "Team server ubuntu@example.test" });
     expect(within(item).getByRole("status")).toHaveTextContent(label);
@@ -436,9 +496,9 @@ describe("remote instance UX", () => {
   it("lets directory users cancel a cold connection before it takes over", async () => {
     let finish!: (value: RemoteConnection) => void;
     mocks.request.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    view(false, true);
+    view(true);
     fireEvent.click(await screen.findByRole("button", { name: "Team server ubuntu@example.test" }));
-    expect(await screen.findByText("Connecting to Team server…")).toBeVisible();
+    expect(await screen.findByText("Connecting to Team server")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel switch" }));
     expect(screen.getByRole("button", { name: "Connect to remote nanobot" })).toBeEnabled();
     await act(async () => finish(connection));
@@ -448,14 +508,14 @@ describe("remote instance UX", () => {
   it("keeps SSH progress in the action and preserves a cancelable form", async () => {
     mocks.inspect.mockImplementation(() => new Promise(() => {}));
     await addAndInspect();
-    const action = await screen.findByRole("button", { name: "Signing in and looking for nanobot…" });
+    const action = await screen.findByRole("button", { name: "Signing in and looking for nanobot" });
     expect(action).toBeDisabled();
     expect(within(screen.getByRole("dialog")).getByRole("status").closest("button")).toBe(action);
     expect(screen.getByRole("textbox", { name: "SSH address" })).toHaveValue(profile.host);
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
   it("keeps editing compact and only suggests SSH hosts after changing the destination", async () => {
-    view(false, true);
+    view(true);
     fireEvent.pointerDown(await screen.findByRole("button", { name: "Manage Team server" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit connection" }));
     const address = screen.getByRole("textbox", { name: "SSH address" });
@@ -468,7 +528,7 @@ describe("remote instance UX", () => {
   });
   it("warns about live views before forgetting but cancellation does not disconnect", async () => {
     mocks.read.mockResolvedValue({ available: true, machine_name: "Xubin-Mac", profiles: [{ ...profile, connected: true }] });
-    view(false, true);
+    view(true);
     fireEvent.pointerDown(await screen.findByRole("button", { name: "Manage Team server" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove connection" }));
     const dialog = await screen.findByRole("dialog", { name: "Forget Team server?" });
@@ -490,14 +550,14 @@ describe("remote instance UX", () => {
   it("opens a returned link locally instead of restoring another selected server", async () => {
     rememberSelectedRemote(connection);
     prepareReturn();
-    view(false, true);
+    view(true);
     expect(await screen.findByRole("heading", { name: "Open this nanobot?" })).toBeVisible();
     expect(screen.getByText("New server")).toBeVisible();
     expect(window.location.hash).toBe("#/remote");
     expect(mocks.request.mock.calls.some(([action]) => action === "remote.connect" || action === "remote.pair_finish")).toBe(false);
   });
   it("brings a same-tab return link out of a remote view without closing its tunnel", async () => {
-    view(false, true);
+    view(true);
     fireEvent.click(await screen.findByRole("button", { name: "Team server ubuntu@example.test" }));
     await readyRemote();
     mocks.request.mockClear();
@@ -547,7 +607,7 @@ describe("remote instance UX", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connection options" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose file: Private key path" }));
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
-    expect(screen.getByText("Choose a file in the system dialog…")).toBeVisible();
+    expect(screen.getByText("Choose a file in the system dialog")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Connect to remote nanobot" }));
     chooseExistingSSH();
@@ -623,7 +683,10 @@ describe("remote instance UX", () => {
     ] });
     await addAndInspect();
     await screen.findByText("SSH connected");
-    expect(screen.getByRole("button", { name: "Open nanobot" })).toBeDisabled();
+    const requests = mocks.request.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Open nanobot" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Select a nanobot location");
+    expect(mocks.request).toHaveBeenCalledTimes(requests);
     fireEvent.click(screen.getByRole("radio", { name: /nanobot-two.service/ }));
     expect(screen.getByRole("button", { name: "Open nanobot" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Open nanobot" }));
@@ -691,7 +754,7 @@ describe("remote instance UX", () => {
     expect(mocks.inspect).toHaveBeenCalledTimes(2);
   });
 
-  it("uses only the footer host menu to reach connection management", async () => {
+  it("opens connection management from the workspace host menu", async () => {
     view();
     await screen.findByRole("button", { name: "Switch host" });
     expect(screen.queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
@@ -699,25 +762,16 @@ describe("remote instance UX", () => {
     await openDirectory();
     expect(screen.getByRole("main")).toContainElement(screen.getByText("Team server"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(document.querySelector('nav')).toBeVisible();
+    expect(screen.getByRole("banner")).toBeVisible();
     expect(window.location.hash).toBe("#/new");
     expect(screen.getByText("Local nanobot")).toBeInTheDocument();
     expect(screen.getByText("Currently using")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect to remote nanobot" })).toBeInTheDocument();
   });
 
-  it("keeps the connection action accessible when the sidebar is collapsed", async () => {
-    view(true);
-    const switcher = await screen.findByRole("button", { name: "Switch host" });
-    expect(screen.queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
-    expect(switcher).toHaveClass("w-8", "h-8");
-    expect(within(switcher).getByRole("status")).toHaveTextContent("Xubin-Mac");
-    await openDirectory();
-  });
-
-  it("moves the remote picker into a verified sidebar and can return local through its parent-owned menu", async () => {
+  it("moves the remote picker into a verified frame and can return local through its parent-owned menu", async () => {
     view();
-    await screen.findByText("Local");
+    await screen.findByRole("button", { name: "Switch host" });
     await chooseHost("Team server ubuntu@example.test");
     const frame = await screen.findByTitle("nanobot on Team server");
     const source = { postMessage: vi.fn() };
@@ -740,7 +794,7 @@ describe("remote instance UX", () => {
     expect(mocks.request.mock.calls.some(([action]) => action === "remote.disconnect")).toBe(false);
   });
 
-  it("keeps the remote sidebar and scopes management layout messages to its verified frame", async () => {
+  it("keeps remote navigation visible and scopes management layout messages to its verified frame", async () => {
     view();
     await chooseHost("Team server ubuntu@example.test");
     const frame = await readyRemote();
@@ -829,7 +883,7 @@ describe("remote instance UX", () => {
     const draft = screen.getByRole("textbox", { name: "Local draft" });
     draft.focus();
     fireEvent.change(draft, { target: { value: "Unsent local draft" } });
-    await screen.findByText("Local");
+    await screen.findByRole("button", { name: "Switch host" });
     await chooseHost("Team server ubuntu@example.test");
     const frame = await readyRemote();
     expect(draft).not.toBeVisible();
@@ -1121,7 +1175,7 @@ describe("remote instance UX", () => {
 
   it("does not discover SSH hosts or expose nested connections inside a remote frame", async () => {
     vi.stubGlobal("top", {});
-    view(false, true);
+    view(true);
     await screen.findByText(i18n.t("remote.unavailable"));
     expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.discover).not.toHaveBeenCalled();
@@ -1141,7 +1195,9 @@ describe("remote instance UX", () => {
     expect(host).toHaveFocus();
     expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Connect to remote nanobot", hidden: true })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(host).toBeInvalid(); // Native required-field feedback precedes submit.
+    expect(mocks.request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add connection" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Connect to remote nanobot" })).toHaveFocus();
@@ -1153,7 +1209,7 @@ describe("remote instance UX", () => {
     mocks.request.mockImplementation(() => new Promise<RemoteConnection>((resolve) => { finish = resolve; }));
     view(); await openDirectory();
     fireEvent.click(screen.getByRole("button", { name: "Team server ubuntu@example.test" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await act(async () => { finish?.(connection); });
     expect(screen.getByText("Local conversations")).toBeVisible();
     expect(screen.queryByTitle("nanobot on Team server")).not.toBeInTheDocument();
@@ -1170,7 +1226,7 @@ describe("remote instance UX", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "SSH address" }), { target: { value: "ubuntu@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await act(async () => { finish?.({ id: profile.id }); });
     expect(mocks.request).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Local conversations")).toBeVisible();
@@ -1191,21 +1247,19 @@ describe("remote instance UX", () => {
 
   it("explains unavailable direct routes without displaying SSH controls", async () => {
     mocks.read.mockResolvedValue({ available: false, profiles: [] });
-    view(false, true);
+    view(true);
     await screen.findByText("Open this page from a locally running nanobot to connect to servers over SSH.");
     expect(screen.queryByRole("textbox", { name: "SSH address" })).not.toBeInTheDocument();
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("identifies the host in the existing sidebar footer without a top bar", async () => {
+  it("identifies the active host and opens its menu in the workspace top bar", async () => {
     view();
     const identity = await screen.findByRole("button", { name: "Switch host" });
-    expect(identity).toHaveTextContent("Local");
-    expect(within(identity).getByRole("status")).toHaveTextContent("Xubin-Mac");
-    expect(screen.getByRole("navigation", { name: "Sidebar navigation" })).toContainElement(identity);
-    expect(document.querySelector("header")).toBeNull();
+    expect(screen.getByRole("banner")).toContainElement(identity);
+    expect(within(identity).getByRole("status")).toHaveTextContent("Local, Xubin-Mac");
     fireEvent.pointerDown(identity, { button: 0, ctrlKey: false });
-    expect(await screen.findByRole("menuitem", { name: "Local nanobot Xubin-Mac" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Local nanobot Xubin-Mac" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByRole("menuitem", { name: "Manage connections" })).toBeVisible();
   });
 
@@ -1312,17 +1366,18 @@ describe("remote instance UX", () => {
 
   it("tolerates transient health failures and covers, rather than reloads, the remote frame", async () => {
     let tick: (() => void) | undefined;
-    const setInterval = globalThis.setInterval;
-    vi.spyOn(window, "setInterval").mockImplementation((callback, delay) => {
-      if (delay === 5_000) tick = callback;
-      const timer = setInterval(callback, delay);
-      globalThis.clearInterval(timer);
+    const setTimeout = globalThis.setTimeout;
+    vi.spyOn(window, "setTimeout").mockImplementation((callback, delay) => {
+      const timer = setTimeout(callback, delay);
+      if (delay === 5_000) { tick = callback; globalThis.clearTimeout(timer); }
       return timer;
     });
     view(); await openDirectory();
     fireEvent.click(screen.getByRole("button", { name: "Team server ubuntu@example.test" }));
     const frame = await readyRemote();
     fireEvent.load(frame);
+    let check = 1;
+    mocks.read.mockImplementation(async () => ({ available: true, profiles: [{ ...profile, gateway_id: connection.gateway_id, health_check: ++check }] }));
     await act(async () => { tick?.(); });
     expect(screen.queryByRole("region", { name: "Server connection lost" })).not.toBeInTheDocument();
     await act(async () => { tick?.(); });
@@ -1338,19 +1393,26 @@ describe("remote instance UX", () => {
   });
 
   it("rechecks on wake and network recovery without reloading or switching hosts", async () => {
-    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    let visibility: DocumentVisibilityState = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
     const rendered = view(); await openDirectory();
     fireEvent.click(screen.getByRole("button", { name: "Team server ubuntu@example.test" }));
     const frame = await readyRemote();
-    mocks.read.mockClear();
+    let check = 1;
+    mocks.read.mockClear().mockImplementation(async (_token, ids: string[]) => {
+      if (ids.length) check++;
+      return { available: true, profiles: [{ ...profile, gateway_id: connection.gateway_id, health_check: check }] };
+    });
+    const probes = () => mocks.read.mock.calls.filter(([, ids]) => ids?.length);
     await act(async () => { window.dispatchEvent(new Event("online")); });
-    expect(mocks.read).toHaveBeenCalledTimes(1);
-    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-    expect(mocks.read).toHaveBeenCalledTimes(2);
+    expect(probes()).toHaveLength(1);
+    act(() => { visibility = "hidden"; document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => { visibility = "visible"; document.dispatchEvent(new Event("visibilitychange")); });
+    expect(probes()).toHaveLength(2);
     await screen.findByRole("region", { name: "Server connection lost" });
-    mocks.read.mockResolvedValue({ available: true, profiles: [{ ...profile, connected: true }] });
+    mocks.read.mockResolvedValue({ available: true, profiles: [{ ...profile, connected: true, gateway_id: connection.gateway_id, health_check: ++check }] });
     await act(async () => { window.dispatchEvent(new Event("pageshow")); });
-    expect(mocks.read).toHaveBeenCalledTimes(3);
+    expect(probes()).toHaveLength(3);
     expect(screen.queryByRole("region", { name: "Server connection lost" })).not.toBeInTheDocument();
     expect(screen.getByTitle("nanobot on Team server")).toBe(frame);
     expect(readSelectedRemote()?.id).toBe(profile.id);
@@ -1411,7 +1473,7 @@ describe("remote instance UX", () => {
   it.each([[-1, true], [3, true], [30, false]])("shows only relevant device expiry hints at %i days", async (days, visible) => {
     mocks.read.mockResolvedValue({ available: true, profiles: [{ ...profile, paired: true,
       authorized_until: Math.floor(Date.now() / 1000) + days * 86400 }] });
-    view(false, true);
+    view(true);
     await screen.findByRole("button", { name: /Team server ubuntu@example.test/ });
     expect(!!screen.queryByText(days < 0 ? /Authorization expired/ : /Authorization expires/)).toBe(visible);
   });

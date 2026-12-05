@@ -1,5 +1,3 @@
-"""Subagent manager for background task execution."""
-
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +5,7 @@ import json
 import time
 import uuid
 import warnings
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -18,7 +16,7 @@ from loguru import logger
 
 from nanobot.agent.hook import AgentHook, AgentHookContext
 from nanobot.agent.hooks import create_file_edit_activity_hook
-from nanobot.agent.runner import AgentRunner, AgentRunSpec
+from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunSpec
 from nanobot.agent.session_activity import SessionActivity
 from nanobot.agent.subagent_sessions import SubagentSessions
 from nanobot.agent.subagent_status import SubagentState as SubagentState
@@ -34,11 +32,15 @@ from nanobot.agent.tools.exec_session import ExecSessionManager
 from nanobot.agent.tools.file_state import FileStates
 from nanobot.agent.tools.loader import ToolLoader
 from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.agent.tools.tool_search import mcp_server_directory, tool_view
 from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventContext, SubagentTaskChanged
+from nanobot.config.live_settings import SettingsSnapshot, SettingsStore
+from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ToolsConfig
+from nanobot.context_sources import without_source_capture
 from nanobot.events import AgentEvent, EventSink
 from nanobot.llm_usage.context import LLMUsageSource, current_llm_usage_source
 from nanobot.providers.base import LLMProvider, ToolCallRequest
@@ -61,6 +63,7 @@ class _SubagentOrigin(TypedDict):
     channel: str
     chat_id: str
     session_key: str | None
+    session_generation: NotRequired[str | None]
     llm_usage_source: NotRequired[LLMUsageSource]
 
 
@@ -94,6 +97,8 @@ class _SubagentTask:
     status: SubagentStatus
     session: Session
     runtime: LLMRuntime
+    settings: SettingsSnapshot
+    tools_config: ToolsConfig
     origin: _SubagentOrigin
     origin_message_id: str | None = None
     workspace_scope: WorkspaceScope | None = None
@@ -102,12 +107,15 @@ class _SubagentTask:
     suppress_notice: bool = False
     inbox: list[tuple[str, str]] = field(default_factory=list)
     outcome: _SubagentOutcome | None = None
-    exec_manager: ExecSessionManager = field(default_factory=ExecSessionManager)
     cleanup_task: asyncio.Task[int] | None = None
 
     def raise_if_stopping(self) -> None:
         if self.outcome is not None:
             raise asyncio.CancelledError
+
+    def exec_owner_key(self) -> str:
+        self.raise_if_stopping()
+        return self.session.key
 
     def decide(self, outcome: _SubagentOutcome) -> bool:
         """Seal execution once, before cancellation or cleanup can yield."""
@@ -117,7 +125,8 @@ class _SubagentTask:
         self.status.state = self.status.phase = "stopping"
         return True
 
-    def finish(self, max_chars: int, cleanup_error: str | None = None) -> _SubagentOutcome:
+    def finish(self, cleanup_error: str | None = None) -> _SubagentOutcome:
+        max_chars = self.settings.max_tool_result_chars
         execution_outcome = self.outcome
         if execution_outcome is None:
             raise RuntimeError("cannot finish a task before execution has an outcome")
@@ -220,7 +229,10 @@ class SubagentManager:
         max_concurrent_subagents: int | None = None,
         *,
         consolidator: Consolidator,
+        settings_store: SettingsStore | None = None,
+        network_config: NetworkConfig | None = None,
         session_manager: SessionManager | None = None,
+        exec_session_manager: ExecSessionManager | None = None,
     ):
         if cast(object, consolidator) is None:
             raise TypeError("SubagentManager requires a consolidator")
@@ -228,10 +240,6 @@ class SubagentManager:
             raise TypeError("SubagentManager.__init__() missing required argument: 'workspace'")
         if bus is None:
             raise TypeError("SubagentManager.__init__() missing required argument: 'bus'")
-        if max_tool_result_chars is None:
-            raise TypeError(
-                "SubagentManager.__init__() missing required argument: 'max_tool_result_chars'"
-            )
         if model is not None and provider is None:
             raise TypeError("SubagentManager model compatibility argument requires provider")
 
@@ -252,14 +260,20 @@ class SubagentManager:
         self.workspace = workspace
         self.bus = bus
         self.tools_config = tools_config or ToolsConfig()
-        self.max_tool_result_chars = max_tool_result_chars
+        self.network_config = network_config or NetworkConfig()
+        if settings_store is None:
+            # Standalone SDK managers take their limits from the public constructor.
+            if max_tool_result_chars is None:
+                raise TypeError("SubagentManager requires max_tool_result_chars or a settings_store")
+            defaults.max_tool_result_chars = max_tool_result_chars
+            if max_iterations is not None:
+                defaults.max_tool_iterations = max_iterations
+            settings_store = SettingsStore.from_defaults(defaults)
+        elif max_tool_result_chars is not None or max_iterations is not None:
+            raise TypeError("pass a settings_store or standalone limits, not both")
+        self.settings_store = settings_store
         self.restrict_to_workspace = restrict_to_workspace
         self.disabled_skills = set(disabled_skills or [])
-        self.max_iterations = (
-            max_iterations
-            if max_iterations is not None
-            else defaults.max_tool_iterations
-        )
         self.max_concurrent_subagents = (
             max_concurrent_subagents
             if max_concurrent_subagents is not None
@@ -268,7 +282,8 @@ class SubagentManager:
         self.consolidator = consolidator
         self._run_slots = asyncio.Semaphore(self.max_concurrent_subagents)
         self.runner = AgentRunner()
-        self._exec_session_manager = ExecSessionManager()
+        self._owns_exec_session_manager = exec_session_manager is None
+        self._exec_session_manager = exec_session_manager or ExecSessionManager()
         self._running_tasks: dict[str, asyncio.Task[str]] = {}
         self._tasks: dict[str, _SubagentTask] = {}
         self._terminal_statuses: dict[str, SubagentStatus] = {}
@@ -312,7 +327,9 @@ class SubagentManager:
         if retry and cleanup is not None and cleanup.done():
             record.cleanup_task = None
         if record.cleanup_task is None:
-            record.cleanup_task = asyncio.create_task(record.exec_manager.close_all())
+            record.cleanup_task = asyncio.create_task(
+                self._exec_session_manager.terminate_by_owner(record.session.key)
+            )
             record.cleanup_task.add_done_callback(partial(self._cleanup_done, record))
         return record.cleanup_task
 
@@ -330,7 +347,7 @@ class SubagentManager:
 
     async def _finish(self, record: _SubagentTask,
                 cleanup_error: str | None = None) -> _SubagentOutcome:
-        outcome = record.finish(self.max_tool_result_chars, cleanup_error)
+        outcome = record.finish(cleanup_error)
         await self._save_transcript(record)
         await self._save_status(record.status)
         self._terminal_statuses[record.status.task_id] = record.snapshot()
@@ -439,35 +456,78 @@ class SubagentManager:
                if status.owner == session_key},
         }
 
+    def _turn_statuses_for_session(
+        self, session_key: str, *, turns: Collection[str], tracked: Collection[str],
+    ) -> dict[str, SubagentStatus]:
+        """Keep live work plus the tasks the caller still tracks outside the loaded turns."""
+        return {
+            **{tid: record.snapshot() for tid, record in self._tasks.items()
+               if record.status.owner == session_key and record.status.finished_at is None},
+            **{tid: deepcopy(status) for tid, status in self._terminal_statuses.items()
+               if status.owner == session_key
+               and (tid in tracked or status.origin_turn_id in turns)},
+        }
+
+    def _runtime_for_request(
+        self, session_key: str, turns: Collection[str] | None, tracked: Collection[str],
+    ) -> dict[str, SubagentStatus]:
+        if turns is None:
+            return self._runtime_statuses_for_session(session_key)
+        return self._turn_statuses_for_session(session_key, turns=set(turns), tracked=set(tracked))
+
     def _merge_session_statuses(
         self, session_key: str, runtime: Mapping[str, SubagentStatus], *, include_history: bool,
+        turns: Collection[str] | None = None, tracked: Collection[str] = (),
     ) -> Mapping[str, SubagentStatus]:
-        if self.sessions is not None and not self.sessions.exists(session_key):
-            return {}
-        statuses = self.sessions.load(session_key) if include_history and self.sessions is not None else {}
-        for task_id, status in runtime.items():
-            if self.sessions is not None and not self.sessions.contains(task_id, session_key):
-                continue
-            persisted = statuses.get(task_id)
-            if persisted is None or status.revision >= persisted.revision:
-                statuses[task_id] = status
-        return statuses
+        sessions = self.sessions
+        if sessions is None:
+            return dict(runtime)
+
+        def read() -> Mapping[str, SubagentStatus]:
+            if not sessions.exists(session_key):
+                return {}
+            if not include_history:
+                statuses: dict[str, SubagentStatus] = {}
+            elif turns is None:
+                statuses = sessions.load(session_key)
+            else:
+                statuses = sessions.load_turns(session_key, turn_ids=list(turns))
+                outside = [task_id for task_id in tracked if task_id not in statuses]
+                if outside:
+                    statuses.update(sessions.load_tracked(session_key, outside))
+            for task_id, status in runtime.items():
+                if not sessions.contains(task_id, session_key):
+                    continue
+                persisted = statuses.get(task_id)
+                if persisted is None or status.revision >= persisted.revision:
+                    statuses[task_id] = status
+            return statuses
+
+        # One connection per request: existence, the turn read, tracked fallbacks and
+        # ownership checks are separate transactions on the same worker.
+        return sessions.read_batch(read)
 
     def statuses_for_session(
         self, session_key: str | None, *, include_history: bool = True,
+        turns: Collection[str] | None = None, tracked: Collection[str] = (),
     ) -> Mapping[str, SubagentStatus]:
         """Return only tasks owned by the given session, never a global fallback."""
         if not session_key:
             return {}
         return self._merge_session_statuses(
-            session_key, self._runtime_statuses_for_session(session_key), include_history=include_history,
+            session_key, self._runtime_for_request(session_key, turns, tracked),
+            include_history=include_history, turns=turns, tracked=tracked,
         )
 
-    async def read_statuses_for_session(self, session_key: str) -> Mapping[str, SubagentStatus]:
+    async def read_statuses_for_session(
+        self, session_key: str, *, turns: Collection[str] | None = None,
+        tracked: Collection[str] = (),
+    ) -> Mapping[str, SubagentStatus]:
         """Capture runtime observations on the owner loop; read stored metadata on a worker."""
-        runtime = self._runtime_statuses_for_session(session_key)
         return await asyncio.to_thread(
-            self._merge_session_statuses, session_key, runtime, include_history=True,
+            self._merge_session_statuses, session_key,
+            self._runtime_for_request(session_key, turns, tracked),
+            include_history=True, turns=turns, tracked=tracked,
         )
 
     def set_provider(self, provider: LLMProvider, model: str) -> None:
@@ -506,28 +566,25 @@ class SubagentManager:
         )
 
     def _subagent_tools_config(self) -> ToolsConfig:
-        """Build a ToolsConfig scoped for subagent use."""
-        return ToolsConfig(
-            exec=self.tools_config.exec,
-            web=self.tools_config.web,
-            file=self.tools_config.file,
-            restrict_to_workspace=self.restrict_to_workspace,
+        return self.tools_config.model_copy(
+            update={"restrict_to_workspace": self.restrict_to_workspace},
         )
 
     def _build_tools(
         self,
-        workspace: Path | None = None,
+        *,
         tools_config: ToolsConfig | None = None,
-        exec_manager: ExecSessionManager | None = None,
+        exec_owner_key: Callable[[], str] | None = None,
     ) -> ToolRegistry:
-        """Build an isolated subagent tool registry via ToolLoader."""
-        root = self.workspace if workspace is None else workspace
+        root = self.workspace
         registry = ToolRegistry()
         cfg = tools_config if tools_config is not None else self._subagent_tools_config()
         ctx = ToolContext(
             config=cfg,
+            network=self.network_config,
             workspace=str(root.resolve()),
-            exec_session_manager=exec_manager or self._exec_session_manager,
+            exec_session_manager=self._exec_session_manager,
+            exec_owner_key=exec_owner_key,
             file_state_store=FileStates(),
             workspace_sandbox=workspace_sandbox_status(
                 restrict_to_workspace=cfg.restrict_to_workspace,
@@ -542,8 +599,9 @@ class SubagentManager:
         session_key: str | None, origin_message_id: str | None,
         temperature: float | None, workspace_scope: WorkspaceScope | None,
         runtime: LLMRuntime | None, *, announce: bool, origin_turn_id: str | None,
-        session_policy: SessionPolicy | None,
+        session_policy: SessionPolicy | None, session_generation: str | None = None,
     ) -> _SubagentTask:
+        self.bus.admission.check()
         if runtime is None:
             runtime = self._compat_spawn_runtime()
         if temperature is not None:
@@ -563,6 +621,8 @@ class SubagentManager:
             origin_message_id=origin_message_id,
             origin_turn_id=origin_turn_id,
         )
+        settings = self.settings_store.current
+        tools_config = self._subagent_tools_config()
         self._admitting += 1
         try:
             if self.sessions is not None:
@@ -589,9 +649,12 @@ class SubagentManager:
             status=status,
             session=child,
             runtime=runtime,
+            settings=settings,
+            tools_config=tools_config,
             origin={
                 "channel": origin_channel, "chat_id": origin_chat_id,
-                "session_key": owner, "llm_usage_source": current_llm_usage_source(),
+                "session_key": owner, "session_generation": session_generation,
+                "llm_usage_source": current_llm_usage_source(),
             },
             origin_message_id=origin_message_id,
             workspace_scope=workspace_scope,
@@ -599,7 +662,8 @@ class SubagentManager:
         )
         self._tasks[task_id] = record
         self._publish_status(status)
-        execution = asyncio.create_task(self._run_subagent(record))
+        with without_source_capture():
+            execution = asyncio.create_task(self._run_subagent(record))
         self._running_tasks[task_id] = execution
         execution.add_done_callback(partial(self._task_done, record))
         logger.info("Started subagent [{}]: {}", task_id,
@@ -620,18 +684,20 @@ class SubagentManager:
         runtime: LLMRuntime | None = None,
         origin_turn_id: str | None = None,
         session_policy: SessionPolicy | None = None,
+        session_generation: str | None = None,
     ) -> str:
         """Start background work and route its terminal result to the parent."""
         try:
             record = await self._create_task(
                 task, label, origin_channel, origin_chat_id, session_key,
                 origin_message_id, temperature, workspace_scope, runtime, announce=True, origin_turn_id=origin_turn_id,
-                session_policy=session_policy,
+                session_policy=session_policy, session_generation=session_generation,
             )
         except SubagentControlError as exc:
             return ToolResult.error(f"Error: {exc}")
         status = record.status
-        return f"Subagent [{status.label}] started (id: {status.task_id}). I'll notify you when it completes."
+        return (f"Subagent [{status.label}] started (id: {status.task_id}). "
+                "I'll notify you when it completes. Don't duplicate its work.")
 
     async def run_inline(
         self,
@@ -647,13 +713,14 @@ class SubagentManager:
         runtime: LLMRuntime | None = None,
         origin_turn_id: str | None = None,
         session_policy: SessionPolicy | None = None,
+        session_generation: str | None = None,
     ) -> str:
         """Wait for the same task lifecycle without a background notice."""
         try:
             record = await self._create_task(
                 task, label, origin_channel, origin_chat_id, session_key,
                 origin_message_id, temperature, workspace_scope, runtime, announce=False, origin_turn_id=origin_turn_id,
-                session_policy=session_policy,
+                session_policy=session_policy, session_generation=session_generation,
             )
         except SubagentControlError as exc:
             return ToolResult.error(f"Error: {exc}")
@@ -710,7 +777,6 @@ class SubagentManager:
         return outcome.result
 
     async def _run_subagent(self, record: _SubagentTask) -> str:
-        """Execute once, seal the outcome, then clean up and publish once."""
         status = record.status
         task_text, label = status.task_description, status.label
         record.begun = True
@@ -749,14 +815,13 @@ class SubagentManager:
         return outcome.result
 
     async def _run_admitted_subagent(self, record: _SubagentTask) -> _SubagentOutcome:
-        """Execute the admitted task with task-owned shell resources."""
         status, origin, runtime = record.status, record.origin, record.runtime
         task_id, label = status.task_id, status.label
         origin_message_id, workspace_scope = record.origin_message_id, record.workspace_scope
         logger.info("Subagent [{}] starting task: {}", task_id,
                     label if record.session.policy.log_content else "[content hidden]")
 
-        async def _on_checkpoint(payload: dict[str, Any]) -> None:
+        async def _on_checkpoint(payload: AgentCheckpoint) -> None:
             record.raise_if_stopping()
             phase = payload.get("phase", status.phase)
             iteration = payload.get("iteration", status.iteration)
@@ -765,13 +830,15 @@ class SubagentManager:
                 await self._save_status(status)
 
         root = workspace_scope.project_path if workspace_scope is not None else self.workspace
-        cfg = None
+        cfg = record.tools_config
         if workspace_scope is not None:
-            cfg = self._subagent_tools_config()
             cfg.restrict_to_workspace = workspace_scope.restrict_to_workspace
         # Construct from the agent workspace; the bound scope below supplies the project cwd.
-        tools = self._build_tools(tools_config=cfg, exec_manager=record.exec_manager)
+        tools = self._build_tools(tools_config=cfg, exec_owner_key=record.exec_owner_key)
+        tools = tool_view(tools, disabled=record.session.policy.disabled_tools)
         system_prompt = self._build_subagent_prompt(workspace=root)
+        if servers := mcp_server_directory(tools):
+            system_prompt += "\n\n" + render_template("agent/mcp_servers.md", servers=servers)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
             *record.session.get_history(),
@@ -799,7 +866,7 @@ class SubagentManager:
             registered_hook_factories=[create_file_edit_activity_hook],
             turn_hooks=[activity, _SubagentHook(
                 status, check_active=record.raise_if_stopping,
-                max_result_chars=self.max_tool_result_chars,
+                max_result_chars=record.settings.max_tool_result_chars,
                 on_status=save_observation,
             )],
             ephemeral=not record.session.policy.persist,
@@ -837,12 +904,12 @@ class SubagentManager:
                 initial_messages=messages,
                 tools=tools,
                 runtime=runtime,
-                max_iterations=self.max_iterations,
-                max_tool_result_chars=self.max_tool_result_chars,
+                max_iterations=record.settings.max_tool_iterations,
+                max_tool_result_chars=record.settings.max_tool_result_chars,
+                provider_retry_mode=record.settings.provider_retry_mode,
                 hook=hook,
                 max_iterations_message="Task stopped at its iteration limit before producing a final response.",
                 finalize_on_max_iterations=False,
-                error_message=None,
                 checkpoint_callback=_on_checkpoint,
                 injection_callback=partial(self._drain_inbox, record),
                 session_key=record.session.key,
@@ -892,7 +959,6 @@ class SubagentManager:
         error: str | None = None,
         partial_result: bool = False,
     ) -> None:
-        """Announce the subagent result to the main agent via the message bus."""
         status_text = {
             "ok": "completed successfully", "cancelled": "was cancelled",
             "incomplete": "stopped before completing the task",
@@ -911,7 +977,7 @@ class SubagentManager:
 
         # Inject as system message to trigger main agent.
         # Use session_key_override to align with the main agent's effective
-        # session key (which accounts for unified sessions) so the result is
+        # session key (including any explicit override) so the result is
         # routed to the correct pending queue (mid-turn injection) instead of
         # being dispatched as a competing independent task.
         override = origin.get("session_key") or f"{origin['channel']}:{origin['chat_id']}"
@@ -937,6 +1003,7 @@ class SubagentManager:
             chat_id=f"{origin['channel']}:{origin['chat_id']}",
             content=announce_content,
             session_key_override=override,
+            session_generation=origin.get("session_generation"),
             require_existing_session=True,
             metadata=metadata,
         )
@@ -945,7 +1012,6 @@ class SubagentManager:
         logger.debug("Subagent [{}] announced result to {}:{}", task_id, origin['channel'], origin['chat_id'])
 
     def _build_subagent_prompt(self, workspace: Path | None = None) -> str:
-        """Build a focused system prompt for the subagent."""
         from nanobot.agent.skills import SkillsLoader
 
         agent_workspace = self.workspace.expanduser().resolve()
@@ -990,12 +1056,14 @@ class SubagentManager:
                 cleanup.cancelled() or cleanup.exception() is not None
             )
             cleanups.add(self._start_cleanup(record, retry=retry))
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._exec_session_manager.close_all())
-        cleanups.add(self._close_task)
-        done, _ = await asyncio.wait(cleanups, timeout=self.CANCEL_WAIT_SECONDS)
-        for task in done:
-            task.result()
+        if self._owns_exec_session_manager:
+            if self._close_task is None:
+                self._close_task = asyncio.create_task(self._exec_session_manager.close_all())
+            cleanups.add(self._close_task)
+        if cleanups:
+            done, _ = await asyncio.wait(cleanups, timeout=self.CANCEL_WAIT_SECONDS)
+            for task in done:
+                task.result()
         if self._tasks:
             logger.warning("Subagent shutdown returned with tasks or cleanup still pending")
 
@@ -1003,9 +1071,18 @@ class SubagentManager:
         """Return the number of currently running subagents."""
         return len(self._running_tasks)
 
-    def get_running_count_by_session(self, session_key: str) -> int:
-        """Return the number of currently running subagents for a session."""
+    @property
+    def has_pending_work(self) -> bool:
+        """Completed turns may still own exec cleanup, including failed cleanup."""
+        return bool(self._tasks) or (
+            self._owns_exec_session_manager and self._exec_session_manager.has_pending_work
+        )
+
+    def get_running_count_by_session(self, session_key: str, *, session_generation: str | None = None) -> int:
+        """Count running children, optionally restricted to one parent lifecycle."""
         return sum(
             1 for tid, task in self._running_tasks.items()
             if self._tasks[tid].status.owner == session_key and not task.done()
+            and (session_generation is None
+                 or self._tasks[tid].origin.get("session_generation") in (None, session_generation))
         )

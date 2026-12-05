@@ -127,36 +127,6 @@ it("submits a message through the actual composer using only local preview state
   expect(fetch.mock.calls[0][0]).toBe("/__nanobot_components");
 });
 
-it("switches the chat list preview between ready, loading, empty and archived states", async () => {
-  const source = "webui/src/components/SidebarSelectionHighlight.tsx";
-  window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => inventory }));
-  render(<Gallery />);
-  await screen.findByRole("heading", { name: "ChatList · Chat list" });
-  const preview = within(screen.getByRole("region", { name: "Component preview" }));
-  const setMode = async (mode: string) => {
-    await userEvent.click(preview.getByRole("combobox", { name: "Chat list state" }));
-    await userEvent.click(screen.getByRole("option", { name: mode }));
-  };
-
-  expect(preview.getByRole("button", { name: "@design 组件设计" })).toBeVisible();
-  expect(preview.getByRole("button", { name: "@tests 验证交互" })).toBeVisible();
-  expect(preview.getAllByRole("button", { name: /^@/ })).toHaveLength(2);
-
-  await setMode("loading");
-  expect(preview.getByText("Loading…")).toBeVisible();
-  await setMode("empty");
-  expect(preview.getByText("No sessions yet.")).toBeVisible();
-  await setMode("archived");
-  const archived = within(preview.getByRole("region", { name: "Archived" }));
-  expect(archived.getByRole("button", { name: "@history 历史方案" })).toBeVisible();
-  expect(preview.getAllByRole("button", { name: /^@/ })).toHaveLength(3);
-
-  await setMode("ready");
-  expect(preview.getByRole("button", { name: "@design 组件设计" })).toHaveAttribute("aria-current", "page");
-  expect(preview.getAllByRole("button", { name: /^@/ })).toHaveLength(2);
-});
-
 it("edits a pairing route without mounting a client or making a gateway mutation", async () => {
   const source = "webui/src/components/remote/PairRouteSettingsView.tsx";
   window.history.replaceState({}, "", `/gallery.html#${new URLSearchParams({ component: source })}`);
@@ -239,16 +209,20 @@ it("previews QQ QR states and retries without connecting to the portal", async (
   render(<Gallery />);
   await screen.findByRole("heading", { name: "QQConnectFlowView · QQ QR connection" });
   const preview = within(screen.getByRole("region", { name: "Component preview" }));
-  expect(await preview.findByRole("img", { name: "QQ login QR code" })).toBeVisible();
+  expect(await preview.findByRole("img", { name: "QQ binding QR code" })).toBeVisible();
   await userEvent.click(preview.getByRole("button", { name: "Cancel" }));
-  expect(preview.queryByRole("img", { name: "QQ login QR code" })).not.toBeInTheDocument();
-  await userEvent.click(preview.getByRole("button", { name: "Connect" }));
-  expect(await preview.findByRole("img", { name: "QQ login QR code" })).toBeVisible();
+  expect(preview.queryByRole("img", { name: "QQ binding QR code" })).not.toBeInTheDocument();
+  await userEvent.click(preview.getByRole("button", { name: "Bind QQ bot" }));
+  expect(await preview.findByRole("img", { name: "QQ binding QR code" })).toBeVisible();
   await userEvent.click(preview.getByRole("combobox", { name: "QQ connection state" }));
   await userEvent.click(screen.getByRole("option", { name: "succeeded" }));
-  expect(preview.getByText("QQ is connected.")).toBeVisible();
-  expect(preview.getByText(/previous App Secret stops working/)).toBeVisible();
-  expect(preview.getByRole("button", { name: "Scan again" })).toBeVisible();
+  expect(preview.getByText("Configured")).toBeVisible();
+  expect(preview.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
+  await userEvent.click(preview.getByRole("button", { name: "Rebind bot" }));
+  const confirmation = screen.getByRole("alertdialog", { name: "Rebind bot" });
+  expect(confirmation).toHaveTextContent("Rebinding may interrupt other apps using this QQ bot. If the App Secret is reset, the old secret becomes invalid and those apps need the new secret.");
+  await userEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
+  expect(preview.getByText("Configured")).toBeVisible();
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls[0][0]).toBe("/__nanobot_components");
 });

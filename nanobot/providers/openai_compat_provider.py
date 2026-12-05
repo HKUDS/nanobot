@@ -1,5 +1,3 @@
-"""Shared provider for OpenAI-compatible Chat Completions and Responses APIs."""
-
 # pyright: reportPrivateImportUsage=false
 
 from __future__ import annotations
@@ -9,20 +7,22 @@ import hashlib
 import importlib.util
 import json
 import os
-import re
 import secrets
 import string
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable
+from contextlib import asynccontextmanager
 from ipaddress import ip_address
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 from urllib.parse import urlparse
 
 from loguru import logger
 
+from nanobot.providers import langfuse as tracing
 from nanobot.providers.base import (
+    SYNTHETIC_USER_CONTENT,
     LLMProvider,
     LLMResponse,
     LLMUsage,
@@ -42,6 +42,13 @@ from nanobot.providers.model_api import (
     is_hosted_web_search_tool,
 )
 from nanobot.providers.openai_responses import ResponsesBackend, responses_state_matches
+from nanobot.providers.openai_responses.errors import (
+    RESPONSES_FEATURES,
+    is_unsupported_feature_error,
+    response_error_details,
+)
+from nanobot.providers.registry import KIMI_K3_MODELS
+from nanobot.providers.request_body import merge_request_body as _deep_merge
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI as AsyncOpenAIType
@@ -57,7 +64,6 @@ _GEMINI_SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
 
 
 def _is_named_function_tool(tool: object, name: str) -> bool:
-    """Return whether a Responses tool is a function with the given name."""
     if not isinstance(tool, dict):
         return False
     record = cast(dict[object, object], tool)
@@ -81,7 +87,6 @@ _DEFAULT_OPENROUTER_HEADERS = {
     "X-OpenRouter-Title": "nanobot",
     "X-OpenRouter-Categories": "cli-agent,personal-agent",
 }
-_KIMI_K3_MODEL = "kimi-k3"
 _KIMI_THINKING_MODELS: frozenset[str] = frozenset({
     "kimi-k2.5",
     "kimi-k2.6",
@@ -98,7 +103,6 @@ _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS: frozenset[str] = frozenset({
     "kimi-k2.5",
     "kimi-k2.6",
 })
-_TEXT_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 # Thinking-capable MiMo models per Xiaomi docs (see
 # tests/providers/test_xiaomi_mimo_thinking.py). mimo-v2-flash is omitted
 # because it does not support thinking.
@@ -110,9 +114,48 @@ _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
 })
 _OPENAI_COMPAT_REQUEST_TIMEOUT_S = 120.0
 
+
+class _ChatStreamCloseError(Exception):
+    """A stream finished without a primary error, but its cleanup failed."""
+
+
+class _ChatStreamCallbackError(Exception):
+    def __init__(self, error: Exception) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
+_Delta = TypeVar("_Delta")
+
+
+async def _emit_chat_delta(callback: Callable[[_Delta], Awaitable[None]], delta: _Delta) -> None:
+    try:
+        await callback(delta)
+    except Exception as error:
+        raise _ChatStreamCallbackError(error) from error
+
+
+@asynccontextmanager
+async def _managed_chat_stream(chat_stream: Any) -> AsyncGenerator[Any, None]:
+    try:
+        yield chat_stream
+    except BaseException as primary_error:
+        try:
+            await chat_stream.close()
+        except Exception as close_error:
+            logger.warning(
+                "OpenAI chat stream cleanup failed after {}: {}",
+                type(primary_error).__name__, close_error,
+            )
+        raise
+    else:
+        try:
+            await chat_stream.close()
+        except Exception as close_error:
+            raise _ChatStreamCloseError(str(close_error)) from close_error
+
+
 # Maps ProviderSpec.thinking_style → extra_body builder.
-# Each builder takes a bool (thinking_enabled) and returns the dict to
-# merge into extra_body, keeping the style→wire-format mapping in one place.
 _THINKING_STYLE_MAP: dict[
     str,
     Callable[[bool], dict[str, Any]],
@@ -149,9 +192,8 @@ def _model_slug(model_name: str) -> str:
 
 
 def _requires_max_completion_tokens(model_name: str) -> bool:
-    """Return True for models that require ``max_completion_tokens``."""
     slug = _model_slug(model_name)
-    return slug == _KIMI_K3_MODEL or "gpt-5" in slug or any(
+    return slug in KIMI_K3_MODELS or "gpt-5" in slug or any(
         slug == p or slug.startswith((p + "-", p + ".")) for p in ("o1", "o3", "o4")
     )
 
@@ -188,7 +230,6 @@ def _gateway_reasoning_extra_body(style: str, effort: str | None) -> dict[str, A
 
 
 def _openai_compat_timeout_s() -> float:
-    """Return the bounded request timeout used for OpenAI-compatible providers."""
     return _float_env("NANOBOT_OPENAI_COMPAT_TIMEOUT_S", _OPENAI_COMPAT_REQUEST_TIMEOUT_S)
 
 
@@ -212,78 +253,13 @@ def _short_tool_id() -> str:
     return "".join(secrets.choice(_ALNUM) for _ in range(9))
 
 
-def _strip_json_fence(text: str) -> str:
-    stripped = text.strip()
-    if not stripped.startswith("```") or not stripped.endswith("```"):
-        return stripped
-    lines = stripped.splitlines()
-    if len(lines) < 2:
-        return stripped
-    return "\n".join(lines[1:-1]).strip()
-
-
-def _extract_text_tool_calls(content: str | None) -> tuple[str | None, list[ToolCallRequest]]:
-    """Normalize common text-format tool call blocks into structured calls."""
-    if not content or "<tool_call>" not in content:
-        return content, []
-
-    tool_calls: list[ToolCallRequest] = []
-    spans: list[tuple[int, int]] = []
-    for match in _TEXT_TOOL_CALL_RE.finditer(content):
-        try:
-            raw_payload: object = json.loads(
-                _strip_json_fence(match.group(1))
-            )
-        except Exception:
-            continue
-        if not isinstance(raw_payload, dict):
-            continue
-        payload = cast(dict[str, Any], raw_payload)
-
-        nested = cast(object, payload.get("tool_call"))
-        if isinstance(nested, dict):
-            payload = cast(dict[str, Any], nested)
-        function = cast(object, payload.get("function"))
-        if not isinstance(function, dict):
-            function = payload
-        function_data = cast(dict[str, Any], function)
-        name = cast(object, function_data.get("name"))
-        if not isinstance(name, str) or not name:
-            continue
-
-        arguments = function_data.get(
-            "arguments",
-            payload.get("arguments", {}),
-        )
-        tool_calls.append(ToolCallRequest(
-            id=str(payload.get("id") or _short_tool_id()),
-            name=name,
-            arguments=parse_tool_arguments(arguments),
-        ))
-        spans.append(match.span())
-
-    if not tool_calls:
-        return content, []
-
-    visible_parts: list[str] = []
-    last = 0
-    for start, end in spans:
-        visible_parts.append(content[last:start])
-        last = end
-    visible_parts.append(content[last:])
-    visible_content = "".join(visible_parts).strip() or None
-    return visible_content, tool_calls
-
-
 def _get(obj: object, key: str) -> Any:
-    """Get a value from dict or object attribute, returning None if absent."""
     if isinstance(obj, dict):
         return cast(dict[str, Any], obj).get(key)
     return getattr(obj, key, None)
 
 
 def _coerce_dict(value: object) -> dict[str, Any] | None:
-    """Try to coerce *value* to a dict; return None if not possible or empty."""
     if value is None:
         return None
     if isinstance(value, dict):
@@ -301,11 +277,6 @@ def _extract_tc_extras(tc: Any) -> tuple[
     dict[str, Any] | None,
     dict[str, Any] | None,
 ]:
-    """Extract (extra_content, provider_specific_fields, fn_provider_specific_fields).
-
-    Works for both SDK objects and dicts.  Captures Gemini ``extra_content``
-    verbatim and any non-standard keys on the tool-call / function.
-    """
     extra_content = _coerce_dict(_get(tc, "extra_content"))
 
     tc_dict = _coerce_dict(tc)
@@ -332,7 +303,6 @@ def _extract_tc_extras(tc: Any) -> tuple[
 
 
 def _uses_openrouter_attribution(spec: "ProviderSpec | None", api_base: str | None) -> bool:
-    """Apply Nanobot attribution headers to OpenRouter requests by default."""
     if spec and spec.name == "openrouter":
         return True
     return bool(api_base and "openrouter" in api_base.lower())
@@ -346,19 +316,13 @@ def _uses_opencode_affinity(spec: ProviderSpec | None, api_base: str | None) -> 
 
 
 _RESPONSES_FAILURE_THRESHOLD = 3
-_RESPONSES_PROBE_INTERVAL_S = 300  # 5 minutes
+_RESPONSES_PROBE_INTERVAL_S = 300
 
 
 def _is_local_endpoint(
     spec: "ProviderSpec | None",
     api_base: str | None,
 ) -> bool:
-    """Return True when the endpoint is a local or LAN model server.
-
-    Matches either the provider spec's ``is_local`` flag or common private-
-    network patterns in the base URL (localhost, 127.x, 192.168.x, 10.x,
-    172.16-31.x, Docker ``host.docker.internal``).
-    """
     if spec and spec.is_local:
         return True
     if not api_base:
@@ -390,30 +354,15 @@ def _responses_circuit_key(
     return f"{model_name}:{effort}"
 
 
-def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Recursively merge *override* into *base*, returning a new dict.
-
-    Nested dicts are merged key-by-key; all other types in *override*
-    replace the corresponding key in *base*.
-    """
-    merged = dict(base)
-    for key, value in override.items():
-        if (
-            key in merged
-            and isinstance(merged[key], dict)
-            and isinstance(value, dict)
-        ):
-            merged[key] = _deep_merge(
-                cast(dict[str, Any], merged[key]),
-                cast(dict[str, Any], value),
-            )
-        else:
-            merged[key] = value
-    return merged
+def _apply_extra_tools(merged: dict[str, Any], extra_body: dict[str, Any]) -> None:
+    if "tools" not in extra_body:
+        return
+    current = merged.get("tools")
+    configured = extra_body["tools"]
+    merged["tools"] = [*current, *configured] if isinstance(current, list) and isinstance(configured, list) else configured
 
 
 def _merge_unique_list(base: object, override: object) -> object:
-    """Append list values while preserving order and removing duplicates."""
     if not isinstance(base, list) or not isinstance(override, list):
         return override
     result: list[object] = []
@@ -437,20 +386,13 @@ def _merge_chat_extra_body(
     kwargs: dict[str, Any],
     extra_body: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge configured Chat Completions fields without clobbering tools."""
     regular_extra = {key: value for key, value in extra_body.items() if key != "tools"}
     merged = dict(kwargs)
     if regular_extra:
         existing = kwargs.get("extra_body", {})
         merged["extra_body"] = _deep_merge(existing, regular_extra)
 
-    if "tools" in extra_body:
-        current_tools = kwargs.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
@@ -459,7 +401,6 @@ def _merge_responses_extra_body(
     body: dict[str, Any],
     extra_body: dict[str, Any],
 ) -> dict[str, Any]:
-    """Merge configured Responses API body fields without clobbering tools."""
     reserved = {"include", "tools"}
     regular_extra = {key: value for key, value in extra_body.items() if key not in reserved}
     merged = _deep_merge(body, regular_extra)
@@ -467,13 +408,7 @@ def _merge_responses_extra_body(
     if "include" in extra_body:
         merged["include"] = _merge_unique_list(body.get("include"), extra_body["include"])
 
-    if "tools" in extra_body:
-        current_tools = body.get("tools")
-        configured_tools = extra_body["tools"]
-        if isinstance(current_tools, list) and isinstance(configured_tools, list):
-            merged["tools"] = [*current_tools, *configured_tools]
-        else:
-            merged["tools"] = configured_tools
+    _apply_extra_tools(merged, extra_body)
 
     return merged
 
@@ -484,6 +419,8 @@ class OpenAICompatProvider(LLMProvider):
     Receives a resolved ``ProviderSpec`` from the caller — no internal
     registry lookups needed.
     """
+
+    _chat_accepts_provider_context = True
 
     def __init__(
         self,
@@ -538,7 +475,6 @@ class OpenAICompatProvider(LLMProvider):
         self._responses_tripped_at: dict[str, float] = {}
 
     def _build_client(self) -> None:
-        """Create the OpenAI client using the current module-level AsyncOpenAI."""
         import httpx
 
         timeout_s = _openai_compat_timeout_s()
@@ -559,7 +495,6 @@ class OpenAICompatProvider(LLMProvider):
             # opening a fresh connection for each request, which is cheap on a
             # LAN. Cloud providers benefit from keepalive, so we leave the
             # default pool settings for them.
-            #
             # Also disable proxy for local endpoints: when the host has
             # HTTP_PROXY / HTTPS_PROXY / ALL_PROXY set, httpx would try to
             # route local traffic through the proxy, which typically cannot
@@ -584,7 +519,6 @@ class OpenAICompatProvider(LLMProvider):
         )
 
     async def _ensure_client(self) -> AsyncOpenAIType:
-        """Return the shared OpenAI client, creating it on first call."""
         if self._client is not None:
             return self._client
         async with self._client_lock:
@@ -592,10 +526,11 @@ class OpenAICompatProvider(LLMProvider):
                 return self._client
             global AsyncOpenAI
             if AsyncOpenAI is None:
-                if os.environ.get("LANGFUSE_SECRET_KEY") and importlib.util.find_spec("langfuse"):
+                trace = tracing.requested()
+                if trace and importlib.util.find_spec("langfuse"):
                     from langfuse.openai import AsyncOpenAI as _AsyncOpenAI
                 else:
-                    if os.environ.get("LANGFUSE_SECRET_KEY"):
+                    if trace:
                         logger.warning(
                             "LANGFUSE_SECRET_KEY is set but langfuse is not installed; "
                             "run `nanobot plugins enable langfuse` to enable tracing"
@@ -641,7 +576,10 @@ class OpenAICompatProvider(LLMProvider):
         if new_messages and new_messages[0].get("role") == "system":
             new_messages[0] = _mark(new_messages[0])
         if len(new_messages) >= 3:
-            new_messages[-2] = _mark(new_messages[-2])
+            # A textless call has no content block; mark its tool result instead.
+            use_result = new_messages[-1].get("role") == "tool" and not new_messages[-2].get("content")
+            index = -1 if use_result else -2
+            new_messages[index] = _mark(new_messages[index])
 
         new_tools = tools
         if tools:
@@ -660,7 +598,6 @@ class OpenAICompatProvider(LLMProvider):
         return hashlib.sha1(tool_call_id.encode()).hexdigest()[:9]
 
     def _should_normalize_tool_call_ids(self) -> bool:
-        """Return True for providers that reject normal OpenAI tool call IDs."""
         return bool(self._spec and self._spec.name == "mistral")
 
     @staticmethod
@@ -682,7 +619,6 @@ class OpenAICompatProvider(LLMProvider):
         messages: list[dict[str, Any]],
         model: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Strip non-standard keys, normalize tool_call IDs."""
         sanitized = LLMProvider._sanitize_request_messages(messages, _ALLOWED_MSG_KEYS)
         id_map: dict[str, str] = {}
         pending_tool_ids: dict[str, deque[str]] = {}
@@ -698,7 +634,8 @@ class OpenAICompatProvider(LLMProvider):
         if strip_reasoning:
             for msg in sanitized:
                 msg.pop("reasoning_content", None)
-        if self._spec and self._spec.name == "gemini":
+        is_gemini = self._spec is not None and self._spec.name == "gemini"
+        if is_gemini:
             sanitized = self._ensure_gemini_thought_signatures(sanitized)
 
         def map_id(value: Any) -> Any:
@@ -768,10 +705,19 @@ class OpenAICompatProvider(LLMProvider):
                 clean["tool_call_id"] = map_tool_result_id(clean["tool_call_id"])
             if (
                 force_string_content
+                and not self._contains_image_content(clean.get("content"))
                 and not (clean.get("role") == "assistant" and clean.get("tool_calls"))
             ):
                 clean["content"] = self._coerce_content_to_string(clean.get("content"))
-        return self._enforce_role_alternation(sanitized)
+        messages = self._enforce_role_alternation(sanitized)
+        if is_gemini:
+            # A checkpoint can leave an intact call/result pair as the first turn.
+            for i, msg in enumerate(messages):
+                if msg.get("role") != "system":
+                    if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                        messages.insert(i, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
+                    break
+        return messages
 
     @staticmethod
     def _gemini_thought_signature(tool_call: dict[str, Any]) -> str | None:
@@ -848,9 +794,6 @@ class OpenAICompatProvider(LLMProvider):
             kept.append(msg)
         return kept
 
-    # ------------------------------------------------------------------
-    # Build kwargs
-    # ------------------------------------------------------------------
 
     def _request_model_name(self, model_name: str) -> str:
         return self._spec.request_model_name(model_name) if self._spec else model_name
@@ -866,7 +809,7 @@ class OpenAICompatProvider(LLMProvider):
         o-series models. GPT-6 requires explicit ``"none"`` effort; its
         default enables reasoning.
         """
-        if _model_slug(model_name) == _KIMI_K3_MODEL:
+        if _model_slug(model_name) in KIMI_K3_MODELS:
             return False
         name = model_name.lower()
         if "gpt-6" in name:
@@ -877,7 +820,6 @@ class OpenAICompatProvider(LLMProvider):
         self,
         provider_context: "ProviderCallContext | None",
     ) -> dict[str, str] | None:
-        """Override the instance fallback with an opaque, ASCII-safe conversation key."""
         if (
             not self._opencode_session_affinity
             or provider_context is None
@@ -901,19 +843,15 @@ class OpenAICompatProvider(LLMProvider):
         model_name = model or self.default_model
         spec = self._spec
 
-        if spec and spec.supports_prompt_caching:
-            model_name = model or self.default_model
-            if any(model_name.lower().startswith(k) for k in ("anthropic/", "claude")):
-                messages, tools = self._apply_cache_control(messages, tools)
+        messages = self._sanitize_empty_content(messages)
+        if spec and spec.supports_prompt_caching and model_name.lower().startswith(("anthropic/", "claude")):
+            messages, tools = self._apply_cache_control(messages, tools)
 
         model_name = self._request_model_name(model_name)
 
         kwargs: dict[str, Any] = {
             "model": model_name,
-            "messages": self._sanitize_messages(
-                self._sanitize_empty_content(messages),
-                model_name,
-            ),
+            "messages": self._sanitize_messages(messages, model_name),
         }
 
         if self._supports_temperature(model_name, reasoning_effort):
@@ -954,7 +892,7 @@ class OpenAICompatProvider(LLMProvider):
 
         wire_effort = reasoning_effort
         slug = _model_slug(model_name)
-        if slug == _KIMI_K3_MODEL and semantic_effort is not None:
+        if slug in KIMI_K3_MODELS and semantic_effort is not None:
             # K3 always reasons and accepts top-level low/high/max effort.
             # Keep disabled presets on the default and normalize other legacy
             # enabled values to "max".
@@ -1074,7 +1012,6 @@ class OpenAICompatProvider(LLMProvider):
         model: str | None,
         reasoning_effort: str | None,
     ) -> bool:
-        """Choose Responses for providers/models that explicitly support it."""
         api = self._model_api_capabilities(model, reasoning_effort)
         if self._hosted_web_search_enabled() and "responses" in api.supported_apis:
             return True
@@ -1087,7 +1024,6 @@ class OpenAICompatProvider(LLMProvider):
     def _model_api_capabilities(
         self, model: str | None = None, reasoning_effort: str | None = None,
     ) -> ModelAPICapabilities:
-        """Apply a preset's declaration before the provider's curated defaults."""
         if self._preset_model_api is not None:
             return self._preset_model_api
         if self._spec is None:
@@ -1159,14 +1095,12 @@ class OpenAICompatProvider(LLMProvider):
         model: str | None,
         reasoning_effort: str | None,
     ) -> bool:
-        """Return False when the Responses API circuit breaker is open."""
         key = _responses_circuit_key(model, self.default_model, reasoning_effort)
         failures = self._responses_failures.get(key, 0)
         if failures >= _RESPONSES_FAILURE_THRESHOLD:
             tripped = self._responses_tripped_at.get(key, 0.0)
             if (time.monotonic() - tripped) < _RESPONSES_PROBE_INTERVAL_S:
                 return False
-            # Half-open: allow one probe attempt
         return True
 
     def _record_responses_failure(self, model: str | None, reasoning_effort: str | None) -> None:
@@ -1187,32 +1121,9 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _should_fallback_from_responses_error(e: Exception) -> bool:
-        """Fallback only for likely Responses API compatibility errors."""
-        response = getattr(e, "response", None)
-        status_code = getattr(e, "status_code", None)
-        if status_code is None and response is not None:
-            status_code = getattr(response, "status_code", None)
-        if status_code not in {400, 404, 422}:
-            return False
-
-        body = (
-            getattr(e, "body", None)
-            or getattr(e, "doc", None)
-            or getattr(response, "text", None)
-        )
-        body_text = str(body).lower() if body is not None else ""
-        compatibility_markers = (
-            "responses",
-            "response api",
-            "max_output_tokens",
-            "instructions",
-            "previous_response",
-            "unsupported",
-            "not supported",
-            "unknown parameter",
-            "unrecognized request argument",
-        )
-        return any(marker in body_text for marker in compatibility_markers)
+        """Fallback only when the endpoint rejects a Responses API feature."""
+        status, body = response_error_details(e)
+        return is_unsupported_feature_error(status, body, RESPONSES_FEATURES)
 
     def _build_responses_body(
         self,
@@ -1225,7 +1136,6 @@ class OpenAICompatProvider(LLMProvider):
         tool_choice: str | dict[str, Any] | None,
         provider_context: ProviderCallContext | None = None,
     ) -> dict[str, Any]:
-        """Build a Responses API body for direct OpenAI requests."""
         model_name = model or self.default_model
         model_name = self._request_model_name(model_name)
         sanitized_messages = self._sanitize_messages(
@@ -1309,9 +1219,6 @@ class OpenAICompatProvider(LLMProvider):
 
         return body
 
-    # ------------------------------------------------------------------
-    # Response parsing
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _maybe_mapping(value: object) -> dict[str, Any] | None:
@@ -1335,8 +1242,6 @@ class OpenAICompatProvider(LLMProvider):
             for item in cast(list[object], value):
                 item_map = cls._maybe_mapping(item)
                 if item_map:
-                    # Skip Mistral-style {"type":"thinking","thinking":[...]}
-                    # blocks: their text belongs in reasoning_content.
                     if item_map.get("type") == "thinking":
                         continue
                     text = item_map.get("text")
@@ -1385,7 +1290,6 @@ class OpenAICompatProvider(LLMProvider):
         responses. Provider-specific cache fields are normalized once at
         this Chat Completions wire boundary.
         """
-        # --- resolve usage object ---
         usage_obj = None
         response_map = cls._maybe_mapping(response)
         if response_map is not None:
@@ -1406,8 +1310,6 @@ class OpenAICompatProvider(LLMProvider):
         wire_total = cls._get_nested_int(usage_obj, ("total_tokens",))
 
         cache_read: int | None = None
-        # --- cached_tokens (normalised across Chat-compatible providers) ---
-        # Try nested paths first (dict), fall back to attribute (SDK object).
         # Priority order ensures the most specific field wins.
         for path in (
             ("prompt_tokens_details", "cached_tokens"),  # OpenAI/Zhipu/MiniMax/Qwen/Mistral/xAI
@@ -1425,6 +1327,9 @@ class OpenAICompatProvider(LLMProvider):
             usage_obj,
             ("prompt_tokens_details", "cache_write_tokens"),
         )
+        # An inconsistent cache breakdown must not invalidate a completed reply.
+        if (cache_read or 0) + (cache_write or 0) > input_tokens:
+            cache_read = cache_write = None
 
         return LLMUsage.reported(
             input_tokens=input_tokens,
@@ -1493,15 +1398,11 @@ class OpenAICompatProvider(LLMProvider):
         finish_reason = str(choice0.get("finish_reason") or "stop")
 
         raw_tool_calls: list[object] = []
-        # StepFun: fallback to reasoning field when content is empty
         if not content and msg0.get("reasoning") and self._spec and self._spec.reasoning_as_content:
             content = self._extract_text_content(msg0.get("reasoning"))
         reasoning_content = msg0.get("reasoning_content")
         if reasoning_content is None and msg0.get("reasoning"):
             reasoning_content = self._extract_text_content(msg0.get("reasoning"))
-        # Mistral reasoning models return thinking text inside the content
-        # array; lift it into reasoning_content so the runner records it
-        # under the reasoning trace.
         spec = getattr(self, "_spec", None)
         if reasoning_content is None and getattr(spec, "extract_thinking_blocks", False):
             reasoning_content = self._extract_thinking_content(msg0.get("content"))
@@ -1541,8 +1442,6 @@ class OpenAICompatProvider(LLMProvider):
                 provider_specific_fields=prov,
                 function_provider_specific_fields=fn_prov,
             ))
-        if not parsed_tool_calls:
-            content, parsed_tool_calls = _extract_text_tool_calls(content)
 
         return LLMResponse(
             content=content,
@@ -1553,180 +1452,11 @@ class OpenAICompatProvider(LLMProvider):
         )
 
     @classmethod
-    def _parse_chunks(cls, chunks: list[Any]) -> LLMResponse:
-        content_parts: list[str] = []
-        reasoning_parts: list[str] = []
-        tc_bufs: dict[int, dict[str, Any]] = {}
-        finish_reason = "stop"
-        usage: LLMUsage | None = None
-
-        def _accum_tc(tc: Any, idx_hint: int) -> None:
-            """Accumulate one streaming tool-call delta into *tc_bufs*."""
-            tc_index: int = _get(tc, "index") if _get(tc, "index") is not None else idx_hint
-            buf = tc_bufs.setdefault(tc_index, {
-                "id": "", "name": "", "arguments": "",
-                "extra_content": None, "prov": None, "fn_prov": None,
-            })
-            tc_id = _get(tc, "id")
-            if tc_id:
-                buf["id"] = str(tc_id)
-            fn = _get(tc, "function")
-            if fn is not None:
-                fn_name = _get(fn, "name")
-                if fn_name:
-                    buf["name"] = str(fn_name)
-                fn_args = _get(fn, "arguments")
-                if fn_args:
-                    buf["arguments"] += str(fn_args)
-            ec, prov, fn_prov = _extract_tc_extras(tc)
-            if ec:
-                buf["extra_content"] = ec
-            if prov:
-                buf["prov"] = prov
-            if fn_prov:
-                buf["fn_prov"] = fn_prov
-
-        def _accum_legacy_function_call(function_call: Any) -> None:
-            """Accumulate legacy ``delta.function_call`` streaming chunks."""
-            if not function_call:
-                return
-            buf = tc_bufs.setdefault(0, {
-                "id": "", "name": "", "arguments": "",
-                "extra_content": None, "prov": None, "fn_prov": None,
-            })
-            fn_name = _get(function_call, "name")
-            if fn_name:
-                buf["name"] = str(fn_name)
-            fn_args = _get(function_call, "arguments")
-            if fn_args:
-                buf["arguments"] += str(fn_args)
-
+    def _parse_chunks(cls, chunks: Iterable[Any]) -> LLMResponse:
+        accumulator = cls._ChatStreamAccumulator(cls)
         for chunk in chunks:
-            if isinstance(chunk, str):
-                content_parts.append(chunk)
-                continue
-
-            chunk_map = cls._maybe_mapping(chunk)
-            if chunk_map is None:
-                raise TypeError(f"Unsupported chat chunk type: {type(chunk).__name__}")
-            choices = cast(
-                list[object],
-                chunk_map.get("choices") or [],
-            )
-            if not choices:
-                usage = cls._extract_usage(chunk_map) or usage
-                text = cls._extract_text_content(
-                    chunk_map.get("content") or chunk_map.get("output_text")
-                )
-                if text:
-                    content_parts.append(text)
-                continue
-            choice = cls._maybe_mapping(choices[0]) or {}
-            if choice.get("finish_reason"):
-                finish_reason = str(choice["finish_reason"])
-            delta = cls._maybe_mapping(choice.get("delta")) or {}
-            raw_delta_content = delta.get("content")
-            text = cls._extract_text_content(raw_delta_content)
-            if text:
-                content_parts.append(text)
-            text = cls._extract_text_content(delta.get("reasoning_content"))
-            if not text:
-                text = cls._extract_text_content(delta.get("reasoning"))
-            if not text:
-                # Mistral streams thinking inside the content array as
-                # {"type":"thinking", thinking:[{"type":"text", ...}]}.
-                text = cls._extract_thinking_content(raw_delta_content)
-            if text:
-                reasoning_parts.append(text)
-            for idx, tc in enumerate(
-                cast(
-                    Iterable[object],
-                    delta.get("tool_calls") or [],
-                )
-            ):
-                _accum_tc(tc, idx)
-            _accum_legacy_function_call(delta.get("function_call"))
-            usage = cls._extract_usage(chunk_map) or usage
-
-        # Some providers (e.g. Zhipu/GLM) reuse the same tool_call id for
-        # parallel tool calls in streaming mode. Deduplicate before building
-        # the response so downstream tool messages don't collide.
-        _seen_tc_ids: set[str] = set()
-        for b in tc_bufs.values():
-            if not b["id"] or b["id"] in _seen_tc_ids:
-                b["id"] = _short_tool_id()
-            _seen_tc_ids.add(b["id"])
-
-        content = "".join(content_parts) or None
-        tool_calls = [
-            ToolCallRequest(
-                id=b["id"] or _short_tool_id(),
-                name=b["name"],
-                arguments=parse_tool_arguments(b["arguments"]),
-                extra_content=b.get("extra_content"),
-                provider_specific_fields=b.get("prov"),
-                function_provider_specific_fields=b.get("fn_prov"),
-            )
-            for b in tc_bufs.values()
-        ]
-        if not tool_calls:
-            content, tool_calls = _extract_text_tool_calls(content)
-
-        return LLMResponse(
-            content=content,
-            tool_calls=tool_calls,
-            finish_reason=finish_reason,
-            usage=usage,
-            reasoning_content="".join(reasoning_parts) or None,
-        )
-
-    @classmethod
-    def _extract_error_metadata(cls, e: Exception) -> dict[str, Any]:
-        response = getattr(e, "response", None)
-        headers = getattr(response, "headers", None)
-        payload = (
-            getattr(e, "body", None)
-            or getattr(e, "doc", None)
-            or getattr(response, "text", None)
-        )
-        if payload is None and response is not None:
-            response_json = getattr(response, "json", None)
-            if callable(response_json):
-                try:
-                    payload = response_json()
-                except Exception:
-                    payload = None
-        error_type, error_code = LLMProvider._extract_error_type_code(payload)
-
-        status_code = getattr(e, "status_code", None)
-        if status_code is None and response is not None:
-            status_code = getattr(response, "status_code", None)
-
-        should_retry: bool | None = None
-        if headers is not None:
-            raw = headers.get("x-should-retry")
-            if isinstance(raw, str):
-                lowered = raw.strip().lower()
-                if lowered == "true":
-                    should_retry = True
-                elif lowered == "false":
-                    should_retry = False
-
-        error_kind: str | None = None
-        error_name = e.__class__.__name__.lower()
-        if "timeout" in error_name:
-            error_kind = "timeout"
-        elif "connection" in error_name:
-            error_kind = "connection"
-
-        return {
-            "error_status_code": int(status_code) if status_code is not None else None,
-            "error_kind": error_kind,
-            "error_type": error_type,
-            "error_code": error_code,
-            "error_retry_after_s": cls._extract_retry_after_from_headers(headers),
-            "error_should_retry": should_retry,
-        }
+            accumulator.add(chunk)
+        return accumulator.finish()
 
     @staticmethod
     def _handle_error(
@@ -1751,42 +1481,10 @@ class OpenAICompatProvider(LLMProvider):
                 "can reach your local Ollama/vLLM service instead of routing localhost through the remote host."
             )
 
-        response = getattr(e, "response", None)
-        retry_after = LLMProvider._extract_retry_after_from_headers(getattr(response, "headers", None))
-        if retry_after is None:
-            retry_after = LLMProvider._extract_retry_after(msg)
-        return LLMResponse(
-            content=msg,
-            finish_reason="error",
-            retry_after=retry_after,
-            **OpenAICompatProvider._extract_error_metadata(e),
+        return OpenAICompatProvider._sdk_error_response(
+            e, msg, OpenAICompatProvider._sdk_error_payload(e), header_delay_only=True,
         )
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
-            provider_context=provider_context,
-        )
 
     async def chat(
         self,
@@ -1895,66 +1593,88 @@ class OpenAICompatProvider(LLMProvider):
                 Any,
                 await client.chat.completions.create(**kwargs),
             )
-            chunks: list[Any] = []
-            completed = False
-            stream_iter: AsyncIterator[Any] = chat_stream.__aiter__()
-            while True:
-                try:
-                    chunk: Any = await asyncio.wait_for(
-                        stream_iter.__anext__(),
-                        timeout=idle_timeout_s,
-                    )
-                except StopAsyncIteration:
-                    break
-                chunks.append(chunk)
-                if chunk.choices:
-                    completed |= bool(chunk.choices[0].finish_reason)
-                    delta_obj = chunk.choices[0].delta
-                    raw_delta_content = getattr(delta_obj, "content", None)
-                    if on_content_delta:
-                        # Mistral streams content as a list of {"type":"thinking",
-                        # ...} + {"type":"text",...} blocks. Extract just the
-                        # text portion before invoking the callback so callers
-                        # never see non-string content.
-                        text = self._extract_text_content(raw_delta_content)
-                        if text:
-                            await on_content_delta(text)
-                    if on_thinking_delta:
-                        reasoning = getattr(delta_obj, "reasoning_content", None) or getattr(
-                            delta_obj, "reasoning", None,
+            async with _managed_chat_stream(chat_stream) as stream:
+                accumulator = self._ChatStreamAccumulator(type(self))
+                parse_error: Exception | None = None
+                completed = False
+                stream_iter: AsyncIterator[Any] = stream.__aiter__()
+                while True:
+                    try:
+                        chunk: Any = await asyncio.wait_for(
+                            stream_iter.__anext__(),
+                            timeout=idle_timeout_s,
                         )
-                        r_text = self._extract_text_content(reasoning)
-                        if not r_text:
-                            # Mistral keeps the thinking trace inside the
-                            # content array rather than a separate field.
-                            r_text = self._extract_thinking_content(raw_delta_content)
-                        if r_text:
-                            await on_thinking_delta(r_text)
-                    if on_tool_call_delta:
-                        for idx, tool_delta in enumerate(
-                            getattr(delta_obj, "tool_calls", None) or []
-                        ):
-                            fn = _get(tool_delta, "function")
-                            tool_index = _get(tool_delta, "index")
-                            await on_tool_call_delta({
-                                "index": tool_index if tool_index is not None else idx,
-                                "call_id": str(_get(tool_delta, "id") or ""),
-                                "name": str(_get(fn, "name") or "") if fn is not None else "",
-                                "arguments_delta": (
-                                    str(_get(fn, "arguments") or "") if fn is not None else ""
-                                ),
-                            })
-                        function_call = getattr(delta_obj, "function_call", None)
-                        if function_call:
-                            await on_tool_call_delta({
-                                "index": 0,
-                                "call_id": "",
-                                "name": str(_get(function_call, "name") or ""),
-                                "arguments_delta": str(_get(function_call, "arguments") or ""),
-                            })
-            if not completed:
-                raise ConnectionError("Model stream ended before a finish reason was received")
-            return self._parse_chunks(chunks)
+                    except StopAsyncIteration:
+                        break
+                    indexed_calls = None
+                    if chunk.choices:
+                        completed |= bool(chunk.choices[0].finish_reason)
+                        delta_obj = chunk.choices[0].delta
+                        raw_delta_content = getattr(delta_obj, "content", None)
+                        if on_content_delta:
+                            # Mistral streams content as a list of {"type":"thinking",
+                            # ...} + {"type":"text",...} blocks. Extract just the
+                            # text portion before invoking the callback so callers
+                            # never see non-string content.
+                            text = self._extract_text_content(raw_delta_content)
+                            if text:
+                                await _emit_chat_delta(on_content_delta, text)
+                        if on_thinking_delta:
+                            reasoning = getattr(delta_obj, "reasoning_content", None) or getattr(
+                                delta_obj, "reasoning", None,
+                            )
+                            r_text = self._extract_text_content(reasoning)
+                            if not r_text:
+                                # Mistral keeps the thinking trace inside the
+                                # content array rather than a separate field.
+                                r_text = self._extract_thinking_content(raw_delta_content)
+                            if r_text:
+                                await _emit_chat_delta(on_thinking_delta, r_text)
+                        if on_tool_call_delta:
+                            indexed_calls = accumulator.indexed_calls(_get(delta_obj, "tool_calls") or [])
+                            for tool_index, tool_delta in indexed_calls:
+                                fn = _get(tool_delta, "function")
+                                await _emit_chat_delta(on_tool_call_delta, {
+                                    "index": tool_index,
+                                    "call_id": str(_get(tool_delta, "id") or ""),
+                                    "name": str(_get(fn, "name") or "") if fn is not None else "",
+                                    "arguments_delta": (
+                                        str(_get(fn, "arguments") or "") if fn is not None else ""
+                                    ),
+                                })
+                            function_call = getattr(delta_obj, "function_call", None)
+                            if function_call:
+                                await _emit_chat_delta(on_tool_call_delta, {
+                                    "index": 0,
+                                    "call_id": "",
+                                    "name": str(_get(function_call, "name") or ""),
+                                    "arguments_delta": str(_get(function_call, "arguments") or ""),
+                                })
+                    if parse_error is None:
+                        try:
+                            accumulator.add(chunk, indexed_calls)
+                        except Exception as e:
+                            # The old parser ran after streaming: keep its first error,
+                            # but let later callbacks and stream failures take priority.
+                            # A traceback would retain the failed SDK chunk until EOF.
+                            parse_error = e.with_traceback(None)
+                if not completed:
+                    raise ConnectionError("Model stream ended before a finish reason was received")
+                if parse_error is not None:
+                    raise parse_error
+                return accumulator.finish()
+        except _ChatStreamCallbackError as e:
+            response = self._handle_error(e.error, spec=self._spec, api_base=self.api_base)
+            response.error_kind = "callback"
+            response.error_should_retry = False
+            return response
+        except _ChatStreamCloseError as e:
+            return LLMResponse(
+                content=f"Error closing LLM stream: {e}",
+                finish_reason="error",
+                error_kind="cleanup",
+                error_should_retry=False,
+            )
         except asyncio.TimeoutError:
             return LLMResponse(
                 content=(
@@ -1969,3 +1689,142 @@ class OpenAICompatProvider(LLMProvider):
 
     def get_default_model(self) -> str:
         return self.default_model
+
+
+    class _ChatStreamAccumulator:
+        """Build one response without retaining the SDK's completed chunks."""
+
+        def __init__(self, parser: type[OpenAICompatProvider]) -> None:
+            self._parser = parser
+            self._content_parts: list[str] = []
+            self._reasoning_parts: list[str] = []
+            self._tool_calls: dict[int, dict[str, Any]] = {}
+            self._ids: dict[int, str] = {}
+            self._last_index = 0
+            self._finish_reason = "stop"
+            self._usage: LLMUsage | None = None
+
+        def _tool_call(self, index: int) -> dict[str, Any]:
+            return self._tool_calls.setdefault(index, {
+                "id": "", "name": "", "arguments": "",
+                "extra_content": None, "prov": None, "fn_prov": None,
+            })
+
+        def indexed_calls(self, calls: list[object]) -> list[tuple[int, object]]:
+            """Keep wire slots; identify fragments by ID, batch position, or last active call."""
+            taken = {i for tc in calls if isinstance(i := _get(tc, "index"), int)}
+            resolved: list[tuple[int, object]] = []
+            for pos, tc in enumerate(calls):
+                index = _get(tc, "index")
+                call_id = _get(tc, "id")
+                if index is None:
+                    index = pos if len(calls) > 1 else self._last_index
+                    if call_id and self._ids.get(index) != call_id:
+                        index = next((i for i, value in self._ids.items() if value == call_id and i not in taken), index)
+                    if index in taken or (call_id and self._ids.get(index) not in (None, call_id)):
+                        index = max(self._ids.keys() | taken) + 1
+                if isinstance(index, int):
+                    taken.add(index)
+                    self._last_index = index
+                    if call_id:
+                        self._ids[index] = call_id
+                resolved.append((index, tc))
+            return resolved
+
+        def _accum_tc(self, tc: Any, index: int) -> None:
+            buf = self._tool_call(index)
+            tc_id = _get(tc, "id")
+            if tc_id:
+                buf["id"] = str(tc_id)
+            fn = _get(tc, "function")
+            if fn is not None:
+                fn_name = _get(fn, "name")
+                if fn_name:
+                    buf["name"] = str(fn_name)
+                fn_args = _get(fn, "arguments")
+                if fn_args:
+                    buf["arguments"] += str(fn_args)
+            ec, prov, fn_prov = _extract_tc_extras(tc)
+            if ec:
+                buf["extra_content"] = ec
+            if prov:
+                buf["prov"] = prov
+            if fn_prov:
+                buf["fn_prov"] = fn_prov
+
+        def _accum_legacy_function_call(self, function_call: Any) -> None:
+            if not function_call:
+                return
+            buf = self._tool_call(0)
+            fn_name = _get(function_call, "name")
+            if fn_name:
+                buf["name"] = str(fn_name)
+            fn_args = _get(function_call, "arguments")
+            if fn_args:
+                buf["arguments"] += str(fn_args)
+
+        def add(self, chunk: Any, indexed_calls: list[tuple[int, object]] | None = None) -> None:
+            if isinstance(chunk, str):
+                self._content_parts.append(chunk)
+                return
+
+            cls = self._parser
+            chunk_map = cls._maybe_mapping(chunk)
+            if chunk_map is None:
+                raise TypeError(f"Unsupported chat chunk type: {type(chunk).__name__}")
+            choices = cast(list[object], chunk_map.get("choices") or [])
+            if not choices:
+                self._usage = cls._extract_usage(chunk_map) or self._usage
+                text = cls._extract_text_content(
+                    chunk_map.get("content") or chunk_map.get("output_text")
+                )
+                if text:
+                    self._content_parts.append(text)
+                return
+            choice = cls._maybe_mapping(choices[0]) or {}
+            if choice.get("finish_reason"):
+                self._finish_reason = str(choice["finish_reason"])
+            delta = cls._maybe_mapping(choice.get("delta")) or {}
+            raw_delta_content = delta.get("content")
+            text = cls._extract_text_content(raw_delta_content)
+            if text:
+                self._content_parts.append(text)
+            text = cls._extract_text_content(delta.get("reasoning_content"))
+            if not text:
+                text = cls._extract_text_content(delta.get("reasoning"))
+            if not text:
+                text = cls._extract_thinking_content(raw_delta_content)
+            if text:
+                self._reasoning_parts.append(text)
+            if indexed_calls is None:
+                indexed_calls = self.indexed_calls(delta.get("tool_calls") or [])
+            for index, tc in indexed_calls:
+                self._accum_tc(tc, index)
+            self._accum_legacy_function_call(delta.get("function_call"))
+            self._usage = cls._extract_usage(chunk_map) or self._usage
+
+        def finish(self) -> LLMResponse:
+            # Some providers reuse the same ID for parallel calls.
+            seen_ids: set[str] = set()
+            for buf in self._tool_calls.values():
+                if not buf["id"] or buf["id"] in seen_ids:
+                    buf["id"] = _short_tool_id()
+                seen_ids.add(buf["id"])
+            tool_calls = [
+                ToolCallRequest(
+                    id=buf["id"] or _short_tool_id(),
+                    name=buf["name"],
+                    arguments=parse_tool_arguments(buf["arguments"]),
+                    extra_content=buf.get("extra_content"),
+                    provider_specific_fields=buf.get("prov"),
+                    function_provider_specific_fields=buf.get("fn_prov"),
+                )
+                for buf in self._tool_calls.values()
+            ]
+            return LLMResponse(
+                content="".join(self._content_parts) or None,
+                tool_calls=tool_calls,
+                finish_reason=self._finish_reason,
+                usage=self._usage,
+                reasoning_content="".join(self._reasoning_parts) or None,
+            )

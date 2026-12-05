@@ -1,5 +1,5 @@
 import { channelUiContribution } from "@/channel-plugins/registry";
-import { CircleHelp, ExternalLink } from "lucide-react";
+import { CircleHelp, ExternalLink } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { channelSetup } from "@/components/settings/channels/ChannelIdentity";
 import { docsUrlWithBase } from "@/channel-plugins/catalog";

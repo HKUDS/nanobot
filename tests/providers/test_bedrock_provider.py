@@ -1,5 +1,3 @@
-"""Tests for the native AWS Bedrock Converse provider."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -9,6 +7,8 @@ import pytest
 from nanobot.config.schema import Config, ProvidersConfig
 from nanobot.providers.bedrock_provider import BedrockProvider
 from nanobot.providers.registry import find_by_name
+
+CACHE_POINT = {"cachePoint": {"type": "default"}}
 
 
 class FakeClient:
@@ -69,24 +69,87 @@ def test_bedrock_provider_is_registered_and_matches_without_api_key() -> None:
     assert cfg.get_provider().region == "us-east-1"
 
 
-def test_opus_47_uses_adaptive_thinking_and_omits_temperature() -> None:
+def _sampling_and_thinking(model: str, reasoning_effort: str | None) -> tuple[dict[str, Any], dict[str, Any] | None]:
     provider = BedrockProvider(region="us-east-1", client=FakeClient())
-
     kwargs = provider._build_kwargs(
         messages=[{"role": "user", "content": "hi"}],
         tools=None,
-        model="bedrock/global.anthropic.claude-opus-4-7",
+        model=model,
         max_tokens=2048,
         temperature=0.1,
-        reasoning_effort="medium",
+        reasoning_effort=reasoning_effort,
+        tool_choice=None,
+    )
+    return kwargs["inferenceConfig"], kwargs.get("additionalModelRequestFields")
+
+
+@pytest.mark.parametrize("model", [
+    "bedrock/global.anthropic.claude-opus-4-7",
+    "bedrock/us.anthropic.claude-opus-4-8",
+    "bedrock/us.anthropic.claude-sonnet-5",
+    "bedrock/us.anthropic.claude-opus-5",
+    "bedrock/us.anthropic.claude-haiku-5-5",
+    "bedrock/global.anthropic.claude-sonnet-5-5",
+    "bedrock/arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-5-5",
+])
+def test_adaptive_only_claude_models_omit_temperature(model: str) -> None:
+    inference_config, _ = _sampling_and_thinking(model, None)
+
+    assert inference_config == {"maxTokens": 2048}
+
+
+@pytest.mark.parametrize("model", [
+    "bedrock/us.anthropic.claude-sonnet-4-6",
+    "bedrock/us.anthropic.claude-opus-4-6-v1",
+    "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "bedrock/anthropic.claude-3-haiku-20240307-v1:0",
+])
+def test_older_claude_models_keep_temperature_and_skip_thinking(model: str) -> None:
+    inference_config, additional = _sampling_and_thinking(model, "low")
+
+    assert inference_config == {"maxTokens": 2048, "temperature": 0.1}
+    assert additional is None
+
+
+@pytest.mark.parametrize(("model", "reasoning_effort", "expected"), [
+    ("claude-opus-4-7", None, None),
+    ("claude-opus-4-7", "adaptive", {"thinking": {"type": "adaptive"}}),
+    ("claude-opus-4-7", "medium", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "medium"}}),
+    ("claude-sonnet-5-5", "XHIGH", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "xhigh"}}),
+    ("claude-opus-4-7", "none", None),
+    ("claude-opus-4-8", "none", None),
+    ("claude-sonnet-5", "none", {"thinking": {"type": "disabled"}}),
+    ("claude-opus-5", "none", {"thinking": {"type": "disabled"}}),
+    ("claude-haiku-5-5", "none", {"thinking": {"type": "disabled"}}),
+    ("claude-sonnet-5-5", "none", {"thinking": {"type": "between_tools"}}),
+    ("claude-opus-5-5", "none", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+    ("claude-fable-5-2", "none", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+])
+def test_reasoning_effort_maps_to_bedrock_thinking_fields(
+    model: str, reasoning_effort: str | None, expected: dict[str, Any] | None,
+) -> None:
+    _, additional = _sampling_and_thinking(f"bedrock/us.anthropic.{model}", reasoning_effort)
+
+    assert additional == expected
+
+
+def test_extra_body_overrides_mapped_effort() -> None:
+    provider = BedrockProvider(
+        region="us-east-1", client=FakeClient(), extra_body={"output_config": {"effort": "high"}},
+    )
+    kwargs = provider._build_kwargs(
+        messages=[{"role": "user", "content": "hi"}],
+        tools=None,
+        model="bedrock/us.anthropic.claude-sonnet-5-5",
+        max_tokens=2048,
+        temperature=0.1,
+        reasoning_effort="low",
         tool_choice=None,
     )
 
-    assert kwargs["modelId"] == "global.anthropic.claude-opus-4-7"
-    assert kwargs["inferenceConfig"] == {"maxTokens": 2048}
-    assert kwargs["additionalModelRequestFields"]["thinking"] == {
-        "type": "adaptive",
-        "effort": "medium",
+    assert kwargs["additionalModelRequestFields"] == {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "high"},
     }
 
 
@@ -145,20 +208,80 @@ def test_build_kwargs_converts_messages_tools_and_tool_results() -> None:
         tool_choice="required",
     )
 
-    assert kwargs["system"] == [{"text": "You are helpful."}]
-    assert kwargs["messages"][1]["content"] == [{
-        "toolUse": {
-            "toolUseId": "toolu_1",
-            "name": "read_file",
-            "input": {"path": "x"},
-        }
-    }]
+    assert kwargs["system"] == [{"text": "You are helpful."}, CACHE_POINT]
+    assert kwargs["messages"][1]["content"] == [
+        {
+            "toolUse": {
+                "toolUseId": "toolu_1",
+                "name": "read_file",
+                "input": {"path": "x"},
+            }
+        },
+        CACHE_POINT,
+    ]
     assert kwargs["messages"][2]["role"] == "user"
     assert kwargs["messages"][2]["content"][0]["toolResult"]["toolUseId"] == "toolu_1"
     assert kwargs["messages"][2]["content"][1] == {"text": "continue"}
     tool_spec = kwargs["toolConfig"]["tools"][0]["toolSpec"]
     assert tool_spec["name"] == "read_file"
     assert kwargs["toolConfig"]["toolChoice"] == {"any": {}}
+
+
+def _tool(name: str) -> dict[str, Any]:
+    return {"type": "function", "function": {"name": name, "parameters": {"type": "object"}}}
+
+
+def _cache_kwargs(model: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    provider = BedrockProvider(region="us-east-1", client=FakeClient())
+    return provider._build_kwargs(
+        messages=messages,
+        tools=[_tool("read_file"), _tool("write_file"), _tool("mcp_docs_search")],
+        model=model,
+        max_tokens=1024,
+        temperature=0.7,
+        reasoning_effort=None,
+        tool_choice=None,
+    )
+
+
+CONVERSATION = [
+    {"role": "system", "content": "You are helpful."},
+    {"role": "user", "content": "hi"},
+    {"role": "assistant", "content": "hello"},
+    {"role": "user", "content": "read x"},
+]
+
+
+def test_claude_gets_cache_points_where_anthropic_provider_puts_cache_control() -> None:
+    kwargs = _cache_kwargs("bedrock/us.anthropic.claude-sonnet-4-6", CONVERSATION)
+
+    assert kwargs["system"] == [{"text": "You are helpful."}, CACHE_POINT]
+    tools = kwargs["toolConfig"]["tools"]
+    assert [t.get("toolSpec", {}).get("name", "cachePoint") for t in tools] == [
+        "read_file", "write_file", "cachePoint", "mcp_docs_search", "cachePoint",
+    ]
+    assert kwargs["messages"][1]["content"] == [{"text": "hello"}, CACHE_POINT]
+    assert kwargs["messages"][2]["content"] == [{"text": "read x"}]
+
+
+def test_first_claude_turn_marks_system_and_tools_only() -> None:
+    kwargs = _cache_kwargs("bedrock/global.anthropic.claude-opus-4-7", CONVERSATION[:2])
+
+    assert kwargs["system"][-1] == CACHE_POINT
+    assert kwargs["toolConfig"]["tools"][-1] == CACHE_POINT
+    assert kwargs["messages"] == [{"role": "user", "content": [{"text": "hi"}]}]
+
+
+@pytest.mark.parametrize("model", [
+    "bedrock/amazon.nova-lite-v1:0",
+    "bedrock/us.anthropic.claude-3-haiku-20240307-v1:0",
+])
+def test_models_outside_the_claude_cache_allowlist_keep_their_request(model: str) -> None:
+    kwargs = _cache_kwargs(model, CONVERSATION)
+
+    blocks = [*kwargs["system"], *kwargs["toolConfig"]["tools"]]
+    blocks += [block for msg in kwargs["messages"] for block in msg["content"]]
+    assert not any("cachePoint" in block for block in blocks)
 
 
 def test_tool_use_block_repairs_history_tool_arguments() -> None:

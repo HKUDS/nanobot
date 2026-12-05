@@ -24,9 +24,12 @@ describe("Workspace project picker", () => {
   it.each(["pointer", "keyboard"])("restores the opening focus context after %s entry and Escape", async (entry) => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={vi.fn().mockResolvedValue(directory)} onChange={onChange} />);
+    render(<><input aria-label="Draft" /><WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={vi.fn().mockResolvedValue(directory)} onChange={onChange} /></>);
     const trigger = screen.getByRole("button", { name: "Switch directory" });
-    if (entry === "pointer") await user.click(trigger);
+    if (entry === "pointer") {
+      await user.click(screen.getByRole("textbox", { name: "Draft" }));
+      await user.click(trigger);
+    }
     else {
       act(() => trigger.focus());
       await user.keyboard("{Enter}");
@@ -37,7 +40,7 @@ describe("Workspace project picker", () => {
     // FocusScope restores focus in a task after its exit cleanup.
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
     if (entry === "keyboard") expect(trigger).toHaveFocus();
-    else expect(trigger).not.toHaveFocus();
+    else expect(screen.getByRole("textbox", { name: "Draft" })).toHaveFocus();
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -49,6 +52,87 @@ describe("Workspace project picker", () => {
     expect(workspaceBreadcrumbs(path).map(crumb => crumb.path)).toEqual(expected);
   });
 
+  it("distinguishes identically named shortcuts on two drives of a remote Windows host", async () => {
+    const user = userEvent.setup();
+    const windowsScope = { ...scope, project_path: "C:\\work" };
+    const other = { name: "work", path: "D:\\work" };
+    const host = { name: "render-node", platform: "Windows" };
+    const onChange = vi.fn();
+    const browse = vi.fn(async (path: string) => ({ path, parent: null, entries: path === "E:\\" ? [{ name: "Design", path: "E:\\Design" }] : [], truncated: false, host: host.name, platform: host.platform }));
+    render(<WorkspaceProjectPicker scope={windowsScope} defaultScope={windowsScope} controls={catalog.controls} onChange={onChange}
+      onLoadProjects={async () => ({ ...catalog, default_scope: windowsScope, host, recent_projects: [other], locations: { desktop: "D:\\OneDrive\\Desktop", home: "C:\\Users\\me", drives: [
+        { path: "C:\\", name: "", fixed: true }, { path: "D:\\", name: "Work", fixed: true }, { path: "E:\\", name: "", fixed: false },
+      ] } })}
+      onBrowseDirectories={browse} />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Locations" }));
+    expect(await sidebar.findByText(host.name)).toBeVisible();
+    expect(sidebar.getByRole("button", { name: windowsScope.project_path })).toHaveTextContent("C:");
+    const shortcut = sidebar.getByRole("button", { name: other.path });
+    expect(shortcut).toHaveTextContent("D:");
+    await user.click(shortcut);
+    await screen.findByRole("listbox", { name: other.path });
+    expect(shortcut).toHaveAttribute("aria-current", "location");
+    await user.click(sidebar.getByRole("button", { name: "Desktop" }));
+    await screen.findByRole("listbox", { name: "D:\\OneDrive\\Desktop" });
+    const beforeOverview = browse.mock.calls.length;
+    await user.click(sidebar.getByRole("button", { name: "This PC" }));
+    const drives = await screen.findByRole("listbox", { name: "This PC" });
+    expect(within(drives).getByRole("option", { name: "Local Disk (C:)" })).toBeVisible();
+    expect(within(drives).getByRole("option", { name: "Work (D:)" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    expect(browse).toHaveBeenCalledTimes(beforeOverview);
+    await user.click(within(drives).getByRole("option", { name: "Drive (E:)" }));
+    await screen.findByRole("listbox", { name: "E:\\" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("listbox", { name: "This PC" });
+    await user.click(screen.getByRole("button", { name: "Forward" }));
+    await user.click(await screen.findByRole("option", { name: "E:\\Design" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ project_path: "E:\\Design" }));
+  });
+
+  it.each([
+    { platform: "Darwin", home: "/Users/lin", label: "lin", desktop: "/Users/lin/Desktop" },
+    { platform: "Linux", home: "/home/lin", label: "Home", desktop: null },
+  ])("browses home and the device root without switching the project on $platform", async ({ platform, home, label, desktop }) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const host = { name: "studio", platform };
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onChange={onChange}
+      onLoadProjects={async () => ({ ...catalog, host, locations: { home, desktop, drives: [] } })}
+      onBrowseDirectories={async path => ({ ...directory, path, platform, host: host.name, entries: [] })} />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Locations" }));
+    await user.click(await sidebar.findByRole("button", { name: label }));
+    await screen.findByRole("listbox", { name: home });
+    if (desktop) {
+      await user.click(sidebar.getByRole("button", { name: "Desktop" }));
+      await screen.findByRole("listbox", { name: desktop });
+    } else {
+      expect(sidebar.queryByRole("button", { name: "Desktop" })).not.toBeInTheDocument();
+    }
+    await user.click(sidebar.getByRole("button", { name: host.name }));
+    await screen.findByRole("listbox", { name: "/" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("listbox", { name: desktop ?? home });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("drops the connected indicator when the host disconnects while browsing", async () => {
+    const user = userEvent.setup();
+    const props = { scope, defaultScope: scope, controls: catalog.controls, onChange: vi.fn(),
+      onLoadProjects: async () => catalog, onBrowseDirectories: async () => directory };
+    const { rerender } = render(<WorkspaceProjectPicker {...props} hostOnline />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Locations" }));
+    expect(await sidebar.findByRole("status")).toHaveTextContent("Connected");
+    rerender(<WorkspaceProjectPicker {...props} hostOnline={false} />);
+    expect(sidebar.queryByText("Connected")).not.toBeInTheDocument();
+    expect(sidebar.getByText("dev-server")).toBeVisible();
+  });
+
   it("separates navigation history from parent navigation and only applies on confirmation", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -56,7 +140,7 @@ describe("Workspace project picker", () => {
       const path = raw.replace(/\/$/, "") || "/";
       return Promise.resolve({ ...directory, path, parent: path === "/" ? null : path.slice(0, path.lastIndexOf("/")) || "/", entries: [] });
     });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={browse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={browse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("button", { name: "/srv/beta" }));
     await screen.findByRole("listbox", { name: "/srv/beta" });
@@ -79,7 +163,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const browse = vi.fn((raw: string) => Promise.resolve({ ...directory, path: raw.replace(/\/$/, ""), entries: [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={browse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={browse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     const lastVisited = screen.getByRole("button", { name: "Last visited folder" });
     expect(lastVisited).toBeDisabled();
@@ -109,7 +193,7 @@ describe("Workspace project picker", () => {
       if (rootChanged && path === scope.project_path) names.push("new-folder");
       return Promise.resolve({ ...directory, path, entries: names.map(name => ({ name, path: `${path}/${name}` })) });
     });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("option", { name: "/srv/workspace/memory" }));
     await screen.findByRole("option", { name: "/srv/workspace/memory/reference" });
@@ -149,7 +233,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const browse = vi.fn((path: string) => Promise.resolve({ ...directory, path: path.replace(/\/$/, ""), entries: [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await screen.findByText("No subfolders");
     await user.click(screen.getByRole("button", { name: `Edit path: ${scope.project_path}` }));
@@ -182,7 +266,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const browse = vi.fn().mockRejectedValueOnce(new Error("Permission denied"))
       .mockResolvedValue({ ...directory, entries: [] });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Permission denied");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
@@ -190,7 +274,7 @@ describe("Workspace project picker", () => {
     await screen.findByText("No subfolders");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     await user.type(screen.getByRole("textbox", { name: "Filter folders" }), "missing");
-    await screen.findByText("No matching folders.");
+    await screen.findByText("No matching folders");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
   });
 
@@ -203,7 +287,7 @@ describe("Workspace project picker", () => {
       : new Promise<WorkspaceDirectoriesPayload>(resolve => { finish = resolve; }));
     const resolve = vi.fn().mockResolvedValue(project);
     const onChange = vi.fn();
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={{ ...catalog.controls, can_resolve_project: true }} onBrowseDirectories={browse} onResolveProject={resolve} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={{ ...catalog.controls, can_resolve_project: true }} onBrowseDirectories={browse} onResolveProject={resolve} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("option", { name: project.path }));
     await waitFor(() => expect(screen.getByRole("listbox", { name: project.path })).toHaveAttribute("aria-busy", "true"));
@@ -218,7 +302,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const browse = vi.fn((path: string) => Promise.resolve({ ...directory, path: path.replace(/\/$/, ""), entries: [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await screen.findByText("No subfolders");
     await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
@@ -238,16 +322,16 @@ describe("Workspace project picker", () => {
     try {
       const user = userEvent.setup();
       const browse = vi.fn((raw: string) => Promise.resolve(raw.replace(/\/$/, "") === scope.project_path ? directory : { ...directory, path: raw.replace(/\/$/, ""), entries: [] }));
-      render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={browse} onChange={vi.fn()} />);
+      render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={browse} onChange={vi.fn()} />);
       await user.click(screen.getByRole("button", { name: "Switch directory" }));
       await user.click(await screen.findByRole("option", { name: "/srv/workspace/alpha" }));
       expect(screen.getAllByRole("listbox")).toHaveLength(1);
       await screen.findByText("No subfolders");
-      await user.click(screen.getByRole("button", { name: "Saved locations" }));
+      await user.click(screen.getByRole("button", { name: "Locations" }));
       await user.click(await screen.findByRole("button", { name: "/srv/beta" }));
       await screen.findByRole("listbox", { name: "/srv/beta" });
       expect(screen.getAllByRole("listbox")).toHaveLength(1);
-      expect(screen.getByRole("button", { name: "Saved locations" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByRole("button", { name: "Locations" })).toHaveAttribute("aria-expanded", "false");
       expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     } finally { media.mockRestore(); }
   });
@@ -263,7 +347,7 @@ describe("Workspace project picker", () => {
     const onLoadProjects = vi.fn().mockResolvedValue({ ...catalog, recent_projects: [
       { name: "src", path: firstPath }, { name: "src", path: secondPath },
     ] });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={onLoadProjects} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={onLoadProjects} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     const first = await screen.findByRole("button", { name: firstPath });
     const second = screen.getByRole("button", { name: secondPath });
@@ -281,7 +365,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const onBrowse = vi.fn().mockResolvedValue(directory);
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue(catalog)} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     const shortcut = await screen.findByRole("button", { name: "/srv/beta" });
     await user.type(screen.getByRole("textbox", { name: "Filter folders" }), "al");
@@ -306,19 +390,19 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onBrowse = vi.fn((path: string) => Promise.resolve(path.replace(/\/$/, "") === scope.project_path
       ? directory : { ...directory, path: "/srv/workspace/alpha", entries: [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("option", { name: "/srv/workspace/alpha" }));
     await screen.findByText("No subfolders");
     expect(onBrowse).toHaveBeenCalledTimes(2);
     await user.click(screen.getByRole("button", { name: "/srv/workspace" }));
     expect(screen.getByRole("option", { name: "/srv/workspace/alpha" })).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading folders" })).not.toBeInTheDocument();
     expect(onBrowse).toHaveBeenCalledTimes(2);
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     expect(screen.getByRole("option", { name: "/srv/workspace/alpha" })).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading folders" })).not.toBeInTheDocument();
     expect(onBrowse).toHaveBeenCalledTimes(2);
   });
 
@@ -326,7 +410,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onBrowse = vi.fn((path: string) => Promise.resolve(path.replace(/\/$/, "") === scope.project_path
       ? directory : { ...directory, path: "/srv/workspace/alpha", entries: [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("option", { name: "/srv/workspace/alpha" }));
     await screen.findByText("No subfolders");
@@ -356,7 +440,7 @@ describe("Workspace project picker", () => {
       const path = rawPath.replace(/\/$/, "");
       return Promise.resolve({ ...directory, path, entries: path === scope.project_path ? entries : [{ name: "child", path: `${path}/child` }] });
     });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     const first = await screen.findByRole("option", { name: entries[0].path });
     expect(first).toHaveAttribute("aria-setsize", "500");
@@ -379,7 +463,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const onBrowse = vi.fn().mockResolvedValue(directory);
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await screen.findByRole("option", { name: "/srv/workspace/alpha" });
     expect(onBrowse).toHaveBeenLastCalledWith("/srv/workspace", "", false, true);
@@ -398,7 +482,7 @@ describe("Workspace project picker", () => {
     const onChange = vi.fn();
     const onResolve = vi.fn().mockRejectedValueOnce(new Error("project_path must be an existing directory"))
       .mockResolvedValueOnce({ name: "alpha", path: "/srv/alpha" });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={{ ...catalog.controls, can_resolve_project: true }} onResolveProject={onResolve} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={{ ...catalog.controls, can_resolve_project: true }} onResolveProject={onResolve} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.clear(screen.getByRole("combobox"));
     await user.type(screen.getByRole("combobox"), "/srv/missing");
@@ -419,7 +503,7 @@ describe("Workspace project picker", () => {
     const onChange = vi.fn();
     const onBrowse = vi.fn();
     const onResolve = vi.fn();
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={{ can_change_project: true }} onBrowseDirectories={onBrowse} onResolveProject={onResolve} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={{ can_change_project: true }} onBrowseDirectories={onBrowse} onResolveProject={onResolve} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     expect(screen.queryByRole("option", { name: "Browse folders…" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("combobox"), "relative-path");
@@ -440,7 +524,7 @@ describe("Workspace project picker", () => {
     const onChange = vi.fn();
     let finish!: (value: WorkspaceDirectoriesPayload) => void;
     const onBrowse = vi.fn(() => new Promise<WorkspaceDirectoriesPayload>((resolve) => { finish = resolve; }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await waitFor(() => expect(onBrowse).toHaveBeenCalled());
     await user.keyboard("{Escape}");
@@ -452,8 +536,10 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const favorites = [{ name: "beta", path: "/srv/beta" }];
-    const onFavorite = vi.fn().mockResolvedValueOnce(favorites).mockRejectedValueOnce(new Error("disk full")).mockResolvedValueOnce([]);
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue({ ...catalog, controls: { ...catalog.controls, can_manage_favorites: true } })} onFavoriteProject={onFavorite} onChange={onChange} />);
+    let reject!: (error: Error) => void;
+    const onFavorite = vi.fn().mockResolvedValueOnce(favorites)
+      .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; })).mockResolvedValueOnce([]);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onLoadProjects={vi.fn().mockResolvedValue({ ...catalog, controls: { ...catalog.controls, can_manage_favorites: true } })} onFavoriteProject={onFavorite} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("button", { name: "Pin beta" }));
     expect(onFavorite).toHaveBeenLastCalledWith("/srv/beta", true);
@@ -465,7 +551,11 @@ describe("Workspace project picker", () => {
     expect(screen.getByRole("combobox")).toHaveFocus();
     expect(onChange).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
+    expect(within(recentSection).getByRole("button", { name: "Pin beta" })).toBeDisabled();
+    expect(screen.queryByRole("heading", { name: "Favorites" })).not.toBeInTheDocument();
+    await act(async () => reject(new Error("disk full")));
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(screen.getByRole("heading", { name: "Favorites" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Unpin beta" }));
     expect(await screen.findByRole("button", { name: "Pin beta" })).toHaveAttribute("aria-pressed", "false");
     expect(onFavorite).toHaveBeenLastCalledWith("/srv/beta", false);
@@ -476,7 +566,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const onFavorite = vi.fn().mockResolvedValue([{ name: "alpha", path: "/srv/workspace/alpha" }]);
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls}
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls}
       onLoadProjects={vi.fn().mockResolvedValue({ ...catalog, controls: { ...catalog.controls, can_manage_favorites: true } })}
       onBrowseDirectories={vi.fn().mockResolvedValue(directory)} onFavoriteProject={onFavorite} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
@@ -499,7 +589,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const onBrowse = vi.fn((path: string) => Promise.resolve({ ...directory, path: completed, partial: path === draft, entries: path === draft ? [{ name: "alpha", path: completed }] : [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
     const input = screen.getByRole("combobox");
@@ -517,10 +607,10 @@ describe("Workspace project picker", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ project_path: completed }));
   });
 
-  it("uses one list for partial paths and keyboard completion", async () => {
+  it("completes a partial path from the address suggestions without applying it", async () => {
     const user = userEvent.setup();
     const onBrowse = vi.fn((path: string) => Promise.resolve({ ...directory, path: path === "/srv/al" ? "/srv" : path, parent: "/srv", partial: path === "/srv/al", entries: path === "/srv/al" ? [{ name: "alpha", path: "/srv/alpha" }, { name: "alpine", path: "/srv/alpine" }] : [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
     const input = screen.getByRole("combobox");
@@ -529,8 +619,12 @@ describe("Workspace project picker", () => {
     await screen.findByRole("option", { name: "/srv/alpine" });
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const popup = screen.getByRole("listbox", { name: "Suggested folders" });
+    expect(input).toHaveAttribute("aria-controls", popup.id);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(input).toHaveAttribute("aria-activedescendant", within(popup).getByRole("option", { name: "alpine" }).id);
     await user.keyboard("{Tab}");
-    expect(input).toHaveValue("/srv/alpha/");
+    expect(input).toHaveValue("/srv/alpine/");
     expect(screen.getAllByRole("combobox")).toHaveLength(1);
     expect(screen.getAllByRole("listbox")).toHaveLength(1);
     await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
@@ -543,7 +637,7 @@ describe("Workspace project picker", () => {
       const path = rawPath.replace(/\/$/, "");
       return Promise.resolve({ ...directory, path, partial: false, entries: [{ name: "docs", path: `${path}/docs` }] });
     });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await screen.findByRole("option", { name: "/srv/workspace/docs" });
     await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
@@ -552,9 +646,8 @@ describe("Workspace project picker", () => {
     if (loaded) await screen.findByRole("option", { name: "/srv/alpha/docs" });
     fireEvent.keyDown(input, { key: "Tab" });
     await waitFor(() => expect(input).toHaveValue("/srv/alpha/"));
-    expect(screen.getAllByRole("listbox")).toHaveLength(1);
     await screen.findByRole("option", { name: "/srv/alpha/docs" });
-    // Once the address is complete, Tab leaves the input instead of entering docs.
+    expect(within(screen.getByRole("listbox", { name: "Suggested folders" })).getByRole("option", { name: "docs" })).toBeVisible();
     await user.tab();
     expect(input).not.toHaveFocus();
     expect(input).toHaveValue("/srv/alpha/");
@@ -564,7 +657,7 @@ describe("Workspace project picker", () => {
     const user = userEvent.setup();
     let finish!: (value: WorkspaceDirectoriesPayload) => void;
     const onBrowse = vi.fn((path: string) => path === "/srv/al" ? new Promise<WorkspaceDirectoriesPayload>(resolve => { finish = resolve; }) : Promise.resolve({ ...directory, entries: [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
     const input = screen.getByRole("combobox");
@@ -583,7 +676,7 @@ describe("Workspace project picker", () => {
     const onBrowse = vi.fn<BrowseWorkspaceDirectories>((path: string) => path === "/srv/al"
       ? new Promise<WorkspaceDirectoriesPayload>(resolve => { finish = resolve; })
       : Promise.resolve({ ...directory, path, entries: [] }));
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
     const input = screen.getByRole("combobox");
@@ -602,7 +695,7 @@ describe("Workspace project picker", () => {
     let finishOld!: (value: WorkspaceDirectoriesPayload) => void;
     const onBrowse = vi.fn((path: string) => path === "/srv/old/" ? new Promise<WorkspaceDirectoriesPayload>(resolve => { finishOld = resolve; }) : Promise.resolve({ ...directory, path, entries: [{ name: path === "/srv/new/" ? "new-child" : "initial-child", path: `${path.replace(/\/$/, "")}/child` }] }));
     const onChange = vi.fn();
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await screen.findByRole("option", { name: "/srv/workspace/child" });
     await user.click(screen.getByRole("button", { name: /^Edit path:/ }));
@@ -631,7 +724,7 @@ describe("Workspace project picker", () => {
       const names = path === scope.project_path ? ["alpha", "beta"] : ["child"];
       return Promise.resolve({ ...directory, path, entries: names.filter(name => name.includes(query)).map(name => ({ name, path: `${path}/${name}` })) });
     });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await screen.findByRole("option", { name: "/srv/workspace/alpha" });
     const input = screen.getByRole("textbox", { name: "Filter folders" });
@@ -660,7 +753,7 @@ describe("Workspace project picker", () => {
       const entries = ["alpha", "beta"].map(name => ({ name, path: `${path}/${name}` }));
       return Promise.resolve({ ...directory, path, entries: entries.filter(entry => entry.name.includes(query)) });
     });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={browse} onChange={onChange} />);
     const trigger = screen.getByRole("button", { name: "Switch directory" });
     await user.click(trigger);
     const alpha = await screen.findByRole("option", { name: "/srv/workspace/alpha" });
@@ -696,7 +789,7 @@ describe("Workspace project picker", () => {
       if (showHidden) names.push(".hidden");
       return Promise.resolve({ ...directory, path, entries: names.map(name => ({ name, path: `${path}/${name}` })) });
     });
-    render(<WorkspaceProjectPicker isHero scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={catalog.controls} onBrowseDirectories={onBrowse} onChange={onChange} />);
     await user.click(screen.getByRole("button", { name: "Switch directory" }));
     await user.click(await screen.findByRole("option", { name: "/srv/workspace/alpha" }));
     await user.click(await screen.findByRole("option", { name: "/srv/workspace/alpha/child" }));

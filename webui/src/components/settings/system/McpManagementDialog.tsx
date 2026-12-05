@@ -1,11 +1,20 @@
+import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import {
   AppActionsIcon,
-} from "@/components/icons/product-icons";
+  Check,
+  ExternalLink,
+  RotateCcw,
+  Server,
+  Trash2,
+  X,
+} from "@/icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ExternalLink, Loader2, RotateCcw, Search, Server, Trash2, X } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
+import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,14 +22,15 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input, SearchInput } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type McpManagementTab = "overview" | "tools" | "connection";
 
-type McpAction = "enable" | "disable" | "remove" | "test" | "reconnect";
+type McpAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy";
 
 interface McpManagementDialogProps {
   preset: McpPresetInfo;
@@ -36,6 +46,7 @@ interface McpManagementDialogProps {
   onAction: (action: McpAction, name: string, values?: Record<string, string>) => void;
   onOAuthConnect: (name: string, reset?: boolean, values?: Record<string, string>) => void;
   onToolsChange: (name: string, enabledTools: string[]) => void;
+  onConfigureProxy?: () => void;
 }
 
 export function McpManagementDialog({
@@ -52,6 +63,7 @@ export function McpManagementDialog({
   onAction,
   onOAuthConnect,
   onToolsChange,
+  onConfigureProxy,
 }: McpManagementDialogProps) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
@@ -68,22 +80,17 @@ export function McpManagementDialog({
   const enableBusy = actionKey === `enable:${preset.name}`;
   const toolsBusy = actionKey === `tools:${preset.name}`;
   const oauthBusy = actionKey === `oauth:${preset.name}`;
-  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy;
+  const proxyBusy = actionKey === `proxy:${preset.name}`;
+  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy;
   const configuredInstalled = preset.installed && preset.configured;
   const isOAuth = preset.auth === "oauth";
   const inspectionRequestedRef = useRef(false);
   const allowAllTools = draftEnabledTools.includes("*");
   const selectedTools = new Set(allowAllTools ? toolNames : draftEnabledTools);
-  const normalizedQuery = toolQuery.trim().toLowerCase();
-  const filteredTools = useMemo(
-    () => toolNames.filter((name) => name.toLowerCase().includes(normalizedQuery)),
-    [normalizedQuery, toolNames],
-  );
   const knownToolCount = preset.tool_count ?? toolNames.length;
   const selectedToolCount = allowAllTools ? knownToolCount : selectedTools.size;
-  const requiredFieldsComplete = preset.required_fields
-    .filter((field) => field.required && !field.configured)
-    .every((field) => Boolean(values[field.name]?.trim()));
+  const missingFields = preset.required_fields
+    .filter((field) => field.required && !field.configured && !values[field.name]?.trim());
   const initialTools = normalizeTools(preset.enabled_tools ?? ["*"]);
   const draftTools = normalizeTools(draftEnabledTools);
   const description = tx(
@@ -113,12 +120,20 @@ export function McpManagementDialog({
   };
 
   const connect = () => {
+    if (busy || !preset.install_supported || (!configuredInstalled && missingFields.length > 0)) return;
+    const { use_proxy: draftProxy, ...fields } = values;
+    const savedProxy = String(preset.use_proxy ?? false);
+    const connectionValues = preset.transport === "stdio" ? fields : {
+      ...fields, use_proxy: configuredInstalled ? savedProxy : draftProxy ?? savedProxy,
+    };
     onOpenChange(false);
     if (isOAuth) {
-      onOAuthConnect(preset.name, configuredInstalled, values);
-      return;
+      onOAuthConnect(preset.name, configuredInstalled, connectionValues);
+    } else if (configuredInstalled) {
+      onAction("reconnect", preset.name, fields);
+    } else {
+      onAction("enable", preset.name, connectionValues);
     }
-    onAction(configuredInstalled ? "reconnect" : "enable", preset.name, values);
   };
 
   const inspectTools = () => {
@@ -149,6 +164,7 @@ export function McpManagementDialog({
           "flex h-[min(34rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-[42rem] flex-col gap-0 overflow-hidden p-0",
         )}
       >
+        <LocalToastViewport surface="catalog" />
         <div className="flex shrink-0 items-center gap-3 border-b border-border/45 px-5 py-3.5 sm:px-6">
           <div className="shrink-0">{icon}</div>
           <div className="min-w-0 flex-1">
@@ -203,7 +219,6 @@ export function McpManagementDialog({
             <ToolsPanel
               preset={preset}
               toolNames={toolNames}
-              filteredTools={filteredTools}
               query={toolQuery}
               selectedTools={selectedTools}
               selectedToolCount={selectedToolCount}
@@ -219,12 +234,15 @@ export function McpManagementDialog({
             />
           ) : (
             <ConnectionPanel
+              onConfigureProxy={onConfigureProxy}
               preset={preset}
               values={values}
               busy={busy}
+              proxyBusy={proxyBusy}
+              onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
               connectBusy={reconnectBusy || enableBusy || oauthBusy}
               removeBusy={removeBusy}
-              requiredFieldsComplete={requiredFieldsComplete}
+              missingFields={missingFields.map(field => field.label)}
               onFieldChange={onFieldChange}
               onConnect={connect}
               onRemove={() => {
@@ -244,7 +262,7 @@ export function McpManagementDialog({
               className="h-9 rounded-full px-4 text-[13px] font-semibold"
             >
               {toolsBusy ? (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
               ) : (
                 <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
               )}
@@ -332,7 +350,6 @@ function OverviewPanel({
 function ToolsPanel({
   preset,
   toolNames,
-  filteredTools,
   query,
   selectedTools,
   selectedToolCount,
@@ -348,7 +365,6 @@ function ToolsPanel({
 }: {
   preset: McpPresetInfo;
   toolNames: string[];
-  filteredTools: string[];
   query: string;
   selectedTools: Set<string>;
   selectedToolCount: number;
@@ -364,6 +380,13 @@ function ToolsPanel({
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
+  const search = useSettledSearch(query);
+  const input = useRef<HTMLInputElement>(null);
+  const normalizedQuery = search.query.trim().toLowerCase();
+  const filteredTools = useMemo(
+    () => toolNames.filter((name) => name.toLowerCase().includes(normalizedQuery)),
+    [normalizedQuery, toolNames],
+  );
   if (!toolNames.length && testBusy) {
     return (
       <SkeletonStatus label={tx("settings.mcp.loadingTools", "Loading tools…")} className="space-y-4">
@@ -436,16 +459,10 @@ function ToolsPanel({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="relative min-w-0 flex-1">
-          <span className="sr-only">{tx("settings.mcp.searchTools", "Search tools")}</span>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <SearchInput
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
-            className="h-10 rounded-full bg-muted/45 pl-9 text-[12.5px]"
-          />
-        </label>
+        <IconSearchField inputRef={input} {...search.inputProps} value={query} onChange={event => onQueryChange(event.target.value)}
+          onClear={() => { onQueryChange(""); input.current?.focus(); }}
+          aria-label={tx("settings.mcp.searchTools", "Search tools")} placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
+          className="h-10 rounded-full bg-muted/45 text-[12.5px]" />
         <div className="flex items-center justify-between gap-2 sm:justify-end">
           <span className="mr-auto text-[13px] tabular-nums text-muted-foreground sm:mr-1">
             {tx("settings.mcp.selectedCount", "{{count}} selected").replace("{{count}}", String(selectedToolCount))}
@@ -460,16 +477,18 @@ function ToolsPanel({
       </div>
 
       <div className="overflow-hidden rounded-floating border border-border/55">
+        <SearchSummary query={search.query} pending={search.pending || testBusy} count={filteredTools.length} />
         {filteredTools.length ? filteredTools.map((toolName) => {
           const selected = selectedTools.has(toolName);
           return (
             <label
               key={toolName}
-              className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-border/45 px-3.5 py-2.5 transition-colors last:border-b-0 settings-hover has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring"
+              className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-border/45 px-3.5 py-2.5 transition-colors last:border-b-0 settings-hover has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring"
             >
               <span className="relative h-5 w-5 shrink-0">
                 <input
                   type="checkbox"
+                  aria-label={displayToolName(toolName, preset.name)}
                   checked={selected}
                   disabled={toolsBusy}
                   onChange={() => onToggleTool(toolName)}
@@ -484,18 +503,18 @@ function ToolsPanel({
                       : "border-border bg-background text-transparent",
                   )}
                 >
-                  <Check className="h-3 w-3" strokeWidth={2.75} />
+                  <Check className="h-3 w-3" />
                 </span>
               </span>
               <code className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
-                {displayToolName(toolName, preset.name)}
+                <SearchMark text={displayToolName(toolName, preset.name)} query={search.query} />
               </code>
             </label>
           );
         }) : (
-          <div className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
-            {tx("settings.mcp.noMatchingTools", "No tools match this search.")}
-          </div>
+          <p className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
+            {tx("settings.mcp.noMatchingTools", "No tools match this search")}
+          </p>
         )}
       </div>
     </div>
@@ -503,12 +522,15 @@ function ToolsPanel({
 }
 
 function ConnectionPanel({
+  onConfigureProxy,
+  onApplyProxy,
+  proxyBusy,
   preset,
   values,
   busy,
   connectBusy,
   removeBusy,
-  requiredFieldsComplete,
+  missingFields,
   onFieldChange,
   onConnect,
   onRemove,
@@ -518,7 +540,10 @@ function ConnectionPanel({
   busy: boolean;
   connectBusy: boolean;
   removeBusy: boolean;
-  requiredFieldsComplete: boolean;
+  missingFields: string[];
+  proxyBusy: boolean;
+  onApplyProxy: (checked: boolean) => void;
+  onConfigureProxy?: () => void;
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
   onConnect: () => void;
   onRemove: () => void;
@@ -532,6 +557,13 @@ function ConnectionPanel({
     : hasFields
       ? tx("settings.mcp.credentials", "Credentials")
       : tx("settings.mcp.none", "None");
+  const savedProxy = preset.use_proxy ?? false;
+  const checkedProxy = (!configuredInstalled || proxyBusy) && values.use_proxy !== undefined
+    ? values.use_proxy === "true" : savedProxy;
+  const changeProxy = (checked: boolean) => {
+    onFieldChange(preset.name, "use_proxy", String(checked));
+    if (configuredInstalled) onApplyProxy(checked);
+  };
   const connectionLabel = preset.transport === "stdio"
     ? tx("settings.mcp.command", "Command")
     : tx("settings.mcp.endpointLabel", "Endpoint");
@@ -581,7 +613,7 @@ function ConnectionPanel({
                   className="h-8 rounded-full bg-background px-3 text-[12.5px] font-semibold"
                 >
                   {connectBusy ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                    <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                   ) : (
                     <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                   )}
@@ -596,6 +628,18 @@ function ConnectionPanel({
       {preset.error ? (
         <div role="alert" className="rounded-control bg-destructive/10 px-3.5 py-3 text-[12.5px] leading-5 text-destructive">
           {preset.error}
+        </div>
+      ) : null}
+
+      {preset.transport !== "stdio" ? (
+        <div className="flex items-center gap-3 rounded-control bg-muted/40 px-4 py-3.5">
+          <ProxySettingsControl className="min-w-0 flex-1" checked={checkedProxy} disabled={busy}
+            onChange={changeProxy} onConfigure={onConfigureProxy} />
+          {configuredInstalled && preset.proxy_apply_status === "failed" && !onConfigureProxy ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => changeProxy(savedProxy)}>
+              {t("common.retry")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -633,20 +677,23 @@ function ConnectionPanel({
       ) : null}
 
       {!configuredInstalled && preset.install_supported ? (
-        <div className="flex justify-end">
-          <Button
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <SettingsSaveButton
             type="button"
-            disabled={busy || !requiredFieldsComplete}
-            onClick={onConnect}
+            disabled={busy} onSave={onConnect}
+            reason={missingFields.length > 0 && t("common.enterField", {
+              field: missingFields.join(", "),
+              defaultValue: "Enter {{field}}.",
+            })}
             className="h-9 rounded-full px-4 text-[13px] font-semibold"
           >
             {connectBusy ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : (
               <Server className="mr-1.5 h-3.5 w-3.5" aria-hidden />
             )}
             {connectLabel}
-          </Button>
+          </SettingsSaveButton>
         </div>
       ) : null}
 
@@ -661,7 +708,7 @@ function ConnectionPanel({
             className="h-9 rounded-full px-3 text-[12.5px] font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive"
           >
             {removeBusy ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : (
               <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden />
             )}

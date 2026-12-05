@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from nanobot.agent.context import ContextBuilder
+from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools.cli_apps import CliAppsTool
 from nanobot.agent.tools.context import RequestContext, ToolContext, request_context
 from nanobot.agent.tools.filesystem import ReadFileTool, WriteFileTool
@@ -18,6 +19,7 @@ from nanobot.agent.tools.search import GrepTool
 from nanobot.agent.tools.shell import ExecTool
 from nanobot.agent.tools.subagent import SubagentTool
 from nanobot.apps.cli.service import CliAppManager, CliAppsRuntimeConfig
+from nanobot.config import paths
 from nanobot.config.schema import ImageGenerationToolConfig, ProviderConfig, ToolsConfig
 from nanobot.security.workspace_access import (
     WORKSPACE_SCOPE_METADATA_KEY,
@@ -54,6 +56,41 @@ def _make_directory_link(link: Path, target: Path) -> None:
         link.symlink_to(target, target_is_directory=True)
     except (NotImplementedError, OSError) as exc:
         pytest.skip(f"directory symlink unavailable: {exc}")
+
+
+@pytest.mark.parametrize("link_at", [".agents", ".agents/skills/foreign"])
+def test_project_skill_directory_links_respect_project_boundary(tmp_path: Path, link_at: str) -> None:
+    project = tmp_path / "project"
+    link = project / link_at
+    link.parent.mkdir(parents=True)
+    foreign = tmp_path / "outside"
+    package = foreign / "skills" / "foreign" if link_at == ".agents" else foreign
+    package.mkdir(parents=True)
+    (package / "SKILL.md").write_text("---\nname: foreign\ndescription: Outside project\n---\nSecret", encoding="utf-8")
+    _make_directory_link(link, foreign)
+
+    loader = SkillsLoader(tmp_path / "agent")
+    with loader.snapshot(project):
+        assert loader.build_explicit_skill_runtime_context("Use $foreign") is None
+
+
+async def test_restricted_project_can_use_linked_shared_skills(tmp_path: Path) -> None:
+    root = paths.get_shared_skills_dir()
+    root.parent.mkdir(parents=True)
+    collection = tmp_path / "collection"
+    skill = collection / "demo" / "SKILL.md"
+    guide = skill.parent / "references" / "guide.md"
+    guide.parent.mkdir(parents=True)
+    skill.write_text("---\nname: demo\ndescription: Demo skill\n---\nRead references/guide.md", encoding="utf-8")
+    guide.write_text("Shared guide", encoding="utf-8")
+    _make_directory_link(root, collection)
+
+    project = tmp_path / "project"
+    project.mkdir()
+    invoked = SkillsLoader(project).build_explicit_skill_runtime_context("Use $demo")
+    assert invoked and "Read references/guide.md" in invoked.content
+    reader = ReadFileTool.create(ToolContext(config=ToolsConfig(restrict_to_workspace=True), workspace=str(project)))
+    assert "Shared guide" in await reader.execute(path=str(guide))
 
 
 def test_workspace_scope_defaults_match_legacy_config(tmp_path: Path) -> None:
@@ -174,8 +211,12 @@ async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_pa
     agent_workspace = tmp_path / "agent"
     project = tmp_path / "project"
     skill_file = agent_workspace / "skills" / "custom" / "SKILL.md"
+    reference = paths.get_shared_skills_dir() / "shared" / "references" / "guide.md"
+    reference.parent.mkdir(parents=True)
+    reference.write_text("Shared reference", encoding="utf-8")
     history_file = agent_workspace / "memory" / "history.jsonl"
     private_memory_file = agent_workspace / "memory" / "private.txt"
+    wiki_file = agent_workspace / "memory" / "wiki" / "projects" / "example.md"
     private_file = agent_workspace / "private.txt"
     project_file = project / "project.txt"
     skill_file.parent.mkdir(parents=True)
@@ -183,6 +224,8 @@ async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_pa
     project.mkdir()
     skill_file.write_text("global skill", encoding="utf-8")
     history_file.write_text('{"content":"global history"}\n', encoding="utf-8")
+    wiki_file.parent.mkdir(parents=True)
+    wiki_file.write_text("Wiki deployment details", encoding="utf-8")
     private_memory_file.write_text("private memory", encoding="utf-8")
     private_file.write_text("private", encoding="utf-8")
     project_file.write_text("project", encoding="utf-8")
@@ -204,11 +247,16 @@ async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_pa
     try:
         project_result = await read_tool.execute(path="project.txt")
         skill_result = await read_tool.execute(path=str(skill_file))
+        assert "Shared reference" in await read_tool.execute(path=str(reference))
+        assert (await write_tool.execute(path=str(reference), content="changed")).is_error
+        assert reference.read_text(encoding="utf-8") == "Shared reference"
         history_result = await grep_tool.execute(
             pattern="global history",
             path=str(history_file),
             output_mode="content",
         )
+        wiki_result = await read_tool.execute(path=str(wiki_file))
+        wiki_write_result = await write_tool.execute(path=str(wiki_file), content="changed")
         private_memory_result = await read_tool.execute(path=str(private_memory_file))
         private_result = await read_tool.execute(path=str(private_file))
         write_result = await write_tool.execute(path=str(skill_file), content="changed")
@@ -219,6 +267,9 @@ async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_pa
     assert "project" in project_result
     assert "global skill" in skill_result
     assert "global history" in history_result
+    assert "Wiki deployment details" in wiki_result
+    assert "outside allowed directory" in wiki_write_result
+    assert wiki_file.read_text(encoding="utf-8") == "Wiki deployment details"
     assert "outside allowed directory" in private_memory_result
     assert "outside allowed directory" in private_result
     assert "outside allowed directory" in write_result
@@ -305,7 +356,8 @@ async def test_exec_tool_uses_scope_project_as_default_cwd(
             command=(
                 f'{cmd_python} -c "from pathlib import Path; '
                 "Path('scoped-marker.txt').write_text('ok')\""
-            )
+            ),
+            yield_time_ms=tool.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
@@ -337,6 +389,7 @@ async def test_exec_tool_resolves_relative_working_dir_from_scope_project(
                 "print(Path.cwd())\""
             ),
             working_dir="subdir",
+            yield_time_ms=tool.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
@@ -368,6 +421,7 @@ async def test_exec_full_scope_allows_explicit_cwd_outside_project(
                 "Path('outside-marker.txt').write_text('ok')\""
             ),
             working_dir=str(outside),
+            yield_time_ms=tool.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)

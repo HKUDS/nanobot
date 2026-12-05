@@ -188,7 +188,7 @@ it("keeps the GitHub action a real link and retries failed preference saves", as
   await clickStarLink(link);
   expect(screen.getByRole("alert")).toBeVisible();
   expect(screen.getByRole("dialog")).toBeVisible();
-  await clickStarLink(link);
+  await clickStarLink(screen.getByRole("link", { name: "Star on GitHub" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(action.mock.calls.map(([, command]) => command)).toEqual(["claim", "dismiss", "dismiss"]);
 });
@@ -224,8 +224,11 @@ it.each([
   try {
     render(<StarLink fullWidth />);
     const link = screen.getByRole("link");
+    const star = link.querySelector(".star-prompt-decoration")!;
+    expect(getComputedStyle(star).opacity).toBe("0");
     link.setAttribute(`data-${input}`, "");
-    const decoration = getComputedStyle(link.querySelector(".star-prompt-decoration")!);
+    const decoration = getComputedStyle(star);
+    expect(decoration.opacity).toBe("1");
     const sparkle = getComputedStyle(link.querySelector(".star-prompt-sparkle")!);
     if (reduced) {
       expect(decoration.animation).toBe("none");
@@ -234,7 +237,7 @@ it.each([
       expect(sparkle.animation).toBe("none");
       expect(sparkle.display).toBe("none");
     } else {
-      expect(decoration.animation).toContain("star-prompt-pop");
+      expect(decoration.transition).toContain("opacity");
       expect(sparkle.animation).toContain("star-prompt-twinkle");
     }
   } finally {

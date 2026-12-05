@@ -5,11 +5,7 @@ export type ChannelPresentation = {
   initials: string;
   color: string;
   icon?: ComponentType<{ className?: string; strokeWidth?: string | number }>;
-  logoUrl?: string;
-  /** Official site favicon to use when the primary asset is hosted on a CDN. */
-  logoFallbackUrl?: string;
-  /** The primary asset already includes its own background and safe area. */
-  logoLayout?: "tile";
+  logoUrl?: `/brand/${string}`;
   setup?: ChannelCatalogSetupPresentation;
 };
 
@@ -44,6 +40,7 @@ type ChannelCatalogSetupPresentation = {
 export type ChannelFieldPresentation = {
   key: string;
   section?: string;
+  control?: "switch";
 };
 
 export type ChannelFieldSection =
@@ -87,6 +84,7 @@ export type ChannelConfigField = {
   kind?: "string" | "secret" | "int" | "bool" | "list" | "enum" | string;
   section?: string;
   defaultValue?: string;
+  control?: "switch";
   options?: ChannelConfigOption[];
 };
 

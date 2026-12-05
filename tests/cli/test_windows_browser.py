@@ -1,5 +1,3 @@
-"""Windows redirect, secret transport and cleanup regressions."""
-
 import base64
 import ctypes
 import io
@@ -29,7 +27,15 @@ class RecordingInput(io.BytesIO):
 
 
 @pytest.fixture
-def launcher(monkeypatch, request):
+def windows_kernel(monkeypatch):
+    kernel = MagicMock()
+    kernel.GetCurrentPackageFullName.return_value = 15700  # APPMODEL_ERROR_NO_PACKAGE
+    monkeypatch.setattr(ctypes, "WinDLL", lambda _: kernel, raising=False)
+    return kernel
+
+
+@pytest.fixture
+def launcher(monkeypatch, request, windows_kernel):
     process = SimpleNamespace(
         stdin=RecordingInput(), stdout=io.BytesIO(b"1"), kill=MagicMock(), wait=MagicMock(),
     )
@@ -64,6 +70,16 @@ def test_windows_uses_pipe_not_argv_or_browser_override(launcher, capsys, url):
     assert process.stdin.payload == url.encode() + b"\n"
     process.kill.assert_not_called()
     assert capsys.readouterr() == ("", "")
+
+
+def test_store_python_prompts_to_open_the_webui_link(launcher, windows_kernel, capsys):
+    _, spawn = launcher
+    windows_kernel.GetCurrentPackageFullName.return_value = 122  # ERROR_INSUFFICIENT_BUFFER
+    assert not webui_support._open_webui_browser("http://localhost/#/?bootstrapSecret=synthetic-only", wait=False)
+    spawn.assert_not_called()
+    output = capsys.readouterr()
+    assert "Open the link above." in " ".join(output.out.split())
+    assert "synthetic-only" not in output.out + output.err
 
 
 @pytest.mark.parametrize("launcher", ["win32", "linux"], indirect=True)
@@ -405,8 +421,8 @@ def test_private_file_checks_precede_secret_write_and_failures_clean_up(tmp_path
         with browser._private_redirect(b"synthetic-only") as path:
             assert path.read_bytes() == b"synthetic-only"
             assert events.index(("private", path, False)) < events.index(("write", path))
-            assert ("close", path, 0x40020080) in events  # No live write handle for browser.
-            assert ("close", path.parent, 0x20080) not in events  # Directory is pinned.
+            assert ("close", path, 0x40020080) in events
+            assert ("close", path.parent, 0x20080) not in events
         assert not path.exists()
     assert not list(tmp_path.glob("*/*.html"))
     if failure in {"reparse", "filesystem", "root_acl", "file_acl"}:
@@ -453,7 +469,7 @@ def test_stale_cleanup_preserves_active_unsafe_and_unrelated_entries(tmp_path):
     for path in paths:
         path.write_text("synthetic")
         os.utime(path, (0, 0))
-    paths[1].touch()  # fresh / active
+    paths[1].touch()
     (tmp_path / ("d" * 32 + ".html")).mkdir()
 
     @contextmanager
@@ -481,7 +497,7 @@ def test_native_private_file_permissions_sharing_and_cleanup(tmp_path, monkeypat
         with api.opened(path) as handle:
             api.check_private(handle, directory=False)
         with pytest.raises(PermissionError):
-            path.unlink()  # A live handoff cannot be removed by stale cleanup.
+            path.unlink()
     assert not path.exists()
 
 

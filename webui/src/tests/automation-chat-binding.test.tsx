@@ -44,7 +44,7 @@ it("keeps the original route until acknowledgement and saves the reviewed prompt
   await user.type(screen.getByRole("textbox", { name: "Task instructions" }), "New instructions");
   await user.click(screen.getByRole("button", { name: "Save and change" }));
   expect(save).toHaveBeenCalledWith(job, { target_id: "target", revision: "rev-1", message: "New instructions" });
-  expect(screen.getByRole("button", { name: "Changing…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Changing" })).toBeDisabled();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   let refresh!: (value: AutomationChatsPayload) => void;
   vi.mocked(fetchAutomationChats).mockImplementation(() => new Promise(resolve => { refresh = resolve; }));

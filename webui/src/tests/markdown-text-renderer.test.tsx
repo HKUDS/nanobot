@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { FilePreviewAvailabilityProvider } from "@/components/FilePreviewAvailabilityContext";
 import MarkdownTextRenderer from "@/components/MarkdownTextRenderer";
+import dollarRefsFixture from "@/tests/fixtures/markdown-dollar-refs.md?raw";
 
 
 // Exercise the asynchronous math boundary once, then test the loaded grammar cases.
@@ -18,13 +19,13 @@ describe("MarkdownTextRenderer", () => {
 
     const link = screen.getByRole("link", { name: "local server" });
     expect(link).toHaveAttribute("href", "http://127.0.0.1:7891/");
-    expect(link).toHaveClass("text-blue-500", "dark:text-blue-300");
+    expect(link).toHaveClass("text-content-link");
   });
 
-  it("renders canonical session references as same-tab links", () => {
+  it.each(["#session/", "#/chat/"])("renders %s session references as same-tab links", (prefix) => {
     render(
       <MarkdownTextRenderer>
-        {"We discussed this in [收费设计](#session/websocket%3Apricing)."}
+        {`We discussed this in [收费设计](${prefix}websocket%3Apricing).`}
       </MarkdownTextRenderer>,
     );
 
@@ -32,7 +33,10 @@ describe("MarkdownTextRenderer", () => {
     expect(link).toHaveAttribute("href", "#/chat/websocket%3Apricing");
     expect(link).not.toHaveAttribute("target");
     expect(link.getAttribute("style")).toContain(
-      "text-decoration-color: var(--inline-token-highlight)",
+      "text-decoration-color: var(--inline-reference-highlight)",
+    );
+    expect(link.firstElementChild?.getAttribute("style")).toContain(
+      "color: var(--inline-reference-highlight)",
     );
   });
 
@@ -133,20 +137,26 @@ describe("MarkdownTextRenderer", () => {
     );
   });
 
-  it("keeps unavailable inferred inline file paths non-interactive", async () => {
+  it.each([
+    { kind: "inferred", markdown: "Future file: `notes/missing.md`", path: "notes/missing.md", label: "notes/missing.md" },
+    { kind: "explicit", markdown: "[Future report](notes/missing.md)", path: "notes/missing.md", label: "Future report" },
+    { kind: "malformed explicit", markdown: "[Python code](／home/example/workspace/model_check.py)", path: "／home/example/workspace/model_check.py", label: "Python code" },
+  ])("keeps unavailable $kind file references non-interactive", async ({ markdown, path, label }) => {
     const onOpenFilePreview = vi.fn();
     const resolve = vi.fn().mockResolvedValue(false);
     render(
       <FilePreviewAvailabilityProvider resolve={resolve}>
         <MarkdownTextRenderer onOpenFilePreview={onOpenFilePreview}>
-          {"Future file: `notes/missing.md`"}
+          {markdown}
         </MarkdownTextRenderer>
       </FilePreviewAvailabilityProvider>,
     );
 
     const reference = screen.getByTestId("inline-file-path");
-    expect(reference).toHaveTextContent("missing.md");
-    await waitFor(() => expect(resolve).toHaveBeenCalledWith("notes/missing.md"));
+    expect(reference).toHaveTextContent(label);
+    expect(reference).not.toHaveAttribute("role");
+    expect(reference).toHaveClass("text-muted-foreground");
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith(path));
     expect(reference).not.toHaveAttribute("role");
     expect(reference).not.toHaveAttribute("tabindex");
 
@@ -155,7 +165,7 @@ describe("MarkdownTextRenderer", () => {
     expect(onOpenFilePreview).not.toHaveBeenCalled();
   });
 
-  it("keeps inferred inline file paths non-interactive when availability lookup fails", async () => {
+  it.each(["inferred", "explicit"])("keeps %s file references non-interactive when availability lookup fails", async (kind) => {
     const onOpenFilePreview = vi.fn();
     let rejectAvailability!: (reason?: unknown) => void;
     const resolve = vi.fn(() => new Promise<boolean>((_resolve, reject) => {
@@ -164,7 +174,7 @@ describe("MarkdownTextRenderer", () => {
     render(
       <FilePreviewAvailabilityProvider resolve={resolve}>
         <MarkdownTextRenderer onOpenFilePreview={onOpenFilePreview}>
-          {"Unreadable file: `notes/locked.md`"}
+          {kind === "inferred" ? "Unreadable file: `notes/locked.md`" : "[Unreadable report](notes/locked.md)"}
         </MarkdownTextRenderer>
       </FilePreviewAvailabilityProvider>,
     );
@@ -178,28 +188,51 @@ describe("MarkdownTextRenderer", () => {
 
     expect(reference).not.toHaveAttribute("role");
     expect(reference).not.toHaveAttribute("tabindex");
+    expect(reference.textContent).toBe(kind === "inferred" ? "notes/locked.md" : "Unreadable report");
     fireEvent.click(reference);
     expect(onOpenFilePreview).not.toHaveBeenCalled();
   });
 
-  it("makes available inferred inline file paths previewable", async () => {
+  it.each(["inferred", "explicit"])("makes available %s file references previewable after the probe succeeds", async (kind) => {
     const onOpenFilePreview = vi.fn();
-    const resolve = vi.fn().mockResolvedValue(true);
+    let resolveAvailability!: (available: boolean) => void;
+    const resolve = vi.fn(() => new Promise<boolean>((settle) => {
+      resolveAvailability = settle;
+    }));
     render(
       <FilePreviewAvailabilityProvider resolve={resolve}>
         <MarkdownTextRenderer onOpenFilePreview={onOpenFilePreview}>
-          {"Existing file: `notes/ready.md`"}
+          {kind === "inferred" ? "Existing file: `notes/ready.md`" : "[Existing report](notes/ready.md)"}
         </MarkdownTextRenderer>
       </FilePreviewAvailabilityProvider>,
     );
 
     const reference = screen.getByTestId("inline-file-path");
+    expect(reference).not.toHaveAttribute("role");
+    expect(reference).toHaveClass("text-muted-foreground");
+    const label = kind === "inferred" ? "notes/ready.md" : "Existing report";
+    expect(reference.textContent).toBe(label);
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith("notes/ready.md"));
+    await act(async () => resolveAvailability(true));
     await waitFor(() => expect(reference).toHaveAttribute("role", "button"));
     expect(reference).toHaveAttribute("tabindex", "0");
+    expect(reference.textContent).toBe(label);
 
     fireEvent.click(reference);
 
     expect(onOpenFilePreview).toHaveBeenCalledWith("notes/ready.md");
+  });
+
+  it.each([
+    "pytest tests/test_agent.py",
+    "这是一段说明文字，最后引用 /tmp/sample.txt",
+    String.raw`C:\Users\reader\My Docs\report.md`,
+    "cat  \t~/My Docs/report.md",
+  ])("preserves complete inferred file text: %s", (text) => {
+    const { container } = render(<MarkdownTextRenderer>{`Before \`${text}\` after.`}</MarkdownTextRenderer>);
+
+    expect(screen.getByTestId("inline-file-path").textContent).toBe(text);
+    expect(container.querySelector("p")?.textContent).toBe(`Before ${text} after.`);
   });
 
   it("does not treat non-file hrefs as previews just because the label looks like a file", () => {
@@ -239,6 +272,44 @@ describe("MarkdownTextRenderer", () => {
 
     expect(screen.queryByTestId("inline-file-path")).not.toBeInTheDocument();
     expect(screen.getByText("src/**/*.json").tagName).toBe("CODE");
+  });
+
+  it.each([120, 121, 260])("keeps %i-character inline code in the surrounding paragraph", (length) => {
+    const text = "x".repeat(length);
+    const { container } = render(<MarkdownTextRenderer>{`Before \`${text}\` after.`}</MarkdownTextRenderer>);
+    const code = container.querySelector("code");
+
+    expect(code).toHaveClass(length > 120 ? "markdown-wide-inline-code" : "markdown-inline-code");
+    expect(code?.textContent).toBe(text);
+    expect(code?.parentElement?.tagName).toBe("P");
+    expect(code?.parentElement?.textContent).toBe(`Before ${text} after.`);
+  });
+
+  it("preserves spaces and tabs in parsed inline code", () => {
+    const text = `begin  \t${"word ".repeat(30)}end`;
+    const { container } = render(<MarkdownTextRenderer>{`Before \`${text}\` after.`}</MarkdownTextRenderer>);
+
+    expect(container.querySelector("code")?.textContent).toBe(text);
+  });
+
+  it("keeps long inline code within a Markdown document preview", () => {
+    const text = "x".repeat(160);
+    const { container } = render(<MarkdownTextRenderer documentPath="/workspace/notes.md">{`Before \`${text}\` after.`}</MarkdownTextRenderer>);
+
+    expect(container.querySelector("code")).toHaveClass("markdown-wide-inline-code");
+    expect(container.querySelector("code")?.textContent).toBe(text);
+  });
+
+  it("keeps a long inferred file reference previewable", () => {
+    const path = `${"segment/".repeat(20)}report.md`;
+    const onOpenFilePreview = vi.fn();
+    render(<MarkdownTextRenderer onOpenFilePreview={onOpenFilePreview}>{`Open \`${path}\`.`}</MarkdownTextRenderer>);
+
+    const reference = screen.getByTestId("inline-file-path");
+    expect(reference.textContent).toBe(path);
+    expect(reference).toHaveAttribute("aria-label", path);
+    fireEvent.click(reference);
+    expect(onOpenFilePreview).toHaveBeenCalledWith(path);
   });
 
   it.each([
@@ -291,7 +362,8 @@ describe("MarkdownTextRenderer", () => {
   it("renders markdown links with file-looking names as file attachments", () => {
     render(<MarkdownTextRenderer>![index.html](/api/media/sig/html)</MarkdownTextRenderer>);
 
-    expect(screen.getByLabelText("File attachment")).toHaveTextContent("index.html");
+    expect(screen.getByRole("link", { name: "Download index.html" })).toHaveAttribute("download", "index.html");
+    expect(screen.getByRole("button", { name: "index.html" })).toBeVisible();
     expect(screen.queryByRole("img", { name: "index.html" })).not.toBeInTheDocument();
   });
 
@@ -317,6 +389,7 @@ describe("MarkdownTextRenderer", () => {
         name: "Open link: Polymarket — GPT-5.6 released by...?",
       }),
     ).toHaveAttribute("href", "https://polymarket.com/event/gpt-5pt6-released-by");
+    expect(screen.getByRole("link", { name: "Open link: Polymarket — GPT-5.6 released by...?" })).toHaveClass("text-content-link");
     expect(screen.queryByText("Polymarket · polymarket.com")).not.toBeInTheDocument();
   });
 
@@ -347,6 +420,7 @@ describe("MarkdownTextRenderer", () => {
     expect(container.querySelector("li.list-none, img")).toBeNull();
     expect(screen.getByRole("link", { name: "https://example.com/source" }))
       .toHaveAttribute("href", "https://example.com/source");
+    expect(screen.getByRole("link", { name: "https://example.com/source" })).toHaveClass("text-content-link");
   });
 
   it("falls back through favicon sources before showing a globe for compact link rows", () => {
@@ -633,6 +707,40 @@ describe("MarkdownTextRenderer", () => {
     expect(container.querySelector("sub")).toHaveTextContent("2");
   });
 
+  it.each([
+    { streaming: true, preserveStreamingLayout: true },
+    { streaming: false, preserveStreamingLayout: true },
+    { streaming: false, preserveStreamingLayout: false },
+  ])("renders bare HTML line breaks in table cells (streaming=$streaming, preserve=$preserveStreamingLayout)", (props) => {
+    render(
+      <MarkdownTextRenderer {...props}>
+        {[
+          "| Task | Status |",
+          "| --- | --- |",
+          "| Report | Draft<br>Ready |",
+          "| Build | Queued<br/>Running |",
+          "| Review | Pending<br />Done |",
+          "| Test | Started<BR>Passed |",
+        ].join("\n")}
+      </MarkdownTextRenderer>,
+    );
+
+    expect(Array.from(screen.getByRole("table").querySelectorAll("td:last-child"), (cell) => cell.innerHTML))
+      .toEqual(["Draft<br>Ready", "Queued<br>Running", "Pending<br>Done", "Started<br>Passed"]);
+  });
+
+  it("keeps escaped, code, and attributed line break syntax literal", () => {
+    const { container } = render(
+      <MarkdownTextRenderer>
+        {'Escaped: &lt;br&gt;. Code: `<br>`. Attributed: A<br title="note">B.'}
+      </MarkdownTextRenderer>,
+    );
+
+    expect(container).toHaveTextContent('Escaped: <br>. Code: <br>. Attributed: A<br title="note">B.');
+    expect(container.querySelector("code")).toHaveTextContent(/^<br>$/);
+    expect(container.querySelector("br")).toBeNull();
+  });
+
   it.each([false, true])("keeps unsafe HTML as text (streaming=%s)", (streaming) => {
     const { container } = render(
       <MarkdownTextRenderer streaming={streaming}>
@@ -721,34 +829,22 @@ describe("MarkdownTextRenderer", () => {
     expect(surface).toHaveAccessibleName("Data table");
     const table = screen.getByRole("table");
     expect(table).toHaveTextContent("nanobot");
-    expect(table).not.toHaveClass("min-w-max");
     expect(table).toHaveClass(
-      "table-fixed",
       "[&_th]:whitespace-normal",
-      "[&_th]:[overflow-wrap:anywhere]",
+      "[&_th]:[overflow-wrap:normal]",
       "[&_td]:whitespace-normal",
-      "[&_td]:[overflow-wrap:anywhere]",
+      "[&_td]:[overflow-wrap:normal]",
     );
     expect(container.firstElementChild).toHaveClass("space-y-4");
     expect(container.firstElementChild).not.toHaveClass("space-y-0");
-  });
-
-  it("keeps streaming parsing without a competing reveal animation", () => {
-    const { container } = render(
-      <MarkdownTextRenderer streaming>春天</MarkdownTextRenderer>,
-    );
-
-    expect(container).toHaveTextContent("春天");
-    expect(container.firstElementChild).not.toHaveClass(
-      "[&>*:last-child]:after:content-[var(--streamdown-caret)]",
-    );
-    expect(container.querySelector("[data-sd-animate]")).not.toBeInTheDocument();
   });
 
   it("does not add animation markup when a streamed response completes", () => {
     const { container, rerender } = render(
       <MarkdownTextRenderer streaming>春天</MarkdownTextRenderer>,
     );
+    expect(container).toHaveTextContent("春天");
+    expect(container.firstElementChild).not.toHaveClass("[&>*:last-child]:after:content-[var(--streamdown-caret)]");
     expect(container.querySelector("[data-sd-animate]")).not.toBeInTheDocument();
 
     rerender(<MarkdownTextRenderer>春天</MarkdownTextRenderer>);
@@ -926,6 +1022,23 @@ describe("MarkdownTextRenderer", () => {
     expect(container.textContent).toBe(source);
   });
 
+  it.each([
+    ["**`ThreadTranscript` 已经朝这个方向走了一步：它把正文、来源覆盖和分页接纳集中起来，因此可以看作一个隐式的状态转换模型。**但“集中到一个类”不等于已经有清晰的状态机；还要看合法状态、输入事件、转换条件和不变量是否明确。", "ThreadTranscript", "CODE"],
+    ["**参考 [说明](https://example.com) 的结论。**继续阅读。", "说明", "A"],
+  ])("parses CJK emphasis around nested inline syntax: %s", (source, label, tag) => {
+    const { container, rerender } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+    expect(screen.getByText(label).tagName).toBe(tag);
+    expect(screen.getByText(label).closest("strong")).not.toBeNull();
+    if (tag === "A") expect(screen.getByText(label)).toHaveAttribute("href", "https://example.com");
+    expect(container.textContent).not.toContain("**");
+    for (let end = 1; end <= source.length; end += 1) {
+      rerender(<MarkdownTextRenderer streaming preserveStreamingLayout>{source.slice(0, end)}</MarkdownTextRenderer>);
+    }
+    expect(screen.getByText(label).closest("strong")).not.toBeNull();
+    rerender(<MarkdownTextRenderer preserveStreamingLayout>{source}</MarkdownTextRenderer>);
+    expect(screen.getByText(label).closest("strong")).not.toBeNull();
+  });
+
   it("renders bold CJK text when more CJK text follows immediately", () => {
     render(
       <MarkdownTextRenderer streaming>
@@ -943,7 +1056,7 @@ describe("MarkdownTextRenderer", () => {
 
   it.each([
     ["**边界说明：**issue 只有截图，没有原始消息。", "issue 只有截图，没有原始消息。"],
-    ["**边界说明： **issue 只有截图，没有原始消息。", " issue 只有截图，没有原始消息。"],
+    ["**边界说明：** issue 只有截图，没有原始消息。", " issue 只有截图，没有原始消息。"],
   ])("renders CJK bold labels before Latin text through stream completion: %s", (source, following) => {
     const { container, rerender } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
     expect(container.querySelector("strong")).toHaveTextContent("边界说明：");
@@ -956,6 +1069,41 @@ describe("MarkdownTextRenderer", () => {
     rerender(<MarkdownTextRenderer preserveStreamingLayout>{source}</MarkdownTextRenderer>);
     expect(container.querySelector("strong")).toHaveTextContent("边界说明：");
     expect(container.textContent).toBe(`边界说明：${following}`);
+  });
+
+  it.each([
+    ["前文**「重点」**后文", "strong", "「重点」", "前文「重点」后文"],
+    ["**日本語。**続き", "strong", "日本語。", "日本語。続き"],
+    ["**한국어(설명)**입니다", "strong", "한국어(설명)", "한국어(설명)입니다"],
+    ["*说明。*继续", "em", "说明。", "说明。继续"],
+    ["**包含 *强调* 的结论。**继续", "strong em", "强调", "包含 强调 的结论。继续"],
+    ["**English.** Next", "strong", "English.", "English. Next"],
+    ["**中文。** 继续", "strong", "中文。", "中文。 继续"],
+    ["**中文**。继续", "strong", "中文", "中文。继续"],
+  ])("preserves emphasis grammar and CJK delimiter boundaries: %s", (source, selector, label, text) => {
+    const { container, rerender } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector(selector)).toHaveTextContent(label);
+    expect(container.textContent).toBe(text);
+    rerender(<MarkdownTextRenderer streaming preserveStreamingLayout>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector(selector)).toHaveTextContent(label);
+    expect(container.textContent).toBe(text);
+    rerender(<MarkdownTextRenderer preserveStreamingLayout>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector(selector)).toHaveTextContent(label);
+    expect(container.textContent).toBe(text);
+  });
+
+  it.each([
+    "**边界说明： **issue 只有截图，没有原始消息。",
+    "** 边界说明：**继续说明。",
+    "**English.**Next",
+  ])("keeps invalid emphasis boundaries literal after streaming completes: %s", (source) => {
+    const { container, rerender } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector("strong")).toBeNull();
+    expect(container.textContent).toBe(source);
+    rerender(<MarkdownTextRenderer streaming preserveStreamingLayout>{source}</MarkdownTextRenderer>);
+    rerender(<MarkdownTextRenderer preserveStreamingLayout>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector("strong")).toBeNull();
+    expect(container.textContent).toBe(source);
   });
 
   it("keeps literal bold markers in code and escaped text", () => {
@@ -977,7 +1125,7 @@ describe("MarkdownTextRenderer", () => {
     ["\\*\\*字面符号：\\*\\*issue 和 **结论：**继续说明。", "**字面符号：**issue 和 结论：继续说明。"],
     ["&#42;&#42;字面符号：&#42;&#42;issue 和 **结论：**继续说明。", "**字面符号：**issue 和 结论：继续说明。"],
     ["- 第一行\n  **结论：**继续 &amp; 其他说明。", "第一行\n结论：继续 & 其他说明。"],
-  ])("recovers CJK bold labels without reinterpreting decoded text: %s", (source, text) => {
+  ])("parses CJK bold labels without reinterpreting decoded text: %s", (source, text) => {
     const { container, rerender } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
     expect(container.querySelectorAll("strong")).toHaveLength(1);
     expect(container.textContent?.trim()).toBe(text);
@@ -1028,6 +1176,119 @@ describe("MarkdownTextRenderer", () => {
     expect(container).toHaveTextContent("$0.10/5秒（720p）");
     expect(container).toHaveTextContent("$0.16");
     expect(container.querySelectorAll("strong")).toHaveLength(3);
+  });
+
+  it.each([false, true])("preserves the reported dollar references through completion (streaming=%s)", (streaming) => {
+    const source = dollarRefsFixture.replaceAll("\r\n", "\n");
+    const { container, rerender } = render(
+      <MarkdownTextRenderer streaming={streaming} preserveStreamingLayout>{source}</MarkdownTextRenderer>,
+    );
+
+    function expectReportedMessage() {
+      const strong = [...container.querySelectorAll("strong")].map((element) => element.textContent);
+      const code = [...container.querySelectorAll("code")].map((element) => element.textContent);
+      expect(strong).toContain("已经有一份完整的 $ref 解析器");
+      expect(code).toEqual(expect.arrayContaining(["_resolve_local_schema_ref", "~0", "~1", "$defs", "#/$defs/x", "#/definitions/x"]));
+      expect(container.querySelector(".katex")).toBeNull();
+      expect(container).toHaveTextContent("用一个词总结这个 PR");
+    }
+
+    expectReportedMessage();
+    rerender(<MarkdownTextRenderer preserveStreamingLayout>{source}</MarkdownTextRenderer>);
+    expectReportedMessage();
+  });
+
+  it("keeps the reported formatting while its code span streams and after completion", () => {
+    const source = dollarRefsFixture.replaceAll("\r\n", "\n");
+    const codeStart = source.indexOf("`$defs`");
+    const { container, rerender } = render(<MarkdownTextRenderer streaming preserveStreamingLayout>{""}</MarkdownTextRenderer>);
+
+    for (const end of [codeStart, codeStart + 1, codeStart + 2, codeStart + 4, codeStart + 7, source.length]) {
+      rerender(<MarkdownTextRenderer streaming preserveStreamingLayout>{source.slice(0, end)}</MarkdownTextRenderer>);
+      expect(container.querySelector(".katex"), `code prefix length: ${end - codeStart}`).toBeNull();
+      expect([...container.querySelectorAll("strong")].some((node) => node.textContent === "已经有一份完整的 $ref 解析器")).toBe(true);
+    }
+    rerender(<MarkdownTextRenderer preserveStreamingLayout>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(screen.getByText("_resolve_local_schema_ref").tagName).toBe("CODE");
+    expect(screen.getByText("$defs").tagName).toBe("CODE");
+  });
+
+  it.each([
+    "**$ref** followed by `value=$defs`.",
+    "**$ref** followed by `` `value=$defs` ``.",
+    "**$ref** followed by `first` then `value=$defs`.",
+    "**$ref** followed by `resolve(` then `value=$defs`.",
+    "**$ref** followed by `\\n` then `value=$defs`.",
+    "**$ref** (see `$defs`).",
+    "**$ref** followed by `\\path=$defs`.",
+    "**$ref** followed by `\\$escaped and $defs`.",
+    "**$ref** followed by \\{literal `value=$defs`.",
+    "**$ref** supports `$defs / definitions`.",
+    "**$ref** in C:\\Users\\me uses `$defs`.",
+    "**$ref** followed by `$ / literal dollar and $defs`.",
+  ])("preserves a closing dollar inside a complete code span: %s", (source) => {
+    const { container } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector("strong")).toHaveTextContent("$ref");
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(container.querySelector("code:last-child")).toHaveTextContent("$defs");
+  });
+
+  it("keeps code immediately after a literal dollar renderable", () => {
+    const { container } = render(<MarkdownTextRenderer>{"$`$defs`"}</MarkdownTextRenderer>);
+    expect(container).toHaveTextContent("$$defs");
+    expect(screen.getByText("$defs").tagName).toBe("CODE");
+    expect(container.querySelector(".katex")).toBeNull();
+  });
+
+  it.each(["$x$km", "$x$2", "$a+b$meters"])("keeps inline math before an adjacent suffix: %s", (source) => {
+    const { container } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelector("annotation")?.textContent).toBe(source.slice(1, source.indexOf("$", 1)));
+  });
+
+  it.each(["$x`$", "$\\text{`value`}$", "$\\text{`\\$`}$", "$\\verb|`|$"])(
+    "keeps literal backticks in valid inline math: %s", (source) => {
+      const { container } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+      expect(container.querySelector(".katex-error")).toBeNull();
+      expect(container.querySelector("annotation")?.textContent).toBe(source.slice(1, -1));
+    },
+  );
+
+  it.each([
+    ["A $x`$th`", "$th"],
+    ["A $f(`x')$th`code`.", "x')$th"],
+    ["A $\\verb|`|$th`code`.", "|$th"],
+  ])("prefers complete code over a crossing single-dollar formula: %s", (source, code) => {
+    const { container } = render(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(container.querySelector("code")).toHaveTextContent(code);
+  });
+
+  it.each(["x`", "\\text{`quoted'}", "f(`quoted')", "\\verb|`|", "x`\\text{hello `a `b}"])(
+    "keeps explicit TeX math separate from following Markdown code: %s", (formula) => {
+      const source = `\\(${formula}\\)th **important** then \`code\`.`;
+      const { container, rerender } = render(<MarkdownTextRenderer streaming>{source}</MarkdownTextRenderer>);
+      function expectMathAndCode() {
+        expect(container.querySelector(".katex-error")).toBeNull();
+        expect(container.querySelector("annotation")?.textContent).toBe(formula);
+        expect(screen.getByText("important").tagName).toBe("STRONG");
+        expect(screen.getByText("code").tagName).toBe("CODE");
+      }
+      expectMathAndCode();
+      rerender(<MarkdownTextRenderer>{source}</MarkdownTextRenderer>);
+      expectMathAndCode();
+    },
+  );
+
+  it("preserves escaped dollar references, code, and ordinary inline formulas", () => {
+    const { container } = render(
+      <MarkdownTextRenderer>{"Escaped \\$ref and &#36;defs, code `$x$`, math $a*b*c$ and $x_i$."}</MarkdownTextRenderer>,
+    );
+    expect(container).toHaveTextContent("Escaped $ref and $defs");
+    expect(screen.getByText("$x$").tagName).toBe("CODE");
+    expect([...container.querySelectorAll("annotation")].map((node) => node.textContent)).toEqual(["a*b*c", "x_i"]);
+    expect(container.querySelector(".katex-error")).toBeNull();
   });
 
   it("renders guarded single-dollar inline math", () => {

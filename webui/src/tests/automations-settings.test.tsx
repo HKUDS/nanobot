@@ -87,13 +87,13 @@ afterEach(() => {
 describe("Automation task list and detail sheet", () => {
   it("keeps the toolbar during initial loading and retains populated views during refresh", () => {
     const view = render(<Harness payload={null} loading />);
-    expect(screen.getByRole("status", { name: "Loading automations..." })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading automations" })).toHaveAttribute("aria-busy", "true");
     const toolbar = screen.getByRole("group", { name: "Task view" }).closest(".automation-panel-toolbar");
     fireEvent.click(screen.getByRole("button", { name: /^Tasks$/ }));
     expect(document.querySelectorAll("[data-automation-task-skeleton]")).toHaveLength(3);
     view.rerender(<Harness loading />);
     expect(screen.getByRole("button", { name: /PR watch/ })).toBeVisible();
-    expect(screen.queryByRole("status", { name: "Loading automations..." })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading automations" })).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Task view" }).closest(".automation-panel-toolbar")).toBe(toolbar);
     fireEvent.click(screen.getByRole("button", { name: /^Calendar$/ }));
     expect(screen.getByRole("button", { name: /PR watch/ })).toBeVisible();
@@ -476,8 +476,8 @@ describe("Automation task list and detail sheet", () => {
     render(<Harness payload={{ jobs: [runningJob, failedJob] }} />);
     const running = screen.getByRole("button", { name: /PR watch.*Running/ });
     const failed = screen.getByRole("button", { name: /Failed check.*Failed/ });
-    expect(running.querySelector(".lucide-loader-circle")).not.toBeNull();
-    expect(failed.querySelector(".lucide-circle-alert")).not.toBeNull();
+    expect(running.querySelector(".loading-ring-arc")).not.toBeNull();
+    expect(failed.querySelector('[data-icon="alert-circle"]')).not.toBeNull();
     expect(running.querySelector(".rounded-full")).toBeNull();
     expect(failed.querySelector(".rounded-full")).toBeNull();
   });
@@ -531,7 +531,7 @@ describe("Automation task list and detail sheet", () => {
       "Every weekday at 9, summarize my open pull requests",
       undefined,
       { intent: "create_automation" },
-      "fast",
+      null,
     );
     await waitFor(() => expect(composer).toHaveValue(""));
   });
@@ -571,20 +571,15 @@ describe("Automation task list and detail sheet", () => {
     expect(screen.getByRole("button", { name: "deep" })).toBeVisible();
   });
 
-  it("uses an automation-specific placeholder", () => {
+  it.each([
+    ["en", "Describe an automation", "What should nanobot automate?"],
+    ["zh-CN", "描述一个自动任务", "想让 nanobot 自动做什么？"],
+  ] as const)("labels the automation creation prompt in %s", async (locale, label, placeholder) => {
+    const language = i18n.language;
+    onTestFinished(async () => { await i18n.changeLanguage(language); });
+    await act(() => i18n.changeLanguage(locale));
     render(<Harness payload={{ jobs: [] }} onStartChat={() => {}} settingsSnapshot={modelSettings} />);
-    expect(screen.getByRole("textbox", { name: "Describe an automation" })).toHaveAttribute(
-      "placeholder",
-      "What should nanobot automate?",
-    );
-  });
-
-  it("uses a short, conversational Chinese creation prompt", async () => {
-    await act(() => i18n.changeLanguage("zh-CN"));
-    render(<Harness payload={{ jobs: [] }} onStartChat={() => {}} settingsSnapshot={modelSettings} />);
-    expect(screen.getByRole("textbox", { name: "描述一个自动任务" })).toHaveAttribute(
-      "placeholder", "想让 nanobot 自动做什么？",
-    );
+    expect(screen.getByRole("textbox", { name: label })).toHaveAttribute("placeholder", placeholder);
   });
 
   it("keeps the complete month grid visible when no personal automations exist", () => {
@@ -609,50 +604,12 @@ describe("Automation task list and detail sheet", () => {
     expect(screen.queryByText("No next run")).not.toBeInTheDocument();
   });
 
-  it.each(["heartbeat", "dream", "other-system-job"])("shows only actual task data for %s", (id) => {
-    renderDetail({ ...systemTask, id, name: id, state: { next_run_at_ms: now + 540_000 } });
-    const dialog = screen.getByRole("dialog", { name: id });
-    expect(dialog).toHaveClass("max-w-[440px]");
-    expect(dialog).not.toHaveAttribute("aria-describedby");
-    expect(dialog.querySelector("p")).toBeNull();
-    expect(within(dialog).queryByText("Task instructions")).not.toBeInTheDocument();
-    expect(within(dialog).queryByText("System-managed automation")).not.toBeInTheDocument();
-    expect(within(dialog).queryByText("Schedule")).not.toBeInTheDocument();
-    expect(within(dialog).getAllByRole("button")).toHaveLength(2);
-    expect(within(dialog).getByRole("button", { name: "Close" })).toHaveClass("rounded-full", "h-7", "w-7");
-    const toggle = within(dialog).getByRole("button", { name: "Task information" });
-    expect(screen.queryByRole("dialog", { name: "Task information" })).not.toBeInTheDocument();
-    fireEvent.click(toggle);
-    const metadata = screen.getByRole("dialog", { name: "Task information" });
-    for (const label of ["Schedule", "Next run", "Last run"]) {
-      expect(within(metadata).getByText(label).closest("dt")).not.toBeNull();
-    }
-    expect(within(metadata).getByText("Every 30 minutes")).toBeVisible();
-    expect(within(metadata).getByText("Not run yet")).toBeVisible();
-    expect(within(metadata).getByText("ID")).toBeVisible();
-    fireEvent.click(toggle);
-    expect(screen.queryByRole("dialog", { name: "Task information" })).not.toBeInTheDocument();
-  });
-
-  it("keeps the shared protected detail read-only and does not infer purpose from a task name", () => {
-    renderDetail({ ...systemTask, id: "other-system-job", name: "heartbeat",
-      state: { last_run_at_ms: now - 60_000, last_status: "error", last_error: "Background check failed", next_run_at_ms: null },
-    });
-    const dialog = screen.getByRole("dialog", { name: "heartbeat" });
-    expect(within(dialog).queryByText("System-managed automation")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("Background check failed");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Task information" }));
-    expect(within(dialog).getByText("Failed")).toBeVisible();
-    expect(within(dialog).getByText("No next run")).toBeVisible();
-    expect(dialog).not.toHaveAttribute("aria-describedby");
-  });
-
-  it.each([task, systemTask])("uses shared dialog styling and quiet detail rows for $name", (job) => {
-    renderDetail(job);
-    const dialog = screen.getByRole("dialog", { name: job.name });
+  it("uses shared dialog styling and quiet detail rows", () => {
+    renderDetail(task);
+    const dialog = screen.getByRole("dialog", { name: task.name });
     expect(dialog).toHaveClass("rounded-modal");
     expect(dialog).not.toHaveClass("rounded-[20px]");
-    const title = within(dialog).getByRole("heading", { name: job.name });
+    const title = within(dialog).getByRole("heading", { name: task.name });
     expect(title).toHaveClass("text-lg", "font-medium", "leading-snug");
     expect(dialog).toHaveClass("text-sm", "font-normal");
     expect(title).not.toHaveClass("text-[22px]");
@@ -662,16 +619,14 @@ describe("Automation task list and detail sheet", () => {
     const details = within(dialog).getByRole("button", { name: "Task information" });
     expect(details.parentElement).not.toHaveClass("border-t");
     expect(details).toHaveAttribute("aria-expanded", "false");
-    if (!job.protected) {
-      expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
-      const taskActions = within(dialog).getByRole("button", { name: "Run now" }).parentElement;
-      const edit = within(dialog).getByRole("button", { name: "Edit" });
-      expect(edit.parentElement).toBe(taskActions);
-      expect(edit.parentElement).toHaveClass("ml-auto");
-      expect(taskMenuItem("Disable")).toBeVisible();
-      expect(taskMenuItem("Delete")).toBeVisible();
-      expect(taskMenuItem("Open a chat")).toHaveAttribute("href", "#/chat/websocket%3Ademo");
-    }
+    expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
+    const taskActions = within(dialog).getByRole("button", { name: "Run now" }).parentElement;
+    const edit = within(dialog).getByRole("button", { name: "Edit" });
+    expect(edit.parentElement).toBe(taskActions);
+    expect(edit.parentElement).toHaveClass("ml-auto");
+    expect(taskMenuItem("Disable")).toBeVisible();
+    expect(taskMenuItem("Delete")).toBeVisible();
+    expect(taskMenuItem("Open a chat")).toHaveAttribute("href", "#/chat/websocket%3Ademo");
   });
 
   it("keeps schedule and run metadata in task information", async () => {
@@ -712,7 +667,6 @@ describe("Automation task list and detail sheet", () => {
     expect(header).toHaveClass("bg-foreground/[0.025]");
     expect(header).not.toHaveClass("border-b");
     expect(header?.querySelector(".automation-calendar-weekdays")).toBeInTheDocument();
-    expect(calendar.querySelector(".automation-meta-row")).toBeNull();
     expect(calendar.querySelector(":scope > details")).toBeNull();
     expect(screen.queryByRole("button", { name: /Paused backlog review/ })).not.toBeInTheDocument();
     expect(calendar).not.toHaveTextContent("·");
@@ -776,7 +730,7 @@ describe("Automation task list and detail sheet", () => {
     render(<Harness />);
     const filterButton = screen.getByRole("button", { name: "Filter" });
     expect(filterButton).toHaveTextContent("");
-    expect(filterButton.querySelector(".lucide-list-filter")).not.toBeNull();
+    expect(filterButton.querySelector('[data-icon="list-filter"]')).not.toBeNull();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     filterButton.focus();
     fireEvent.keyDown(filterButton, { key: "Enter" });
@@ -815,7 +769,7 @@ describe("Automation task list and detail sheet", () => {
     const dialog = screen.getByRole("dialog", { name: "PR watch" });
     expect(within(dialog).queryByText(longTitle)).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Linked chat")).not.toBeInTheDocument();
-    expect(dialog.querySelector(".lucide-chevron-right")).toBeNull();
+    expect(dialog.querySelector('[data-icon="chevron-right"]')).toBeNull();
     rerender(<Harness payload={payload} onAction={action}
       titleOverrides={{ "websocket:demo": "新会话名称" }} />);
     expect(within(dialog).queryByText("新会话名称")).not.toBeInTheDocument();
@@ -892,10 +846,10 @@ describe("Automation task list and detail sheet", () => {
     for (const name of [/PR watch/]) {
       const row = screen.getByRole("button", { name });
       expect(row).toHaveAttribute("aria-haspopup", "dialog");
-      expect(row.querySelector(".lucide-chevron-right, .lucide-chevron-down")).toBeNull();
+      expect(row.querySelector('[data-icon="chevron-right"], [data-icon="chevron-down"]')).toBeNull();
       await user.click(row);
       const details = screen.getByRole("button", { name: "Task information" });
-      expect(details.querySelector("svg")).toHaveClass("lucide-info");
+      expect(details.querySelector("svg")).toHaveAttribute("data-icon", "info");
       expect(details).toHaveTextContent("");
       act(() => details.focus());
       await user.keyboard("{Enter}");

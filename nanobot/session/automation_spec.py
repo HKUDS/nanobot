@@ -1,5 +1,3 @@
-"""Shared contracts for session-bound automation sources."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -15,6 +13,9 @@ class AutomationTurnSpec:
 
     kind: str
     trigger_meta_key: str
+    definition_id_field: str
+    run_id_field: str
+    defer_flag: str | None = None  # Without a flag, always wait for the session to be idle.
     legacy_history_meta_key: str | None = None
     history_fields: Mapping[str, str] = field(default_factory=dict[str, str])
     text_builder: Callable[[Mapping[str, Any]], str | None] | None = None

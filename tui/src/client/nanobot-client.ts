@@ -1,4 +1,5 @@
-import { uploadAttachments, uploadCapability, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments"
+import { terminalLocale } from "../platform/locale"
+import { uploadAttachments, uploadCapability, isLocalAttachment, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments"
 import { DeliveryReceipts } from "../../../packages/client-events/delivery"
 import { isRecoveryState } from "../../../packages/client-events/notifications"
 
@@ -153,7 +154,6 @@ export class NanobotClient {
         this.reconnectAttempt = 0
         this.retryStartedAt = Date.now()
       }
-      if (!this.lastFailure) this.lastFailure = "connection closed"
       this.reportRetryState()
       void this.checkHealthAndScheduleReconnect()
     })
@@ -197,6 +197,7 @@ export class NanobotClient {
       content,
       turn_id: turnId,
       webui: true,
+      ...(content.trimStart().startsWith("/") ? { locale: terminalLocale() } : {}),
       ...(this.workspaceScope ? { workspace_scope: this.workspaceScope } : {}),
       ...(options.userShell ? { user_shell: true } : {}),
       ...(references?.length ? { media: references } : {}),
@@ -245,6 +246,17 @@ export class NanobotClient {
       recovery_id: recoveryId,
     }).then((result) => {
       if (!isRecoveryState(result)) throw new Error("gateway returned an invalid recovery state")
+      return result
+    })
+  }
+
+  inspectAttachment(path: string): Promise<import("../../../packages/client-events/attachments").LocalAttachment> {
+    if (!this.chatId) return Promise.reject(new Error("chat is not ready"))
+    return this.requestMutation<unknown>("attachment.inspect", {
+      chat_id: this.chatId, path,
+      ...(this.workspaceScope ? { workspace_scope: this.workspaceScope } : {}),
+    }).then((result) => {
+      if (!isLocalAttachment(result)) throw new Error("Invalid attachment metadata")
       return result
     })
   }

@@ -1,5 +1,3 @@
-"""Regression coverage for the executable Python import boundaries."""
-
 from __future__ import annotations
 
 import subprocess
@@ -9,6 +7,34 @@ from pathlib import Path
 import pytest
 
 from scripts.check_import_boundaries import Violation, find_violations
+
+
+@pytest.mark.parametrize("module", [
+    "nanobot.agent.loop", "nanobot.session.state", "nanobot.runtime_admission",
+    "nanobot.data_access", "nanobot.installation_lock",
+])
+def test_runtime_owners_do_not_depend_on_update_policy(module: str) -> None:
+    assert find_violations("from nanobot.update_service import UpdateService", module) == [
+        Violation("update-policy-direction", "nanobot.update_service.UpdateService", 1),
+    ]
+
+
+def test_updater_uses_process_contracts_not_agent_or_client_implementations() -> None:
+    assert find_violations("from nanobot.agent.loop import AgentLoop", "nanobot.update_stop") == [
+        Violation("update-domain", "nanobot.agent.loop.AgentLoop", 1),
+    ]
+    assert find_violations(
+        "from nanobot.gateway.runtime import GatewayRuntime", "nanobot.update_stop",
+    ) == []
+    assert find_violations(
+        "from nanobot.update_stop import watch_gateway_stop", "nanobot.cli.gateway_runtime",
+    ) == []
+    assert find_violations(
+        "from nanobot.cli.gateway_runtime import _run_gateway", "nanobot.update_restart",
+    ) == []
+    assert find_violations(
+        "from nanobot.agent.loop import AgentLoop", "nanobot.update_restart",
+    ) == [Violation("update-restart-adapter", "nanobot.agent.loop.AgentLoop", 1)]
 
 
 @pytest.mark.parametrize(
@@ -91,19 +117,24 @@ def test_storage_and_security_do_not_depend_on_adapters(module: str, rule: str) 
     ]
 
 
-def test_websocket_only_permits_progress_event_as_a_type_dependency() -> None:
-    source = (
-        "from typing import TYPE_CHECKING\n"
-        "if TYPE_CHECKING:\n"
-        "    from nanobot.bus.outbound_events import ProgressEvent\n"
-        "    from nanobot.command import router\n"
-        "else:\n"
-        "    from nanobot.bus.outbound_events import ProgressEvent\n"
-    )
+@pytest.mark.parametrize(
+    "dependency",
+    [
+        "nanobot.bus.outbound_events.ProgressEvent",
+        "nanobot.command.router",
+        "nanobot.pairing.events.PairingChanged",
+        "nanobot.session.webui_turns.clear_websocket_turn_if_current",
+        "nanobot.webui.transcript.WebUITranscriptRecorder",
+        "nanobot.webui.outbound_wire.project_notification",
+    ],
+)
+def test_websocket_transport_leaves_event_and_history_policy_to_delivery(dependency: str) -> None:
+    module, name = dependency.rsplit(".", 1)
+    source = f"from {module} import {name}\n"
     assert find_violations(source, "nanobot.channels.websocket.runtime") == [
-        Violation("websocket-transport", "nanobot.command.router", 4),
-        Violation("websocket-transport", "nanobot.bus.outbound_events.ProgressEvent", 6),
+        Violation("websocket-transport", dependency, 1),
     ]
+    assert find_violations(source, "nanobot.webui.outbound_delivery") == []
 
 
 @pytest.mark.parametrize(
@@ -138,6 +169,8 @@ def test_configuration_imports_the_six_tool_owned_config_contracts() -> None:
     ("module", "source"),
     [
         ("nanobot.agent.loop", "from nanobot.session.recovery import RecoveryAdmission"),
+        ("nanobot.agent.tools.filesystem", "from nanobot.execution import files"),
+        ("nanobot.execution.files", "from os import scandir"),
         ("nanobot.session.manager", "from nanobot.providers.base import ProviderConversationState"),
         ("nanobot.session.webui_turns", "from nanobot.webui import transcript"),
         ("nanobot.cli.gateway_runtime", "from nanobot.agent.loop import AgentLoop"),
@@ -158,6 +191,10 @@ def test_existing_runtime_and_composition_dependencies_remain_allowed(
 @pytest.mark.parametrize(
     ("relative", "source", "rule", "target", "line"),
     [
+        (
+            "nanobot/agent/tools/search.py", "from os import scandir as entries",
+            "file-tool-execution", "os.scandir", 1,
+        ),
         (
             "nanobot/agent/runner.py", "import nanobot.webui.metadata",
             "core-execution", "nanobot.webui.metadata", 1,

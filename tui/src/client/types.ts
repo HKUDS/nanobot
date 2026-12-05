@@ -71,10 +71,7 @@ export interface MediaAttachment {
   name?: string
 }
 
-export interface OutboundMedia {
-  data_url: string
-  name?: string
-}
+export type OutboundMedia = import("../../../packages/client-events/attachments").DraftAttachment
 
 export interface WorkspaceScopePayload {
   project_path: string
@@ -119,6 +116,9 @@ export type InboundEvent =
       event: "message"
       chat_id: string
       text: string
+      render_as?: "text"
+      side_channel?: true
+      command_result?: unknown
       kind?: "tool_hint" | "progress" | "reasoning"
       tool_events?: ToolProgressEvent[]
       turn_id?: string
@@ -192,6 +192,7 @@ export type OutboundEvent =
       content: string
       turn_id: string
       webui: true
+      locale?: string
       workspace_scope?: WorkspaceScopePayload
       media?: import("../../../packages/client-events/attachments").AttachmentReference[]
       cli_apps?: Array<{ name: string }>
@@ -230,8 +231,9 @@ export type ApiReauthenticator = (
 ) => Promise<GatewayApiConnection>
 
 export interface HistoryMessage {
-  role: "user" | "assistant" | "activity"
+  role: "user" | "assistant" | "activity" | "error"
   content: string
+  renderAs?: "text"
   turnId?: string
   media?: MediaAttachment[]
   toolEvents?: ToolProgressEvent[]
@@ -282,6 +284,7 @@ export interface SessionContextSnapshot {
 }
 
 interface SessionMention {
+  id?: string
   name: string
   session_key: string
   title?: string
@@ -327,7 +330,9 @@ export type SlashCommandLifecycle =
   | "agent_turn_with_args"
 
 export interface SessionSummary {
+  key: string
   chatId: string
+  handle?: { id: string; name: string }
   title: string
   preview: string
   createdAt: string | null

@@ -27,7 +27,7 @@ nanobot webui
 
 The launcher checks setup, enables the local WebSocket channel after confirmation, starts the gateway, and opens the browser.
 
-When nanobot edits a file, the WebUI activity timeline can show the changed line counts, a unified diff, and an **Open file** action for a read-only preview. File previews use the chat's current workspace access mode: restricted access stays inside the selected workspace, while Full Access can preview files outside the workspace when the gateway allows it.
+Each edited file has one row per turn. The green and red numbers compare the file before its first edit with the latest successful edit. Choose a summary, show the changes inline, or keep them collapsed until you need them. If the combined diff is unavailable, the row says so instead of showing only the last edit. File previews use the chat's current workspace access mode: restricted access stays inside the selected workspace, while Full Access can preview files outside the workspace when the gateway allows it.
 
 ## Browser notifications
 

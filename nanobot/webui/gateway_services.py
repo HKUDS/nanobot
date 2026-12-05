@@ -1,22 +1,24 @@
-"""Composition helpers for the embedded WebUI gateway."""
-
 from __future__ import annotations
 
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from loguru import logger as default_logger
 
+from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
+from nanobot.bus.events import InboundMessage
 from nanobot.channels.websocket.attachment_http import AttachmentHTTP
 from nanobot.channels.websocket.attachment_store import AttachmentStore
 from nanobot.config.loader import get_config_path
 from nanobot.config.paths import get_media_dir
+from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.extensions_services import WebUIExtensions
 from nanobot.webui.gateway_endpoint import WebUIGatewayEndpoint
 from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.ingress_policy import DEFAULT_WEBUI_INGRESS_POLICY, WebUIIngressPolicy
+from nanobot.webui.link_preview import LINK_PREVIEW_PATH, LinkPreviewHTTP
 from nanobot.webui.media_gateway import WebUIMediaGateway
 from nanobot.webui.session_projection import WebUISessionProjection
 from nanobot.webui.settings_services import WebUISettingsServices
@@ -26,12 +28,18 @@ from nanobot.webui.workspaces import WebUIWorkspaceController
 from nanobot.webui.ws_http import GatewayHTTPHandler
 
 if TYPE_CHECKING:
+    from aiohttp import web
+
     from nanobot.agent.subagent import SubagentManager
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
+    from nanobot.webui.settings_apply import SettingsApplyState
+
+
+EnqueueIfIdle = Callable[[InboundMessage, Callable[[], Awaitable[bool]]], Awaitable[bool]]
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,7 @@ class GatewayServices:
     tokens: GatewayTokenStore
     media: WebUIMediaGateway
     uploads: AttachmentHTTP
+    link_previews: LinkPreviewHTTP
     ingress: WebUIIngressPolicy
     transcripts: WebUITranscriptRecorder
     workspaces: WebUIWorkspaceController
@@ -55,7 +64,12 @@ class GatewayServices:
     local_trigger_store: LocalTriggerStore | None
     cron_pending_job_ids: Callable[[str], set[str]] | None
     local_trigger_pending_ids: Callable[[str], set[str]] | None
-    unified_session: bool = False
+    enqueue_if_idle: EnqueueIfIdle | None = None
+
+    async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
+        if request.raw_path == LINK_PREVIEW_PATH:
+            return await self.link_previews.handle(request)
+        return await self.uploads.handle(request)
 
 
 def build_gateway_services(
@@ -66,10 +80,10 @@ def build_gateway_services(
     static_dist_path: Path | None,
     workspace_path: Path,
     default_restrict_to_workspace: bool,
-    unified_session: bool = False,
     config_path: Path | None = None,
     runtime_model_name: Callable[[], str | None] | None,
     refresh_runtime_config: Callable[[], None] | None = None,
+    apply_state: SettingsApplyState | None = None,
     runtime_surface: str,
     runtime_capabilities_overrides: dict[str, Any] | None,
     disabled_skills: set[str] | None = None,
@@ -80,13 +94,15 @@ def build_gateway_services(
     local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
     channel_feature_action: Callable[..., Any] | None = None,
     channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
-    mcp_runtime_status: Callable[[], Mapping[str, str]] | None = None,
+    mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     mcp_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+    mcp_apply_proxy: Callable[[str, str], None] | None = None,
     image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
     skill_state_action: Callable[[set[str]], None] | None = None,
     recovery_action: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
     subagent_manager: SubagentManager | None = None,
     discard_session: Callable[[str], Awaitable[None]] | None = None,
+    enqueue_if_idle: EnqueueIfIdle | None = None,
     logger: Any = default_logger,
 ) -> GatewayServices:
     settings = WebUISettingsServices.create(
@@ -97,7 +113,13 @@ def build_gateway_services(
             else None
         ),
         refresh_runtime_config=refresh_runtime_config,
+        apply_state=apply_state,
     )
+
+    def resolve_link_preview_proxy() -> str | None:
+        config = settings.config.load()
+        return config.network.resolve_proxy(config.tools.web.use_proxy)
+
     tokens = GatewayTokenStore()
     ingress = DEFAULT_WEBUI_INGRESS_POLICY
     minimum_frame_bytes = ingress.minimum_full_policy_frame_bytes()
@@ -149,14 +171,21 @@ def build_gateway_services(
         skills_workspace_path=workspace_path,
         disabled_skills=disabled_skills,
         extensions=extensions,
-        cron_service=cron_service,
-        local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        automation_routes=WebUIAutomationRoutes(
+            session_manager=session_manager,
+            workspaces=workspaces,
+            cron_service=cron_service,
+            local_trigger_store=local_trigger_store,
+            cron_pending_job_ids=cron_pending_job_ids,
+            local_trigger_pending_ids=local_trigger_pending_ids,
+            channel_runtime_status=channel_runtime_status,
+            log=logger,
+        ),
         channel_feature_action=channel_feature_action,
         channel_runtime_status=channel_runtime_status,
-        mcp_runtime_status=mcp_runtime_status,
+        mcp_runtime_snapshot=mcp_runtime_snapshot,
         mcp_reload=mcp_reload,
+        mcp_apply_proxy=mcp_apply_proxy,
         image_generation_reload=image_generation_reload,
         skill_state_action=skill_state_action,
         recovery_action=recovery_action,
@@ -172,6 +201,7 @@ def build_gateway_services(
         tokens=tokens,
         media=media,
         uploads=uploads,
+        link_previews=LinkPreviewHTTP(tokens, config, resolve_link_preview_proxy),
         ingress=ingress,
         transcripts=transcripts,
         workspaces=workspaces,
@@ -183,5 +213,5 @@ def build_gateway_services(
         local_trigger_store=local_trigger_store,
         cron_pending_job_ids=cron_pending_job_ids,
         local_trigger_pending_ids=local_trigger_pending_ids,
-        unified_session=unified_session,
+        enqueue_if_idle=enqueue_if_idle,
     )

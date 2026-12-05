@@ -4,9 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Window as HappyWindow } from "happy-dom";
 
 import i18n from "@/i18n";
+import { DEFAULT_TRANSCRIPTION_SETTINGS } from "@/components/settings/capabilities/TranscriptionSettings";
 import { useSessions } from "@/hooks/useSessions";
+import { clearStoredComposerDrafts } from "@/lib/composer-draft";
+import { TOAST_ACTION_MS } from "@/components/ui/toast";
+import type { NanobotClientOptions, RunState, StreamError } from "@/lib/nanobot-client";
 import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
 import type {
+  ActiveDialogueRow,
   ChatSummary,
   ConnectionStatus,
   SessionAutomationJob,
@@ -17,10 +22,11 @@ import type {
 (window as unknown as HappyWindow).happyDOM.settings.disableIframePageLoading = true;
 
 const connectSpy = vi.fn();
-const refreshSpy = vi.fn();
+let clientOptions: NanobotClientOptions | undefined;
+const archiveSessionsSpy = vi.fn<(keys: string[], archived: boolean) => Promise<{ ok: true }>>();
 const createChatSpy = vi.fn().mockResolvedValue("chat-1");
 const deleteChatSpy = vi.fn();
-const getSessionAutomationsSpy = vi.fn<(key: string) => Promise<SessionAutomationJob[]>>();
+const getSessionAutomationsSpy = vi.fn<(key: string) => Promise<SessionAutomationJob[]>>().mockResolvedValue([]);
 const toggleThemeSpy = vi.fn();
 const updateUrlSpy = vi.fn();
 const attachSpy = vi.fn();
@@ -31,17 +37,61 @@ const newTemporaryChatSpy = vi.fn<() => Promise<string>>();
 const sendMessageSpy = vi.fn();
 const sendSystemCommandSpy = vi.fn().mockResolvedValue(undefined);
 let mockDefaultChatId: string | null = null;
+let mockClientStatus: ConnectionStatus = "idle";
+const setWorkspaceScopeSpy = vi.fn();
+const errorHandlers = new Set<(error: StreamError) => void>();
 const statusHandlers = new Set<(status: ConnectionStatus) => void>();
-const runStatusHandlers = new Set<(chatId: string, startedAt: number | null) => void>();
+const activeDialogueHandlers = new Set<(rows: ActiveDialogueRow[]) => void>();
+const updateActiveDialogueSpy = vi.fn();
+const runStatusHandlers = new Set<(chatId: string, state: RunState) => void>();
+const runState = (startedAt: number | null): RunState => ({
+  active: startedAt !== null, startedAt, latestTurnId: null, generation: 0, unsettled: false,
+});
+const sessionsChangedHandlers = new Set<() => void>();
+function onSessionsChanged(handler: () => void) {
+  sessionsChangedHandlers.add(handler);
+  return () => { sessionsChangedHandlers.delete(handler); };
+}
 const sessionUpdateHandlers = new Set<(
   chatId: string,
   scope?: string,
   workspaceScope?: WorkspaceScopePayload,
 ) => void>();
 const sidebarStateUpdateHandlers = new Set<(state: SidebarStatePayload) => void>();
+const pairingChangeHandlers = new Set<() => void>();
+const readyHandlers = new Set<() => void>();
 let mockSessions: ChatSummary[] = [];
-const HERO_GREETING_PATTERN =
-  /What should we work on\?|Where should we start\?|What are we building today\?|What should we tackle together\?/;
+let mockArchivedKeys: string[] = [];
+
+async function clickDeleteAction(action: HTMLElement) {
+  fireEvent.click(action);
+  // Flush menu dismissal and Happy DOM's aria-hidden observer before timing Undo.
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getTopBar(): HTMLElement {
+  return screen.getByTestId("workspace-top-bar");
+}
+
+function queryDrawerButton(drawer: HTMLElement, name: string): HTMLElement | null {
+  return within(drawer).queryByRole("button", { name })
+    ?? within(drawer).queryByRole("button", { name: new RegExp(`^${escapeRegExp(name)}(?:\\b|\\s|$)`) });
+}
+
+function getDrawerButton(drawer: HTMLElement, name: string): HTMLElement {
+  const exact = within(drawer).queryAllByRole("button", { name });
+  if (exact.length > 0) return exact[exact.length - 1];
+  const prefixed = within(drawer).getAllByRole("button", { name: new RegExp(`^${escapeRegExp(name)}(?:\\b|\\s|$)`) });
+  return prefixed[prefixed.length - 1];
+}
+
+async function findDrawerButton(drawer: HTMLElement, name: string): Promise<HTMLElement> {
+  return await waitFor(() => getDrawerButton(drawer, name));
+}
 
 function setNavigatorPlatform(platform: string): void {
   Object.defineProperty(window.navigator, "platform", {
@@ -63,8 +113,9 @@ function mockFetchRoutes(routes: Record<string, unknown>): void {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const route = routes[String(input)]
+        ?? (String(input) === "/api/workspaces?locations=1" ? routes["/api/workspaces"] : undefined)
         ?? (String(input) === "/api/webui/sidebar-state" ? {} : undefined)
-        ?? (/^\/api\/sessions\/[^/]+\/subagents$/.test(String(input)) ? { tasks: [] } : undefined);
+        ?? (/^\/api\/sessions\/[^/]+\/subagents$/.test(new URL(String(input), "http://localhost").pathname) ? { tasks: [] } : undefined);
       const body =
         typeof route === "function"
           ? await (route as () => unknown | Promise<unknown>)()
@@ -121,7 +172,7 @@ function baseSettingsPayload() {
     },
     web: {
       enable: true,
-      proxy: null,
+      use_proxy: false,
       user_agent: null,
       search: { max_results: 5, timeout: 30 },
       fetch: { use_jina_reader: true },
@@ -149,7 +200,6 @@ function baseSettingsPayload() {
       dream: {
         schedule: "every 2h",
       },
-      unified_session: false,
     },
     advanced: {
       restrict_to_workspace: false,
@@ -164,6 +214,8 @@ function baseSettingsPayload() {
       exec_path_append_set: false,
     },
     requires_restart: false,
+    restart_required_reasons: [],
+    restart_required_sections: [],
   };
 }
 
@@ -172,13 +224,19 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useSessions")>();
   return {
     ...actual,
-    useSessions: vi.fn(function useMockSessions() {
-      const [sessions, setSessions] = React.useState(mockSessions);
+    useSessions: vi.fn(function useMockSessions(archivesLoaded = false) {
+      const [allSessions, setSessions] = React.useState(mockSessions);
+      const [archived, setArchived] = React.useState(mockArchivedKeys);
+      const sessions = React.useMemo(() => archivesLoaded ? allSessions
+        : allSessions.filter((session) => !archived.includes(session.key)), [allSessions, archived, archivesLoaded]);
+      const archivedKeys = React.useMemo(() => archivesLoaded ? archived : [], [archived, archivesLoaded]);
+      const refresh = React.useCallback(async () => { setArchived([...mockArchivedKeys]); }, []);
+      React.useEffect(() => onSessionsChanged(refresh), [refresh]);
       return {
-        sessions,
+        sessions, archivesLoaded, archivedKeys,
         loading: false,
         error: null,
-        refresh: refreshSpy,
+        refresh,
         createChat: async (scope?: WorkspaceScopePayload | null) => {
           const chatId = await createChatSpy(scope);
           const now = new Date().toISOString();
@@ -198,13 +256,18 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
           return chatId;
         },
         forkChat: async () => "fork-chat",
-        getSessionAutomations: getSessionAutomationsSpy,
-        deleteChat: async (key: string, options?: { deleteAutomations?: boolean }) => {
-          if (options === undefined) await deleteChatSpy(key);
-          else await deleteChatSpy(key, options);
+        forgetOptimisticChats: (keys: string[]) => {
+          const removed = new Set(allSessions.filter(s => s.projectLocked === false && keys.includes(s.key)).map(s => s.key));
+          setSessions(prev => prev.filter(s => !removed.has(s.key)));
+          return removed;
+        },
+        deleteChat: async (key: string, options?: { confirmedAutomationIds?: string[] }) => {
+          const result = options === undefined ? await deleteChatSpy(key) : await deleteChatSpy(key, options);
+          if (result && !result.deleted) return result;
           setSessions((prev: ChatSummary[]) => prev.filter((s) => s.key !== key));
           return { deleted: true };
         },
+        getSessionAutomations: (key: string) => getSessionAutomationsSpy(key),
       };
     }),
   };
@@ -217,6 +280,8 @@ vi.mock("@/hooks/useTheme", async () => {
       React.createElement(React.Fragment, null, children),
     useTheme: () => ({
       theme: "light" as const,
+      preference: "light" as const,
+      setTheme: vi.fn(),
       toggle: toggleThemeSpy,
     }),
     useThemeValue: () => "light" as const,
@@ -246,8 +311,16 @@ vi.mock("@/lib/bootstrap", () => ({
 vi.mock("@/lib/nanobot-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/nanobot-client")>();
   class MockClient {
+    constructor(options: NanobotClientOptions) { clientOptions = options; }
     onTaskNotice = () => () => {};
-    status = "idle" as const;
+    onActiveDialogues = (handler: (rows: ActiveDialogueRow[]) => void) => {
+      activeDialogueHandlers.add(handler);
+      return () => activeDialogueHandlers.delete(handler);
+    };
+    requestActiveDialogues = vi.fn();
+    updateActiveDialogue = updateActiveDialogueSpy;
+    get status() { return mockClientStatus; }
+    setWorkspaceScope = setWorkspaceScopeSpy;
     defaultChatId = mockDefaultChatId;
     sendSystemCommand = sendSystemCommandSpy;
     connect = connectSpy;
@@ -256,7 +329,18 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
       return () => statusHandlers.delete(handler);
     };
     onRuntimeModelUpdate = () => () => {};
-    onError = () => () => {};
+    onPairingChange = (handler: () => void) => {
+      pairingChangeHandlers.add(handler);
+      return () => pairingChangeHandlers.delete(handler);
+    };
+    onReady = (handler: () => void) => {
+      readyHandlers.add(handler);
+      return () => readyHandlers.delete(handler);
+    };
+    onError = (handler: (error: StreamError) => void) => {
+      errorHandlers.add(handler);
+      return () => errorHandlers.delete(handler);
+    };
     onChat = () => () => {};
     onTranscript = () => () => {};
     onSessionUpdate = (handler: (
@@ -271,12 +355,13 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
       sidebarStateUpdateHandlers.add(handler);
       return () => sidebarStateUpdateHandlers.delete(handler);
     };
-    onRunStatus = (handler: (chatId: string, startedAt: number | null) => void) => {
+    onRunStatus = (handler: (chatId: string, state: RunState) => void) => {
       runStatusHandlers.add(handler);
       return () => runStatusHandlers.delete(handler);
     };
     onRunCompletion = () => () => {};
-    getRunStartedAt = () => null;
+    getRunState = () => runState(null);
+    restorePendingRun = vi.fn();
     getRunTurnId = () => null;
     getUnsettledRunChatIds = () => [];
     getRunGeneration = () => 0;
@@ -289,6 +374,8 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
     newChat = vi.fn();
     newTemporaryChat = newTemporaryChatSpy;
     attach = attachSpy;
+    archiveSessions = archiveSessionsSpy;
+    onSessionsChanged = onSessionsChanged;
     setSidebarState = setSidebarStateSpy;
     requestMutation = requestMutationSpy;
     discardTemporaryChat = discardTemporaryChatSpy;
@@ -304,8 +391,10 @@ import {
   BootstrapAuthRequiredError,
   deriveWsUrl,
   fetchBootstrap,
+  loadSavedSecret,
 } from "@/lib/bootstrap";
 import App from "@/App";
+import { openOverview } from "./open-overview";
 import { mockBrowserFocus } from "./browser-focus";
 
 const defaultUseSessions = vi.mocked(useSessions).getMockImplementation()!;
@@ -318,8 +407,14 @@ describe("App layout", () => {
     vi.mocked(useSessions).mockImplementation(defaultUseSessions);
     clearReloadCache();
     connectSpy.mockClear();
+    clientOptions = undefined;
     updateUrlSpy.mockClear();
-    refreshSpy.mockReset();
+    mockArchivedKeys = [];
+    archiveSessionsSpy.mockReset().mockImplementation(async (keys, archived) => {
+      mockArchivedKeys = archived ? [...new Set([...mockArchivedKeys, ...keys])]
+        : mockArchivedKeys.filter((key) => !keys.includes(key));
+      return { ok: true };
+    });
     createChatSpy.mockClear();
     deleteChatSpy.mockReset();
     getSessionAutomationsSpy.mockReset().mockResolvedValue([]);
@@ -337,10 +432,18 @@ describe("App layout", () => {
     sendMessageSpy.mockReset();
     sendSystemCommandSpy.mockReset().mockResolvedValue(undefined);
     mockDefaultChatId = null;
+    mockClientStatus = "idle";
+    setWorkspaceScopeSpy.mockClear();
+    errorHandlers.clear();
     statusHandlers.clear();
+    activeDialogueHandlers.clear();
+    updateActiveDialogueSpy.mockClear();
     runStatusHandlers.clear();
     sessionUpdateHandlers.clear();
+    sessionsChangedHandlers.clear();
     sidebarStateUpdateHandlers.clear();
+    pairingChangeHandlers.clear();
+    readyHandlers.clear();
     window.history.replaceState(null, "", "/");
     sessionStorage.removeItem("nanobot.remote-instance");
     Reflect.deleteProperty(window, "nanobotHost");
@@ -349,7 +452,6 @@ describe("App layout", () => {
     localStorage.removeItem("nanobot-webui.sidebar.width");
     localStorage.removeItem("nanobot-webui.sidebar.completed-runs.v1");
     localStorage.removeItem("nanobot-webui.sidebar.session-updates.v1");
-    localStorage.removeItem("nanobot-webui.collapsed-pane-groups.v1");
     localStorage.removeItem("nanobot-webui.restartStartedAt");
     localStorage.removeItem("nanobot-webui.restartRoute");
     vi.mocked(fetchBootstrap).mockReset().mockResolvedValue({
@@ -364,6 +466,7 @@ describe("App layout", () => {
 
   afterEach(() => {
     cleanup();
+    clearStoredComposerDrafts();
     restoreBrowserFocus?.();
     restoreBrowserFocus = undefined;
     Reflect.deleteProperty(window, "nanobotHost");
@@ -378,7 +481,7 @@ describe("App layout", () => {
       render(<App />);
       expect(screen.getByRole("main")).toHaveAttribute("aria-busy", "true");
       expect(screen.getByRole("main")).toHaveAttribute("data-startup-surface", surface);
-      expect(screen.getByRole("status")).toHaveTextContent("Loading nanobot…");
+      expect(screen.getByRole("status")).toHaveTextContent("Loading nanobot");
     },
   );
 
@@ -393,7 +496,7 @@ describe("App layout", () => {
       terminal: { webui: { capabilities: supported ? ["webui.core.v1", "webui.subagents.v1"] : ["webui.core.v1"] } },
     });
     mockFetchRoutes({
-      "/api/sessions/websocket%3Achat-a/subagents": { tasks: [{
+      "/api/sessions/websocket%3Achat-a/subagents?scope=window": { tasks: [{
         task_id: "task-1", label: "Config check", task_description: "Inspect configuration",
         state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1,
         tool_events: [], usage: null, receipts: {}, result: null, partial: false,
@@ -402,17 +505,25 @@ describe("App layout", () => {
       }] },
     });
     render(<App />);
+    // Await the lazy module itself; cold Vite transformation is not the task
+    // capability contract exercised by the timed DOM assertions below.
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
     await screen.findByRole("textbox", {}, { timeout: 5_000 });
-    if (supported) await screen.findByRole("button", { name: /Config check Running/ });
-    else expect(screen.queryByText("Config check")).not.toBeInTheDocument();
-    const reads = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/subagents"));
+    if (supported) {
+      const trigger = await screen.findByRole("button", { name: "Subtasks · Running: 1" });
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await userEvent.setup().click(trigger);
+      expect(await screen.findByRole("button", { name: /Config check Running/ })).toBeVisible();
+    } else expect(screen.queryByRole("button", { name: /Subtasks/ })).not.toBeInTheDocument();
+    const reads = vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url), "http://localhost").pathname.endsWith("/subagents"));
     expect(reads).toHaveLength(supported ? 1 : 0);
     expect(requestMutationSpy).not.toHaveBeenCalled();
   });
 
-  it("shows the auth form without an invalid-password error on first load", async () => {
+  it.each(["", "stale-password"])("shows a clean auth form when the initial automatic sign-in fails (saved password: %j)", async (savedPassword) => {
+    vi.mocked(loadSavedSecret).mockReturnValueOnce(savedPassword);
     vi.mocked(fetchBootstrap).mockRejectedValueOnce(
-      new Error("bootstrap failed: HTTP 401"),
+      new BootstrapAuthRequiredError("bootstrap failed: HTTP 401"),
     );
 
     render(<App />);
@@ -425,8 +536,10 @@ describe("App layout", () => {
       "autocomplete",
       "current-password",
     );
-    expect(password).not.toHaveAttribute("placeholder");
+    expect(password).toHaveValue("");
+    expect(password).toHaveFocus();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(fetchBootstrap).toHaveBeenCalledWith("", savedPassword);
     expect(connectSpy).not.toHaveBeenCalled();
   });
 
@@ -440,6 +553,7 @@ describe("App layout", () => {
 
     await user.type(await screen.findByLabelText("WebUI password"), "draft-password");
     await user.tab({ shift: true });
+    await user.tab({ shift: true });
     expect(screen.getByRole("combobox", { name: "Change language" })).toHaveFocus();
     await user.keyboard("{Enter}");
     await screen.findByRole("listbox");
@@ -447,7 +561,9 @@ describe("App layout", () => {
 
     expect(await screen.findByRole("heading", { name: "连接到 nanobot" }))
       .toBeInTheDocument();
-    expect(screen.getByLabelText("WebUI 密码")).toHaveValue("draft-password");
+    const password = screen.getByLabelText("WebUI 密码");
+    expect(password).toHaveValue("draft-password");
+    expect(password).toHaveAttribute("placeholder", "WebUI 密码");
     expect(screen.getByRole("button", { name: "连接" })).toBeEnabled();
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(localStorage.getItem("nanobot.locale")).toBe("zh-CN");
@@ -455,7 +571,7 @@ describe("App layout", () => {
     expect(connectSpy).not.toHaveBeenCalled();
   });
 
-  it("reveals password setup help with the keyboard without submitting the form", async () => {
+  it("opens password help as a dialog without submitting or clearing the password draft", async () => {
     vi.mocked(fetchBootstrap).mockRejectedValueOnce(
       new Error("bootstrap failed: HTTP 401"),
     );
@@ -465,26 +581,25 @@ describe("App layout", () => {
 
     const password = await screen.findByLabelText("WebUI password");
     await user.type(password, "draft-password");
-    await user.tab();
-    await user.tab();
-    await user.tab();
-    const help = screen.getByRole("button", { name: "Where can I find the password?" });
+    await user.tab({ shift: true });
+    const helpTitle = "Where can I find the password?";
+    const help = screen.getByRole("button", { name: helpTitle });
     expect(help).toHaveFocus();
-    expect(help).toHaveAttribute("aria-expanded", "false");
-    const content = document.getElementById(help.getAttribute("aria-controls")!);
-    expect(content).toHaveAttribute("aria-hidden", "true");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(helpTitle);
 
     await user.keyboard("{Enter}");
 
-    expect(help).toHaveAttribute("aria-expanded", "true");
-    expect(content).not.toHaveAttribute("aria-hidden");
-    expect(content).toHaveTextContent("~/.nanobot/config.json");
-    expect(content).toHaveTextContent("channels.websocket.tokenIssueSecret");
-    expect(content).toHaveTextContent("If that value is empty, use channels.websocket.token.");
+    const dialog = await screen.findByRole("dialog", { name: helpTitle });
+    expect(dialog).toHaveFocus();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent("~/.nanobot/config.json");
+    expect(dialog).toHaveTextContent("channels.websocket.tokenIssueSecret");
+    expect(dialog).toHaveTextContent("If that value is empty, use channels.websocket.token.");
 
-    await user.keyboard(" ");
+    await user.keyboard("{Escape}");
 
-    expect(help).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(help).toHaveFocus());
+    expect(dialog).not.toBeInTheDocument();
     expect(password).toHaveValue("draft-password");
     expect(fetchBootstrap).toHaveBeenCalledTimes(1);
   });
@@ -530,63 +645,57 @@ describe("App layout", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Enter password",
     );
-    expect(password).toHaveAttribute("placeholder", "Enter password");
     expect(password).toHaveAttribute("aria-invalid", "true");
-    expect(password).toHaveAttribute(
-      "aria-describedby",
-      "webui-auth-error",
-    );
+    expect(password).toHaveAccessibleDescription("Enter password");
     expect(password).toHaveFocus();
     fireEvent.change(password, { target: { value: "   " } });
     fireEvent.click(connect);
     expect(password).toHaveValue("");
-    expect(password).toHaveAttribute("placeholder", "Enter password");
+    expect(password).toHaveAccessibleDescription("Enter password");
     expect(fetchBootstrap).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the auth form when bootstrap does not issue an API token", async () => {
-    vi.mocked(fetchBootstrap).mockRejectedValueOnce(
-      new BootstrapAuthRequiredError(
-        "bootstrap authentication required: missing api_token",
-      ),
-    );
-
-    render(<App />);
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Connect to nanobot" }))
-      .toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(connectSpy).not.toHaveBeenCalled();
-  });
-
-  it("shows an invalid-password error after a submitted password is rejected", async () => {
-    vi.mocked(fetchBootstrap).mockRejectedValue(
-      new Error("bootstrap failed: HTTP 401"),
-    );
+  it("keeps the sign-in form mounted during submission and refocuses it on rejection", async () => {
+    let rejectAttempt!: (error: Error) => void;
+    vi.mocked(fetchBootstrap)
+      .mockRejectedValueOnce(new Error("bootstrap failed: HTTP 401"))
+      .mockReturnValueOnce(new Promise((_, reject) => { rejectAttempt = reject; }));
+    const user = userEvent.setup();
 
     render(<App />);
 
     const password = await screen.findByLabelText("WebUI password");
-    fireEvent.change(password, { target: { value: "wrong-password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const submit = screen.getByRole("button", { name: "Connect" });
+    await user.type(password, "wrong-password");
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    await user.click(submit);
 
-    const retryPassword = await screen.findByLabelText("WebUI password");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Incorrect password",
-    );
-    expect(retryPassword).toHaveAttribute("placeholder", "Incorrect password");
-    expect(retryPassword).toHaveValue("");
-    expect(retryPassword).toHaveAttribute("aria-invalid", "true");
-    expect(retryPassword).toHaveFocus();
+    expect(screen.getByLabelText("WebUI password")).toBe(password);
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-busy", "true");
+    expect(password).toHaveAttribute("readonly");
+    expect(fetchBootstrap).toHaveBeenCalledTimes(2);
     expect(fetchBootstrap).toHaveBeenLastCalledWith("", "wrong-password");
+
+    await act(async () => rejectAttempt(new Error("bootstrap failed: HTTP 401")));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Incorrect password");
+    expect(screen.getByLabelText("WebUI password")).toBe(password);
+    expect(submit).toBeEnabled();
+    expect(password).toHaveAccessibleDescription("Incorrect password");
+    expect(password).toHaveValue("");
+    expect(password).toHaveAttribute("type", "password");
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    expect(password).toHaveFocus();
     expect(connectSpy).not.toHaveBeenCalled();
-    fireEvent.change(retryPassword, { target: { value: "retry-password" } });
-    expect(retryPassword).not.toHaveAttribute("placeholder");
-    expect(retryPassword).not.toHaveAttribute("aria-invalid");
+    await user.type(password, "retry-password");
+    expect(password).toHaveValue("retry-password");
+    expect(password).not.toHaveAccessibleDescription();
+    expect(password).not.toHaveAttribute("aria-invalid");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("clears auth feedback after three seconds without moving focus", async () => {
+  it("keeps auth errors on the password field while the user waits", async () => {
     vi.mocked(fetchBootstrap).mockRejectedValue(
       new Error("bootstrap failed: HTTP 401"),
     );
@@ -595,9 +704,9 @@ describe("App layout", () => {
     vi.useFakeTimers();
 
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    expect(password).toHaveAttribute("placeholder", "Enter password");
-    act(() => vi.advanceTimersByTime(3_000));
-    expect(password).not.toHaveAttribute("placeholder");
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter password");
+    expect(password).toHaveAccessibleDescription("Enter password");
     expect(password).toHaveFocus();
 
     await act(async () => {
@@ -605,17 +714,19 @@ describe("App layout", () => {
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     });
     const retryPassword = screen.getByLabelText("WebUI password");
-    expect(retryPassword).toHaveAttribute("placeholder", "Incorrect password");
-    act(() => vi.advanceTimersByTime(2_999));
-    expect(retryPassword).toHaveAttribute("placeholder", "Incorrect password");
-    act(() => vi.advanceTimersByTime(1));
-    expect(retryPassword).not.toHaveAttribute("placeholder");
-    expect(retryPassword).not.toHaveAttribute("aria-invalid");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(screen.getByRole("alert")).toHaveTextContent("Incorrect password");
+    expect(retryPassword).toHaveAccessibleDescription("Incorrect password");
+    expect(retryPassword).toHaveAttribute("aria-invalid", "true");
     expect(retryPassword).toHaveFocus();
   });
 
   it("keeps sidebar layout out of the main thread width contract", async () => {
+    vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("1024px"), media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(),
+      removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
     const { container } = render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
@@ -623,14 +734,43 @@ describe("App layout", () => {
     const main = container.querySelector("main");
     expect(main).toBeInTheDocument();
     expect(main).not.toHaveAttribute("style");
-    expect(screen.getByTestId("sidebar-brand-row")).toHaveClass("pt-3");
-    expect(screen.getByTestId("sidebar-brand-mark")).not.toHaveClass("mt-5");
-    expect(screen.getByRole("separator", { name: "Resize sidebar" })).toHaveAttribute("aria-valuenow", "272");
+    const topBar = getTopBar();
+    expect(topBar).toBeInTheDocument();
+    await openOverview();
+    expect(main).not.toHaveAttribute("style");
+  });
 
-    const asideClassNames = Array.from(container.querySelectorAll("aside")).map(
-      (el) => el.className,
-    );
-    expect(asideClassNames.some((cls) => cls.includes("lg:block"))).toBe(true);
+  it("loads settings once when opening the overview directly", async () => {
+    window.location.hash = "#/settings";
+    mockFetchRoutes({ "/api/settings": baseSettingsPayload(), "/api/settings/usage": { days: [] } });
+    render(<App />);
+    await act(async () => { await import("@/components/settings/SettingsView"); });
+    expect(await screen.findByRole("navigation", { name: "Settings sections" })).toBeInTheDocument();
+    expect(await screen.findByText("Token usage")).toBeInTheDocument();
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/settings");
+    expect(reads()).toHaveLength(1);
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
+    await screen.findByTestId("thread-welcome-mark");
+    expect(reads()).toHaveLength(1);
+  });
+
+  it("keeps an attachment error available to dismiss after returning from Settings", async () => {
+    mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+    render(<App />);
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+    const composer = await screen.findByRole("textbox", { name: /^Message / });
+    const topBar = getTopBar();
+    fireEvent.change(composer.closest("form")!.querySelector('input[type="file"]')!, {
+      target: { files: [new File([], "empty.csv", { type: "text/csv" })] },
+    });
+    const notice = screen.getByText("Empty files cannot be attached");
+    expect(notice).toBeVisible();
+    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    await act(async () => { await import("@/components/settings/SettingsView"); });
+    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(notice).toBeVisible());
+    fireEvent.click(within(notice.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Dismiss" }));
+    expect(notice).not.toBeInTheDocument();
   });
 
   it("uses one main landmark and a page heading in desktop settings", async () => {
@@ -638,21 +778,16 @@ describe("App layout", () => {
     const { container } = render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
 
     await act(async () => {
       await import("@/components/settings/SettingsView");
     });
 
-    expect(
-      screen.getByRole("navigation", { name: "Settings sections" }),
-    ).toBeInTheDocument();
-    const backButton = screen.getByRole("button", { name: "Back to chat" });
-    expect(backButton.closest("aside")).toHaveClass("pt-4", "lg:pt-4");
-    expect(backButton).not.toHaveClass("-ml-1");
+    const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(settingsNav).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to chat" })).not.toBeInTheDocument();
     expect(container.querySelectorAll("main")).toHaveLength(1);
-    expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeInTheDocument();
   });
 
   it("opens the full Models settings directly from the first-run prompt", async () => {
@@ -676,7 +811,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    await user.click(await screen.findByRole("button", { name: "Choose model" }));
+    await user.click(await screen.findByRole("button", { name: "Set up model" }));
 
     expect(
       await screen.findByRole("navigation", { name: "Settings sections" }),
@@ -688,44 +823,65 @@ describe("App layout", () => {
     expect(screen.queryByRole("dialog", { name: "Choose model" })).not.toBeInTheDocument();
   });
 
-  it("places Automations after Skills in the main sidebar", async () => {
+  it("opens the Apps catalog from the top bar navigation", async () => {
+    mockSessions = [{ key: "websocket:chat-a", channel: "websocket", chatId: "chat-a", createdAt: null, updatedAt: null, preview: "First chat" }];
+    mockFetchRoutes({
+      "/api/settings": baseSettingsPayload(),
+      "/api/settings/cli-apps": { apps: [], installed_count: 0 },
+      "/api/settings/mcp-presets": { presets: [], installed_count: 0 },
+      "/api/remote-instances": { available: true, profiles: [] },
+    });
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const appsButton = within(sidebar).getByRole("button", { name: "Apps" });
-    const skillsButton = within(sidebar).getByRole("button", { name: "Skills" });
-    const automationsButton = within(sidebar).getByRole("button", { name: "Automations" });
-
-    expect(appsButton.compareDocumentPosition(skillsButton) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
-    expect(
-      skillsButton.compareDocumentPosition(automationsButton) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const topBar = getTopBar();
+    await within(topBar).findByRole("button", { name: "Switch host" });
+    expect(within(topBar).getByRole("button", { name: "Apps" })).toBeInTheDocument();
+    expect(within(topBar).getByRole("button", { name: "Automations" })).toBeInTheDocument();
+    expect(within(topBar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
+    await act(async () => { await import("@/components/settings/SettingsView"); });
+    const sections = await screen.findByRole("group", { name: "Apps" });
+    expect(within(sections).getAllByRole("button").map((button) => button.textContent)).toEqual(["Tools", "Skills", "Channels"]);
+    expect(within(sections).getByRole("button", { name: "Tools" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("opens Channels below Automations and supports its keyboard shortcut", async () => {
+  it("keeps focus and independent searches when navigating among Apps sections", async () => {
     mockFetchRoutes({
       "/api/settings": baseSettingsPayload(),
+      "/api/settings/cli-apps": { apps: [], installed_count: 0 },
+      "/api/settings/mcp-presets": { presets: [], installed_count: 0 },
       "/api/settings/nanobot-features": { features: [], enabled_count: 0 },
     });
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const channels = within(sidebar).getByRole("button", { name: "Channels" });
-    expect(within(sidebar).getByRole("button", { name: "Automations" })
-      .compareDocumentPosition(channels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(channels);
-    expect(await screen.findByRole("heading", { name: "Channels" })).toBeVisible();
-    expect(window.location.hash).toBe("#/channels");
-    expect(channels).toHaveAttribute("aria-current", "page");
-    expect(document.title).toBe("Channels");
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New topic" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/new"));
-    fireEvent.keyDown(window, { key: "$", code: "Digit4", ctrlKey: true, shiftKey: true });
-    expect(await screen.findByRole("heading", { name: "Channels" })).toBeVisible();
-    expect(window.location.hash).toBe("#/channels");
+    const topBar = getTopBar();
+    const apps = within(topBar).getByRole("button", { name: "Apps" });
+    fireEvent.click(apps);
+    await act(async () => { await import("@/components/settings/SettingsView"); });
+    await screen.findByRole("button", { name: "Tools", pressed: true });
+    const search = screen.getByLabelText("Search tools");
+    fireEvent.change(search, { target: { value: "mcp" } });
+    fireEvent.click(screen.getByRole("button", { name: "Channels" }));
+    expect(await screen.findByRole("searchbox", { name: "Search channels" })).toBe(search);
+    expect(search).toHaveValue("");
+    expect(window.location.hash).toBe("#/apps?section=channels");
+    expect(apps).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Apps");
+    fireEvent.change(search, { target: { value: "telegram" } });
+    search.focus();
+
+    act(() => {
+      window.history.replaceState(window.history.state, "", "#/apps?section=skills");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByLabelText("Search installed skills")).toBe(search);
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Channels" }));
+    expect(await screen.findByRole("searchbox", { name: "Search channels" })).toHaveValue("telegram");
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    expect(await screen.findByLabelText("Search tools")).toHaveValue("mcp");
   });
 
   it("opens management in the main content area while keeping the standalone deep link", async () => {
@@ -736,16 +892,16 @@ describe("App layout", () => {
     });
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
+    const topBar = getTopBar();
     const originalHash = window.location.hash;
     const originalTitle = document.title;
-    expect(within(sidebar).queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
-    fireEvent.pointerDown(await within(sidebar).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
+    expect(within(topBar).queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
+    fireEvent.pointerDown(await within(topBar).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
     expect(await screen.findByRole("heading", { name: "Remote connections" })).toBeVisible();
     expect(screen.getByRole("main")).toContainElement(screen.getByRole("region", { name: "Remote connections" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(sidebar).toBeVisible();
+    expect(topBar).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: "Connect to remote nanobot" }));
     fireEvent.pointerDown(screen.getByRole("button", { name: "Other ways" }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "SSH connection" }));
@@ -754,8 +910,7 @@ describe("App layout", () => {
     expect(window.location.hash).toBe(originalHash);
     expect(document.title).toBe(originalTitle);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New topic" }));
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     expect(window.location.hash).toBe("#/new");
     expect(screen.queryByRole("textbox", { name: "SSH address" })).not.toBeInTheDocument();
     act(() => {
@@ -764,26 +919,32 @@ describe("App layout", () => {
     });
     expect(await screen.findByRole("button", { name: "Connect to remote nanobot" })).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(within(sidebar).queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
+    expect(within(topBar).queryByRole("button", { name: "Remote connections" })).not.toBeInTheDocument();
   });
 
-  it("lets sidebar navigation leave the management page without a second dismissal", async () => {
+  it("lets top bar navigation leave the management page without a second dismissal", async () => {
     mockFetchRoutes({
       "/api/settings": baseSettingsPayload(),
       "/api/remote-instances": { available: true, profiles: [] },
     });
     render(<App />);
-    const sidebar = await screen.findByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.pointerDown(await within(sidebar).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
+    const topBar = await screen.findByTestId("workspace-top-bar");
+    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    const switchView = await within(topBar).findByRole("button", { name: "Switch view" });
+    fireEvent.pointerDown(switchView, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remote connections" }));
     expect(await screen.findByRole("region", { name: "Remote connections" })).toBeVisible();
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Apps" }));
-    expect(await screen.findByRole("heading", { name: "Apps" })).toBeVisible();
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Remote connections");
+    fireEvent.pointerDown(switchView, { button: 0, ctrlKey: false });
+    expect(screen.getByRole("menuitem", { name: "Remote connections" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Apps" }));
+    expect(await screen.findByRole("heading", { name: "Apps" }, { timeout: 4000 })).toBeInTheDocument();
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Apps");
     expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument();
     expect(window.location.hash).toBe("#/apps");
   });
 
-  it("closes the mobile sidebar when managing connections from its host menu", async () => {
+  it("opens remote connection management from the top bar host menu on mobile", async () => {
     const user = userEvent.setup();
     requestMutationSpy.mockResolvedValue({ hosts: [], files: [], incomplete: false });
     vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
@@ -797,11 +958,9 @@ describe("App layout", () => {
     });
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    await user.click(await screen.findByRole("button", { name: "Toggle sidebar" }));
-    const sheet = await screen.findByRole("dialog");
-    fireEvent.pointerDown(await within(sheet).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
+    const topBar = getTopBar();
+    fireEvent.pointerDown(within(topBar).getAllByRole("button", { name: "Switch host" })[0], { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
-    await waitFor(() => expect(sheet).not.toBeInTheDocument());
     expect(screen.getByRole("main")).toContainElement(screen.getByRole("region", { name: "Remote connections" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Remote connections" })).toBeVisible();
@@ -811,7 +970,7 @@ describe("App layout", () => {
     expect(await screen.findByRole("dialog", { name: "Connect to remote nanobot" })).toBeVisible();
   });
 
-  it("releases the mobile sidebar modal when switching to a server", async () => {
+  it("switches to a remote server cleanly from the top bar host menu on mobile", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
       matches: !query.includes("1024px"), media: query, onchange: null,
@@ -828,13 +987,12 @@ describe("App layout", () => {
       "/api/remote-instances": { available: true, profiles: [profile] },
     });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Toggle sidebar" }));
-    const sheet = await screen.findByRole("dialog");
-    await user.click(await within(sheet).findByRole("button", { name: "Switch host" }));
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    const topBar = getTopBar();
+    await user.click(within(topBar).getAllByRole("button", { name: "Switch host" })[0]);
     await user.click(await screen.findByRole("menuitem", { name: "Team server team" }));
     const frame = await screen.findByTitle("nanobot on Team server");
     fireEvent.load(frame);
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
     expect(frame).toBeVisible();
   });
@@ -849,21 +1007,9 @@ describe("App layout", () => {
     render(<App />);
     expect(await screen.findByRole("button", { name: "Connect to remote nanobot" })).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Sidebar navigation" })).toBeVisible();
+    expect(getTopBar()).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
     expect(window.location.hash).toBe("#/remote");
-  });
-
-  it("highlights the blank new-topic destination immediately", async () => {
-    render(<App />);
-
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const newTopicButton = within(sidebar).getByRole("button", { name: "New topic" });
-
-    expect(newTopicButton).toHaveAttribute("aria-current", "page");
-    expect(newTopicButton).toHaveClass("transition-[width,padding,color,background-color]");
-    expect(newTopicButton).toBeEnabled();
   });
 
   it("keeps a just-created topic route while the session list catches up", async () => {
@@ -885,13 +1031,12 @@ describe("App layout", () => {
     expect(await screen.findByText(firstMessage)).toBeInTheDocument();
   });
 
-  it("creates a new temporary chat from the hero each time", async () => {
+  it.each([false, true])("closes the active temporary chat without losing its replacement (pending capture=%s)", async (pendingCapture) => {
     const { unmount } = render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(within(sidebar).queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
-    const firstToggle = screen.getByRole("button", { name: "Temporary chat" });
+    const topBar = getTopBar();
+    const firstToggle = await screen.findByRole("button", { name: "Temporary chat" });
     expect(firstToggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(firstToggle);
     expect(firstToggle).toHaveAttribute("aria-pressed", "true");
@@ -908,7 +1053,7 @@ describe("App layout", () => {
     expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
     expect(createChatSpy).not.toHaveBeenCalled();
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New topic" }));
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     expect(discardTemporaryChatSpy).not.toHaveBeenCalled();
     const secondToggle = screen.getByRole("button", { name: "Temporary chat" });
     expect(secondToggle).toHaveAttribute("aria-pressed", "false");
@@ -925,44 +1070,74 @@ describe("App layout", () => {
     expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
     expect(discardTemporaryChatSpy).not.toHaveBeenCalled();
 
-    expect(within(sidebar).getByText("Temporary chats")).toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", {
+    const openQuickSwitcher = () => {
+      if (!screen.queryByTestId("topbar-session-switcher-popover")) {
+        fireEvent.pointerDown(screen.getByTestId("topbar-session-switcher"), { button: 0 });
+      }
+      return screen.getByTestId("topbar-session-switcher-popover");
+    };
+    const switcher = openQuickSwitcher();
+    expect(within(switcher).getByRole("menuitem", {
       name: "first private message",
     })).toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", {
+    expect(within(switcher).queryByRole("menuitem", {
       name: "second private message",
-    })).toBeInTheDocument();
-
-    fireEvent.click(within(sidebar).getByRole("button", {
-      name: "first private message",
-    }));
-    await waitFor(() => expect(window.location.hash).toBe(firstHash));
-    expect(within(screen.getByTestId("thread-header")).getByText(
-      "first private message",
-    )).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe("first private message"));
-    expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
-
-    fireEvent.click(within(sidebar).getByRole("button", {
-      name: "Close temporary chat: first private message",
-    }));
-    await waitFor(() => expect(window.location.hash).toBe(secondHash));
-    expect(within(sidebar).queryByRole("button", {
-      name: "first private message",
     })).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", {
-      name: "second private message",
-    })).toBeInTheDocument();
-    expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
 
-    unmount();
-    await waitFor(() => expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(2));
-    const discardedChatIds = discardTemporaryChatSpy.mock.calls.map(([chatId]) => chatId);
-    expect(new Set(discardedChatIds).size).toBe(2);
-    expect(discardedChatIds).toEqual([
-      "00000000-0000-4000-8000-000000000001",
-      "00000000-0000-4000-8000-000000000002",
-    ]);
+    // Native capture delays the update callback, so React can run the route
+    // cleanup effect before it. Do not replace transitionSession with a sync mock.
+    const descriptor = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+    const captures: (() => void)[] = [];
+    const capture = vi.fn((update: () => void) => {
+      const finished = new Promise<void>((resolve) => {
+        captures.push(() => { update(); resolve(); });
+      });
+      return { ready: finished, finished, skipTransition: vi.fn() };
+    });
+    const completeCaptures = async () => {
+      while (captures.length) await act(async () => { captures.shift()!(); });
+    };
+    Object.defineProperty(document, "startViewTransition", { configurable: true, value: capture });
+    try {
+      fireEvent.click(within(switcher).getByRole("menuitem", {
+        name: "first private message",
+      }));
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe(secondHash);
+      await completeCaptures();
+      await waitFor(() => expect(window.location.hash).toBe(firstHash));
+      expect(within(topBar).getAllByText("first private message").length).toBeGreaterThan(0);
+      await waitFor(() => expect(document.title).toBe("first private message"));
+      expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
+
+      if (pendingCapture) {
+        fireEvent.click(within(openQuickSwitcher()).getByRole("menuitem", { name: "second private message" }));
+        expect(window.location.hash).toBe(firstHash);
+        expect(captures).toHaveLength(1);
+      }
+      fireEvent.click(within(topBar).getByRole("button", {
+        name: "Close temporary chat: first private message",
+      }));
+      await completeCaptures();
+      await waitFor(() => expect(window.location.hash).toBe(secondHash));
+      expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
+      expect(within(topBar).queryByRole("button", { name: "Switch session" })).not.toBeInTheDocument();
+      expect(within(topBar).getByRole("button", { name: "Close temporary chat: second private message" })).toBeInTheDocument();
+      expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
+
+      unmount();
+      await waitFor(() => expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(2));
+      const discardedChatIds = discardTemporaryChatSpy.mock.calls.map(([chatId]) => chatId);
+      expect(new Set(discardedChatIds).size).toBe(2);
+      expect(discardedChatIds).toEqual([
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+      ]);
+    } finally {
+      await completeCaptures();
+      if (descriptor) Object.defineProperty(document, "startViewTransition", descriptor);
+      else Reflect.deleteProperty(document, "startViewTransition");
+    }
   });
 
   it("shows the temporary-chat control only on the new-topic hero", async () => {
@@ -977,15 +1152,14 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const heroHeader = screen.getByTestId("thread-header");
-    const heroTemporaryToggle = within(heroHeader).getByRole("button", {
+    const topBar = getTopBar();
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+    const heroTemporaryToggle = await within(topBar).findByRole("button", {
       name: "Temporary chat",
     });
-    const themeToggle = within(heroHeader).getByRole("button", {
-      name: "Toggle theme from header",
+    const themeToggle = within(topBar).getByRole("button", {
+      name: "Switch to dark mode",
     });
-    expect(within(sidebar).queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
     expect(within(screen.getByTestId("thread-composer-motion")).queryByRole("button", {
       name: "Temporary chat",
     })).not.toBeInTheDocument();
@@ -996,19 +1170,14 @@ describe("App layout", () => {
     await user.hover(heroTemporaryToggle);
     const temporaryTooltip = await screen.findByRole("tooltip");
     expect(temporaryTooltip).toHaveTextContent("Temporary chat");
-    expect(temporaryTooltip).toHaveTextContent("Not saved to history or memory");
-    expect(within(temporaryTooltip).getByText(
-      "Ends on reload, close, or disconnection.",
-    )).toHaveClass("font-medium");
     await user.unhover(heroTemporaryToggle);
 
-    fireEvent.click(within(sidebar).getByText("Existing topic"));
+    fireEvent.click(getDrawerButton(await openOverview(), "Existing topic"));
     expect(window.location.hash).toBe("#/chat/websocket%3Aexisting-chat");
     expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New topic" }));
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     const temporaryToggle = screen.getByRole("button", { name: "Temporary chat" });
-    expect(temporaryToggle).toHaveClass("h-8", "w-8", "rounded-control");
     expect(within(temporaryToggle).queryByText("Temporary chat")).not.toBeInTheDocument();
     fireEvent.click(temporaryToggle);
     expect(temporaryToggle).toHaveAttribute("aria-pressed", "true");
@@ -1018,7 +1187,6 @@ describe("App layout", () => {
       "text-[var(--temporary-control-active)]",
     );
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("temporary-chat-outline")).not.toBeInTheDocument();
     fireEvent.click(temporaryToggle);
     expect(temporaryToggle).toHaveAttribute("aria-pressed", "false");
     expect(within(temporaryToggle).getByTestId("temporary-chat-icon")).toHaveClass(
@@ -1079,7 +1247,21 @@ describe("App layout", () => {
     expect(screen.queryByText("connection-sensitive message")).not.toBeInTheDocument();
   });
 
-  it("keeps the context-menu project through navigation and first-message creation", async () => {
+  async function archiveComposer(expire: boolean) {
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
+      expect(window.location.hash).toBe("#/overview");
+      expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+      expect(archiveSessionsSpy).not.toHaveBeenCalled();
+      if (expire) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+        expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+      }
+    } finally { vi.useRealTimers(); }
+  }
+
+  async function startProjectTopic(entry: "project menu" | "chat toolbar" = "project menu") {
     const projectScope = {
       project_path: "/tmp/selected-project",
       project_name: "selected-project",
@@ -1093,7 +1275,7 @@ describe("App layout", () => {
       createdAt: null,
       updatedAt: null,
       preview: "Existing topic",
-      workspaceScope: projectScope,
+      workspaceScope: { ...projectScope, access_mode: "restricted", restrict_to_workspace: true },
     }];
     mockFetchRoutes({
       "/api/workspaces": {
@@ -1106,18 +1288,80 @@ describe("App layout", () => {
     window.history.replaceState(null, "", "/#/chat/websocket%3Aexisting-chat");
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const projectSection = screen.getByRole("region", { name: "selected-project" });
-    fireEvent.contextMenu(within(projectSection).getByRole("button", { name: "selected-project" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "New topic" }));
-    expect(window.location.hash).toBe("#/new");
-    // Let queued browser navigation events settle before sending the first message.
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-    expect(await screen.findByRole("button", { name: "Switch directory" })).toHaveTextContent("selected-project");
+    if (entry === "chat toolbar") {
+      fireEvent.click(await screen.findByTestId("topbar-new-chat-button"));
+    } else {
+      const projectSection = await within(await openOverview()).findByRole("region", { name: "selected-project" });
+      fireEvent.click(within(projectSection).getByRole("button", { name: "Start a new topic in selected-project" }));
+    }
+    await waitFor(() => expect(window.location.hash).toBe("#/new"));
+    expect(await screen.findByRole("button", { name: "Switch directory" }, { timeout: 5000 })).toHaveTextContent("selected-project");
     fireEvent.change(screen.getByLabelText("Message input"), {
       target: { value: "project topic" },
     });
+    return projectScope;
+  }
+
+  it.each(["project menu", "chat toolbar"] as const)("starts a topic from the %s in the selected project with default permissions", async (entry) => {
+    const projectScope = await startProjectTopic(entry);
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(createChatSpy).toHaveBeenCalledWith(projectScope));
+  }, 15_000);
+
+  it.each(["Undo", "newer draft", "expiry"])("dismisses an unsent project topic: %s", async (outcome) => {
+    const projectScope = await startProjectTopic();
+    const input = () => screen.getByRole("textbox", { name: /^Message / });
+    const file = { name: "notes.txt" };
+    fireEvent.change(input().closest("form")!.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["notes"], file.name, { type: "text/plain" })] },
+    });
+    await screen.findByRole("button", file);
+    await archiveComposer(outcome === "expiry");
+    await act(async () => { fireEvent.click(screen.getByTestId("topbar-new-chat-button")); });
+    expect(input()).toHaveValue("");
+    expect(screen.queryByRole("button", file)).not.toBeInTheDocument();
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    if (outcome === "expiry") {
+      expect(createChatSpy).not.toHaveBeenCalled();
+      return;
+    }
+    if (outcome === "newer draft") fireEvent.change(input(), { target: { value: "Newer topic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    if (outcome === "newer draft") {
+      await screen.findByText("Topic unarchived");
+      expect(createChatSpy).toHaveBeenCalledWith(projectScope);
+      expect(input()).toHaveValue("Newer topic");
+      fireEvent.click(await findDrawerButton(await openOverview(), "New topic"));
+    } else {
+      expect(createChatSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("selected-project");
+    }
+    expect(input()).toHaveValue("project topic");
+    expect(await screen.findByRole("button", file)).toBeVisible();
+  });
+
+  it("previews a pane permission change without sending under rejected authority", async () => {
+    const confirmed: WorkspaceScopePayload = { project_path: "/repo", project_name: "repo", access_mode: "restricted", restrict_to_workspace: true };
+    mockSessions = [{ key: "websocket:scoped", chatId: "scoped", channel: "websocket", title: "Scoped",
+      createdAt: null, updatedAt: null, preview: "", workspaceScope: confirmed }];
+    mockClientStatus = "open";
+    window.history.replaceState(null, "", "/#/chat/websocket%3Ascoped");
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "keep this draft" } });
+    await user.click(screen.getByRole("button", { name: "Workspace access mode: Default Permission" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Full Access" }));
+    expect(setWorkspaceScopeSpy).toHaveBeenCalledWith("scoped", expect.objectContaining({ access_mode: "full" }));
+    expect(screen.getByRole("button", { name: "Workspace access mode: Full Access" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    act(() => errorHandlers.forEach(handler => handler({ kind: "workspace_scope_rejected", chatId: "scoped" })));
+    expect(await screen.findByRole("button", { name: "Workspace access mode: Default Permission" })).toBeEnabled();
+    expect(input).toHaveValue("keep this draft");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(sendMessageSpy.mock.calls.at(-1)?.[3]?.workspaceScope).toEqual(confirmed));
   });
 
   it("uses the restricted default scope without offering project selection", async () => {
@@ -1255,9 +1499,10 @@ describe("App layout", () => {
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     expect(
-      await screen.findByRole("heading", { name: "Channels" }),
+      await screen.findByRole("heading", { name: "Apps" }),
     ).toBeInTheDocument();
-    expect(within(screen.getByRole("navigation", { name: "Sidebar navigation" })).getByRole("button", { name: "Channels" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Channels" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(getTopBar()).getByRole("button", { name: "Apps" })).toHaveAttribute("aria-current", "page");
     expect(window.location.hash).toBe("#/settings?section=channels");
   });
 
@@ -1268,7 +1513,7 @@ describe("App layout", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Restart" }));
     expect(sendSystemCommandSpy).toHaveBeenCalledWith("restart-fixture", "/restart");
-    expect(screen.getByRole("button", { name: "Restarting..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restarting" })).toBeDisabled();
     act(() => {
       if (clearWhen === "before disconnect") localStorage.removeItem("nanobot-webui.restartStartedAt");
       for (const handler of statusHandlers) handler("reconnecting");
@@ -1324,9 +1569,9 @@ describe("App layout", () => {
       releaseRefreshedSettings();
       await refreshedSettingsReady;
     });
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
     await waitFor(() => expect(window.location.hash).toBe("#/new"));
-    expect(await screen.findByText(HERO_GREETING_PATTERN, {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await screen.findByTestId("thread-welcome-mark", {}, { timeout: 10_000 })).toBeInTheDocument();
   }, 30_000);
 
   it("opens Skills from the main sidebar", async () => {
@@ -1426,34 +1671,31 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const skillsButton = within(sidebar).getByRole("button", { name: "Skills" });
+    const topBar = getTopBar();
+    fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skills" }));
 
-    fireEvent.click(skillsButton);
-
-    expect(await screen.findByRole("heading", { name: "Skills" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("textbox", { name: "Search installed skills" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Custom" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Built-in" })).toBeInTheDocument();
     expect(screen.getByText("cron")).toBeInTheDocument();
     expect(screen.getByText("github")).toBeInTheDocument();
     expect(screen.getByText("Needs setup")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Review the instruction skills this agent can load during a conversation."),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Sidebar navigation" })).toBeInTheDocument();
+    expect(topBar).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", { name: "Skills" })).toHaveAttribute(
+    expect(within(topBar).getByRole("button", { name: "Apps" })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(document.title).toBe("Skills");
+    expect(document.title).toBe("Apps");
 
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
-    expect(await screen.findByText(HERO_GREETING_PATTERN)).toBeInTheDocument();
+    expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Skills" }));
-    expect(await screen.findByRole("heading", { name: "Skills" })).toBeInTheDocument();
+    fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skills" }));
+    expect(await screen.findByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "Open details for github" }));
 
@@ -1466,14 +1708,7 @@ describe("App layout", () => {
       "true",
     );
     expect(screen.getByText("Setup required")).toBeInTheDocument();
-    expect(
-      screen.queryByText(
-        "Allow the agent to load this skill when its requirements are ready.",
-      ),
-    ).not.toBeInTheDocument();
     expect(screen.getByText("brew install gh")).toBeInTheDocument();
-    expect(screen.queryByText("Unavailable reason")).not.toBeInTheDocument();
-    expect(screen.queryByText("Missing CLI")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
     fireEvent.click(screen.getByText("Skill instructions"));
     expect(screen.getByText(/Use GitHub CLI/)).toBeInTheDocument();
@@ -1528,26 +1763,42 @@ describe("App layout", () => {
       last_action: { name: "custom-skill", enabled: false, deleted: true },
     });
 
+    window.history.replaceState(null, "", "#/apps?section=skills");
     render(<App />);
-
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Skills" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Open details for custom-skill" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Open details for custom-skill" }, { timeout: 10_000 }));
     expect(await screen.findByRole("heading", { name: "custom-skill" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("heading", { name: "Delete custom-skill?" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Delete skill" }));
+    const confirmation = () => screen.getByRole("textbox", { name: "Type custom-skill to confirm deletion." });
+    const submit = () => screen.getByRole("button", { name: "Delete skill" });
+    expect(confirmation()).toHaveFocus();
+    for (const value of ["", "Custom-skill", "custom-skill "]) {
+      fireEvent.change(confirmation(), { target: { value } });
+      expect(submit()).toBeDisabled();
+      fireEvent.click(submit());
+    }
+    fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
+    expect(submit()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const deleteButton = await screen.findByRole("button", { name: "Delete" });
+    await waitFor(() => expect(deleteButton).toHaveFocus());
+    fireEvent.click(deleteButton);
+    expect(confirmation()).toHaveValue("");
+    expect(submit()).toBeDisabled();
+    expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toHaveLength(0);
+    fireEvent.change(confirmation(), { target: { value: "custom-skill" } });
+    fireEvent.click(submit());
+    expect(requestMutationSpy.mock.calls.filter(([action]) => action === "skill.delete")).toEqual([
+      ["skill.delete", { name: "custom-skill" }, 20_000],
+    ]);
 
     await waitFor(() => {
       expect(
         screen.queryByRole("button", { name: "Open details for custom-skill" }),
       ).not.toBeInTheDocument();
     });
-    expect(screen.getByText("No skills are available.")).toBeInTheDocument();
+    expect(screen.getByText("No skills are available")).toBeInTheDocument();
   });
 
   it("discovers and installs a skill from skills.sh", async () => {
@@ -1663,27 +1914,27 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Skills" }));
-    const discoverTab = await screen.findByRole("tab", { name: "Discover" });
-    expect(discoverTab.querySelector("svg")).toBeNull();
-    fireEvent.click(discoverTab);
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Apps" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skills" }));
+    const selectView = async (view: string) => {
+      const views = await screen.findByRole("radiogroup", { name: "Skills views" });
+      await userEvent.click(within(views).getByRole("radio", { name: view }));
+    };
+    await selectView("Marketplace");
     expect(
       await screen.findByRole("heading", { name: "Popular skills" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText("Each marketplace keeps its own ranking and install metrics."),
-    ).not.toBeInTheDocument();
     expect(screen.getByText("find-skills")).toBeInTheDocument();
     expect(screen.getByText("ima-skills")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open ima-skills on SkillHub" })).toHaveAttribute(
       "href", "https://skillhub.cn/skills/tencent-adm/ima-skills",
     );
-    expect(screen.getAllByText("SkillHub")).toHaveLength(2);
-    expect(screen.getAllByText("skills.sh")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Open SkillHub" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open skills.sh" })).toBeInTheDocument();
     expect(screen.getByText(/14,481 installs \/ 24h/)).toBeInTheDocument();
     expect(screen.queryByText(/11,831 installs/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "SkillHub" }));
+    const sources = within(screen.getByRole("radiogroup", { name: "Skill source" }));
+    fireEvent.click(sources.getByRole("radio", { name: "SkillHub" }));
     expect(screen.getByText("ima-skills")).toBeInTheDocument();
     expect(screen.queryByText("find-skills")).not.toBeInTheDocument();
     expect(
@@ -1692,7 +1943,7 @@ describe("App layout", () => {
           String(input) === "/api/webui/skills/trending?provider=skillhub",
       ),
     ).toBe(false);
-    fireEvent.click(screen.getByRole("tab", { name: "All" }));
+    fireEvent.click(sources.getByRole("radio", { name: "All" }));
     expect(screen.getByText("find-skills")).toBeInTheDocument();
     expect(screen.getByText("ima-skills")).toBeInTheDocument();
     expect(
@@ -1723,8 +1974,10 @@ describe("App layout", () => {
         150_000,
       );
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
-    fireEvent.click(screen.getByRole("tab", { name: "Discover" }));
+    await selectView("Installed");
+    await selectView("Marketplace");
+    expect(screen.getByRole("textbox", { name: "Search skills" })).toHaveValue("React");
+    fireEvent.change(screen.getByRole("textbox", { name: "Search skills" }), { target: { value: "" } });
     expect(
       await screen.findByRole("button", { name: "Install find-skills" }),
     ).toBeDisabled();
@@ -1737,7 +1990,7 @@ describe("App layout", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Install find-skills" })).toBeEnabled();
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+    await selectView("Installed");
     expect(screen.getByText("react-testing")).toBeInTheDocument();
   });
 
@@ -1811,8 +2064,8 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const automationsButton = within(sidebar).getByRole("button", {
+    const topBar = getTopBar();
+    const automationsButton = within(topBar).getByRole("button", {
       name: "Automations",
     });
 
@@ -1855,7 +2108,7 @@ describe("App layout", () => {
     expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "System tasks 1" })).not.toBeInTheDocument();
     expect(screen.queryByText("heartbeat")).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", { name: "Automations" })).toHaveAttribute(
+    expect(within(topBar).getByRole("button", { name: "Automations" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -1870,7 +2123,7 @@ describe("App layout", () => {
       title: "Stored title", preview: "Original preview",
     }];
     const sidebarState: SidebarStatePayload = {
-      schema_version: 1, pinned_keys: [], archived_keys: [], session_order: [],
+      schema_version: 1, pinned_keys: [], session_order: [],
       title_overrides: { [key]: "推特大战场" }, project_name_overrides: {},
       tags_by_key: {}, collapsed_groups: {}, workbench: { version: 1, tabs: {} },
       view: { density: "comfortable", show_archived: false, sort: "updated_desc" },
@@ -1888,9 +2141,10 @@ describe("App layout", () => {
       }] },
     });
     render(<App />);
-    const sidebar = await screen.findByRole("navigation", { name: "Sidebar navigation" });
-    await within(sidebar).findByRole("button", { name: "推特大战场" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Automations" }));
+    const topBar = await screen.findByTestId("workspace-top-bar");
+    const drawer = await openOverview();
+    await findDrawerButton(drawer, "推特大战场");
+    fireEvent.click(within(topBar).getByRole("button", { name: "Automations" }));
     fireEvent.click(await screen.findByRole("button", { name: /Drink water/ }));
     const dialog = screen.getByRole("dialog", { name: "Drink water" });
     expect(within(dialog).queryByText("推特大战场")).not.toBeInTheDocument();
@@ -1907,7 +2161,6 @@ describe("App layout", () => {
         }));
       });
       const expected = title || "Stored title";
-      expect(within(sidebar).getByText(expected)).toBeInTheDocument();
       expect(within(dialog).queryByText(expected)).not.toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "Open a chat" })).toHaveAttribute(
         "href", "#/chat/websocket%3Alinked-chat",
@@ -1959,8 +2212,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Automations" }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Automations" }));
 
     expect((await screen.findAllByText("Past one-shot")).length).toBeGreaterThanOrEqual(1);
     fireEvent.click(screen.getByRole("button", { name: /Past one-shot/ }));
@@ -2054,8 +2306,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Automations" }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Automations" }));
 
     fireEvent.click(await screen.findByRole(
       "button",
@@ -2126,10 +2377,9 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "侧边栏导航" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "自动任务" }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "任务" }));
 
-    const heading = await screen.findByRole("heading", { name: "自动任务" });
+    const heading = await screen.findByRole("heading", { name: "任务" });
     expect(heading).toBeInTheDocument();
     const automationsMain = heading.closest("main");
     expect(automationsMain).not.toBeNull();
@@ -2147,125 +2397,10 @@ describe("App layout", () => {
     expect(screen.queryByText("近期无问题")).not.toBeInTheDocument();
     expect(screen.queryByText("Workspace automations")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "刷新" })).not.toBeInTheDocument();
-    expect(document.title).toBe("自动任务");
+    expect(document.title).toBe("任务");
   });
 
-  it("resizes the sidebar, collapses at the drag threshold and restores its saved width", async () => {
-    const view = render(<App />);
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const handle = screen.getByRole("separator", { name: "Resize sidebar" });
-    const sidebar = screen.getByTestId("host-sidebar-flow");
-    expect(sidebar).toHaveClass("group/sidebar");
-    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 272 });
-    expect(sidebar).toHaveAttribute("data-resizing", "true");
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 360 });
-    expect(sidebar).toHaveStyle({ width: "360px" });
-    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 360 });
-    expect(sidebar).not.toHaveAttribute("data-resizing");
-    expect(sidebar).toHaveStyle({ width: "360px" });
-    expect(localStorage.getItem("nanobot-webui.sidebar.width")).toBe("360");
-    fireEvent.pointerDown(handle, { button: 0, pointerId: 2, clientX: 360 });
-    fireEvent.pointerMove(handle, { pointerId: 2, clientX: 150 });
-    expect(sidebar).toHaveStyle({ width: "56px" });
-    fireEvent.pointerMove(handle, { pointerId: 2, clientX: 180 });
-    expect(sidebar).toHaveStyle({ width: "56px" });
-    fireEvent.pointerMove(handle, { pointerId: 2, clientX: 240 });
-    fireEvent.pointerUp(handle, { pointerId: 2, clientX: 240 });
-    expect(sidebar).toHaveStyle({ width: "240px" });
-    fireEvent.keyDown(handle, { key: "Enter" });
-    expect(sidebar).toHaveStyle({ width: "56px" });
-    view.unmount();
-    render(<App />);
-    await waitFor(() => expect(screen.getByTestId("host-sidebar-flow")).toHaveStyle({ width: "56px" }));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Sidebar navigation" })).getByRole("button", { name: "Toggle sidebar" }));
-    expect(screen.getByTestId("host-sidebar-flow")).toHaveStyle({ width: "240px" });
-    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize sidebar" }), { key: "ArrowRight" });
-    expect(screen.getByTestId("host-sidebar-flow")).toHaveStyle({ width: "272px" });
-  });
-
-  it.each(["pointerUp", "pointerCancel", "lostPointerCapture"] as const)("keeps highlight easing while disabling navigation target lag until %s", async (finish) => {
-    mockSessions = [{
-      key: "websocket:resize-test", channel: "websocket", chatId: "resize-test",
-      createdAt: "2026-04-16T10:00:00Z", updatedAt: "2026-04-16T10:00:00Z",
-      title: "Resize test", preview: "",
-    }];
-    render(<App />);
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByTestId("host-sidebar-flow");
-    await within(sidebar).findByTestId("chats-selection-highlight");
-    const handle = within(sidebar).getByRole("separator", { name: "Resize sidebar" });
-    for (const label of ["Apps", "Skills", "Automations", "Channels"]) {
-      expect(within(sidebar).getByRole("button", { name: label })).toHaveClass(
-        "group-data-[resizing=true]/sidebar:transition-none",
-      );
-    }
-    for (const scope of ["actions", "chats"]) {
-      const highlight = within(sidebar).getByTestId(`${scope}-selection-highlight`);
-      expect(highlight).not.toHaveClass(
-        "group-data-[resizing=true]/sidebar:transition-none",
-      );
-      expect(highlight).toHaveClass(
-        "transition-[transform,width,height]",
-        "duration-300",
-        "ease-out",
-        "motion-reduce:transition-none",
-      );
-    }
-    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 272 });
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400 });
-    expect(sidebar).toHaveAttribute("data-resizing", "true");
-    expect(sidebar).toHaveStyle({ width: "400px" });
-    fireEvent[finish](handle, { pointerId: 1, clientX: 400 });
-    expect(sidebar).not.toHaveAttribute("data-resizing");
-    expect(sidebar).toHaveClass("transition-[width]");
-  });
-
-  it("uses the shared sidebar controls and rail on the native host", async () => {
-    mockSessions = [
-      {
-        key: "websocket:chat-a",
-        channel: "websocket",
-        chatId: "chat-a",
-        createdAt: "2026-04-16T10:00:00Z",
-        updatedAt: "2026-04-16T10:00:00Z",
-        preview: "Desktop chat",
-      },
-    ];
-    vi.mocked(fetchBootstrap).mockResolvedValue({
-      token: "tok",
-      api_token: "api-tok",
-      ws_path: "/",
-      expires_in: 300,
-      runtime_surface: "native",
-    });
-
-    render(<App />);
-
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const flowSidebar = screen.getByTestId("host-sidebar-flow");
-    expect(flowSidebar).toHaveStyle({ width: "272px" });
-    expect(screen.getByTestId("sidebar-brand-row")).toHaveClass("pt-3");
-    expect(screen.getByTestId("sidebar-brand-mark")).toHaveClass("mt-5");
-    expect(screen.getByRole("separator", { name: "Resize sidebar" })).toHaveAttribute("aria-valuenow", "272");
-    expect(screen.queryByTestId("host-sidebar-toggle")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("navigation", { name: "Sidebar navigation" }),
-    ).toBeInTheDocument();
-
-    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize sidebar" }), { key: "Enter" });
-    await waitFor(() => expect(flowSidebar).toHaveStyle({ width: "56px" }));
-    expect(
-      screen.getByRole("navigation", { name: "Sidebar navigation" }),
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      within(screen.getByRole("navigation", { name: "Sidebar navigation" }))
-        .getByRole("button", { name: "Toggle sidebar" }),
-    );
-    await waitFor(() => expect(flowSidebar).toHaveStyle({ width: "272px" }));
-  });
-
-  it("aligns native settings navigation below the titlebar without extra top padding", async () => {
+  it("uses native host chrome inset in the top bar without duplicating settings titlebar padding", async () => {
     vi.mocked(fetchBootstrap).mockResolvedValue({
       token: "tok",
       api_token: "api-tok",
@@ -2278,13 +2413,13 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Settings" }));
+    const topBar = getTopBar();
+    expect(topBar).toHaveClass("host-drag-region");
+    expect(document.documentElement).toHaveClass("native-host");
 
-    const backButton = await screen.findByRole("button", { name: "Back to chat" });
-    expect(backButton.closest("aside")).toHaveClass("pt-10", "lg:pt-10");
-    expect(backButton.closest("aside")).not.toHaveClass("pt-[4.25rem]");
-    expect(backButton).toHaveClass("-ml-1");
+    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    const settingsNav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(settingsNav.closest("aside")).not.toHaveClass("pt-[4.25rem]");
   });
 
   it("uses native chrome when the host bridge overrides browser gateway metadata", async () => {
@@ -2308,7 +2443,7 @@ describe("App layout", () => {
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     await waitFor(() => {
-      expect(screen.getByTestId("sidebar-brand-mark")).toHaveClass("mt-5");
+      expect(getTopBar()).toHaveClass("host-drag-region");
     });
     expect(document.documentElement).toHaveClass("native-host");
   });
@@ -2332,94 +2467,375 @@ describe("App layout", () => {
         preview: "Second chat",
       },
     ];
+    window.history.replaceState(null, "", "/#/chat/websocket%3Achat-a");
 
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    await waitFor(() =>
-      expect(
-        within(sidebar).getByRole("button", { name: /^First chat$/ }),
-      ).toBeInTheDocument(),
-    );
-
-    fireEvent.pointerDown(screen.getByLabelText("Topic actions for First chat"), {
+    const drawer = await openOverview();
+    expect(await findDrawerButton(drawer, "First chat")).toBeInTheDocument();
+    fireEvent.pointerDown(within(drawer).getByLabelText("Topic actions for First chat"), {
       button: 0,
     });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-
-    await waitFor(() =>
-      expect(screen.getByText("Delete this topic?")).toBeInTheDocument(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-
-    await waitFor(() =>
-      expect(deleteChatSpy).toHaveBeenCalledWith("websocket:chat-a"),
-    );
-    await waitFor(() =>
-      expect(
-        within(sidebar).getByRole("button", { name: /^Second chat$/ }),
-      ).toBeInTheDocument(),
-    );
-    expect(screen.queryByText("Delete this topic?")).not.toBeInTheDocument();
+    const deleteFirst = await screen.findByRole("menuitem", { name: "Delete" });
+    vi.useFakeTimers();
+    await clickDeleteAction(deleteFirst);
+    expect(screen.getByText("Topic will be deleted")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(queryDrawerButton(drawer, "First chat")).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS - 1); });
+    expect(deleteChatSpy).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    vi.useRealTimers();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(1);
+    expect(deleteChatSpy).toHaveBeenCalledWith("websocket:chat-a");
+    const reopen = await openOverview();
+    expect(getDrawerButton(reopen, "Second chat")).toBeInTheDocument();
     expect(document.body.style.pointerEvents).not.toBe("none");
+
+    fireEvent.pointerDown(within(reopen).getByLabelText("Topic actions for Second chat"), { button: 0 });
+    const deleteLast = await screen.findByRole("menuitem", { name: "Delete" });
+    vi.useFakeTimers();
+    await clickDeleteAction(deleteLast);
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    expect(deleteChatSpy).toHaveBeenCalledWith("websocket:chat-b");
   }, 15_000);
 
-  it("deletes multiple selected topics through one confirmation", async () => {
-    mockSessions = [
-      {
-        key: "websocket:chat-a",
-        channel: "websocket",
-        chatId: "chat-a",
-        createdAt: "2026-04-16T10:00:00Z",
-        updatedAt: "2026-04-16T10:00:00Z",
-        preview: "First chat",
-      },
-      {
-        key: "websocket:chat-b",
-        channel: "websocket",
-        chatId: "chat-b",
-        createdAt: "2026-04-16T11:00:00Z",
-        updatedAt: "2026-04-16T11:00:00Z",
-        preview: "Second chat",
-      },
-      {
-        key: "websocket:chat-c",
-        channel: "websocket",
-        chatId: "chat-c",
-        createdAt: "2026-04-16T12:00:00Z",
-        updatedAt: "2026-04-16T12:00:00Z",
-        preview: "Third chat",
-      },
-    ];
-
+  const topicKey = (id: string) => `websocket:chat-${id}`;
+  function archiveTopics(ids: string[], draft?: string): ChatSummary[] {
+    return ids.map(id => ({ key: topicKey(id), channel: "websocket", chatId: `chat-${id}`,
+      createdAt: "2026-04-16T10:00:00Z", updatedAt: "2026-04-16T10:00:00Z", title: `Topic ${id}`, preview: "", projectLocked: id !== draft }));
+  }
+  async function archiveFixture(ids: string[], pinned: string[], draft?: string) {
+    mockSessions = archiveTopics(ids, draft);
+    mockFetchRoutes({ "/api/webui/sidebar-state": { pinned_keys: pinned.map(topicKey) } });
     render(<App />);
+    await screen.findByTestId("workspace-top-bar");
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    const drawer = await openOverview();
+    const menu = async (id: string, name: string) => {
+      fireEvent.pointerDown(await within(drawer).findByLabelText(`Topic actions for Topic ${id}`), { button: 0 });
+      const item = await screen.findByRole("menuitem", { name });
+      await act(async () => { fireEvent.click(item); });
+    };
+    return { drawer, menu };
+  }
 
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.pointerDown(within(sidebar).getByLabelText(
-      "Topic actions for First chat",
-    ), { button: 0 });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Select" }));
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Second chat" }));
-    expect(within(sidebar).getByText("2 selected")).toBeInTheDocument();
+  it.each(["Undo", "expiry"])("holds an unsent topic and its draft until %s", async (outcome) => {
+    const { drawer } = await archiveFixture(["a"], [], "a");
+    const key = `nanobot.composer-draft.v1.${topicKey("a")}`;
+    const draft = JSON.stringify({ text: "Unsent", sessionMentions: [], quotedContext: null,
+      attachments: [{ path: "/notes.txt", name: "notes.txt", size: 5, mime: "text/plain", kind: "file", url: "" }],
+    });
+    localStorage.setItem(key, draft);
+    fireEvent.click(await findDrawerButton(drawer, "Topic a"));
+    await screen.findByRole("button", { name: "notes.txt" }, { timeout: 5000 });
+    await archiveComposer(outcome === "expiry");
+    expect(queryDrawerButton(await openOverview(), "Topic a")).not.toBeInTheDocument();
+    if (outcome === "Undo") {
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      const topic = await findDrawerButton(await openOverview(), "Topic a");
+      await act(async () => { fireEvent.click(topic); });
+      expect(screen.getByRole("textbox", { name: "Message Topic a" })).toHaveValue("Unsent");
+      expect(screen.getByRole("button", { name: "notes.txt" })).toBeVisible();
+    } else {
+      expect(archiveSessionsSpy).toHaveBeenCalledWith([topicKey("a")], true);
+      expect(localStorage.getItem(key)).toBeNull();
+    }
+  });
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("Delete 2 conversations?")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  async function openArchiveTarget(target: string, sidebar: object, topics = archiveTopics(["a", "b"])) {
+    mockSessions = topics;
+    mockFetchRoutes({ "/api/webui/sidebar-state": sidebar });
+    window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(target)}`);
+    render(<App />);
+    await screen.findByTestId("workspace-top-bar");
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+  }
 
-    await waitFor(() => expect(deleteChatSpy).toHaveBeenCalledTimes(2));
-    expect(deleteChatSpy.mock.calls.map(([key]) => key)).toEqual([
-      "websocket:chat-a",
-      "websocket:chat-b",
-    ]);
-    expect(getSessionAutomationsSpy).toHaveBeenCalledWith("websocket:chat-a");
-    expect(getSessionAutomationsSpy).toHaveBeenCalledWith("websocket:chat-b");
-    expect(within(sidebar).getByRole("button", { name: "Third chat" }))
-      .toBeInTheDocument();
+  it("unarchives the open topic from the top bar without leaving the chat", async () => {
+    const key = topicKey("a");
+    mockArchivedKeys = [key];
+    await openArchiveTarget(key, {});
+    const topBar = within(getTopBar());
+    fireEvent.click(await topBar.findByRole("button", { name: "Unarchive" }));
+    expect(archiveSessionsSpy).toHaveBeenCalledWith([key], false);
+    expect(await topBar.findByRole("button", { name: "Archive session" })).toBeVisible();
+    expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(key)}`);
+  });
+
+  it("advances through same-project replies in panel order, then returns to Overview", async () => {
+    const topics = archiveTopics(["a", "other", "recent", "b", "c"]);
+    topics[1].workspaceScope = { project_path: "/other", project_name: "Other", access_mode: "restricted" };
+    await openArchiveTarget(topicKey("a"), {}, topics);
+    const rows = ["other", "recent", "c", "b"].map((id, i) => ({ key: topicKey(id), sequence: i + 1,
+      active_until_ms: Date.now() + 60_000, viewed_until_ms: 0, unread: id !== "recent",
+      running: false, recovery: false, queued: false }));
+    act(() => activeDialogueHandlers.forEach(handler => handler(rows)));
+    for (const expected of [topicKey("c"), topicKey("b"), null]) {
+      fireEvent.click(await within(getTopBar()).findByRole("button", { name: "Archive session" }));
+      await waitFor(() => expect(window.location.hash).toBe(expected ? `#/chat/${encodeURIComponent(expected)}` : "#/overview"));
+    }
+  });
+
+  it("archives a persisted topic from the top bar and restores pin order on undo", async () => {
+    await openArchiveTarget(topicKey("a"), { pinned_keys: [topicKey("a"), topicKey("b")] });
+    const archiveButton = await within(getTopBar()).findByTestId("topbar-done-button");
+    let accept!: () => void;
+    archiveSessionsSpy.mockImplementationOnce(() => new Promise(resolve => { accept = () => {
+      mockArchivedKeys = [topicKey("a")];
+      resolve({ ok: true });
+    }; }));
+    fireEvent.click(archiveButton);
+
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true]]);
+    expect(setSidebarStateSpy).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("#/overview");
+    expect(screen.getByText("Topic archived")).toBeVisible();
+    fireEvent.click(undo);
+    expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Topic a")).toBeVisible();
+    await act(async () => accept());
+    await waitFor(() => expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true], [[topicKey("a")], false]]));
+    expect(setSidebarStateSpy).toHaveBeenCalledWith(expect.objectContaining({ pinned_keys: [topicKey("b")] }));
+    expect(setSidebarStateSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+      pinned_keys: [topicKey("a"), topicKey("b")],
+    }));
+    expect(deleteChatSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(["Undo", "archive rejection", "detach rejection"])("restores the split after %s", async (outcome) => {
+    const sibling = topicKey("a"), target = topicKey("b");
+    const group = { explicit: true, title: "Research", paneKeys: [sibling, target],
+      layoutPaneKeys: [target, sibling], layout: "columns", splitRatios: [0.4] };
+    await openArchiveTarget(target, { workbench: { version: 1, tabs: { research: group } } });
+    fireEvent.pointerDown(await screen.findByRole("region", { name: "Topic b" }), { button: 0 });
+    const lastGroup = () => setSidebarStateSpy.mock.lastCall?.[0].workbench.tabs.research;
+    let acknowledge!: () => void;
+    setSidebarStateSpy.mockImplementationOnce((state: SidebarStatePayload) => new Promise((resolve, reject) => {
+      acknowledge = () => outcome === "detach rejection" ? reject(new Error("Write failed")) : resolve(state);
+    }));
+    if (outcome === "archive rejection") archiveSessionsSpy.mockRejectedValueOnce(new Error("Disk full"));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Archive session" }));
+    await waitFor(() => expect(lastGroup()).toMatchObject({ paneKeys: [sibling], layoutPaneKeys: [sibling] }));
+    expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(sibling)}`);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    if (outcome === "Undo") fireEvent.click(undo);
+    expect(archiveSessionsSpy).not.toHaveBeenCalled();
+    await act(async () => acknowledge());
+    if (outcome === "Undo") {
+      await waitFor(() => expect(archiveSessionsSpy.mock.calls).toEqual([[[target], true], [[target], false]]));
+    } else {
+      await screen.findByText("Could not change archive status.");
+      expect(archiveSessionsSpy.mock.calls).toEqual(outcome === "detach rejection" ? [] : [[[target], true]]);
+    }
+    await waitFor(() => expect(lastGroup()).toEqual(group));
+    expect(screen.getByTestId("pane-grid").children).toHaveLength(2);
+  });
+
+  it.each([false, true])("moves the row before acknowledgement and rolls it back on rejection (inverse=%s)", async (inverse) => {
+    const { drawer, menu } = await archiveFixture(["a"], ["a"]);
+    let undoButton: HTMLElement | null = null;
+    if (inverse) {
+      await menu("a", "Archive");
+      undoButton = await screen.findByRole("button", { name: "Undo" });
+    }
+    let reject!: (error: Error) => void;
+    archiveSessionsSpy.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    if (inverse) fireEvent.click(undoButton!);
+    else await menu("a", "Archive");
+    await waitFor(() => expect(archiveSessionsSpy).toHaveBeenLastCalledWith([topicKey("a")], !inverse));
+    expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(inverse);
+    // A list notification can still contain the pre-write state.
+    await act(async () => sessionsChangedHandlers.forEach(handler => handler()));
+    expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(inverse);
+    await act(async () => reject(new Error("Disk full")));
+    expect(await screen.findByText("Could not change archive status.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    expect(Boolean(queryDrawerButton(drawer, "Topic a"))).toBe(!inverse);
+    act(() => statusHandlers.forEach(handler => { handler("reconnecting"); handler("open"); }));
+    expect(archiveSessionsSpy).toHaveBeenCalledTimes(inverse ? 2 : 1);
+    expect(setSidebarStateSpy).toHaveBeenCalledTimes(inverse ? 1 : 0);
+  });
+
+  it("restores an archived batch immediately and cancels a queued Undo if the write fails", async () => {
+    mockArchivedKeys = [topicKey("a"), topicKey("b")];
+    window.history.replaceState(null, "", "/#/overview");
+    const user = userEvent.setup();
+    const { drawer } = await archiveFixture(["a", "b", "active"], []);
+    await findDrawerButton(drawer, "Topic active");
+    await user.click(within(drawer).getByTestId("mission-control-more-menu"));
+    await user.click(await screen.findByTestId("mission-control-archived-toggle"));
+    let reject!: (error: Error) => void;
+    archiveSessionsSpy.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    fireEvent.click(await within(drawer).findByRole("button", { name: "Restore all" }));
+    expect(archiveSessionsSpy).toHaveBeenCalledWith(mockArchivedKeys, false);
+    expect(within(drawer).queryByText("Topic a")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("Topic b")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await within(drawer).findByText("Topic a")).toBeVisible();
+    expect(within(drawer).getByText("Topic b")).toBeVisible();
+    await act(async () => reject(new Error("Offline")));
+    expect(await screen.findByText("Could not change archive status.")).toBeVisible();
+    expect(within(drawer).getByText("Topic a")).toBeVisible();
+    expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reclaim a pin when another window manually restores the archived topic", async () => {
+    const { drawer, menu } = await archiveFixture(["a"], ["a"]);
+    await menu("a", "Archive");
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    expect(queryDrawerButton(drawer, "Topic a")).not.toBeInTheDocument();
+    mockArchivedKeys = [];
+    act(() => sessionsChangedHandlers.forEach(handler => handler()));
+    expect(await findDrawerButton(drawer, "Topic a")).toBeVisible();
+    fireEvent.click(undo);
+    expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
+    expect(setSidebarStateSpy).toHaveBeenLastCalledWith(expect.objectContaining({ pinned_keys: [] }));
+  });
+
+  it.each([["a", "b"], ["b", "a"]])("restores pin order when undoing archives in %s, %s order", async (first, second) => {
+    const ids = ["a", "b", "c", "d"];
+    const { drawer, menu } = await archiveFixture(ids, ids.slice(0, 3));
+    for (const id of ["a", "b"]) {
+      await menu(id, "Archive");
+      await waitFor(() => expect(queryDrawerButton(drawer, `Topic ${id}`)).not.toBeInTheDocument());
+    }
+    await menu("d", "Pin");
+    for (const id of [first, second]) {
+      const card = screen.getByText(`Topic ${id}`, { selector: '[role="status"] span' }).closest<HTMLElement>("[data-toast-tone]")!;
+      fireEvent.click(within(card).getByRole("button", { name: "Undo" }));
+      await findDrawerButton(drawer, `Topic ${id}`);
+    }
+    expect(setSidebarStateSpy).toHaveBeenLastCalledWith(expect.objectContaining({ pinned_keys: ids.map(topicKey) }));
+  });
+
+  it.each(["undo", "failure", "unmount"] as const)("handles pending topic deletion on %s", async (outcome) => {
+    mockSessions = ["Review notes", "Release notes"].map((title, index) => ({
+      key: `websocket:chat-${index}`,
+      channel: "websocket",
+      chatId: `chat-${index}`,
+      createdAt: "2026-04-16T10:00:00Z",
+      updatedAt: "2026-04-16T10:00:00Z",
+      title,
+      preview: "",
+    }));
+    if (outcome === "failure") deleteChatSpy.mockRejectedValueOnce(new Error("Offline"));
+    const { unmount } = render(<App />);
+    await screen.findByTestId("workspace-top-bar");
+    const drawer = await openOverview();
+    fireEvent.pointerDown(await within(drawer).findByLabelText("Topic actions for Review notes"), { button: 0 });
+    const deleteItem = await screen.findByRole("menuitem", { name: "Delete" });
+    vi.useFakeTimers();
+    await clickDeleteAction(deleteItem);
+    expect(queryDrawerButton(drawer, "Review notes")).not.toBeInTheDocument();
+    expect(screen.getByText("Topic will be deleted").closest('[role="status"]')).toHaveTextContent("Review notes");
+    expect(deleteChatSpy).not.toHaveBeenCalled();
+
+    if (outcome === "undo") fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    if (outcome === "unmount") unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+
+    if (outcome === "failure") {
+      expect(deleteChatSpy).toHaveBeenCalledWith("websocket:chat-0");
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not delete the topic");
+    } else {
+      expect(deleteChatSpy).not.toHaveBeenCalled();
+    }
+    if (outcome !== "unmount") {
+      expect(getDrawerButton(drawer, "Review notes")).toBeVisible();
+    }
+  });
+
+  it("confirms deletion when blocked by linked automations added during undo", async () => {
+    mockSessions = ["a", "b"].map((id) => ({
+      key: `websocket:chat-${id}`, channel: "websocket", chatId: `chat-${id}`, title: `Topic ${id}`, preview: "",
+      createdAt: "2026-04-16T10:00:00Z", updatedAt: "2026-04-16T10:00:00Z",
+    }));
+    const job: SessionAutomationJob = {
+      id: "late-job", name: "Added during undo", enabled: true,
+      schedule: { kind: "every", every_ms: 86_400_000 }, payload: { message: "Check the repo" }, state: {},
+    };
+    deleteChatSpy.mockResolvedValueOnce({ deleted: false, blocked_by_automations: true, automations: [job] })
+      .mockResolvedValueOnce({ deleted: false, blocked_by_automations: true,
+        automations: [job, { ...job, id: "another-job", name: "Added after confirmation" }],
+      });
+    render(<App />);
+    await screen.findByTestId("workspace-top-bar");
+    const drawer = await openOverview();
+    fireEvent.pointerDown(await within(drawer).findByLabelText("Topic actions for Topic b"), { button: 0 });
+    const deleteItem = await screen.findByRole("menuitem", { name: "Delete" });
+    vi.useFakeTimers();
+    await clickDeleteAction(deleteItem);
+    expect(screen.getByText("Topic will be deleted")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    expect(deleteChatSpy.mock.calls).toEqual([["websocket:chat-b"]]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    const confirmToast = screen.getByText("Delete topic and linked automations?").closest<HTMLElement>("[data-toast-tone]")!;
+    expect(confirmToast).toHaveAttribute("data-toast-timed", "false");
+    expect(within(confirmToast).getByRole("status")).not.toHaveAttribute("title");
+    fireEvent.pointerDown(within(drawer).getByLabelText("Topic actions for Topic b"), { button: 0 });
+    await clickDeleteAction(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(getDrawerButton(drawer, "Topic b")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    await clickDeleteAction(within(confirmToast).getByRole("button", { name: "1 automation" }));
+    const popover = screen.getByRole("dialog");
+    expect(within(popover).getByText("Topic b")).toBeVisible();
+    expect(within(popover).getByText("Added during undo")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS * 3); });
+    expect(deleteChatSpy).toHaveBeenCalledTimes(1);
+
+    await clickDeleteAction(within(confirmToast).getByRole("button", { name: "Delete" }));
+    expect(confirmToast).toHaveAttribute("data-toast-timed", "true");
+    expect(within(confirmToast).getByText("Topic will be deleted")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    const updated = screen.getByText("Delete topic and linked automations?").closest<HTMLElement>("[data-toast-tone]")!;
+    expect(within(updated).getByRole("button", { name: "2 automations" })).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS * 2); });
+    expect(getDrawerButton(drawer, "Topic b")).toBeVisible();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(2);
+    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-b", { confirmedAutomationIds: ["late-job"] });
+    await clickDeleteAction(within(updated).getByRole("button", { name: "Delete" }));
+    expect(queryDrawerButton(drawer, "Topic b")).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    expect(deleteChatSpy).toHaveBeenCalledTimes(3);
+    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-b", { confirmedAutomationIds: ["late-job", "another-job"] });
   }, 15_000);
 
-  it("shows localized bound automations in the first delete confirmation", async () => {
+  it("stages bulk Undo immediately and restores a failed key while another delete is pending", async () => {
+    mockSessions = ["a", "b"].map(id => ({
+      key: `websocket:chat-${id}`, channel: "websocket", chatId: `chat-${id}`, title: `Topic ${id}`,
+      preview: "", createdAt: null, updatedAt: null,
+    }));
+    let fail!: (error: Error) => void;
+    let succeed!: () => void;
+    deleteChatSpy.mockImplementation(key => key.endsWith("a")
+      ? new Promise((_, reject) => { fail = reject; }) : new Promise<void>(resolve => { succeed = resolve; }));
+    render(<App />);
+    await screen.findByTestId("workspace-top-bar");
+    const drawer = await openOverview();
+    fireEvent.click(await within(drawer).findByRole("button", { name: "Select: Topic a" }));
+    const bar = within(screen.getByTestId("mission-control-batch-bar"));
+    fireEvent.click(bar.getByRole("button", { name: "Select all" }));
+    vi.useFakeTimers();
+    fireEvent.click(bar.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(deleteChatSpy).not.toHaveBeenCalled();
+    for (const title of ["Topic a", "Topic b"]) expect(queryDrawerButton(drawer, title)).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    await act(async () => { fail(new Error("Offline")); });
+    expect(getDrawerButton(drawer, "Topic a")).toBeVisible();
+    expect(queryDrawerButton(drawer, "Topic b")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not delete the topic");
+    await act(async () => { succeed(); });
+    expect(queryDrawerButton(drawer, "Topic b")).not.toBeInTheDocument();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists linked automations by session in a toast dropdown and lets the user exclude a session from deletion", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -2438,53 +2854,70 @@ describe("App layout", () => {
         preview: "Second chat",
       },
     ];
-    getSessionAutomationsSpy.mockResolvedValue([
-      {
-        id: "job-1",
-        name: "Daily repo check",
-        enabled: true,
-        schedule: { kind: "every", every_ms: 86_400_000 },
-        payload: { message: "Check the repo" },
-        state: { next_run_at_ms: Date.UTC(2026, 3, 17, 10, 0, 0) },
-      },
-    ]);
+    const blocked = { deleted: false, blocked_by_automations: true, automations: [{
+      id: "job-1", name: "Daily repo check", enabled: true,
+      schedule: { kind: "every", every_ms: 86_400_000 }, payload: { message: "Check the repo" },
+      state: { next_run_at_ms: Date.UTC(2026, 3, 17, 10, 0, 0) },
+    }] };
+    deleteChatSpy.mockResolvedValueOnce(blocked).mockResolvedValueOnce(blocked);
     await i18n.changeLanguage("zh-CN");
 
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "侧边栏导航" });
-    await waitFor(() =>
-      expect(
-        within(sidebar).getByRole("button", { name: /^First chat$/ }),
-      ).toBeInTheDocument(),
-    );
+    const drawer = await openOverview();
+    await findDrawerButton(drawer, "First chat");
 
-    fireEvent.pointerDown(screen.getByLabelText(/First chat.*话题操作/), {
+    fireEvent.pointerDown(within(drawer).getByLabelText(/First chat.*话题操作/), {
       button: 0,
     });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "删除" }));
+    const deleteItem = await screen.findByRole("menuitem", { name: "删除" });
+    vi.useFakeTimers();
+    await clickDeleteAction(deleteItem);
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    expect(getDrawerButton(drawer, "First chat")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    const toast = screen.getByText("删除会话及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
+    expect(toast).toHaveAttribute("data-toast-timed", "false");
+    expect(within(toast).getByRole("status")).not.toHaveAttribute("title");
+    expect(toast.textContent).not.toContain("·");
 
-    await waitFor(() =>
-      expect(screen.getByText("Daily repo check")).toBeInTheDocument(),
-    );
-    expect(getSessionAutomationsSpy).toHaveBeenCalledWith("websocket:chat-a");
-    expect(
-      screen.getByText("删除话题也会删除关联的自动任务"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText("Deleting this topic also deletes its linked automations."),
-    ).not.toBeInTheDocument();
+    await clickDeleteAction(within(toast).getByRole("button", { name: "1 个任务" }));
+    const details = screen.getByRole("dialog");
+    expect(within(details).getByText("First chat")).toBeVisible();
+    expect(within(details).getByText("Daily repo check")).toBeVisible();
+    expect(details.textContent).not.toContain("·");
 
-    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS * 3); });
+    expect(deleteChatSpy.mock.calls).toEqual([["websocket:chat-a"]]);
 
-    await waitFor(() =>
-      expect(deleteChatSpy).toHaveBeenCalledWith("websocket:chat-a", {
-        deleteAutomations: true,
-      }),
-    );
+    await clickDeleteAction(within(details).getByRole("button", { name: "从本次删除中移除「First chat」" }));
+    expect(screen.queryByText("删除会话及关联自动任务？")).not.toBeInTheDocument();
     expect(deleteChatSpy).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Daily repo check")).not.toBeInTheDocument();
+
+    vi.useRealTimers();
+    const reopen = await openOverview();
+    fireEvent.pointerDown(within(reopen).getByLabelText(/First chat.*话题操作/), { button: 0 });
+    const deleteAgain = await screen.findByRole("menuitem", { name: "删除" });
+    vi.useFakeTimers();
+    await clickDeleteAction(deleteAgain);
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+
+    const confirmToast = screen.getByText("删除会话及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
+    expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
+    await clickDeleteAction(within(confirmToast).getByRole("button", { name: "删除" }));
+
+    expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
+    expect(confirmToast).toHaveAttribute("data-toast-timed", "true");
+    expect(within(confirmToast).getByText("即将删除会话")).toBeVisible();
+    expect(within(confirmToast).getByRole("button", { name: "撤销" })).toBeVisible();
+    expect(deleteChatSpy).toHaveBeenCalledTimes(2);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS - 1); });
+    expect(deleteChatSpy).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(deleteChatSpy).toHaveBeenCalledTimes(3);
+    expect(deleteChatSpy).toHaveBeenLastCalledWith("websocket:chat-a", { confirmedAutomationIds: ["job-1"] });
   }, 15_000);
 
   it("closes the mobile drawer when selecting a new or current topic without a search tooltip", async () => {
@@ -2512,19 +2945,16 @@ describe("App layout", () => {
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     for (const title of ["First", "First", "Second"]) {
-      await user.click(await screen.findByRole("button", { name: "Toggle sidebar" }));
-      const sheet = await screen.findByRole("dialog");
-      await waitFor(() => expect(sheet).toHaveFocus());
+      await user.click(screen.getByTestId("topbar-overview-button"));
+      const overview = await screen.findByTestId("mission-control-view");
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-      await user.click(await within(sheet).findByRole("button", { name: `${title} mobile chat` }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await user.click(await findDrawerButton(overview, `${title} mobile chat`));
+      await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
       await waitFor(() => expect(document.title).toBe(`${title} mobile chat`));
-      expect(screen.getByRole("button", { name: `${title} mobile chat` }))
-        .toHaveAttribute("aria-current", "page");
     }
   });
 
-  it("keeps the mobile session action menu inside the sidebar sheet", async () => {
+  it("keeps the mobile session action menu functional inside the drawer", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -2552,32 +2982,22 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "Toggle sidebar" }));
-
-    const sheet = await screen.findByRole("dialog");
-    const mobileSidebar = within(sheet).getByRole("navigation", {
-      name: "Sidebar navigation",
-    });
-    await waitFor(() =>
-      expect(
-        within(mobileSidebar).getByRole("button", { name: /^Existing chat$/ }),
-      ).toBeInTheDocument(),
-    );
+    const drawer = await openOverview();
+    await findDrawerButton(drawer, "Existing chat");
 
     fireEvent.pointerDown(
-      within(mobileSidebar).getByLabelText("Topic actions for Existing chat"),
+      within(drawer).getByLabelText("Topic actions for Existing chat"),
       { button: 0 },
     );
 
-    const deleteItem = await within(sheet).findByRole("menuitem", {
+    const deleteItem = await screen.findByRole("menuitem", {
       name: "Delete",
     });
     expect(deleteItem).toBeInTheDocument();
 
     fireEvent.click(deleteItem);
-    await waitFor(() =>
-      expect(screen.getByText("Delete this topic?")).toBeInTheDocument(),
-    );
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
+    expect(queryDrawerButton(drawer, "Existing chat")).not.toBeInTheDocument();
   }, 15_000);
 
   it("renames inline in the mobile drawer without dismissing it and reloads the saved title", async () => {
@@ -2601,41 +3021,142 @@ describe("App layout", () => {
     const firstRender = render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     act(() => statusHandlers.forEach((handler) => handler("open")));
+    const drawer = await openOverview();
     const route = window.location.hash;
-    await user.click(await screen.findByRole("button", { name: "Toggle sidebar" }));
-    const sheet = await screen.findByRole("dialog");
     const startRename = async () => {
-      await user.click(within(sheet).getByRole("button", { name: "Topic actions for Existing chat" }));
-      await user.click(await within(sheet).findByRole("menuitem", { name: "Rename" }));
-      return within(sheet).getByRole("textbox", { name: "Topic name" });
+      fireEvent.pointerDown(within(drawer).getByRole("button", { name: "Topic actions for Existing chat" }), { button: 0 });
+      await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      return within(drawer).getByRole("textbox", { name: "Topic name" });
     };
     const firstInput = await startRename();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
     fireEvent.compositionStart(firstInput);
     fireEvent.keyDown(firstInput, { key: "Escape" });
     expect(firstInput).toBeInTheDocument();
-    expect(sheet).toBeInTheDocument();
+    expect(drawer).not.toHaveAttribute("aria-hidden", "true");
     fireEvent.compositionEnd(firstInput);
     fireEvent.keyDown(firstInput, { key: "Escape" });
-    expect(within(sheet).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(sheet).toBeInTheDocument();
+    expect(within(drawer).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(drawer).not.toHaveAttribute("aria-hidden", "true");
 
     const input = await startRename();
     await user.clear(input);
     await user.type(input, "Renamed topic");
-    setSidebarStateSpy.mockRejectedValueOnce(new Error("Disk full"));
+    let failRename!: (error: Error) => void;
+    setSidebarStateSpy.mockImplementationOnce(() => new Promise((_, reject) => { failRename = reject; }));
     await user.keyboard("{Enter}");
-    expect(await within(sheet).findByRole("alert")).toHaveTextContent("Couldn't save the name. Try again.");
-    expect(input).toHaveValue("Renamed topic");
+    expect(input).not.toBeInTheDocument();
+    expect(getDrawerButton(drawer, "Renamed topic")).toBeVisible();
     expect(persisted.state?.title_overrides["websocket:chat-a"]).toBeUndefined();
-    await user.keyboard("{Enter}");
-    expect(await within(sheet).findByRole("button", { name: "Renamed topic" })).toBeInTheDocument();
-    expect(persisted.state?.title_overrides["websocket:chat-a"]).toBe("Renamed topic");
+    await act(async () => { failRename(new Error("Disk full")); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save the name. Try again.");
+    expect(getDrawerButton(drawer, "Existing chat")).toBeVisible();
+    setSidebarStateSpy.mockRejectedValueOnce(new Error("Still full"));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Renamed topic");
+    const replacement = await startRename();
+    await user.clear(replacement);
+    await user.type(replacement, "Final title{Enter}");
+    await waitFor(() => expect(persisted.state?.title_overrides["websocket:chat-a"]).toBe("Final title"));
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(window.location.hash).toBe(route);
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(drawer).not.toHaveAttribute("aria-hidden", "true");
     firstRender.unmount();
     render(<App />);
-    expect(await screen.findByRole("button", { name: "Renamed topic" })).toBeInTheDocument();
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    expect(await findDrawerButton(await openOverview(), "Final title")).toBeInTheDocument();
+  });
+
+  it.each([false, true])("uses renamed topic titles in mention candidates and sends across reloads (split=%s)", async (split) => {
+    restoreBrowserFocus = mockBrowserFocus();
+    const user = userEvent.setup();
+    const target: ChatSummary = {
+      key: "websocket:target", channel: "websocket", chatId: "target",
+      createdAt: null, updatedAt: null, title: "Generated title", preview: "Original question",
+      handle: { id: "handle_0123456789abcdef0123456789abcdef", name: "gane" },
+    };
+    mockSessions = [
+      { ...target, key: "websocket:source", chatId: "source", title: "Source", handle: undefined },
+      { ...target, key: "websocket:second", chatId: "second", title: "Second", handle: undefined },
+      target,
+    ];
+    window.history.replaceState(null, "", split ? "/#/chat/websocket%3Asource" : "/#/new");
+    let persisted = {
+      workbench: { version: 1, tabs: split ? {
+        "tab:websocket:source": {
+          explicit: true, title: "Workspace", paneKeys: ["websocket:source", "websocket:second"],
+          layout: "columns",
+        },
+      } : {} },
+    } as Partial<SidebarStatePayload>;
+    mockFetchRoutes({ "/api/webui/sidebar-state": () => persisted });
+    setSidebarStateSpy.mockImplementation(async (state: SidebarStatePayload) => {
+      persisted = state;
+      return state;
+    });
+    const firstRender = render(<App />);
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    act(() => statusHandlers.forEach((handler) => handler("open")));
+    const drawer = await openOverview();
+    fireEvent.pointerDown(await within(drawer).findByRole("button", { name: "Topic actions for Generated title" }), { button: 0 });
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const name = within(drawer).getByRole("textbox", { name: "Topic name" });
+    await user.clear(name);
+    await user.type(name, "会话编辑{Enter}");
+    await within(drawer).findByText("会话编辑");
+    expect(persisted.title_overrides?.[target.key]).toBe("会话编辑");
+    if (split) {
+      await user.click(await findDrawerButton(drawer, "Source"));
+    } else {
+      fireEvent.click(within(getTopBar()).getByTestId("topbar-new-chat-button"));
+    }
+
+    const input = await screen.findByRole("textbox", { name: /^Message / });
+    fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
+    expect(screen.getByRole("option", { name: /@gane/ })).toHaveTextContent("会话编辑");
+    fireEvent.change(input, { target: { value: "@会话", selectionStart: 3 } });
+    expect(screen.getByRole("option", { name: /@gane/ })).toHaveTextContent("会话编辑");
+    fireEvent.keyDown(input, { key: "Tab" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue("@gane ");
+    expect(screen.getByTestId("composer-session-mention-gane")).toHaveAttribute("title", "Session: 会话编辑");
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(sendMessageSpy).toHaveBeenCalled());
+    expect(sendMessageSpy.mock.calls.at(-1)?.[3]?.sessionMentions).toEqual([{
+      id: target.handle?.id, name: "gane", session_key: target.key, title: "会话编辑",
+    }]);
+
+    firstRender.unmount();
+    render(<App />);
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    const restoredOverview = await openOverview();
+    await findDrawerButton(restoredOverview, "会话编辑");
+    if (split) {
+      await user.click(await findDrawerButton(restoredOverview, "Source"));
+    } else {
+      fireEvent.click(within(getTopBar()).getByTestId("topbar-new-chat-button"));
+    }
+    const restoredInput = await screen.findByRole("textbox", { name: /^Message / });
+    fireEvent.change(restoredInput, { target: { value: "@gane", selectionStart: 5 } });
+    expect(await screen.findByRole("option", { name: /@gane/ })).toHaveTextContent("会话编辑");
+  });
+
+  it("searches the full preview of a session without a custom title", async () => {
+    restoreBrowserFocus = mockBrowserFocus();
+    const preview = `Review notes ${"alpha ".repeat(10)}orangeunique`;
+    mockSessions = [{
+      key: "websocket:target", channel: "websocket", chatId: "target",
+      createdAt: null, updatedAt: null, title: "", preview,
+      handle: { id: "handle_0123456789abcdef0123456789abcdef", name: "gane" },
+    }];
+    window.history.replaceState(null, "", "/#/new");
+    render(<App />);
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    act(() => statusHandlers.forEach((handler) => handler("open")));
+    const input = screen.getByRole("textbox", { name: /^Message / });
+    fireEvent.change(input, { target: { value: "@orangeunique", selectionStart: 13 } });
+    expect(screen.getByRole("option", { name: /@gane/ })).toHaveTextContent("orangeunique");
   });
 
   it("retries a failed sidebar read before enabling edits without losing saved state", async () => {
@@ -2657,10 +3178,10 @@ describe("App layout", () => {
         preview: "Second chat",
       },
     ];
+    mockArchivedKeys = ["websocket:chat-a"];
     const initialState = {
       schema_version: 1,
       pinned_keys: ["websocket:chat-b"],
-      archived_keys: ["websocket:chat-a"],
       title_overrides: { "websocket:chat-b": "Roadmap" },
       tags_by_key: {},
       collapsed_groups: {},
@@ -2690,31 +3211,19 @@ describe("App layout", () => {
     act(() => {
       statusHandlers.forEach((handler) => handler("open"));
     });
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(within(sidebar).getByText("Loading…")).toBeInTheDocument();
+    const drawer = await openOverview();
+    expect(within(drawer).getByText("Loading")).toBeInTheDocument();
     expect(setSidebarStateSpy).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(within(sidebar).getByText("Pinned")).toBeInTheDocument(),
+      expect(getDrawerButton(drawer, "Roadmap")).toBeInTheDocument(),
       { timeout: 5_000 },
     );
-    expect(within(sidebar).getByRole("button", { name: /^Roadmap$/ })).toBeInTheDocument();
-    expect(within(sidebar).queryByRole("button", { name: /^First chat$/ })).not.toBeInTheDocument();
+    expect(queryDrawerButton(drawer, "First chat")).not.toBeInTheDocument();
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Show archived" }));
-    await waitFor(() =>
-      expect(within(sidebar).getByText("Archived")).toBeInTheDocument(),
-    );
-    expect(within(sidebar).getByRole("button", { name: /^First chat$/ })).toBeInTheDocument();
-    expect(setSidebarStateSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        pinned_keys: initialState.pinned_keys,
-        archived_keys: initialState.archived_keys,
-        title_overrides: initialState.title_overrides,
-        view: expect.objectContaining({ show_archived: true }),
-      }),
-    );
-
-    expect(within(sidebar).queryByRole("button", { name: "View" })).not.toBeInTheDocument();
+    fireEvent.pointerDown(within(drawer).getByTestId("mission-control-more-menu"), { button: 0 });
+    fireEvent.click(await screen.findByTestId("mission-control-archived-toggle"));
+    const overview = await screen.findByTestId("mission-control-view");
+    expect(await within(overview).findByText("First chat")).toBeInTheDocument();
   }, 10_000);
 
   it.each([false, true])("preserves sidebar metadata and panes after both reads fail with partial cache: %s", async (cached) => {
@@ -2726,12 +3235,11 @@ describe("App layout", () => {
     }));
     if (cached) {
       activateReloadCache("ws://test");
-      writeReloadCache("sessions", sessions.slice(0, 1));
+      writeReloadCache("activeSessions", sessions.slice(0, 1));
     }
     const saved = {
       schema_version: 1,
       pinned_keys: ["websocket:chat-b", "websocket:deleted"],
-      archived_keys: ["websocket:deleted"],
       session_order: ["websocket:chat-a", "websocket:chat-b", "websocket:deleted"],
       title_overrides: {
         "websocket:chat-a": "Saved A", "websocket:chat-b": "Saved B", "websocket:deleted": "Old topic",
@@ -2744,8 +3252,8 @@ describe("App layout", () => {
         tabs: {
           "tab:saved": {
             explicit: true, title: "Saved group",
-            paneKeys: ["websocket:chat-a", "websocket:chat-b", "websocket:deleted"],
-            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a", "websocket:deleted"],
+            paneKeys: ["websocket:chat-a", "websocket:chat-b", "websocket:unsent", "websocket:deleted"],
+            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a", "websocket:unsent", "websocket:deleted"],
             layout: "columns", splitRatios: [0.4, 0.6],
           },
         },
@@ -2759,7 +3267,11 @@ describe("App layout", () => {
     let sessionsFail = true;
     let serverSessions = sessions;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/sessions") {
+      if (String(input) === "/api/sessions?view=workbench-keys") {
+        // Another window still owns the empty pane; only the gateway knows that it exists.
+        return jsonResponse({ keys: serverSessions.length ? [...serverSessions.map(row => row.key), "websocket:unsent"] : [] });
+      }
+      if (String(input).split("?")[0] === "/api/sessions") {
         return sessionsFail
           ? Response.json({}, { status: 503 })
           : jsonResponse({ sessions: serverSessions });
@@ -2775,26 +3287,24 @@ describe("App layout", () => {
     const markersKey = "nanobot-webui.sidebar.session-updates.v1";
     localStorage.setItem(markersKey, JSON.stringify(["chat-b", "deleted"]));
     render(<App />);
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    await screen.findByTestId("workspace-top-bar");
     act(() => statusHandlers.forEach((handler) => handler("open")));
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(within(sidebar).getByText("Loading…")).toBeInTheDocument();
+    const drawer = await openOverview();
+    expect(within(drawer).getByText("Loading")).toBeInTheDocument();
     await waitFor(() => expect(sidebarReads).toBe(2), { timeout: 5_000 });
     await act(async () => {});
-    expect(within(sidebar).queryByText("Loading…")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("Loading")).not.toBeInTheDocument();
     expect(setSidebarStateSpy).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual(["chat-b", "deleted"]);
 
     // A successful full list can authorize removal; the failed read and cache cannot.
     sessionsFail = false;
     act(() => sessionUpdateHandlers.forEach((handler) => handler("chat-a")));
-    await within(sidebar).findByRole("button", { name: "Group: Saved group" });
-    expect(await within(sidebar).findByRole("button", { name: "Saved B" })).toBeInTheDocument();
+    expect(await findDrawerButton(drawer, "Saved B")).toBeInTheDocument();
     await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith({
       ...saved,
       view: expect.objectContaining(saved.view),
       pinned_keys: ["websocket:chat-b"],
-      archived_keys: [],
       session_order: ["websocket:chat-a", "websocket:chat-b"],
       title_overrides: { "websocket:chat-a": "Saved A", "websocket:chat-b": "Saved B" },
       tags_by_key: { "websocket:chat-b": ["important"] },
@@ -2803,8 +3313,8 @@ describe("App layout", () => {
         tabs: {
           "tab:saved": {
             ...saved.workbench.tabs["tab:saved"],
-            paneKeys: ["websocket:chat-a", "websocket:chat-b"],
-            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a"],
+            paneKeys: ["websocket:chat-a", "websocket:chat-b", "websocket:unsent"],
+            layoutPaneKeys: ["websocket:chat-b", "websocket:chat-a", "websocket:unsent"],
             splitRatios: [],
           },
         },
@@ -2816,82 +3326,11 @@ describe("App layout", () => {
     act(() => sessionUpdateHandlers.forEach((handler) => handler("chat-a")));
     await waitFor(() => expect(setSidebarStateSpy).toHaveBeenLastCalledWith({
       ...saved, view: expect.objectContaining(saved.view),
-      pinned_keys: [], archived_keys: [], session_order: [],
+      pinned_keys: [], session_order: [],
       title_overrides: {}, tags_by_key: {}, workbench: { version: 1, tabs: {} },
     }));
     expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual([]);
   }, 10_000);
-
-  it("sorts chats by displayed title when A-Z is persisted", async () => {
-    mockSessions = [
-      {
-        key: "websocket:zulu",
-        channel: "websocket",
-        chatId: "zulu",
-        createdAt: "2026-04-16T12:00:00Z",
-        updatedAt: "2026-04-16T12:00:00Z",
-        title: "Zulu work",
-        preview: "later",
-      },
-      {
-        key: "websocket:new",
-        channel: "websocket",
-        chatId: "new",
-        createdAt: "2026-04-15T12:00:00Z",
-        updatedAt: "2026-04-15T12:00:00Z",
-        preview: "hi nanobot",
-      },
-      {
-        key: "websocket:alpha",
-        channel: "websocket",
-        chatId: "alpha",
-        createdAt: "2026-04-14T12:00:00Z",
-        updatedAt: "2026-04-14T12:00:00Z",
-        title: "Alpha plan",
-        preview: "earlier",
-      },
-    ];
-    const initialState = {
-      schema_version: 1,
-      pinned_keys: [],
-      archived_keys: [],
-      title_overrides: {},
-      tags_by_key: {},
-      collapsed_groups: {},
-      view: {
-        density: "comfortable",
-        show_archived: false,
-        sort: "title_asc",
-      },
-      updated_at: null,
-    };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockImplementation(async (url: string | URL | Request) => {
-        const href = String(url);
-        if (href === "/api/webui/sidebar-state") {
-          return { ok: true, json: async () => initialState };
-        }
-        return { ok: false, status: 404 };
-      }),
-    );
-
-    render(<App />);
-
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    await waitFor(() =>
-      expect(within(sidebar).getByText("Topics")).toBeInTheDocument(),
-    );
-    const group = within(sidebar).getByText("Topics").closest("section");
-    expect(group).toBeTruthy();
-    const labels = within(group as HTMLElement)
-      .getAllByRole("button")
-      .map((button) => button.textContent?.trim())
-      .filter(Boolean);
-
-    expect(labels).toEqual(["Alpha plan", "New topic", "Zulu work"]);
-  });
 
   it("shows running and completed session indicators in the sidebar", async () => {
     mockSessions = [
@@ -2916,33 +3355,29 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    await waitFor(() =>
-      expect(
-        within(sidebar).getByRole("button", { name: /^Working chat$/ }),
-      ).toBeInTheDocument(),
-    );
+    const drawer = await openOverview();
+    await findDrawerButton(drawer, "Working chat");
 
     act(() => {
-      for (const handler of runStatusHandlers) handler("chat-a", 12_345);
+      for (const handler of runStatusHandlers) handler("chat-a", runState(12_345));
     });
-    expect(within(sidebar).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
 
     act(() => {
-      for (const handler of runStatusHandlers) handler("chat-a", null);
+      for (const handler of runStatusHandlers) handler("chat-a", runState(null));
     });
-    expect(within(sidebar).queryByRole("img", { name: "Agent running" }))
+    expect(within(drawer).queryByRole("img", { name: "Agent running" }))
       .not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("img", { name: "New activity" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("img", { name: "New activity" })).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(within(sidebar).getByRole("button", { name: /^Working chat$/ }));
+      fireEvent.click(getDrawerButton(drawer, "Working chat"));
     });
-    expect(within(sidebar).queryByRole("img", { name: "New activity" }))
+    expect(within(await openOverview()).queryByRole("img", { name: "New activity" }))
       .not.toBeInTheDocument();
   });
 
-  it("does not show an updated dot later when the active session finishes", async () => {
+  it("keeps results unread in overview until their chat is visible again", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -2965,39 +3400,35 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    await waitFor(() =>
-      expect(
-        within(sidebar).getByRole("button", { name: /^Active work$/ }),
-      ).toBeInTheDocument(),
-    );
+    const drawer = await openOverview();
+    await findDrawerButton(drawer, "Active work");
 
     await act(async () => {
-      fireEvent.click(within(sidebar).getByRole("button", { name: /^Active work$/ }));
+      fireEvent.click(getDrawerButton(drawer, "Active work"));
     });
     await waitFor(() => expect(document.title).toContain("Active work"));
 
+    const open = await openOverview();
     act(() => {
-      for (const handler of runStatusHandlers) handler("chat-a", 12_345);
+      for (const handler of runStatusHandlers) handler("chat-a", runState(12_345));
     });
-    expect(within(sidebar).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
+    expect(within(open).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
 
     act(() => {
-      for (const handler of runStatusHandlers) handler("chat-a", null);
+      for (const handler of runStatusHandlers) handler("chat-a", runState(null));
     });
-    expect(within(sidebar).queryByRole("img", { name: "Agent running" }))
+    expect(within(open).queryByRole("img", { name: "Agent running" }))
       .not.toBeInTheDocument();
-    expect(within(sidebar).queryByRole("img", { name: "New activity" }))
-      .not.toBeInTheDocument();
+    expect(within(open).getByRole("img", { name: "New activity" })).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(within(sidebar).getByRole("button", { name: /^Other chat$/ }));
+      fireEvent.click(getDrawerButton(open, "Active work"));
     });
-    expect(within(sidebar).queryByRole("img", { name: "New activity" }))
+    expect(within(await openOverview()).queryByRole("img", { name: "New activity" }))
       .not.toBeInTheDocument();
   });
 
-  it("marks inactive sessions when a thread update arrives", async () => {
+  it("keeps a session in the Chats panel after reading its update and switching away", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -3020,23 +3451,39 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
+    const drawer = await openOverview();
     await act(async () => {
-      fireEvent.click(within(sidebar).getByRole("button", { name: /^Open chat$/ }));
+      fireEvent.click(await findDrawerButton(drawer, "Open chat"));
     });
 
-    act(() => {
-      for (const handler of sessionUpdateHandlers) handler("chat-b", "thread");
-    });
+    act(() => { statusHandlers.forEach(handler => handler("open")); });
+    act(() => { sessionUpdateHandlers.forEach(handler => handler("chat-b", "thread")); });
+    act(() => { sessionUpdateHandlers.forEach(handler => handler("chat-b", "thread")); });
 
-    expect(within(sidebar).getByRole("img", { name: "New activity" })).toBeInTheDocument();
+    const reopened = await openOverview();
+    expect(within(reopened).getByRole("img", { name: "New activity" })).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(within(sidebar).getByRole("button", { name: /^Scheduled update target$/ }));
+      fireEvent.click(getDrawerButton(reopened, "Scheduled update target"));
     });
 
-    expect(within(sidebar).queryByRole("img", { name: "New activity" }))
-      .not.toBeInTheDocument();
+    const afterReading = await openOverview();
+    expect(within(afterReading).queryByRole("img", { name: "New activity" })).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(getDrawerButton(afterReading, "Open chat")); });
+    expect(updateActiveDialogueSpy.mock.calls).toEqual([
+      ["websocket:chat-a", { viewed: true, unread: false }],
+      ["websocket:chat-b", { unread: true }],
+      ["websocket:chat-b", { viewed: true, unread: false }],
+      ["websocket:chat-a", { viewed: true, unread: false }],
+    ]);
+    act(() => activeDialogueHandlers.forEach(handler => handler([{
+      key: "websocket:chat-b", sequence: 2, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
+      running: false, queued: false, recovery: false, unread: false,
+    }])));
+    const activePanel = screen.getByRole("region", { name: "Chats" });
+    const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
+    expect(activeRow).toBeVisible();
+    expect(within(activeRow).queryByRole("img")).toBeNull();
   });
 
   it("restores sidebar runs from lifecycle replay without reviving them from stale session rows", async () => {
@@ -3067,23 +3514,24 @@ describe("App layout", () => {
     const { rerender } = render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
+    const drawer = await openOverview();
     await waitFor(() => expect(attachSpy).toHaveBeenCalledWith("chat-a"));
-    expect(within(sidebar).queryByRole("img", { name: "Agent running" })).not.toBeInTheDocument();
+    expect(within(drawer).queryByRole("img", { name: "Agent running" })).not.toBeInTheDocument();
     act(() => {
-      for (const handler of runStatusHandlers) handler("chat-a", 12_345);
+      for (const handler of runStatusHandlers) handler("chat-a", runState(12_345));
     });
-    expect(within(sidebar).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
-    expect(within(sidebar).getByRole("img", { name: "New activity" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("img", { name: "New activity" })).toBeInTheDocument();
     act(() => {
-      for (const handler of runStatusHandlers) handler("chat-a", null);
+      for (const handler of runStatusHandlers) handler("chat-a", runState(null));
     });
     mockSessions = mockSessions.map((session) => ({ ...session }));
     rerender(<App />);
-    expect(within(sidebar).queryByRole("img", { name: "Agent running" })).not.toBeInTheDocument();
+    expect(within(drawer).queryByRole("img", { name: "Agent running" })).not.toBeInTheDocument();
   });
 
-  it("restores the active chat from the URL hash after a page reload", async () => {
+  it.each([false, true])("restores a chat from the URL hash after reload (archived=%s)", async (archived) => {
+    if (archived) mockArchivedKeys = ["websocket:chat-a"];
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -3112,21 +3560,22 @@ describe("App layout", () => {
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     await waitFor(() => expect(document.title).toBe("Active after reload"));
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(
-      within(sidebar).getByRole("button", { name: /^Active after reload$/ }),
-    ).toBeInTheDocument();
     expect(window.location.hash).toBe(
       `#/chat/${encodeURIComponent("websocket:chat-a")}`,
     );
+    const drawer = await openOverview();
+    expect(Boolean(queryDrawerButton(drawer, "Active after reload"))).toBe(!archived);
   });
 
-  it("opens the settings view from the sidebar footer", async () => {
-    mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+  it("opens the settings view from the top bar", async () => {
+    mockFetchRoutes({
+      "/api/settings": baseSettingsPayload(),
+      "/api/settings/version-check": { updateAvailable: null },
+    });
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Sidebar navigation" }))
-      .getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
+    await act(async () => { await import("@/components/settings/SettingsView"); });
     const nav = await screen.findByRole("navigation", { name: "Settings sections" });
     for (const name of ["Overview", "Appearance", "Models", "Capabilities", "System", "Advanced", "About"]) {
       expect(within(nav).getByRole("button", { name })).toBeInTheDocument();
@@ -3138,7 +3587,108 @@ describe("App layout", () => {
     fireEvent.click(within(nav).getByRole("button", { name: "Capabilities" }));
     expect(screen.getByRole("switch", { name: "Image generation" })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole("button", { name: "About" }));
-    expect(await screen.findByRole("button", { name: "Check for updates" })).toBeInTheDocument();
+    expect(await screen.findByText("You're up to date")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+  });
+
+  it.each([true, false])("completes focused settings edits before history changes section (saved=%s)", async (saved) => {
+    const payload = { ...baseSettingsPayload(), transcription: { ...DEFAULT_TRANSCRIPTION_SETTINGS, language: "en" } };
+    mockFetchRoutes({ "/api/settings": payload });
+    let resolveSave!: (value: unknown) => void;
+    let rejectSave!: (error: Error) => void;
+    requestMutationSpy.mockImplementationOnce(() => new Promise((resolve, reject) => { resolveSave = resolve; rejectSave = reject; }));
+    window.history.replaceState(null, "", "/#/settings?section=voice");
+    render(<App />);
+    await act(async () => { await import("@/components/settings/SettingsView"); });
+    const language = await screen.findByPlaceholderText("Auto");
+    fireEvent.focus(language);
+    fireEvent.change(language, { target: { value: "ja" } });
+    expect(requestMutationSpy).not.toHaveBeenCalled();
+    act(() => {
+      window.history.replaceState(null, "", "/#/settings?section=models");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(requestMutationSpy).toHaveBeenCalledWith(
+      "settings.transcription.update", expect.objectContaining({ language: "ja" }), 20_000,
+    ));
+    expect(window.location.hash).toBe("#/settings?section=voice");
+    expect(language).toHaveValue("ja");
+    await act(async () => {
+      if (saved) resolveSave({ ...payload, transcription: { ...payload.transcription, language: "ja" } });
+      else rejectSave(new Error("Save failed"));
+    });
+    if (saved) {
+      await waitFor(() => expect(window.location.hash).toBe("#/settings?section=models"));
+      expect(await screen.findByText("Model presets")).toBeInTheDocument();
+    } else {
+      expect(window.location.hash).toBe("#/settings?section=voice");
+      expect(language).toHaveValue("ja");
+      expect(await screen.findByText("Save failed")).toBeVisible();
+    }
+  });
+
+  it("retains a capability draft while opening provider configuration", async () => {
+    const payload = { ...baseSettingsPayload(), transcription: { ...DEFAULT_TRANSCRIPTION_SETTINGS, language: "en" } };
+    mockFetchRoutes({ "/api/settings": payload });
+    window.history.replaceState(null, "", "/#/settings?section=voice");
+    render(<App />);
+    await act(async () => { await import("@/components/settings/SettingsView"); });
+    const language = await screen.findByPlaceholderText("Auto");
+    fireEvent.focus(language);
+    fireEvent.change(language, { target: { value: "ja" } });
+    fireEvent.click(screen.getByRole("button", { name: "Configure provider" }));
+    expect(await screen.findByText("Model presets")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/settings?section=models");
+    expect(requestMutationSpy).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "Capabilities" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Transcription" })).getByRole("button", { name: "Configure" }));
+    expect(screen.getByPlaceholderText("Auto")).toHaveValue("ja");
+  });
+
+  it.each([true, false])("completes standalone channel drafts before leaving by history (saved=%s)", async (saved) => {
+    const feature = {
+      name: "email", display_name: "Email", type: "channel", webui: "webui/index.ts", enabled: false,
+      configured: true, installed: true, requires_dependencies: false, ready: false, status: "not_enabled",
+      install_supported: true, requires_restart: false, configured_fields: ["channels.email.imapHost"],
+      config_values: { "channels.email.imapHost": "imap.example.test" },
+      setup: { fields: [{ key: "channels.email.imapHost", field: "imapHost", kind: "string", required: true, choices: [] }], requirements: [] },
+    };
+    mockFetchRoutes({ "/api/settings": baseSettingsPayload(),
+      "/api/settings/nanobot-features": { features: [feature], enabled_count: 0 } });
+    let resolveSave!: (value: unknown) => void;
+    let rejectSave!: (error: Error) => void;
+    requestMutationSpy.mockImplementationOnce(() => new Promise((resolve, reject) => { resolveSave = resolve; rejectSave = reject; }));
+    window.history.replaceState(null, "", "/#/channels");
+    render(<App />);
+    await act(async () => {
+      await import("@/components/settings/SettingsView");
+      await import("@/components/settings/channels/ChannelSetupPanel");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
+    const host = await screen.findByLabelText("IMAP host");
+    fireEvent.focus(host);
+    fireEvent.change(host, { target: { value: "imap.changed.test" } });
+    act(() => {
+      window.history.replaceState(null, "", "/#/new");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(requestMutationSpy).toHaveBeenCalledWith(
+      "settings.channel.configure", expect.objectContaining({ name: "email", values: { "channels.email.imapHost": "imap.changed.test" } }), 150_000,
+    ));
+    expect(window.location.hash).toBe("#/apps?section=channels");
+    expect(host).toHaveValue("imap.changed.test");
+    await act(async () => {
+      if (saved) resolveSave({ name: "email", saved: true, saved_keys: ["channels.email.imapHost"] });
+      else rejectSave(new Error("Save failed"));
+    });
+    if (saved) {
+      await waitFor(() => expect(window.location.hash).toBe("#/new"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } else {
+      expect(window.location.hash).toBe("#/apps?section=channels");
+      expect(host).toHaveValue("imap.changed.test");
+      expect(await screen.findByText("Save failed")).toBeVisible();
+    }
   });
 
   it("restores the settings section from the URL hash after a page reload", async () => {
@@ -3200,8 +3750,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
     expect(
       await screen.findByRole("navigation", { name: "Settings sections" }),
     ).toBeInTheDocument();
@@ -3242,7 +3791,35 @@ describe("App layout", () => {
     expect(settingsHighlight).toHaveAttribute("data-active-id", "capabilities");
   });
 
-  it("transitions between Apps and Skills without replacing the sidebar", async () => {
+  it("defaults to Ready again when returning to Tools from another Apps tab", async () => {
+    const app = {
+      name: "example", display_name: "Example App", category: "productivity", description: "Example",
+      requires: "", source: "catalog", entry_point: "example", install_supported: true,
+      installed: true, available: true, status: "installed", skill_installed: false,
+    };
+    mockFetchRoutes({
+      "/api/settings": baseSettingsPayload(),
+      "/api/settings/cli-apps": { apps: [app], installed_count: 1 },
+      "/api/settings/mcp-presets": { presets: [], installed_count: 0 },
+      "/api/webui/skills": { skills: [] },
+    });
+    render(<App />);
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Apps" }));
+    await act(async () => { await import("@/components/settings/SettingsView"); });
+    expect(await screen.findByRole("heading", { name: "Example App" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
+    const types = within(screen.getByRole("radiogroup", { name: "Tool type" }));
+    await userEvent.click(types.getByRole("radio", { name: "MCP" }));
+    expect(types.getByRole("radio", { name: "MCP" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Skills" }));
+    expect(screen.getByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    expect(await screen.findByRole("heading", { name: "Example App" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
+  });
+
+  it("switches Apps tabs without replacing their navigation or the top bar", async () => {
     mockFetchRoutes({
       "/api/settings": baseSettingsPayload(),
       "/api/settings/cli-apps": { apps: [], installed_count: 0, catalog_updated_at: "2026-04-18" },
@@ -3253,56 +3830,39 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const appsButton = within(sidebar).getByRole("button", { name: "Apps" });
+    const topBar = getTopBar();
+    const appsButton = within(topBar).getByRole("button", { name: "Apps" });
 
     fireEvent.click(appsButton);
 
     expect(await screen.findByRole("heading", { name: "Apps" })).toBeInTheDocument();
     expect(screen.queryByText("Add tools to nanobot, then @ them in chat.")).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Sidebar navigation" })).toBeInTheDocument();
+    expect(topBar).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", { name: "Apps" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(within(sidebar).getByTestId("actions-selection-highlight")).toHaveAttribute(
-      "data-active-id",
-      "utility:apps",
-    );
-    expect(within(sidebar).queryAllByRole("button", { current: "page" })).toHaveLength(1);
+    expect(appsButton).toHaveAttribute("aria-current", "page");
     expect(screen.getByTestId("settings-section-transition")).toHaveAttribute(
       "data-settings-section",
       "apps",
     );
     expect(screen.getByTestId("settings-section-transition")).toHaveClass(
-      "animate-in",
-      "fade-in-0",
-      "slide-in-from-bottom-1",
-      "duration-200",
-      "motion-reduce:animate-none",
+      "zen-settings-section-enter",
     );
     expect(document.title).toBe("Apps");
+    const sections = screen.getByRole("group", { name: "Apps" });
+    fireEvent.click(within(sections).getByRole("button", { name: "Skills" }));
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Skills" }));
-
-    expect(await screen.findByRole("heading", { name: "Skills" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Apps" })).toBe(sections);
+    expect(within(sections).getByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
+    expect(window.location.hash).toBe("#/apps?section=skills");
+    expect(screen.getByRole("textbox", { name: "Search installed skills" })).toBeVisible();
     await waitFor(() => {
       expect(screen.getByTestId("settings-section-transition")).toHaveAttribute(
         "data-settings-section",
         "skills",
       );
     });
-    expect(screen.getByRole("navigation", { name: "Sidebar navigation" })).toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", { name: "Skills" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(within(sidebar).getByTestId("actions-selection-highlight")).toHaveAttribute(
-      "data-active-id",
-      "utility:skills",
-    );
-    expect(document.title).toBe("Skills");
+    expect(appsButton).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Apps");
   });
 
   it("returns from settings to the blank start page when no session was active", async () => {
@@ -3373,7 +3933,7 @@ describe("App layout", () => {
               },
               web: {
                 enable: true,
-                proxy: null,
+                use_proxy: false,
                 user_agent: null,
                 search: { max_results: 5, timeout: 30 },
                 fetch: { use_jina_reader: true },
@@ -3410,7 +3970,6 @@ describe("App layout", () => {
                 dream: {
                   schedule: "every 2h",
                 },
-                unified_session: false,
               },
               advanced: {
                 restrict_to_workspace: false,
@@ -3435,21 +3994,21 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New topic" }));
+    const topBar = getTopBar();
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     await waitFor(() => expect(document.title).toBe("nanobot"));
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
     expect(
       await screen.findByRole("navigation", { name: "Settings sections" }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
 
-    await waitFor(() => expect(document.title).toBe("nanobot"));
-    expect(screen.getByText(HERO_GREETING_PATTERN)).toBeInTheDocument();
+    await waitFor(() => expect(window.location.hash).toBe("#/overview"));
+    expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
   });
 
-  it("filters sessions in the centered search dialog", async () => {
+  it("searches active and archived sessions without showing archived rows in the sidebar", async () => {
     mockSessions = [
       {
         key: "websocket:chat-alpha",
@@ -3470,16 +4029,18 @@ describe("App layout", () => {
       },
     ];
 
+    mockArchivedKeys = ["websocket:chat-beta"];
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(within(sidebar).getByText("Q2 roadmap")).toBeInTheDocument();
-    expect(within(sidebar).getByText("Travel ideas")).toBeInTheDocument();
-    const newChatButton = within(sidebar).getByRole("button", { name: "New topic" });
-    const searchButton = within(sidebar).getByRole("button", { name: "Search" });
+    const topBar = getTopBar();
+    const drawer = await openOverview();
+    expect(within(drawer).getByText("Q2 roadmap")).toBeInTheDocument();
+    expect(within(drawer).queryByText("Travel ideas")).not.toBeInTheDocument();
+    const newChatButton = within(topBar).getByTestId("topbar-new-chat-button");
+    const searchButton = within(topBar).getByTestId("topbar-search-button");
     expect(
-      searchButton.compareDocumentPosition(newChatButton) &
+      newChatButton.compareDocumentPosition(searchButton) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
@@ -3488,35 +4049,41 @@ describe("App layout", () => {
     expect(dialog).toHaveClass("origin-center");
     expect(dialog.className).not.toContain("translate-x");
     expect(dialog.className).not.toContain("translate-y");
-    expect(dialog.querySelector("kbd")).toBeNull();
     expect(within(dialog).getByText("Q2 roadmap")).toBeInTheDocument();
-    expect(within(dialog).getByText("Travel ideas")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("websocket")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("#1")).not.toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
+      target: { value: "is:archived" },
+    });
+    expect(await within(dialog).findByText("Travel ideas")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Q2 roadmap")).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "planning" },
     });
 
-    expect(within(dialog).getByText("Q2 roadmap")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Q2 roadmap")).toBeInTheDocument();
     expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
-    expect(within(sidebar).getByText("Travel ideas")).toBeInTheDocument();
+    expect(within(drawer).queryByText("Travel ideas")).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "road q2" },
     });
 
-    expect(within(dialog).getByText("Q2 roadmap")).toBeInTheDocument();
+    const result = (await within(dialog).findByText("road", { selector: "mark" })).closest("button")!;
+    expect(result).toHaveTextContent("Q2 roadmap");
     expect(within(dialog).queryByText("Travel ideas")).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: /Q2 roadmap/ }));
+    fireEvent.click(result);
 
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument(),
     );
   });
 
-  it("keeps panes adjacent and orders tabs by their latest updated pane", async () => {
+  it("keeps mixed active and archived panes adjacent and orders tabs by their latest updated pane", async () => {
     mockSessions = [
       {
         key: "websocket:alpha",
@@ -3546,6 +4113,7 @@ describe("App layout", () => {
         preview: "",
       },
     ];
+    mockArchivedKeys = ["websocket:alpha-child"];
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string | URL | Request) => {
       if (String(url) === "/api/webui/sidebar-state") {
         return {
@@ -3577,17 +4145,13 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const alphaTab = await within(sidebar).findByRole("button", { name: "Group: Alpha tab" });
-    const betaTab = within(sidebar).getByRole("button", { name: "Beta tab" });
-    expect(alphaTab.compareDocumentPosition(betaTab) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
-
-    const alphaGroup = alphaTab.closest("[data-sidebar-tab-group]") as HTMLElement;
-    const alphaChild = within(alphaGroup).getByRole("button", { name: "Alpha child" });
-    const alphaRoot = within(alphaGroup).getByRole("button", { name: "Alpha tab" });
-    expect(alphaChild.compareDocumentPosition(alphaRoot) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
+    const overview = await screen.findByTestId("mission-control-view");
+    const splitChip = (await within(overview).findAllByRole("button", { name: /Alpha tab/ }))[0];
+    expect(splitChip).toBeInTheDocument();
+    fireEvent.click(splitChip);
+    const grid = await screen.findByTestId("pane-grid");
+    expect(Array.from(grid.children).map((pane) => pane.getAttribute("aria-label")))
+      .toEqual(["Alpha tab", "Alpha child"]);
   });
 
   it("uses one active pane without workbench editing controls on mobile", async () => {
@@ -3658,13 +4222,57 @@ describe("App layout", () => {
     expect(screen.queryByRole("button", { name: "Layout" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add pane" })).not.toBeInTheDocument();
 
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.pointerDown(within(sidebar).getByRole("button", {
-      name: "Alpha child pane actions",
+    const drawer = await openOverview();
+    fireEvent.pointerDown(within(drawer).getByRole("button", {
+      name: "Topic actions for Alpha child",
     }), { button: 0, ctrlKey: false });
     expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Remove" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Move to" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Create group" })).not.toBeInTheDocument();
+  });
+
+  it.each([false, true])("animates replaced threads rather than focusing a visible pane (mobile=%s)", async mobile => {
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      matches: mobile && query.includes("max-width: 767px"), media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
+    mockSessions = ["alpha", "child", "other"].map(chatId => ({
+      key: `websocket:${chatId}`, channel: "websocket", chatId,
+      createdAt: null, updatedAt: null, title: `${chatId} topic`, preview: "",
+    }));
+    window.history.replaceState(null, "", "/#/chat/websocket%3Aalpha");
+    mockFetchRoutes({ "/api/webui/sidebar-state": { workbench: { version: 1, tabs: {
+      "tab:alpha": { explicit: true, title: "Group", paneKeys: ["websocket:alpha", "websocket:child"], layout: "columns" },
+    } } } });
+    render(<App />);
+    await act(async () => { await import("@/components/thread/ThreadShell"); });
+    await screen.findByTestId("workbench-pane-websocket:alpha");
+    const descriptor = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+    const capture = vi.fn((update: () => void) => {
+      update();
+      return { ready: Promise.resolve(), finished: Promise.resolve(), skipTransition: vi.fn() };
+    });
+    Object.defineProperty(document, "startViewTransition", { configurable: true, value: capture });
+    try {
+      if (mobile) {
+        fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));
+        const search = await screen.findByRole("dialog", { name: "Search" });
+        fireEvent.click(within(search).getByRole("button", { name: /child topic/ }));
+      } else {
+        const breadcrumb = within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" });
+        await userEvent.setup().click(within(breadcrumb).getByRole("button", { name: "child topic" }));
+        await waitFor(() => expect(screen.getByRole("textbox", { name: "Message child topic" })).toHaveFocus());
+      }
+      await waitFor(() => expect(screen.getByTestId("workbench-pane-websocket:child")).toHaveAttribute("data-active", "true"));
+      expect(capture).toHaveBeenCalledTimes(mobile ? 1 : 0);
+      fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));
+      const dialog = await screen.findByRole("dialog", { name: "Search" });
+      fireEvent.click(within(dialog).getByRole("button", { name: /other topic/ }));
+      await screen.findByTestId("workbench-pane-websocket:other");
+      expect(capture).toHaveBeenCalledTimes(mobile ? 2 : 1);
+    } finally {
+      if (descriptor) Object.defineProperty(document, "startViewTransition", descriptor);
+      else Reflect.deleteProperty(document, "startViewTransition");
+    }
   });
 
   it("materializes a singleton tab without linking it to another pane", async () => {
@@ -3691,30 +4299,19 @@ describe("App layout", () => {
 
     render(<App />);
 
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    await screen.findByTestId("workspace-top-bar");
     act(() => {
       statusHandlers.forEach((handler) => handler("open"));
     });
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(within(sidebar).queryByRole("button", { name: "Group: Solo pane" }))
-      .not.toBeInTheDocument();
+    const drawer = await openOverview();
+    await findDrawerButton(drawer, "Solo pane");
     setSidebarStateSpy.mockClear();
 
-    fireEvent.pointerDown(within(sidebar).getByRole("button", {
+    fireEvent.pointerDown(within(drawer).getByRole("button", {
       name: "Topic actions for Solo pane",
     }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Create group" }));
 
-    const tabButton = await within(sidebar).findByRole("button", {
-      name: "Group: Solo pane",
-    });
-    const tabGroup = tabButton.closest("[data-sidebar-tab-group]") as HTMLElement;
-    expect(within(tabGroup).getByRole("list", { name: "Panes in Solo pane" }))
-      .toBeInTheDocument();
-    expect(within(tabGroup).getAllByRole("button", { name: "Solo pane" }))
-      .toHaveLength(1);
-    expect(within(sidebar).queryByRole("button", { name: "Group: Other pane" }))
-      .not.toBeInTheDocument();
     await waitFor(() => expect(setSidebarStateSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         workbench: expect.objectContaining({
@@ -3724,15 +4321,6 @@ describe("App layout", () => {
         }),
       }),
     ));
-
-    fireEvent.pointerDown(within(tabGroup).getByRole("button", {
-      name: "Topic actions for Solo pane",
-    }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
-
-    const renameDialog = await screen.findByRole("dialog", { name: "Rename group" });
-    expect(within(renameDialog).getByText("Give this group a name.")).toBeInTheDocument();
-    expect(within(renameDialog).getByPlaceholderText("Group name")).toHaveValue("Solo pane");
   });
 
   it("restores a created pane group from gateway state after remount", async () => {
@@ -3772,12 +4360,13 @@ describe("App layout", () => {
     });
 
     const firstRender = render(<App />);
-    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    await screen.findByTestId("workspace-top-bar");
     act(() => {
       statusHandlers.forEach((handler) => handler("open"));
     });
-    const firstSidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.pointerDown(within(firstSidebar).getByRole("button", {
+    const firstDrawer = await openOverview();
+    await findDrawerButton(firstDrawer, "Solo pane");
+    fireEvent.pointerDown(within(firstDrawer).getByRole("button", {
       name: "Topic actions for Solo pane",
     }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Create group" }));
@@ -3789,9 +4378,9 @@ describe("App layout", () => {
 
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const secondSidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(await within(secondSidebar).findByRole("button", { name: "Group: Solo pane" }))
-      .toBeInTheDocument();
+    const overview = await screen.findByTestId("mission-control-view");
+    expect((await within(overview).findAllByRole("button", { name: /Solo pane/ })).length)
+      .toBeGreaterThanOrEqual(1);
   });
 
   it("keeps panes and layout scoped to the current topic tab", async () => {
@@ -3840,6 +4429,13 @@ describe("App layout", () => {
       .toEqual(["Alpha"]);
     expect(screen.queryByRole("button", { name: "Layout" }))
       .not.toBeInTheDocument();
+    const alphaInput = screen.getByRole("textbox", { name: "Message Alpha" });
+    expect(screen.getByTestId("workbench-pane-websocket:chat-alpha")).toContainElement(alphaInput);
+    fireEvent.change(alphaInput, { target: { value: "keep this Alpha draft" } });
+    fireEvent.change(alphaInput.closest(".thread-composer-surface")!.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["notes"], "alpha-notes.txt", { type: "text/plain" })] },
+    });
+    expect(within(await screen.findByTestId("composer-chip")).getByRole("button", { name: "alpha-notes.txt" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Add pane" }));
     expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
@@ -3868,14 +4464,7 @@ describe("App layout", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Rows" }));
     expect(grid).toHaveAttribute("data-layout", "rows");
 
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    const paneTopicButton = within(sidebar)
-      .getAllByRole("button", { name: "New topic" })
-      .find((button) => button.closest("[data-sidebar-pane]"));
-    expect(paneTopicButton).toBeDefined();
-    expect(paneTopicButton?.closest("[data-sidebar-pane]"))
-      .toHaveAttribute("data-sidebar-pane", "websocket:chat-pane");
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Beta" }));
+    fireEvent.click(getDrawerButton(await openOverview(), "Beta"));
     await waitFor(() => {
       const nextGrid = screen.getByTestId("pane-grid");
       expect(Array.from(nextGrid.children).map((pane) => pane.getAttribute("aria-label")))
@@ -3883,7 +4472,7 @@ describe("App layout", () => {
       expect(nextGrid).toHaveAttribute("data-layout", "columns");
     });
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Alpha" }));
+    fireEvent.click(getDrawerButton(await openOverview(), "Alpha"));
     await waitFor(() => {
       const restoredGrid = screen.getByTestId("pane-grid");
       expect(Array.from(restoredGrid.children).map((pane) => pane.getAttribute("aria-label")))
@@ -3891,38 +4480,11 @@ describe("App layout", () => {
       expect(restoredGrid).toHaveAttribute("data-layout", "rows");
     });
 
-    const alphaGroupButton = within(sidebar).getByRole("button", {
-      name: "Group: Alpha",
-    });
-    const alphaGroup = alphaGroupButton.closest("[data-sidebar-tab-group]") as HTMLElement;
-    fireEvent.pointerDown(within(alphaGroup).getByLabelText("Topic actions for Alpha"), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
-    const renameDialog = await screen.findByRole("dialog", { name: "Rename group" });
-    fireEvent.change(within(renameDialog).getByPlaceholderText("Group name"), {
-      target: { value: "Research" },
-    });
-    fireEvent.click(within(renameDialog).getByRole("button", { name: "Save" }));
-    expect(await within(sidebar).findByRole("button", { name: "Group: Research" }))
-      .toBeInTheDocument();
-
-    fireEvent.pointerDown(within(sidebar).getByRole("button", {
-      name: "New topic pane actions",
-    }), { button: 0, ctrlKey: false });
-    fireEvent.click(screen.getByRole("menuitem", {
-      name: "Remove",
-    }));
-    await waitFor(() => expect(screen.getByTestId("pane-grid").children).toHaveLength(1));
-    const researchGroup = within(sidebar).getByRole("button", {
-      name: "Group: Research",
-    }).closest("[data-sidebar-tab-group]") as HTMLElement;
-    expect(within(researchGroup).getByRole("list", { name: "Panes in Research" }))
-      .toBeInTheDocument();
-    expect(within(researchGroup).getByRole("button", { name: "Alpha" }))
-      .toBeInTheDocument();
-    expect(within(sidebar).getAllByRole("button", { name: "New topic" })).toHaveLength(2);
+    const breadcrumb = within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" });
+    fireEvent.click(within(breadcrumb).getByRole("button", { name: "Alpha" }));
+    const restoredInput = await screen.findByRole("textbox", { name: "Message Alpha" });
+    expect(restoredInput).toHaveValue("keep this Alpha draft");
+    expect(within(await screen.findByTestId("composer-chip")).getByRole("button", { name: "alpha-notes.txt" })).toBeVisible();
   });
 
   it("keeps a named group and its remaining pane active after deleting a pane", async () => {
@@ -3983,21 +4545,21 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(await within(sidebar).findByRole("button", { name: "Group: Research" }))
-      .toBeInTheDocument();
-    fireEvent.pointerDown(within(sidebar).getByRole("button", {
-      name: "New topic pane actions",
+    expect((await screen.findByTestId("pane-grid", {}, { timeout: 5_000 })).children).toHaveLength(2);
+    const drawer = await openOverview();
+    fireEvent.pointerDown(within(drawer).getByRole("button", {
+      name: "Topic actions for New topic",
     }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-    expect(await screen.findByText("Delete this topic?")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const deletePane = await screen.findByRole("menuitem", { name: "Delete" });
+    vi.useFakeTimers();
+    await clickDeleteAction(deletePane);
 
-    await waitFor(() => expect(deleteChatSpy).toHaveBeenCalledWith("websocket:new-pane"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+    vi.useRealTimers();
+    expect(deleteChatSpy).toHaveBeenCalledWith("websocket:new-pane");
+    fireEvent.click(getDrawerButton(drawer, "Alpha"));
     await waitFor(() => expect(window.location.hash).toBe("#/chat/websocket%3Aalpha"));
-    expect(within(sidebar).getByRole("button", { name: "Group: Research" }))
-      .toBeInTheDocument();
-    expect(screen.getByTestId("pane-grid").children).toHaveLength(1);
+    expect((await screen.findByTestId("pane-grid")).children).toHaveLength(1);
     expect(screen.getByTestId("pane-grid").firstElementChild)
       .toHaveAttribute("aria-label", "Alpha");
   }, 15_000);
@@ -4025,10 +4587,10 @@ describe("App layout", () => {
 
     const textbox = within(dialog).getByRole("textbox", { name: "Search" });
     fireEvent.change(textbox, { target: { value: "missing" } });
-    expect(within(dialog).queryByText("Existing chat")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByText("Existing chat")).not.toBeInTheDocument());
 
     fireEvent.change(textbox, { target: { value: "existing" } });
-    expect(within(dialog).getByText("Existing chat")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: /Existing chat/ })).toBeVisible();
 
     fireEvent.keyDown(textbox, { key: "Enter" });
     await waitFor(() =>
@@ -4038,16 +4600,17 @@ describe("App layout", () => {
   });
 
   it.each([
-    ["apps", "1", "Digit1", true],
-    ["skills", "2", "Digit2", true],
-    ["automations", "3", "Digit3", true],
-    ["settings", ",", "Comma", false],
-  ])("opens %s using its sidebar shortcut", async (route, key, code, shiftKey) => {
+    ["Apps", "#/apps", "!", "Digit1", "Meta+Shift+1 Control+Shift+1"],
+    ["Automations", "#/automations", "@", "Digit2", "Meta+Shift+2 Control+Shift+2"],
+    ["Settings", "#/settings", ",", "Comma", "Meta+, Control+,"],
+  ])("opens %s using its top bar shortcut", async (name, hash, key, code, ariaShortcut) => {
     mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.keyDown(window, { key, code, shiftKey, ctrlKey: true });
-    await waitFor(() => expect(window.location.hash).toContain("#/" + route));
+    const topBar = getTopBar();
+    expect(within(topBar).getByRole("button", { name })).toHaveAttribute("aria-keyshortcuts", ariaShortcut);
+    fireEvent.keyDown(window, { key, code, shiftKey: code !== "Comma", ctrlKey: true });
+    await waitFor(() => expect(window.location.hash).toBe(hash));
   });
 
   it.each([
@@ -4099,14 +4662,23 @@ describe("App layout", () => {
     expect(window.location.hash).toBe("#/new");
   });
 
-  it("exposes the new chat keyboard shortcut in the sidebar tooltip", async () => {
+  it("lets the user type immediately after clicking New topic", async () => {
+    render(<App />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("topbar-new-chat-button"));
+    const composer = await screen.findByRole("textbox", { name: "Message input" });
+    await waitFor(() => expect(composer).toHaveFocus());
+    await user.keyboard("Hello");
+    expect(composer).toHaveValue("Hello");
+  });
+
+  it("exposes the new chat keyboard shortcut in the top bar tooltip", async () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
+    const topBar = getTopBar();
 
-    const newChatButton = within(sidebar).getByRole("button", { name: "New topic" });
-    expect(newChatButton).toHaveTextContent("");
+    const newChatButton = within(topBar).getByTestId("topbar-new-chat-button");
     await userEvent.setup().hover(newChatButton);
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("New topic");
@@ -4117,20 +4689,20 @@ describe("App layout", () => {
     );
   });
 
-  it("uses macOS shortcut glyphs in the sidebar tooltip", async () => {
+  it("uses macOS shortcut glyphs in the top bar tooltip", async () => {
     setNavigatorPlatform("MacIntel");
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
+    const topBar = getTopBar();
 
-    await userEvent.setup().hover(within(sidebar).getByRole("button", { name: "New topic" }));
+    await userEvent.setup().hover(within(topBar).getByTestId("topbar-new-chat-button"));
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("New topic");
     expect(tooltip.querySelector("kbd")).toHaveTextContent("⌘⇧O");
   });
 
-  it("keeps large sidebars light while search still covers every chat", async () => {
+  it("covers every chat in search even with large session lists", async () => {
     mockSessions = Array.from({ length: 170 }, (_, index) => {
       const chatId = `chat-${index}`;
       return {
@@ -4147,19 +4719,12 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    await waitFor(() =>
-      expect(within(sidebar).getByRole("button", { name: "Bulk chat 0" })).toBeInTheDocument(),
-    );
-    expect(within(sidebar).queryByText("Hidden target")).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", { name: "Show 10 more" })).toBeInTheDocument();
-
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Search" }));
+    fireEvent.click(within(getTopBar()).getByTestId("topbar-search-button"));
     const dialog = await screen.findByRole("dialog", { name: "Search" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Search" }), {
       target: { value: "hidden" },
     });
-    expect(within(dialog).getByText("Hidden target")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: /Hidden target/ })).toBeVisible();
   });
 
   it("opens a blank start page without creating an empty chat", async () => {
@@ -4186,37 +4751,66 @@ describe("App layout", () => {
     }));
     vi.stubGlobal("matchMedia", matchMedia);
 
-    const { container } = render(<App />);
+    render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    const topBar = getTopBar();
 
-    fireEvent.click(screen.getByRole("button", { name: "Toggle theme from header" }));
+    fireEvent.click(within(topBar).getByRole("button", { name: "Switch to dark mode" }));
     expect(toggleThemeSpy).toHaveBeenCalledTimes(1);
 
-    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize sidebar" }), { key: "Enter" });
-    const sidebarAside = container.querySelector("aside.lg\\:block") as HTMLElement;
-    await waitFor(() => expect(sidebarAside.style.width).toBe("56px"));
-
-    expect(screen.queryByRole("button", { name: "Start a new topic" })).not.toBeInTheDocument();
-    const rail = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    expect(within(rail).getByRole("button", { name: "New topic" })).toBeInTheDocument();
-    expect(within(rail).getByRole("button", { name: "Search" })).toBeInTheDocument();
-    expect(within(rail).queryByRole("button", { name: "View" })).not.toBeInTheDocument();
-    expect(within(rail).queryByText("Existing chat")).not.toBeInTheDocument();
-
-    fireEvent.click(within(rail).getByRole("button", { name: "Toggle sidebar" }));
-    await waitFor(() => expect(sidebarAside.style.width).toBe("272px"));
-
-    const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-    fireEvent.click(within(sidebar).getByRole("button", { name: "New topic" }));
+    fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     expect(createChatSpy).not.toHaveBeenCalled();
-    expect(screen.getByText(HERO_GREETING_PATTERN)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Start a new topic" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Toggle theme from header" })).toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
+    expect(within(topBar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
 
-    expect(within(sidebar).getByText("Existing chat")).toBeInTheDocument();
+    const drawer = await openOverview();
+    expect(within(drawer).getByText("Existing chat")).toBeInTheDocument();
   });
+
+  it("does not apply a bootstrap refresh after its reconnect is cancelled", async () => {
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+    let complete!: (boot: Awaited<ReturnType<typeof fetchBootstrap>>) => void;
+    vi.mocked(fetchBootstrap).mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    vi.mocked(deriveWsUrl).mockImplementation((_path, token) => `ws://test?token=${token}`);
+    const controller = new AbortController();
+    const refresh = clientOptions!.onReauth!(controller.signal);
+    controller.abort();
+    await act(async () => {
+      complete({ token: "stale", api_token: "stale-api", ws_path: "/" });
+      await expect(refresh).resolves.toBeNull();
+    });
+    expect(updateUrlSpy).not.toHaveBeenCalled();
+    vi.mocked(fetchBootstrap).mockResolvedValueOnce({ token: "fresh", api_token: "fresh-api", ws_path: "/" });
+    await act(async () => {
+      await expect(clientOptions!.onReauth!(new AbortController().signal)).resolves.toBe("ws://test?token=fresh");
+    });
+    expect(updateUrlSpy).toHaveBeenCalledWith("ws://test?token=fresh");
+    unmount();
+  });
+
+  it("does not apply a timed credential refresh after signing out", async () => {
+    vi.mocked(fetchBootstrap).mockResolvedValueOnce({
+      token: "old", api_token: "old-api", ws_path: "/", expires_in: 0.001,
+    });
+    let complete!: (boot: Awaited<ReturnType<typeof fetchBootstrap>>) => void;
+    vi.mocked(fetchBootstrap).mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    vi.mocked(deriveWsUrl).mockImplementation((_path, token) => `ws://test?token=${token}`);
+
+    mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+    window.history.replaceState(null, "", "/#/settings");
+    await import("@/components/settings/SettingsView");
+    render(<App />);
+    const signOut = await screen.findByRole("button", { name: "Sign out" }, { timeout: 4_000 });
+    await waitFor(() => expect(fetchBootstrap).toHaveBeenCalledTimes(2), { timeout: 8_000 });
+    fireEvent.click(signOut);
+    await screen.findByLabelText("WebUI password");
+
+    await act(async () => complete({ token: "late", api_token: "late-api", ws_path: "/" }));
+    expect(updateUrlSpy).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("WebUI password")).toBeInTheDocument();
+  }, 10_000);
 
   it("refreshes the bootstrap token before REST settings auth expires", async () => {
     vi.useFakeTimers();
@@ -4252,6 +4846,141 @@ describe("App layout", () => {
     unmount();
   });
 
+  it("refreshes pairing immediately on notices and ready, only while visible", async () => {
+    vi.useFakeTimers();
+    let requests: Record<string, unknown>[] = [];
+    mockFetchRoutes({ "/api/settings/pairing": () => ({ requests }) });
+    const { unmount } = render(<App />);
+    await act(async () => {});
+    const pairingReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === "/api/settings/pairing").length;
+    expect(pairingReads()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    requests = [{ code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status: "sent" }];
+    await act(async () => { for (const handler of pairingChangeHandlers) handler(); });
+    expect(screen.getByRole("dialog", { name: "Pair account" })).toBeVisible();
+    expect(pairingReads()).toBe(2);
+    requests = [];
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(pairingReads()).toBe(3);
+    expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+
+    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    try {
+      act(() => setVisibility("hidden"));
+      requests = [];
+      await act(async () => {
+        for (const handler of pairingChangeHandlers) handler();
+        for (const handler of readyHandlers) handler();
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(pairingReads()).toBe(3);
+      await act(async () => setVisibility("visible"));
+      expect(pairingReads()).toBe(4);
+      expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+
+      requests = [{ code: "IJKL-MNOP", channel: "feishu", sender_id: "bob", delivery_status: "sent" }];
+      await act(async () => { for (const handler of readyHandlers) handler(); });
+      expect(screen.getByRole("dialog", { name: "Pair account" })).toBeVisible();
+      expect(pairingReads()).toBe(5);
+      unmount();
+      await act(async () => {
+        for (const handler of pairingChangeHandlers) handler();
+        for (const handler of readyHandlers) handler();
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(pairingReads()).toBe(5);
+    } finally {
+      if (visibilityDescriptor) Object.defineProperty(document, "visibilityState", visibilityDescriptor);
+      else Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  it("polls for cross-process pairing changes and expiry without a notice", async () => {
+    vi.useFakeTimers();
+    let requests: Record<string, unknown>[] = [];
+    mockFetchRoutes({ "/api/settings/pairing": () => ({ requests }) });
+    render(<App />);
+    await act(async () => {});
+    requests = [{ code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", expires_in_seconds: 5 }];
+    await act(async () => { await vi.advanceTimersByTimeAsync(14_999); });
+    expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByRole("dialog", { name: "Pair account" })).toHaveTextContent("Code expires 5s.");
+    requests = [];
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_999); });
+    expect(screen.getByRole("dialog", { name: "Pair account" })).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+  });
+
+  it.each([false, true])("coalesces notices during an older pairing read and pauses while hidden (%s)", async (hide) => {
+    let finishOldRead!: (value: unknown) => void;
+    const oldSnapshot = new Promise((resolve) => { finishOldRead = resolve; });
+    let reads = 0;
+    mockFetchRoutes({ "/api/settings/pairing": () => ++reads === 1 ? oldSnapshot : { requests: [{
+      code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status: "sent",
+    }] } });
+    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const { unmount } = render(<App />);
+    try {
+      await waitFor(() => expect(reads).toBe(1));
+      act(() => {
+        for (let notice = 0; notice < 3; notice += 1) {
+          for (const handler of pairingChangeHandlers) handler();
+        }
+        if (hide) setVisibility("hidden");
+      });
+      expect(reads).toBe(1);
+      await act(async () => { finishOldRead({ requests: [] }); });
+      if (hide) {
+        expect(reads).toBe(1);
+        await act(async () => setVisibility("visible"));
+      }
+      expect(screen.getByRole("dialog", { name: "Pair account" })).toBeVisible();
+      expect(reads).toBe(2);
+    } finally {
+      unmount();
+      if (visibilityDescriptor) Object.defineProperty(document, "visibilityState", visibilityDescriptor);
+      else Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  it.each(["success", "failure"])("reconciles a late pairing mutation after a notice shows a newer request (%s)", async (outcome) => {
+    let requests = [{
+      code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", expires_in_seconds: 120,
+    }];
+    mockFetchRoutes({ "/api/settings/pairing": () => ({ requests }) });
+    let reply!: (payload: unknown) => void;
+    let fail!: (error: Error) => void;
+    requestMutationSpy.mockImplementationOnce(() => new Promise((resolve, reject) => { reply = resolve; fail = reject; }));
+    render(<App />);
+    const popup = await screen.findByRole("dialog", { name: "Pair account" });
+    fireEvent.change(within(popup).getByRole("textbox", { name: "Pairing code" }), {
+      target: { value: "ABCD-EFGH" },
+    });
+    expect(requestMutationSpy).toHaveBeenCalledWith("settings.pairing.approve", { code: "ABCD-EFGH" }, expect.any(Number));
+    requests = [{
+      code: "IJKL-MNOP", channel: "feishu.second", sender_id: "bob", expires_in_seconds: 240,
+    }];
+    await act(async () => { for (const handler of pairingChangeHandlers) handler(); });
+    expect(popup).toHaveTextContent("Code expires 4 min.");
+    await act(async () => {
+      if (outcome === "success") reply({ requests: [] });
+      else fail(new Error("Approval unavailable"));
+    });
+    expect(screen.getByRole("dialog", { name: "Pair account" })).toHaveTextContent("Code expires 4 min.");
+    expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === "/api/settings/pairing")).toHaveLength(3);
+    expect(requestMutationSpy).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["sending", "failed"])("explains an undelivered pairing reply (%s) without empty code slots", async (delivery_status) => {
     mockFetchRoutes({ "/api/settings/pairing": { requests: [{
       code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status,
@@ -4276,6 +5005,25 @@ describe("App layout", () => {
     expect(within(popup).getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
     expect(within(popup).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(popup).getByText("2 pending")).toBeVisible();
+  });
+
+  it("shows a dismissed pairing request again when its snooze expires", async () => {
+    vi.useFakeTimers();
+    mockFetchRoutes({ "/api/settings/pairing": { requests: [{
+      code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status: "sent",
+    }] } });
+    render(<App />);
+    await act(async () => {});
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Pair account" }))
+      .getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(29_999); });
+    expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    const popup = screen.getByRole("dialog", { name: "Pair account" });
+    expect(popup).toBeVisible();
+    expect(within(popup).getByRole("textbox", { name: "Pairing code" })).toBeEnabled();
   });
 
   it("shows a recovered pairing reply even after its failure notice was dismissed", async () => {
@@ -4328,16 +5076,18 @@ describe("App layout", () => {
     expect(screen.queryByRole("dialog", { name: "Pair account" })).not.toBeInTheDocument();
   });
 
-  it("reuses an in-flight pairing poll when the page becomes visible again", async () => {
+  it("reuses an in-flight pairing poll then reads current requests on visible return", async () => {
     let resolvePairing!: (response: Response) => void;
     const pendingPairing = new Promise<Response>((resolve) => {
       resolvePairing = resolve;
     });
-    const fetchMock = vi.fn((input: RequestInfo | URL) => (
-      String(input) === "/api/settings/pairing"
-        ? pendingPairing
-        : Promise.resolve({ ok: false, status: 404 } as Response)
-    ));
+    let reads = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input) !== "/api/settings/pairing") return Promise.resolve({ ok: false, status: 404 } as Response);
+      return ++reads === 1 ? pendingPairing : Promise.resolve(jsonResponse({ requests: [{
+        code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status: "sent",
+      }] }));
+    });
     vi.stubGlobal("fetch", fetchMock);
     const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
 
@@ -4367,6 +5117,8 @@ describe("App layout", () => {
         resolvePairing(jsonResponse({ requests: [] }));
         await pendingPairing;
       });
+      expect(screen.getByRole("dialog", { name: "Pair account" })).toBeVisible();
+      expect(reads).toBe(2);
     } finally {
       if (visibilityDescriptor) {
         Object.defineProperty(document, "visibilityState", visibilityDescriptor);

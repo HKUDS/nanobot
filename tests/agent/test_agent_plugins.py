@@ -6,8 +6,8 @@ from threading import Event, Thread
 
 import pytest
 
+from agent.session_helpers import make_agent_loop
 from nanobot.agent import plugins as agent_plugins
-from nanobot.agent.loop import AgentLoop
 from nanobot.agent.plugins import (
     AGENT_PLUGIN_MCP_SCHEMA,
     AGENT_PLUGIN_SCHEMA,
@@ -146,9 +146,9 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
     set_agent_plugin_enabled(workspace, "demo", True)
     provider = CaptureProvider()
     sessions = SessionManager(workspace, sessions_root=tmp_path / "sessions")
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(), provider=provider, workspace=workspace, session_manager=sessions,
-        model="test", context_window_tokens=64000, max_iterations=1,
+        model="test", context_window_tokens=64000, max_tool_iterations=1,
     )
     loop.context.skills = SkillsLoader(workspace, builtin_skills_dir=builtin)
     reached = Event()
@@ -172,13 +172,14 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
     try:
         await loop.process_direct("Explain this project", session_key="cli:approved")
         assert "ORIGINAL_APPROVED_INSTRUCTIONS" in provider.prompts[-1]
-        original_iterdir = Path.iterdir
+        verified_documents = agent_plugins.enabled_agent_plugin_skill_documents
         original_read_bytes = Path.read_bytes
 
-        def iterdir(path):
-            if path == workspace / "skills" and not reached.is_set():
+        def capture_documents(path):
+            documents = verified_documents(path)
+            if not reached.is_set():
                 pause_for_replacement()
-            return original_iterdir(path)
+            return documents
 
         def read_bytes(path):
             content = original_read_bytes(path)
@@ -186,11 +187,9 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
                 pause_for_replacement()
             return content
 
-        # Both boundaries retain the approved bytes: after discovery returns,
-        # and while the fingerprint scan still holds bytes read before an edit.
         with monkeypatch.context() as race:
             if boundary == "after-verification":
-                race.setattr(Path, "iterdir", iterdir)
+                race.setattr(agent_plugins, "enabled_agent_plugin_skill_documents", capture_documents)
             else:
                 race.setattr(Path, "read_bytes", read_bytes)
             writer = Thread(target=replace_package)

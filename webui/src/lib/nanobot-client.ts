@@ -1,7 +1,11 @@
+import i18n from "i18next";
+import { resolveInitialLocale } from "../i18n/config";
 import { uploadAttachments, uploadCapability, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments";
 import { DeliveryReceipts } from "../../../packages/client-events/delivery";
 import { decodeNotification } from "../../../packages/client-events/notifications";
 import type {
+  ActiveDialogueIntent,
+  ActiveDialogueRow,
   ConnectionStatus,
   InboundEvent,
   Outbound,
@@ -9,15 +13,17 @@ import type {
   OutboundMcpPresetMention,
   OutboundMedia,
   SessionMention,
+  SessionModelOptions,
   SidebarStatePayload,
   GoalStateWsPayload,
   WorkspaceScopePayload,
 } from "./types";
+import { webuiThreadCache } from "./webui-thread-cache";
 import { createHostWebSocket } from "./runtime";
 import { ClientRunLedger } from "./client-run-ledger";
-import type { CanonicalRunSnapshot, RunEffect, RunObservation } from "./client-run-ledger";
+import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
 
-export type { CanonicalRunSnapshot } from "./client-run-ledger";
+export type { CanonicalRunSnapshot, RunState } from "./client-run-ledger";
 
 /** WebSocket readyState constants, referenced by value to stay portable
  * across runtimes that don't expose a global ``WebSocket`` (tests, SSR). */
@@ -32,32 +38,42 @@ function createDefaultSocket(url: string): WebSocket {
   return new WebSocket(url);
 }
 
+const WS_DEBUG_CACHE_TTL_MS = 1_000;
+let wsDebugCache: { checkedAt: number; enabled: boolean } | null = null;
+
 /** Inbound WebSocket ``console.log`` / parse-failure ``console.warn``.
  *
  * - **Dev** (non-production bundle): **on by default** — messages appear at default log level.
  * - **Production**: off unless ``localStorage.setItem('nanobot_debug_ws','1')`` (or ``true``).
  * - **Silence anywhere**: ``localStorage.setItem('nanobot_debug_ws','0')`` (or ``false`` / ``off``).
- * Values are read on every frame; no reload needed.
+ * Values are cached briefly so toggling takes effect without reload while avoiding
+ * synchronous ``localStorage`` reads on every streamed delta frame.
  */
 function wsInboundDebugEnabled(): boolean {
   if (typeof globalThis === "undefined") return false;
+  if (import.meta.env.MODE === "test") return false;
+  const now = Date.now();
+  if (wsDebugCache && now - wsDebugCache.checkedAt < WS_DEBUG_CACHE_TTL_MS) {
+    return wsDebugCache.enabled;
+  }
+  let enabled: boolean;
   try {
-    if (import.meta.env.MODE === "test") return false;
     const ls = (globalThis as unknown as { localStorage?: Storage }).localStorage;
     const raw = ls?.getItem("nanobot_debug_ws")?.trim().toLowerCase() ?? "";
     if (raw === "0" || raw === "false" || raw === "off" || raw === "no") {
-      return false;
+      enabled = false;
+    } else if (raw === "1" || raw === "true" || raw === "on" || raw === "yes") {
+      enabled = true;
+    } else {
+      enabled = !import.meta.env.PROD;
     }
-    if (raw === "1" || raw === "true" || raw === "on" || raw === "yes") {
-      return true;
-    }
-    return !import.meta.env.PROD;
   } catch {
-    return !import.meta.env.PROD;
+    enabled = !import.meta.env.PROD;
   }
+  wsDebugCache = { checkedAt: now, enabled };
+  return enabled;
 }
 
-/** Shorten streaming text fields so logging stays usable for huge deltas. */
 function summarizeInboundWsPayload(ev: InboundEvent): unknown {
   const kind = (ev as { event?: string }).event;
   if (kind === "ready") return { ...ev, upload: "[redacted]" };
@@ -70,6 +86,17 @@ function summarizeInboundWsPayload(ev: InboundEvent): unknown {
   }
   return row;
 }
+
+function validDialogueRow(row: ActiveDialogueRow): boolean {
+  return !!row && typeof row.key === "string"
+    && Number.isSafeInteger(row.sequence) && row.sequence >= 0
+    && Number.isSafeInteger(row.viewed_until_ms) && row.viewed_until_ms >= 0
+    && Number.isSafeInteger(row.active_until_ms) && row.active_until_ms >= 0
+    && typeof row.queued === "boolean" && typeof row.unread === "boolean"
+    && typeof row.running === "boolean" && typeof row.recovery === "boolean";
+}
+
+type SystemCommandReply = Extract<InboundEvent, { event: "message" }> | undefined;
 
 type Unsubscribe = () => void;
 type EventHandler = (ev: InboundEvent) => void;
@@ -87,7 +114,8 @@ type SessionUpdateHandler = (
   workspaceScope?: WorkspaceScopePayload,
 ) => void;
 type SidebarStateUpdateHandler = (state: SidebarStatePayload) => void;
-type RunStatusHandler = (chatId: string, startedAt: number | null) => void;
+type PairingChangeHandler = () => void;
+type RunStatusHandler = (chatId: string, state: RunState) => void;
 
 /** Structured errors surfaced to the UI.
  *
@@ -143,8 +171,11 @@ class WebUIMutationError extends Error {
   }
 }
 
+type ChatRequestFrame = Extract<Outbound, { type: "new_chat" | "new_temporary_chat" | "fork_chat" }>;
+
 interface PendingChatRequest extends PendingRequest<string> {
-  temporary: boolean;
+  frame: ChatRequestFrame & { request_id: string };
+  phase: "queued" | "sent";
 }
 
 const SYSTEM_COMMAND_TURN_PREFIX = "webui-system:";
@@ -165,11 +196,9 @@ export interface NanobotClientOptions {
   reconnect?: boolean;
   /** Maximum UTF-8 bytes accepted for one websocket message. */
   maxFrameBytes?: number;
-  /** Called when a connection drops so the app can refresh its token. */
-  onReauth?: () => Promise<string | null>;
-  /** Inject a custom WebSocket factory (used by unit tests). */
+  /** Refresh authentication; discard side effects when the connection's signal aborts. */
+  onReauth?: (signal: AbortSignal) => Promise<string | null>;
   socketFactory?: (url: string) => WebSocket;
-  /** Delay-cap for reconnect backoff (ms). */
   maxBackoffMs?: number;
 }
 
@@ -181,6 +210,9 @@ function runObservation(event: InboundEvent): RunObservation | null {
     case "message_accepted":
     case "user_message": {
       const activeTurnId = event.active_turn_id ?? (event.starts_turn ? event.turn_id : undefined);
+      if (event.event === "user_message" && event.provenance?.session_message && !activeTurnId) {
+        return { ...base, kind: "activity" };
+      }
       return {
         ...base,
         kind: event.event === "message_accepted" ? "admission" : "input",
@@ -189,10 +221,28 @@ function runObservation(event: InboundEvent): RunObservation | null {
     }
     case "goal_status":
       return { ...base, kind: "status", activity: event.status, startedAt: event.started_at };
+    case "turn_failure_notice":
+      return null;
     case "turn_end":
       return { ...base, kind: "completed" };
     case "error":
       return { ...base, kind: "rejection" };
+    case "delta":
+    case "reasoning_delta":
+      return { ...base, kind: event.text ? "activity" : "progress" };
+    case "stream_end":
+      return { ...base, kind: "activity" };
+    case "retry_status":
+      return { ...base, lifecycleSignal: true, kind: event.state === "recovered" || event.state === "cleared" ? "progress" : "activity" };
+    case "recovery_state":
+      // Supersession resolves the old recovery, not the new user turn that caused it.
+      return event.status === "recovered" && event.reason === "superseded"
+        ? { ...base, kind: "progress" }
+        : { ...base, kind: "recovery", active: event.status === "resuming" };
+    case "attached":
+      return event.recovery_state && event.recovery_state.status !== "recovered"
+        ? { ...base, kind: "recovery", active: event.recovery_state.status === "resuming" }
+        : { ...base, kind: "progress" };
     case "message":
       return { ...base, kind: "message" };
     default:
@@ -213,33 +263,36 @@ export class NanobotClient {
   private receipts = new DeliveryReceipts();
   private statusHandlers = new Set<StatusHandler>();
   private runtimeModelHandlers = new Set<RuntimeModelHandler>();
+  private sessionsChangedHandlers = new Set<() => void>();
   private sessionUpdateHandlers = new Set<SessionUpdateHandler>();
   private sidebarStateUpdateHandlers = new Set<SidebarStateUpdateHandler>();
+  private activeDialogueHandlers = new Set<(rows: ActiveDialogueRow[]) => void>();
   private runStatusHandlers = new Set<RunStatusHandler>();
   private runCompletionHandlers = new Set<RunCompletionHandler>();
   private errorHandlers = new Set<ErrorHandler>();
   private taskNoticeHandlers = new Set<(notice: TaskNotice) => void>();
+  private pairingChangeHandlers = new Set<PairingChangeHandler>();
+  private readyHandlers = new Set<() => void>();
   private chatHandlers = new Map<string, Set<EventHandler>>();
   private transcriptHandlers = new Map<string, { handler: EventHandler }>();
   /** Inbound frames received while the transcript owner is absent, regardless of observers. */
   private pendingInboundByChat = new Map<string, InboundEvent[]>();
   private static readonly PENDING_INBOUND_MAX = 2000;
-  // chat_ids we've attached to since connect; re-attached after reconnects
+  private static readonly PENDING_TEMP_INBOUND_MAX = 20_000;
   private knownChats = new Set<string>();
   /** Temporary chats are connection-owned and intentionally not reattached. */
   private temporaryChatIds = new Set<string>();
   private readonly runs = new ClientRunLedger();
   /** Last tracked application frame written, for conservative transport-error attribution. */
   private lastSocketMessageSend: { chatId: string; turnId: string } | null = null;
-  /** Latest ``goal_state`` snapshot per ``chat_id`` (multi-session isolation). */
   private goalStateByChatId = new Map<string, GoalStateWsPayload>();
-  private pendingNewChat: PendingChatRequest | null = null;
+  private pendingChatRequest: PendingChatRequest | null = null;
   private pendingTranscriptions = new Map<string, PendingRequest<string>>();
-  private pendingSystemCommands = new Map<string, PendingRequest<void>>();
+  private pendingSystemCommands = new Map<string, PendingRequest<SystemCommandReply>>();
   private pendingWebUIRequests = new Map<string, PendingWebUIRequest>();
-  // Frames queued while the socket is not yet OPEN
   private sendQueue: Outbound[] = [];
   private reconnectAttempts = 0;
+  private reconnectController: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly shouldReconnect: boolean;
   private readonly maxBackoffMs: number;
@@ -268,7 +321,13 @@ export class NanobotClient {
     return this.readyChatId;
   }
 
-  /** Swap the URL (e.g. after fetching a fresh token) then reconnect. */
+  /** Stable browser preference namespace without authentication or query parameters. */
+  get preferenceScope(): string {
+    const url = new URL(this.currentUrl, window.location.href);
+    return `${url.protocol}//${url.host}${url.pathname}`;
+  }
+
+  /** Set the URL and optional socket factory for the next connection. */
   updateUrl(url: string, socketFactory?: (url: string) => WebSocket): void {
     this.currentUrl = url;
     if (socketFactory) {
@@ -291,11 +350,40 @@ export class NanobotClient {
     };
   }
 
+  onSessionsChanged(handler: () => void): Unsubscribe {
+    this.sessionsChangedHandlers.add(handler);
+    return () => { this.sessionsChangedHandlers.delete(handler); };
+  }
+
   onSessionUpdate(handler: SessionUpdateHandler): Unsubscribe {
     this.sessionUpdateHandlers.add(handler);
     return () => {
       this.sessionUpdateHandlers.delete(handler);
     };
+  }
+
+  onPairingChange(handler: PairingChangeHandler): Unsubscribe {
+    this.pairingChangeHandlers.add(handler);
+    return () => { this.pairingChangeHandlers.delete(handler); };
+  }
+
+  onReady(handler: () => void): Unsubscribe {
+    this.readyHandlers.add(handler);
+    return () => { this.readyHandlers.delete(handler); };
+  }
+
+  onActiveDialogues(handler: (rows: ActiveDialogueRow[]) => void): Unsubscribe {
+    this.activeDialogueHandlers.add(handler);
+    return () => { this.activeDialogueHandlers.delete(handler); };
+  }
+
+  requestActiveDialogues(): void {
+    if (this.status_ === "open") this.rawSend({ type: "get_active_dialogues" });
+  }
+
+  updateActiveDialogue(key: string, intent: ActiveDialogueIntent): void {
+    if (this.status_ !== "open" || (key.startsWith("websocket:") && this.temporaryChatIds.has(key.slice(10)))) return;
+    this.rawSend({ type: "update_active_dialogue", key, ...intent });
   }
 
   onSidebarStateUpdate(handler: SidebarStateUpdateHandler): Unsubscribe {
@@ -307,8 +395,8 @@ export class NanobotClient {
 
   onRunStatus(handler: RunStatusHandler): Unsubscribe {
     this.runStatusHandlers.add(handler);
-    for (const { chatId, startedAt } of this.runs.activeClocks()) {
-      handler(chatId, startedAt);
+    for (const { chatId, state } of this.runs.states()) {
+      handler(chatId, state);
     }
     return () => {
       this.runStatusHandlers.delete(handler);
@@ -321,7 +409,6 @@ export class NanobotClient {
     return () => { this.taskNoticeHandlers.delete(handler); };
   }
 
-  /** Subscribe to transport-level faults (see :type:`StreamError`). */
   onError(handler: ErrorHandler): Unsubscribe {
     this.errorHandlers.add(handler);
     return () => {
@@ -329,9 +416,13 @@ export class NanobotClient {
     };
   }
 
-  /** Last ``goal_status`` ``started_at`` (unix sec) for *chatId*, if the turn is running. */
-  getRunStartedAt(chatId: string): number | null {
-    return this.runs.view(chatId).startedAt;
+  getRunState(chatId: string): RunState {
+    return this.runs.view(chatId);
+  }
+
+  /** Restore pending history only within its original lifecycle generation. */
+  restorePendingRun(chatId: string, generation: number, turnId: string | null): void {
+    this.applyRunEffects(this.runs.transition({ kind: "restore-pending", chatId, generation, turnId }));
   }
 
   /** Canonical lifecycle turn currently owning the run, retained after completion. */
@@ -406,6 +497,16 @@ export class NanobotClient {
     this.applyRunEffects(this.runs.transition({ kind: "fence", chatId, completedTurnIds }));
   }
 
+  /** Settle explicit completions without claiming coverage of live content. */
+  settleCompletedRunLifecycle(chatId: string, completedTurnIds: readonly string[]): void {
+    this.applyRunEffects(this.runs.transition({ kind: "settle-completed-lifecycle", chatId, completedTurnIds }));
+  }
+
+  /** Whether a mounted transcript owns delivery for this chat. */
+  hasTranscript(chatId: string): boolean {
+    return this.transcriptHandlers.has(chatId);
+  }
+
   /** Last ``goal_state`` payload for *chatId*, if any frame has arrived this connection. */
   getGoalState(chatId: string): GoalStateWsPayload | undefined {
     return this.goalStateByChatId.get(chatId);
@@ -419,7 +520,7 @@ export class NanobotClient {
     if (
       ev.detail === "workspace_scope_rejected"
       && ev.chat_id === undefined
-      && this.pendingNewChat
+      && this.pendingChatRequest
     ) return null;
     return this.runs.soleSentTurn(this.lastSocketMessageSend, ev.chat_id);
   }
@@ -428,7 +529,7 @@ export class NanobotClient {
     for (const effect of effects) {
       switch (effect.kind) {
         case "run-status":
-          this.emitRunStatus(effect.chatId, effect.startedAt);
+          this.emitRunStatus(effect.chatId, effect.state);
           break;
         case "completion":
           for (const handler of this.runCompletionHandlers) handler(effect.chatId);
@@ -440,7 +541,8 @@ export class NanobotClient {
             && frame.turn_id === effect.turnId
           ));
           break;
-        case "prune-inbound": {
+        case "prune-inbound":
+        case "prune-lifecycle-inbound": {
           const pending = this.pendingInboundByChat.get(effect.chatId);
           if (!pending) break;
           const turnIds = new Set(effect.turnIds);
@@ -448,6 +550,8 @@ export class NanobotClient {
             !("turn_id" in event)
             || typeof event.turn_id !== "string"
             || !turnIds.has(event.turn_id)
+            || (effect.kind === "prune-lifecycle-inbound"
+              && event.event !== "goal_status" && event.event !== "recovery_state" && event.event !== "retry_status")
           ));
           if (remaining.length > 0) this.pendingInboundByChat.set(effect.chatId, remaining);
           else this.pendingInboundByChat.delete(effect.chatId);
@@ -508,33 +612,27 @@ export class NanobotClient {
 
   connect(): void {
     if (this.socket && this.socket.readyState < WS_CLOSING) return;
+    this.cancelReconnect();
     this.intentionallyClosed = false;
     this.setStatus("connecting");
     const sock = this.socketFactory(this.currentUrl);
     this.socket = sock;
-    sock.onopen = () => this.handleOpen();
-    sock.onmessage = (ev) => this.handleMessage(ev);
-    sock.onerror = () => this.setStatus("error");
-    sock.onclose = (ev) => this.handleClose(ev);
+    sock.onopen = () => { if (this.socket === sock) this.handleOpen(); };
+    sock.onmessage = (ev) => { if (this.socket === sock) this.handleMessage(ev); };
+    sock.onerror = () => { if (this.socket === sock) this.setStatus("error"); };
+    sock.onclose = (ev) => { if (this.socket === sock) this.handleClose(ev); };
   }
 
   close(): void {
-    this.upload = null;
-    this.receipts.close();
     this.intentionallyClosed = true;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
     const sock = this.socket;
-    this.socket = null;
+    // Settle connection-owned work now, not in a possibly delayed close callback.
+    this.handleClose();
     try {
       sock?.close();
     } catch {
-      // ignore
+      // Local cleanup has already completed.
     }
-    this.clearTemporaryChats();
-    this.setStatus("closed");
   }
 
   discardTemporaryChat(chatId: string): void {
@@ -547,35 +645,53 @@ export class NanobotClient {
 
   /** Ask the server to provision a new chat_id; resolves with the assigned id. */
   newChat(timeoutMs: number = 5_000, workspaceScope?: WorkspaceScopePayload | null): Promise<string> {
-    if (this.pendingNewChat) {
-      return Promise.reject(new Error("newChat already in flight"));
-    }
-    return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingNewChat = null;
-        reject(new Error("newChat timed out"));
-      }, timeoutMs);
-      this.pendingNewChat = { resolve, reject, timer, temporary: false };
-      this.queueSend({
-        type: "new_chat",
-        ...(workspaceScope ? { workspace_scope: workspaceScope } : {}),
-      });
-    });
+    return this.requestChat({
+      type: "new_chat",
+      ...(workspaceScope ? { workspace_scope: workspaceScope } : {}),
+    }, timeoutMs, "newChat");
   }
 
   /** Ask the WebUI gateway to create a connection-owned non-persistent chat. */
   newTemporaryChat(timeoutMs: number = 5_000): Promise<string> {
-    if (this.pendingNewChat) {
-      return Promise.reject(new Error("newChat already in flight"));
-    }
+    return this.requestChat({ type: "new_temporary_chat" }, timeoutMs, "newTemporaryChat");
+  }
+
+  private requestChat(frame: ChatRequestFrame, timeoutMs: number, name: string): Promise<string> {
+    if (this.intentionallyClosed) return Promise.reject(new Error("socket closed"));
+    if (this.pendingChatRequest) return Promise.reject(new Error("newChat already in flight"));
     return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingNewChat = null;
-        reject(new Error("newTemporaryChat timed out"));
-      }, timeoutMs);
-      this.pendingNewChat = { resolve, reject, timer, temporary: true };
-      this.queueSend({ type: "new_temporary_chat" });
+      const pending: PendingChatRequest = {
+        frame: { ...frame, request_id: crypto.randomUUID() },
+        phase: "queued", resolve, reject,
+        timer: setTimeout(() => {
+          const sent = pending.phase === "sent";
+          this.pendingChatRequest = null;
+          reject(new Error(`${name} timed out${sent ? "; creation outcome is unknown" : " before sending"}`));
+        }, timeoutMs),
+      };
+      this.pendingChatRequest = pending;
+      this.sendPendingChat();
     });
+  }
+
+  private sendPendingChat(): void {
+    const pending = this.pendingChatRequest;
+    if (!pending || pending.phase !== "queued" || this.socket?.readyState !== WS_OPEN) return;
+    try {
+      this.socket.send(JSON.stringify(pending.frame));
+      pending.phase = "sent";
+      this.lastSocketMessageSend = null;
+    } catch {
+      this.rejectPendingChat("Could not send chat request");
+    }
+  }
+
+  private rejectPendingChat(detail: string): void {
+    const pending = this.pendingChatRequest;
+    if (!pending) return;
+    this.pendingChatRequest = null;
+    clearTimeout(pending.timer);
+    pending.reject(new Error(detail));
   }
 
   transcribeAudio(
@@ -668,22 +784,12 @@ export class NanobotClient {
     title?: string,
     timeoutMs: number = 5_000,
   ): Promise<string> {
-    if (this.pendingNewChat) {
-      return Promise.reject(new Error("newChat already in flight"));
-    }
-    return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingNewChat = null;
-        reject(new Error("forkChat timed out"));
-      }, timeoutMs);
-      this.pendingNewChat = { resolve, reject, timer, temporary: false };
-      this.queueSend({
-        type: "fork_chat",
-        source_chat_id: sourceChatId,
-        before_user_index: beforeUserIndex,
-        ...(title?.trim() ? { title: title.trim() } : {}),
-      });
-    });
+    return this.requestChat({
+      type: "fork_chat",
+      source_chat_id: sourceChatId,
+      before_user_index: beforeUserIndex,
+      ...(title?.trim() ? { title: title.trim() } : {}),
+    }, timeoutMs, "forkChat");
   }
 
   attach(chatId: string): void {
@@ -692,6 +798,23 @@ export class NanobotClient {
     if (this.socket?.readyState === WS_OPEN) {
       this.queueSend({ type: "attach", chat_id: chatId });
     }
+  }
+
+  async uploadBackground(file: File): Promise<void> {
+    const socket = this.socket;
+    const capability = this.upload;
+    const stillConnected = () => this.socket === socket
+      && socket?.readyState === WS_OPEN && this.upload === capability;
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read image"));
+      reader.onerror = () => reject(new Error("Could not read image"));
+      reader.readAsDataURL(file);
+    });
+    const [attachment] = await uploadAttachments([{ data_url: dataUrl, name: file.name }], capability,
+      typeof window !== "undefined" ? window.location.href : this.currentUrl, stillConnected);
+    if (!attachment || !("reference" in attachment)) throw new Error("Could not upload image");
+    await this.requestMutation("background.update", { reference: attachment.reference });
   }
 
   async sendAttachments(
@@ -703,6 +826,10 @@ export class NanobotClient {
     const turnId = options?.turnId ?? crypto.randomUUID();
     const stillConnected = () => this.socket === socket
       && socket?.readyState === WS_OPEN && this.upload === capability;
+    this.applyRunEffects(this.runs.transition({
+      kind: "submit", chatId, turnId,
+      role: options?.startsNewRun === false ? "supplement" : "candidate-owner",
+    }));
     try {
       const references = await uploadAttachments(media, capability,
         typeof window !== "undefined" ? window.location.href : this.currentUrl,
@@ -714,8 +841,27 @@ export class NanobotClient {
         }
       });
     } catch (error) {
+      this.applyRunEffects(this.runs.transition({ kind: "reject", chatId, turnId }));
       this.emitError({ kind: "turn_rejected", chatId, turnId, detail: "attachment_rejected",
         reason: error instanceof Error ? error.message : "Attachment send failed" });
+      throw error;
+    }
+  }
+
+  async sendUserShellCommand(
+    chatId: string, content: string, options?: Parameters<NanobotClient["sendMessage"]>[3],
+  ): Promise<void> {
+    const turnId = options?.turnId ?? crypto.randomUUID();
+    try {
+      await this.receipts.wait(turnId, () => {
+        if (!this.sendMessage(chatId, content, undefined, { ...options, turnId, userShell: true, startsNewRun: false })) {
+          throw new Error("Shell command was not sent; draft retained");
+        }
+      });
+    } catch (error) {
+      this.applyRunEffects(this.runs.transition({ kind: "reject", chatId, turnId }));
+      this.emitError({ kind: "turn_rejected", chatId, turnId, detail: "message_rejected",
+        reason: error instanceof Error ? error.message : "Shell command send failed" });
       throw error;
     }
   }
@@ -730,12 +876,15 @@ export class NanobotClient {
       sessionMentions?: SessionMention[];
       quotedContext?: string;
       intent?: "create_automation";
+      userShell?: boolean;
+      modelOptions?: SessionModelOptions;
       workspaceScope?: WorkspaceScopePayload | null;
       turnId?: string;
       /** False for side-channel or injected messages that do not own a lifecycle. */
       startsNewRun?: boolean;
     },
   ): boolean {
+    if (options?.userShell && this.socket?.readyState !== WS_OPEN) return false;
     const temporary = this.temporaryChatIds.has(chatId);
     if (!temporary) this.knownChats.add(chatId);
     const frame: Outbound = {
@@ -750,9 +899,13 @@ export class NanobotClient {
         : {}),
       ...(options?.quotedContext?.trim() ? { quoted_context: options.quotedContext.trim() } : {}),
       ...(options?.intent === "create_automation" ? { intent: options.intent } : {}),
+      ...(options?.userShell ? { user_shell: true } : {}),
+      ...(!temporary && !options?.userShell && options?.modelOptions
+        ? { model_options: options.modelOptions } : {}),
       ...(options?.workspaceScope ? { workspace_scope: options.workspaceScope } : {}),
       ...(options?.turnId ? { turn_id: options.turnId } : {}),
       webui: true,
+      ...(content.trimStart().startsWith("/") ? { locale: i18n.resolvedLanguage || resolveInitialLocale() } : {}),
     };
     if (!this.frameFitsTransport(frame)) {
       if (options?.turnId && isSystemCommandTurnId(options.turnId)) {
@@ -773,14 +926,15 @@ export class NanobotClient {
         role: options.startsNewRun === false ? "supplement" : "candidate-owner",
       }));
     }
+    if (options?.userShell) return this.rawSend(frame);
     this.queueSend(frame);
     return true;
   }
 
-  sendSystemCommand(chatId: string, command: string, timeoutMs = 5_000): Promise<void> {
+  sendSystemCommand(chatId: string, command: string, timeoutMs = 5_000): Promise<SystemCommandReply> {
     const normalized = command.trim();
     const turnId = `${SYSTEM_COMMAND_TURN_PREFIX}${crypto.randomUUID()}`;
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<SystemCommandReply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingSystemCommands.delete(turnId);
         reject(new Error("system command timed out"));
@@ -800,11 +954,14 @@ export class NanobotClient {
     });
   }
 
+  archiveSessions(keys: string[], archived: boolean): Promise<{ ok: true }> {
+    return this.requestMutation("sessions.archive", { keys, archived });
+  }
+
   setSidebarState(state: SidebarStatePayload): Promise<SidebarStatePayload> {
     return this.requestMutation<SidebarStatePayload>("sidebar.update", { state });
   }
 
-  // -- internals ---------------------------------------------------------
 
   private setStatus(status: ConnectionStatus): void {
     if (this.status_ === status) return;
@@ -815,16 +972,15 @@ export class NanobotClient {
   private handleOpen(): void {
     this.setStatus("open");
     this.reconnectAttempts = 0;
-    // Re-attach every known chat_id so deliveries continue routing after a drop.
     for (const chatId of this.knownChats) {
       this.rawSend({ type: "attach", chat_id: chatId });
     }
     for (const pending of this.pendingWebUIRequests.values()) {
       this.rawSendSerialized(pending.serializedFrame);
     }
-    // Flush anything queued during reconnect.
     const queued = this.sendQueue.splice(0);
     for (const frame of queued) this.rawSend(frame);
+    this.sendPendingChat();
   }
 
   private handleMessage(ev: MessageEvent): void {
@@ -847,6 +1003,13 @@ export class NanobotClient {
       console.log("[nanobot ws inbound]", summarizeInboundWsPayload(parsed));
     }
 
+    if (parsed.event === "active_dialogues") {
+      if (Array.isArray(parsed.rows) && parsed.rows.every(validDialogueRow)) {
+        for (const handler of this.activeDialogueHandlers) handler(parsed.rows);
+      }
+      return;
+    }
+
     if (parsed.event === "webui_response") {
       const pending = this.pendingWebUIRequests.get(parsed.request_id);
       if (!pending) return;
@@ -860,6 +1023,27 @@ export class NanobotClient {
           : 500;
         const message = parsed.error?.message || "WebUI mutation failed";
         pending.reject(new WebUIMutationError(status, message));
+      }
+      return;
+    }
+
+    if (parsed.event === "history_invalidated") {
+      const chatId = parsed.chat_id;
+      webuiThreadCache.delete(`websocket:${chatId}`);
+      this.pendingInboundByChat.delete(chatId);
+      this.goalStateByChatId.delete(chatId);
+      this.applyRunEffects(this.runs.transition({ kind: "forget", chatId }));
+      this.dispatch(chatId, parsed);
+      this.emitSessionUpdate(chatId, "history_invalidated");
+      return;
+    }
+    if (parsed.event === "error" && parsed.request_id !== undefined) {
+      const pending = this.pendingChatRequest;
+      if (pending && pending.phase !== "queued" && pending.frame.request_id === parsed.request_id) {
+        this.rejectPendingChat([parsed.detail, parsed.reason].filter(Boolean).join(":") || "server error");
+        if (parsed.detail === "workspace_scope_rejected") {
+          this.emitError({ kind: "workspace_scope_rejected", reason: parsed.reason });
+        }
       }
       return;
     }
@@ -912,7 +1096,7 @@ export class NanobotClient {
           [parsed.detail, parsed.reason].filter(Boolean).join(":") || "server error",
         );
       } else if (parsed.event === "message" || parsed.event === "turn_end") {
-        this.resolveSystemCommand(turnId);
+        this.resolveSystemCommand(turnId, parsed.event === "message" ? parsed : undefined);
       }
       return;
     }
@@ -933,24 +1117,43 @@ export class NanobotClient {
       this.upload = uploadCapability(parsed.upload);
       this.readyChatId = parsed.chat_id;
       this.knownChats.add(parsed.chat_id);
+      for (const handler of this.readyHandlers) {
+        try { handler(); } catch { /* One listener must not block another ready consumer. */ }
+      }
       return;
     }
 
     if (parsed.event === "attached") {
+      const pending = this.pendingChatRequest;
+      const known = this.knownChats.has(parsed.chat_id) || this.temporaryChatIds.has(parsed.chat_id);
+      const matches = pending?.phase === "sent" && parsed.request_id === pending.frame.request_id;
+      if (matches) {
+        clearTimeout(pending.timer);
+        this.pendingChatRequest = null;
+        pending.resolve(parsed.chat_id);
+      }
+      if (!matches && parsed.request_id !== undefined && !known) {
+        // A late success is not a new user selection; temporary resources need disposal.
+        if (parsed.temporary) this.rawSend({ type: "discard_temporary_chat", chat_id: parsed.chat_id });
+        return;
+      }
       if (parsed.temporary === true) {
         this.temporaryChatIds.add(parsed.chat_id);
       } else {
         this.knownChats.add(parsed.chat_id);
       }
-      if (
-        this.pendingNewChat
-        && this.pendingNewChat.temporary === (parsed.temporary === true)
-      ) {
-        clearTimeout(this.pendingNewChat.timer);
-        this.pendingNewChat.resolve(parsed.chat_id);
-        this.pendingNewChat = null;
+      const live = parsed.live_turn_ids;
+      if (Array.isArray(live) && live.every((id) => typeof id === "string" && id.length > 0)) {
+        this.applyRunEffects(this.runs.transition({ kind: "reattach", chatId: parsed.chat_id, liveTurnIds: live }));
       }
       this.dispatch(parsed.chat_id, parsed);
+      return;
+    }
+
+    if (parsed.event === "pairing_changed") {
+      for (const handler of this.pairingChangeHandlers) {
+        try { handler(); } catch { /* One listener must not block another pairing refresh. */ }
+      }
       return;
     }
 
@@ -966,6 +1169,11 @@ export class NanobotClient {
 
     if (parsed.event === "transcription_error") {
       this.rejectTranscription(parsed.request_id, parsed.detail || "error");
+      return;
+    }
+
+    if (parsed.event === "sessions_changed") {
+      for (const handler of this.sessionsChangedHandlers) handler();
       return;
     }
 
@@ -986,19 +1194,6 @@ export class NanobotClient {
         chatId: parsed.chat_id,
         turnId: parsed.turn_id,
       });
-      if (this.pendingNewChat) {
-        clearTimeout(this.pendingNewChat.timer);
-        this.pendingNewChat.reject(new Error(`workspace_scope_rejected:${parsed.reason || ""}`));
-        this.pendingNewChat = null;
-      }
-    }
-
-    if (parsed.event === "error" && this.pendingNewChat) {
-      clearTimeout(this.pendingNewChat.timer);
-      const detail = typeof parsed.detail === "string" ? parsed.detail : "server error";
-      const reason = typeof parsed.reason === "string" && parsed.reason ? `:${parsed.reason}` : "";
-      this.pendingNewChat.reject(new Error(`${detail}${reason}`));
-      this.pendingNewChat = null;
     }
 
     if (correlatedChatId) {
@@ -1037,9 +1232,9 @@ export class NanobotClient {
     }
   }
 
-  private emitRunStatus(chatId: string, startedAt: number | null): void {
+  private emitRunStatus(chatId: string, state: RunState): void {
     for (const handler of this.runStatusHandlers) {
-      handler(chatId, startedAt);
+      handler(chatId, state);
     }
   }
 
@@ -1054,26 +1249,25 @@ export class NanobotClient {
         this.pendingInboundByChat.set(chatId, pending);
       }
       pending.push(ev);
-      // Temporary chats have no canonical history to recover evicted events from.
-      if (!this.temporaryChatIds.has(chatId)) {
-        const over = pending.length - NanobotClient.PENDING_INBOUND_MAX;
-        if (over > 0) pending.splice(0, over);
-      }
+      // Temporary chats have no canonical history to recover evicted events from,
+      // but still keep a generous upper bound so an unmounted chat cannot OOM the tab.
+      const maxPending = this.temporaryChatIds.has(chatId)
+        ? NanobotClient.PENDING_TEMP_INBOUND_MAX
+        : NanobotClient.PENDING_INBOUND_MAX;
+      const over = pending.length - maxPending;
+      if (over > 0) pending.splice(0, over);
     }
     for (const handler of this.chatHandlers.get(chatId) ?? []) handler(ev);
   }
 
   private handleClose(event?: { code?: number }): void {
+    this.cancelReconnect();
     this.upload = null;
     this.receipts.close();
     this.socket = null;
     this.clearTemporaryChats();
     const willReconnect = !this.intentionallyClosed && this.shouldReconnect;
-    if (this.pendingNewChat) {
-      clearTimeout(this.pendingNewChat.timer);
-      this.pendingNewChat.reject(new Error("socket closed"));
-      this.pendingNewChat = null;
-    }
+    this.rejectPendingChat("socket closed");
     this.rejectAllTranscriptions("socket closed");
     if (!willReconnect) {
       for (const pending of this.pendingWebUIRequests.values()) {
@@ -1119,15 +1313,11 @@ export class NanobotClient {
   }
 
   private emitError(error: StreamError): void {
-    // Isolate subscribers so a throwing handler cannot abort the surrounding
-    // ``handleClose`` flow (which still owes us a reconnect decision + status
-    // update). We deliberately swallow here: error reporting is best-effort
-    // and must never be allowed to compound the failure it's reporting.
     for (const handler of this.errorHandlers) {
       try {
         handler(error);
       } catch {
-        // best-effort: subscriber fault must not stall transport bookkeeping
+        // A failing subscriber must not prevent reconnect after handleClose.
       }
     }
   }
@@ -1160,12 +1350,12 @@ export class NanobotClient {
     }
   }
 
-  private resolveSystemCommand(turnId: string): void {
+  private resolveSystemCommand(turnId: string, reply: SystemCommandReply): void {
     const pending = this.pendingSystemCommands.get(turnId);
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pendingSystemCommands.delete(turnId);
-    pending.resolve();
+    pending.resolve(reply);
   }
 
   private rejectSystemCommand(turnId: string, detail: string): void {
@@ -1176,21 +1366,32 @@ export class NanobotClient {
     pending.reject(new Error(detail));
   }
 
+  private cancelReconnect(): void {
+    this.reconnectController?.abort();
+    this.reconnectController = null;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+  }
+
   private scheduleReconnect(): void {
+    const controller = new AbortController();
+    this.reconnectController = controller;
     this.setStatus("reconnecting");
     const attempt = this.reconnectAttempts++;
-    // Exponential backoff: 0.5s, 1s, 2s, 4s, capped.
     const delay = Math.min(500 * 2 ** attempt, this.maxBackoffMs);
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
+      if (controller.signal.aborted) return;
+      let refreshed: string | null = null;
       if (this.options.onReauth) {
         try {
-          const refreshed = await this.options.onReauth();
-          if (refreshed) this.currentUrl = refreshed;
+          refreshed = await this.options.onReauth(controller.signal);
         } catch {
           // fall through to retry with current URL
         }
       }
+      if (controller.signal.aborted) return;
+      if (refreshed) this.currentUrl = refreshed;
       this.connect();
     }, delay);
   }
@@ -1229,8 +1430,8 @@ export class NanobotClient {
     return new TextEncoder().encode(JSON.stringify(frame)).byteLength <= this.maxFrameBytes;
   }
 
-  private rawSend(frame: Outbound): void {
-    if (!this.socket) return;
+  private rawSend(frame: Outbound): boolean {
+    if (!this.socket) return false;
     try {
       this.socket.send(JSON.stringify(frame));
       this.lastSocketMessageSend = null;
@@ -1241,9 +1442,11 @@ export class NanobotClient {
           this.lastSocketMessageSend = ref;
         }
       }
+      return true;
     } catch {
-      // Send failure will materialize as a close; queue the frame for retry.
-      this.sendQueue.push(frame);
+      // Shell commands require a new explicit submission, never reconnect replay.
+      if (frame.type !== "message" || !frame.user_shell) this.sendQueue.push(frame);
+      return false;
     }
   }
 

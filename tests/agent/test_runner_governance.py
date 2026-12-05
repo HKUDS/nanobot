@@ -1,13 +1,13 @@
-"""Tests for AgentRunner context governance, repair, and compaction."""
-
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import tiktoken
 
 from agent.runner_helpers import make_run_spec
-from agent.session_helpers import mock_session_manager
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.context_governance import (
     BACKFILL_CONTENT,
@@ -75,22 +75,6 @@ def _compaction_state(spec: AgentRunSpec) -> ContextCompactionState:
     )
 
 
-def _make_loop(tmp_path):
-    from nanobot.agent.loop import AgentLoop
-    from nanobot.bus.queue import MessageBus
-
-    bus = MessageBus()
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-
-    with patch("nanobot.agent.loop.ContextBuilder"), \
-         patch("nanobot.agent.loop.SessionManager", side_effect=mock_session_manager), \
-         patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
-        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
-        loop = AgentLoop(bus=bus, provider=provider, workspace=tmp_path)
-    return loop
-
-
 async def test_provider_can_emit_without_an_event_specific_runner_callback():
     from nanobot.events import AgentEvent
 
@@ -114,7 +98,7 @@ async def test_provider_can_emit_without_an_event_specific_runner_callback():
         initial_messages=[{"role": "user", "content": "hello"}],
         events=EventSink(observe),
     ))
-    assert received == [event]
+    assert received.count(event) == 1
 
 
 async def test_runner_propagates_context_governance_failure():
@@ -211,7 +195,7 @@ async def test_runner_summarizes_history_and_preserves_current_input(monkeypatch
             {"role": "user", "content": "old question"},
             {"role": "assistant", "content": old_answer},
         ],
-        "existing checkpoint",
+        "existing checkpoint", None,
     )
     assert requests[0][0] == [
         {"role": "system", "content": "fresh checkpoint"},
@@ -256,7 +240,7 @@ async def test_runner_rejects_oversized_delta_without_summarizable_history(monke
 
     consolidate.assert_awaited_once_with(
         [{"role": "system", "content": "system"}],
-        None,
+        None, None,
     )
     provider.chat_stream_with_retry.assert_not_awaited()
 
@@ -346,6 +330,7 @@ async def test_native_compaction_uses_provider_request_boundary(
             provider_compaction_applied=True,
             provider_compaction_state=compacted_state,
             provider_compaction_scope=scope,
+            provider_compaction_event_id="native-already-reported" if scope == "prior_context" else None,
         ),
         LLMResponse(content="done"),
     ])
@@ -363,7 +348,8 @@ async def test_native_compaction_uses_provider_request_boundary(
     compaction_events: list[ContextCompactionEvent] = []
 
     async def observe_compaction(event: ContextCompactionEvent) -> None:
-        compaction_events.append(event)
+        if isinstance(event, ContextCompactionEvent):
+            compaction_events.append(event)
 
     result = await AgentRunner().run(make_run_spec(
         provider,
@@ -399,10 +385,46 @@ async def test_native_compaction_uses_provider_request_boundary(
     assert result.provider_compaction_applied is True
     assert any(message.get("content") == "inspect the project" for message in result.messages)
     assert any(message.get("content") == "complete tool result" for message in result.messages)
-    assert [event.phase for event in compaction_events] == ["started", "succeeded"]
-    assert {event.compaction_id for event in compaction_events} == {
-        compaction_events[0].compaction_id
-    }
+    assert [event.phase for event in compaction_events] == ([] if scope == "prior_context" else ["succeeded"])
+    assert all(event.reason == "provider_native" for event in compaction_events)
+
+
+@pytest.mark.parametrize("error", [RuntimeError("checkpoint failed"), asyncio.CancelledError()])
+async def test_native_checkpoint_failure_does_not_relabel_completed_compaction(monkeypatch, error):
+    provider = MagicMock(spec=LLMProvider)
+    provider.can_resume_conversation_state.return_value = False
+    compacted = ProviderConversationState(
+        kind="openai_responses", provider="openai:test", model="test-model", version=1,
+        payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
+    )
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+        content="done", provider_compaction_applied=True,
+        provider_compaction_state=compacted, provider_compaction_scope="current_request",
+    ))
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    monkeypatch.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", lambda *_args: (100, "test-counter"))
+    notices: list[ContextCompactionEvent] = []
+
+    async def observe(event) -> None:
+        if isinstance(event, ContextCompactionEvent):
+            notices.append(event)
+
+    async def consolidate(*_args):
+        assert [notice.phase for notice in notices] == ["succeeded"]
+        raise error
+
+    with pytest.raises(type(error)):
+        await AgentRunner().run(make_run_spec(
+            provider, initial_messages=None,
+            transcript_input=TranscriptInput(history=[], current_message="question"),
+            transcript_builder=_build_transcript, consolidate_provider_compaction=consolidate,
+            tools=tools, model="test-model", context_window_tokens=1_624,
+            max_tokens=100, max_iterations=1, max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+            events=EventSink(observe),
+        ))
+    assert [notice.phase for notice in notices] == ["succeeded"]
+    assert all(notice.reason == "provider_native" for notice in notices)
 
 
 async def test_runner_keeps_current_tool_exchange_outside_summary(monkeypatch):
@@ -410,7 +432,7 @@ async def test_runner_keeps_current_tool_exchange_outside_summary(monkeypatch):
     provider.can_resume_conversation_state.return_value = False
     responses = [
         LLMResponse(
-            content=None,
+            content=None, usage=LLMUsage.reported(input_tokens=100, output_tokens=4),
             tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
         ),
         LLMResponse(content="done"),
@@ -455,13 +477,11 @@ async def test_runner_keeps_current_tool_exchange_outside_summary(monkeypatch):
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
 
-    consolidate.assert_awaited_once_with(
-        [
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "inspect the project"},
-        ],
-        None,
-    )
+    consolidate.assert_awaited_once()
+    history, _, prefix = consolidate.await_args.args
+    assert history == prefix.messages == requests[0]
+    assert prefix.input_tokens == 100
+    assert [m["role"] for m in history] == ["system", "user"]
     assert [message["role"] for message in requests[1]] == [
         "system", "user", "assistant", "tool",
     ]
@@ -510,7 +530,8 @@ async def test_repeated_pressure_advances_summary_boundary(monkeypatch):
     compaction_events: list[ContextCompactionEvent] = []
 
     async def observe_compaction(event: ContextCompactionEvent) -> None:
-        compaction_events.append(event)
+        if isinstance(event, ContextCompactionEvent):
+            compaction_events.append(event)
 
     result = await AgentRunner().run(make_run_spec(
         provider,
@@ -540,6 +561,7 @@ async def test_repeated_pressure_advances_summary_boundary(monkeypatch):
     assert [event.phase for event in compaction_events] == [
         "started", "succeeded", "started", "succeeded",
     ]
+    assert all(event.reason == "context_pressure" for event in compaction_events)
     first_id, second_id = compaction_events[0].compaction_id, compaction_events[2].compaction_id
     assert first_id == compaction_events[1].compaction_id
     assert second_id == compaction_events[3].compaction_id
@@ -587,6 +609,206 @@ async def test_runner_refuses_checkpoint_that_cannot_fit_with_delta(monkeypatch)
     summarized = consolidate.await_args.args[0]
     assert all(message.get("content") != current_input for message in summarized)
     provider.chat_stream_with_retry.assert_not_awaited()
+
+
+@pytest.mark.parametrize("context_window, omitted_count, use_bytes", [
+    (200_000, 1, True), (100_000, 2, True), (40_000, 2, False),
+])
+async def test_runner_recovers_oversized_file_read_delta(
+    tmp_path, monkeypatch, context_window, omitted_count, use_bytes, byte_encoding,
+):
+    from nanobot.agent.tools.filesystem import ReadFileTool
+    from nanobot.agent.tools.registry import ToolRegistry
+
+    encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
+    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", encoding)
+    paths = [tmp_path / f"result-{index}.json" for index in range(3)]
+    for path in paths:
+        path.write_text("record, " * 10_000, encoding="utf-8")
+    tools = ToolRegistry()
+    tools.register(ReadFileTool(workspace=tmp_path, allowed_dir=tmp_path))
+    provider = MagicMock(spec=LLMProvider)
+    provider.can_resume_conversation_state.return_value = True
+    provider_state = ProviderConversationState(
+        kind="openai_responses", provider="openai:test", model="test-model",
+        version=1, payload={"items": []},
+    )
+    calls = [
+        ToolCallRequest(id=f"read-{index}", name="read_file", arguments={
+            "path": str(path), "limit": 20,
+        })
+        for index, path in enumerate(paths)
+    ]
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=calls, provider_state=provider_state),
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="reread", name="read_file", arguments=calls[0].arguments,
+        )], provider_state=provider_state),
+        LLMResponse(content="done"),
+    ])
+    consolidate = AsyncMock(return_value="small checkpoint")
+    phases = []
+
+    async def observe(event):
+        if isinstance(event, ContextCompactionEvent):
+            phases.append(event.phase)
+
+    result = await AgentRunner().run(make_run_spec(
+        provider, tools=tools, model="test-model", workspace=tmp_path,
+        initial_messages=None,
+        transcript_input=TranscriptInput(history=[], current_message="inspect the files"),
+        transcript_builder=_build_transcript,
+        consolidate_history=consolidate,
+        context_window_tokens=context_window, max_tokens=8192, max_iterations=3,
+        max_tool_result_chars=16_000, concurrent_tools=True,
+        events=EventSink(observe),
+    ))
+
+    assert result.final_content == "done"
+    requests = provider.chat_stream_with_retry.await_args_list
+    delivered = [m for m in requests[1].kwargs["messages"] if m["role"] == "tool"]
+    assert all("read_file result was not sent" in m["content"] for m in delivered[:omitted_count])
+    assert "offset" in delivered[0]["content"] and "JSON" in delivered[0]["content"]
+    assert all("record, " * 10_000 in m["content"] for m in delivered[omitted_count:])
+    assert all(r.kwargs["provider_context"].conversation_state is None for r in requests[1:])
+    assert "record, " * 10_000 in requests[2].kwargs["messages"][-1]["content"]
+    saved_results = [m for m in result.messages if m["role"] == "tool"]
+    assert [m["content"] for m in saved_results[:3]] == [m["content"] for m in delivered]
+    assert "record, " * 10_000 in saved_results[3]["content"]
+    assert phases == ["started", "succeeded", "started", "succeeded"]
+    assert consolidate.await_count == 2
+    assert not any(m["role"] == "tool" for m in consolidate.await_args_list[0].args[0])
+    assert all(path.read_text(encoding="utf-8") == "record, " * 10_000 for path in paths)
+    assert not (tmp_path / ".nanobot" / "tool-results").exists()
+
+
+@pytest.mark.parametrize("use_bytes, same_round, context_window", [
+    (False, True, 200_000),
+    (False, False, 40_000),
+    (True, False, 200_000),
+])
+async def test_file_reads_that_fit_each_round_are_not_omitted(
+    tmp_path, monkeypatch, byte_encoding, use_bytes, same_round, context_window,
+):
+    from nanobot.agent.tools.filesystem import ReadFileTool
+    from nanobot.agent.tools.registry import ToolRegistry
+
+    encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
+    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", encoding)
+    paths = [tmp_path / f"result-{index}.json" for index in range(3)]
+    for path in paths:
+        path.write_text("record, " * 10_000, encoding="utf-8")
+    tools = ToolRegistry()
+    tools.register(ReadFileTool(workspace=tmp_path, allowed_dir=tmp_path))
+    calls = [
+        ToolCallRequest(id=f"read-{index}", name="read_file", arguments={"path": str(path)})
+        for index, path in enumerate(paths)
+    ]
+    provider = MagicMock(spec=LLMProvider)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        *(LLMResponse(content=None, tool_calls=batch)
+          for batch in ([calls] if same_round else [[call] for call in calls])),
+        LLMResponse(content="done"),
+    ])
+    result = await AgentRunner().run(make_run_spec(
+        provider, tools=tools, model="test-model", workspace=tmp_path,
+        initial_messages=None,
+        transcript_input=TranscriptInput(history=[], current_message="inspect the files"),
+        transcript_builder=_build_transcript,
+        consolidate_history=AsyncMock(return_value="small checkpoint"),
+        context_window_tokens=context_window, max_tokens=8192, max_iterations=4,
+        max_tool_result_chars=16_000,
+    ))
+    assert result.final_content == "done"
+    delivered = [
+        message
+        for request in provider.chat_stream_with_retry.await_args_list
+        for message in request.kwargs["messages"]
+        if message["role"] == "tool"
+    ]
+    assert {message["tool_call_id"] for message in delivered} == {call.id for call in calls}
+    assert all("record, " * 10_000 in message["content"] for message in delivered)
+    assert all("record, " * 10_000 in m["content"] for m in result.messages if m["role"] == "tool")
+    assert all(request.kwargs["tools"] == tools.get_definitions()
+               for request in provider.chat_stream_with_retry.await_args_list)
+
+
+@pytest.mark.parametrize("structured_transcript", [True, False])
+async def test_recovered_file_read_results_survive_session_replay(
+    tmp_path, structured_transcript,
+):
+    from nanobot.agent.loop import AgentLoop
+    from nanobot.agent.tools.filesystem import ReadFileTool
+    from nanobot.agent.tools.registry import ToolRegistry
+    from nanobot.session.manager import SessionManager
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    paths = [workspace / f"result-{index}.json" for index in range(3)]
+    for path in paths:
+        path.write_text("record, " * 10_000, encoding="utf-8")
+    tools = ToolRegistry()
+    tools.register(ReadFileTool(workspace=workspace, allowed_dir=workspace))
+    provider = MagicMock(spec=LLMProvider)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=[
+            ToolCallRequest(id=f"read-{index}", name="read_file", arguments={
+                "path": str(path), "limit": 20,
+            })
+            for index, path in enumerate(paths)
+        ]),
+        LLMResponse(content="Please select one file to inspect first."),
+    ])
+    consolidate = AsyncMock(return_value="small checkpoint")
+    transcript = TranscriptInput(history=[], current_message="inspect the files")
+    result = await AgentRunner().run(make_run_spec(
+        provider, tools=tools, model="test-model", workspace=workspace,
+        initial_messages=None if structured_transcript else _build_transcript(transcript),
+        transcript_input=transcript if structured_transcript else None,
+        transcript_builder=_build_transcript if structured_transcript else None,
+        consolidate_history=consolidate,
+        context_window_tokens=200_000, max_tokens=8192, max_iterations=2,
+        max_tool_result_chars=16_000, concurrent_tools=True,
+    ))
+    assert result.final_content == "Please select one file to inspect first."
+    assert consolidate.await_count == 1
+    delivered = [
+        message for message in provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        if message["role"] == "tool"
+    ]
+    assert "read_file result was not sent" in delivered[0]["content"]
+
+    manager = SessionManager(workspace, sessions_root=tmp_path / "sessions")
+    session = manager.get_or_create("test:file-replay")
+    AgentLoop.__new__(AgentLoop)._save_turn(
+        session, result.messages, skip=1, summary_checkpoint=result.summary_checkpoint,
+    )
+    manager.save(session)
+    reopened = SessionManager(workspace, sessions_root=tmp_path / "sessions").get_existing(session.key)
+    assert reopened is not None
+    reopened.add_message("user", "which files are still pending?")
+    replayed = [message for message in reopened.get_history() if message["role"] == "tool"]
+    assert replayed == delivered
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="ready"))
+    consolidate.reset_mock()
+    followup = await AgentRunner().run(make_run_spec(
+        provider, tools=tools, model="test-model", workspace=workspace,
+        initial_messages=None,
+        transcript_input=TranscriptInput(
+            history=reopened.get_history(), current_message=None,
+            session_summary=reopened.metadata["_last_summary"],
+        ),
+        transcript_builder=_build_transcript,
+        consolidate_history=consolidate,
+        context_window_tokens=200_000, max_tokens=8192, max_iterations=1,
+        max_tool_result_chars=16_000,
+    ))
+    assert followup.final_content == "ready"
+    consolidate.assert_not_awaited()
+    request = provider.chat_stream_with_retry.await_args.kwargs
+    assert [m for m in request["messages"] if m["role"] == "tool"] == delivered
+    assert request["tools"] == tools.get_definitions()
+    assert all(path.read_text(encoding="utf-8") == "record, " * 10_000 for path in paths)
 
 
 @pytest.mark.asyncio
@@ -772,7 +994,9 @@ async def test_reported_usage_floor_triggers_pressure_despite_low_estimate(monke
 
 async def test_runner_does_not_compact_primary_request_from_fallback_usage(monkeypatch):
     primary = MagicMock(spec=LLMProvider)
+    primary._image_input_error.return_value = None
     primary.provider_name = "primary"
+    primary.supports_images = True
     primary.generation = GenerationSettings(max_tokens=100)
     primary.supports_native_compaction.return_value = False
     primary.chat_stream_with_retry = AsyncMock(side_effect=[
@@ -1213,7 +1437,6 @@ async def test_runner_refuses_oversized_request_without_compactor(
 
 
 async def test_backfill_missing_tool_results_inserts_error():
-    """Orphaned tool_use (no matching tool_result) should get a synthetic error."""
 
     messages = [
         {"role": "user", "content": "hi"},
@@ -1271,7 +1494,6 @@ def test_drop_orphan_tool_results_removes_unmatched_tool_messages():
 
 @pytest.mark.asyncio
 async def test_backfill_noop_when_complete():
-    """Complete message chains should not be modified."""
     messages = [
         {"role": "user", "content": "hi"},
         {
@@ -1285,7 +1507,7 @@ async def test_backfill_noop_when_complete():
         {"role": "assistant", "content": "all good"},
     ]
     result = ContextGovernor.backfill_missing_tool_results(messages)
-    assert result is messages  # same object — no copy
+    assert result is messages
 
 
 @pytest.mark.asyncio
@@ -1329,8 +1551,6 @@ async def test_runner_drops_orphan_tool_results_before_model_request():
 
 @pytest.mark.asyncio
 async def test_backfill_repairs_model_context_without_shifting_save_turn_boundary(tmp_path):
-    """Historical backfill should not duplicate old tail messages on persist."""
-    from nanobot.agent.loop import AgentLoop
     from nanobot.bus.events import InboundMessage
     from nanobot.bus.queue import MessageBus
 
@@ -1339,7 +1559,7 @@ async def test_backfill_repairs_model_context_without_shifting_save_turn_boundar
     response = LLMResponse(content="new answer", tool_calls=[], usage=None)
     provider.chat_stream_with_retry = AsyncMock(return_value=response)
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
@@ -1411,7 +1631,6 @@ async def test_backfill_repairs_model_context_without_shifting_save_turn_boundar
 
 @pytest.mark.asyncio
 async def test_runner_backfill_only_mutates_model_context_not_returned_messages():
-    """Runner should repair orphaned tool calls for the model without rewriting result.messages."""
     from nanobot.agent.runner import AgentRunner
 
     provider = MagicMock()
@@ -1487,14 +1706,11 @@ async def test_runner_backfill_only_mutates_model_context_not_returned_messages(
     ]
 
 
-# ---------------------------------------------------------------------------
 # Malformed tool_call name guard (missing/non-string name wedges the session
 # upstream: messages.content.N.tool_use.name: Input should be a valid string)
-# ---------------------------------------------------------------------------
 
 
 def test_drop_malformed_tool_calls_trims_response():
-    """LLM response tool_calls with a missing/empty name are dropped in place."""
     from nanobot.agent.runner import AgentRunner
 
     candidate_state = ProviderConversationState(
@@ -1526,7 +1742,6 @@ def test_drop_malformed_tool_calls_trims_response():
 
 
 def test_drop_malformed_tool_calls_all_bad_disables_execution():
-    """If every tool call is malformed, execution is disabled (no empty exec)."""
     from nanobot.agent.runner import AgentRunner
 
     response = LLMResponse(
@@ -1544,7 +1759,6 @@ def test_drop_malformed_tool_calls_all_bad_disables_execution():
 
 
 def test_drop_malformed_returns_tuple_no_calls():
-    """No tool calls returns (0, False, current_finish_reason)."""
     from nanobot.agent.runner import AgentRunner
 
     response = LLMResponse(content="hi", finish_reason="stop")
@@ -1555,7 +1769,6 @@ def test_drop_malformed_returns_tuple_no_calls():
 
 
 def test_strip_malformed_tool_calls_keeps_valid_calls_in_history():
-    """A mixed assistant turn keeps only its valid tool_calls."""
     messages = [
         {"role": "user", "content": "hi"},
         {
@@ -1569,8 +1782,8 @@ def test_strip_malformed_tool_calls_keeps_valid_calls_in_history():
         {"role": "tool", "tool_call_id": "ok", "name": "exec", "content": "done"},
     ]
     result = ContextGovernor.strip_malformed_tool_calls(messages)
-    assert result is not messages  # copied, original untouched
-    assert len(messages[1]["tool_calls"]) == 2  # original preserved
+    assert result is not messages
+    assert len(messages[1]["tool_calls"]) == 2
     kept = result[1]["tool_calls"]
     assert [tc["function"]["name"] for tc in kept] == ["exec"]
 
@@ -1597,7 +1810,6 @@ def test_strip_malformed_tool_calls_drops_empty_assistant_turn():
 
 
 def test_strip_malformed_tool_calls_noop_when_clean():
-    """Clean history is returned unchanged (same object)."""
     messages = [
         {"role": "user", "content": "hi"},
         {
@@ -1613,7 +1825,6 @@ def test_strip_malformed_tool_calls_noop_when_clean():
 
 
 def test_strip_placeholder_assistant_messages_removes_omitted():
-    """Placeholder assistant messages are removed; real messages kept."""
     messages = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "real response"},
@@ -1631,7 +1842,6 @@ def test_strip_placeholder_assistant_messages_removes_omitted():
 
 
 def test_strip_placeholder_noop_when_clean():
-    """Clean history is returned unchanged (same object)."""
     messages = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "hello back"},
@@ -1640,7 +1850,6 @@ def test_strip_placeholder_noop_when_clean():
 
 
 def test_strip_placeholder_keeps_assistant_with_tool_calls():
-    """A placeholder assistant that also carries tool_calls is kept."""
     messages = [
         {"role": "user", "content": "hi"},
         {

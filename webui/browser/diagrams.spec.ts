@@ -5,14 +5,14 @@ async function loadedImage(image: Locator) {
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
 }
 
-test("same-source completion loads a real Pele image only after generation, with source/copy/viewer controls", async ({ page, context }) => {
+test("closing the fence loads a real Pele image while the message streams, with source/copy/viewer controls", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
   await page.goto("/browser/fixture.html?case=diagrams&stream");
   await expect(page.getByText("开始：接收用户请求", { exact: false })).toBeVisible();
   expect(requests.some((url) => /pele\.worker|node_modules\/pele\//.test(url))).toBe(false);
-  await page.getByRole("button", { name: "Complete message" }).click();
+  await page.getByRole("button", { name: "Close fence" }).click();
   const block = page.getByTestId("mermaid-block");
   const image = block.locator("img");
   await loadedImage(image);
@@ -142,15 +142,45 @@ test("author directives, links, HTML and external images cannot execute or fetch
   }
 });
 
+test("the retry icon beside Copy explains the load failure and retries in place", async ({ page }) => {
+  const renderer = "**/MermaidBlock.tsx*";
+  await page.route(renderer, (route) => route.abort());
+  await page.goto("/browser/fixture.html?case=diagrams");
+  const retry = page.getByRole("button", { name: "Couldn't load the diagram renderer. Try again." });
+  await expect(retry).toBeVisible();
+  const copy = page.getByRole("button", { name: "Copy code" });
+  const retryBox = (await retry.boundingBox())!;
+  const copyBox = (await copy.boundingBox())!;
+  expect(retryBox.y).toBe(copyBox.y);
+  const gap = copyBox.x - (retryBox.x + retryBox.width);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(8);
+  await retry.hover();
+  await expect(page.getByRole("tooltip", { name: "Couldn't load the diagram renderer. Try again." })).toBeVisible();
+  await expect(page.getByText("开始：接收用户请求", { exact: false })).toBeVisible();
+  await page.unroute(renderer);
+  await retry.click();
+  await loadedImage(page.getByTestId("mermaid-block").locator("img"));
+});
+
 test("a real blocked Worker hits its deadline while sibling diagrams finish", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1400 });
   let held = false;
   await page.route("**/pele.worker.ts?*", async (route) => {
     if (held) { await route.continue(); return; }
     held = true;
-    await route.fulfill({ contentType: "application/javascript", body: 'self.onmessage = () => { postMessage({kind:"started"}); while (true) {} };' });
+    await route.fulfill({ contentType: "application/javascript", body: `
+      self.onmessage = () => {
+        postMessage({ kind: "started" });
+        console.debug("blocking diagram worker");
+        while (true) {}
+      };` });
   });
-  await page.goto("/browser/fixture.html?case=diagrams&multiple");
+  // The render deadline starts at the worker's handshake, not at page load.
+  await Promise.all([
+    page.waitForEvent("console", (message) => message.text() === "blocking diagram worker"),
+    page.goto("/browser/fixture.html?case=diagrams&multiple"),
+  ]);
   const blocks = page.getByTestId("mermaid-block");
   await expect(page.getByText("The diagram took too long", { exact: false })).toBeVisible();
   await expect(blocks.locator("img")).toHaveCount(2);
@@ -161,12 +191,14 @@ test("a real blocked Worker hits its deadline while sibling diagrams finish", as
 });
 
 
-test("an enlarged diagram keeps its camera through resize and recoloring", async ({ page }) => {
-  await page.goto("/browser/fixture.html?case=diagrams");
+test("an enlarged diagram has a solid reading surface and keeps its camera through resize and recoloring", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=diagrams&reading");
   const block = page.getByTestId("mermaid-block");
   await loadedImage(block.locator("img"));
   await block.getByRole("button", { name: "Enlarge diagram" }).click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(dialog).toHaveCSS("backdrop-filter", "none");
   await dialog.getByRole("button", { name: "Zoom in" }).click();
   const fit = dialog.getByRole("button", { name: "Fit image" });
   await expect(fit).toHaveText("150%");
@@ -175,24 +207,57 @@ test("an enlarged diagram keeps its camera through resize and recoloring", async
   await expect(dialog).toBeVisible();
   await expect(fit).toHaveText("150%");
   await expect(dialog.locator("img")).toHaveAttribute("src", before!);
-  // Change the trusted document palette without closing the reader.
   await page.evaluate(() => document.documentElement.classList.toggle("dark"));
   await expect(dialog.locator("img")).not.toHaveAttribute("src", before!);
+  await expect(dialog).toHaveCSS("background-color", "rgb(56, 56, 56)");
   await expect(fit).toHaveText("150%");
   await dialog.press("Escape");
   await expect(dialog).not.toBeVisible();
   await loadedImage(block.locator("img"));
 });
 
-test("published Pele renders Chinese subgraph, wrapping, emoji and measured emphasis", async ({ page }) => {
+test("published Pele renders Chinese wrapping and mixed measured styles across widths and themes", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto("/browser/fixture.html?case=diagrams&edit");
-  const source = 'flowchart TD\nsubgraph 审核流程[中文子图：权限审核与结果交付]\nA["接收用户请求并检查工作区权限，保留中文长标签与 emoji ✅"] --> B["生成结果，并返回说明"]\nend\nclassDef measured font-size:18px,font-weight:bold,font-style:italic\nclass B measured';
+  const chinese = "接收用户请求并检查工作区权限保留中文长标签以及多语言自动换行";
+  const source = `%%{init: {"flowchart":{"wrappingWidth":140}}}%%\nflowchart TD\nsubgraph 审核流程[中文子图：权限审核与结果交付]\nA["${chinese}"] --> B["H<sub>2</sub>O x<sup>2</sup> <u>下划线</u> <b><i><code>List<T></code></i></b> <kbd>键</kbd> <samp>输出</samp> <tt>类型</tt> emoji ✅"]\nend\nclassDef measured font-size:18px,font-weight:bold,font-style:italic\nclass B measured`;
   await page.getByRole("textbox", { name: "Diagram source" }).fill(source);
   const image = page.getByTestId("mermaid-block").locator("img");
   await loadedImage(image);
-  const svg = await image.evaluate(async (element: HTMLImageElement) => fetch(element.src).then((response) => response.text()));
-  expect(svg).toContain("中文子图");
-  expect(svg).toContain("emoji ✅");
-  expect(svg).toContain('font-weight="var(--_w)"');
-  await page.screenshot({ path: test.info().outputPath("chinese-subgraph.png"), fullPage: true });
+  for (const width of [1280, 390]) {
+    if (width === 390) {
+      const previous = await image.getAttribute("src");
+      await page.setViewportSize({ width, height: 844 });
+      await expect(image).not.toHaveAttribute("src", previous!);
+    }
+    for (const theme of ["light", "dark"]) {
+      if (await page.evaluate(() => document.documentElement.classList.contains("dark")) !== (theme === "dark")) {
+        await expect(page.locator("html")).not.toHaveAttribute("data-theme-transition");
+        const previous = await image.getAttribute("src");
+        await page.getByRole("button", { name: "Toggle theme" }).click();
+        await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(theme === "dark");
+        await expect(image).not.toHaveAttribute("src", previous!);
+      }
+      await image.scrollIntoViewIfNeeded();
+      await loadedImage(image);
+      const rendered = await image.evaluate(async (element: HTMLImageElement) => {
+        const svg = await fetch(element.src).then((response) => response.text());
+        const document = new DOMParser().parseFromString(svg, "image/svg+xml");
+        const lines = Array.from(document.querySelector('g[data-id="A"] text')!.querySelectorAll("tspan"), (span) => span.textContent);
+        return { svg, lines };
+      });
+      expect(rendered.svg).toContain("中文子图");
+      expect(rendered.svg).toContain("✅");
+      expect(rendered.svg).toContain('font-weight="var(--_w)"');
+      expect(rendered.svg).toContain('baseline-shift="sub" font-size="smaller"');
+      expect(rendered.svg).toContain('baseline-shift="super" font-size="smaller"');
+      expect(rendered.svg).toContain('text-decoration="underline"');
+      expect(rendered.svg).toContain('font-family="var(--_fm)"');
+      expect(rendered.svg).toContain("List&lt;T&gt;");
+      expect(rendered.lines.length).toBeGreaterThan(1);
+      expect(rendered.lines.join("")).toBe(chinese);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`chinese-mixed-${theme}-${width}.png`), fullPage: true });
+    }
+  }
 });

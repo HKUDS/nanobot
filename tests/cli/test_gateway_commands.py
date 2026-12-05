@@ -139,6 +139,7 @@ def _test_app(
         config: Config,
         *,
         port: int | None = None,
+        verbose: bool = False,
         webui_bundle_mode: str | None = None,
         unconfigured_provider_error: str | None = None,
         gateway_instance: GatewayInstance | None = None,
@@ -336,7 +337,8 @@ def test_gateway_background_does_not_claim_a_foreground_gateway(tmp_path):
     assert result.exit_code == 1
     assert "cannot be" in result.stdout
     assert "detached in place" in result.stdout
-    assert "Stop it in its current terminal" in result.stdout
+    assert "service manager" in result.stdout
+    assert "nanobot gateway stop" in result.stdout
 
 
 def test_gateway_rejects_conflicting_modes(tmp_path):
@@ -521,7 +523,8 @@ def test_gateway_restart_explains_foreground_lifecycle(tmp_path):
     result = runner.invoke(app, ["gateway", "restart"])
 
     assert result.exit_code == 1
-    assert "attached to a foreground terminal" in result.stdout
+    assert "running in the foreground" in result.stdout
+    assert "service manager" in result.stdout
 
 
 def test_gateway_install_service_uses_service_installer(tmp_path):
@@ -551,3 +554,31 @@ def test_gateway_uninstall_service_uses_service_installer(tmp_path):
     assert "Gateway service uninstall dry run" in result.stdout
     assert service.uninstalled_name == "custom-gateway"
     assert service.uninstall_manager == "systemd"
+
+
+def test_home_gateway_restart_preserves_pinned_webui_port(monkeypatch, tmp_path: Path) -> None:
+    from nanobot.config import home as instance_home
+
+    selected = tmp_path / "work"
+    selected.mkdir()
+    monkeypatch.setattr(instance_home, "_home_path", selected)
+    app, fake_runtime, _service, _calls, _prepare_calls = _test_app(tmp_path)
+    fake_runtime.status_value = GatewayStatus(
+        running=True,
+        pid=12345,
+        state_path=selected / "run" / "gateway.json",
+        log_path=selected / "logs" / "gateway.log",
+        port=18799,
+        webui_port=8766,
+        reason="running",
+        launch_mode="background",
+        lifetime="explicit",
+        command=("python", "-m", "nanobot", "--home", str(selected), "gateway", "--foreground", "--webui-port", "8766"),
+    )
+
+    result = runner.invoke(app, ["gateway", "restart"])
+
+    assert result.exit_code == 0, result.output
+    assert fake_runtime.restarted_options is not None
+    assert fake_runtime.restarted_options.webui_port == 8766
+    assert fake_runtime.restarted_options.auto_gateway_port is True

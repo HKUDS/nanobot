@@ -1,5 +1,5 @@
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { File, FileCode2, FileImage, FileJson2, FileText, FileVideo2, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type HTMLAttributes } from "react";
+import { File, FileArchive, FileAudio, FileChartColumn, FileCode2, FileImage, FileJson2, FileSpreadsheet, FileText, FileVideo2, type IconComponent } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { FileActions, useFilePreviewLoader } from "@/components/FileActions";
 import { inferMediaKind } from "@/lib/media";
@@ -14,15 +14,20 @@ import { cn } from "@/lib/utils";
 
 export type FileReferenceKind =
   | "default"
+  | "archive"
+  | "audio"
   | "css"
+  | "document"
   | "html"
   | "image"
   | "javascript"
   | "json"
   | "markdown"
   | "notebook"
+  | "presentation"
   | "python"
   | "react"
+  | "spreadsheet"
   | "text"
   | "typescript"
   | "video";
@@ -30,8 +35,9 @@ export type FileReferenceKind =
 interface FileReferenceChipProps {
   path: string;
   tooltipPath?: string;
-  display?: "name" | "path";
+  display?: "name" | "path" | "inline-code";
   showIcon?: boolean;
+  truncateFromStart?: boolean;
   active?: boolean;
   className?: string;
   textClassName?: string;
@@ -45,6 +51,7 @@ export function FileReferenceChip({
   tooltipPath,
   display = "name",
   showIcon = true,
+  truncateFromStart = false,
   active = false,
   className,
   textClassName,
@@ -55,7 +62,8 @@ export function FileReferenceChip({
   const { t } = useTranslation();
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const { directory, name } = splitFilePath(path);
-  const displayText = display === "path" ? path.replace(/\\/g, "/") : name;
+  const inlineCode = display === "inline-code";
+  const displayText = inlineCode ? path : display === "path" ? path.replace(/\\/g, "/") : name;
   const fullPath = tooltipPath || path;
   const targetPath = previewPath || tooltipPath || path;
   const kind = fileKindForPath(targetPath);
@@ -68,18 +76,19 @@ export function FileReferenceChip({
     setTooltipOpen(false);
     onOpen(targetPath);
   };
+  const Text = inlineCode ? "code" : truncateFromStart ? StartTruncatedText : "span";
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     openPreview(event);
   };
   return (
-    <FileActions path={targetPath}>
+    <FileActions path={targetPath} className={cn(truncateFromStart && "min-w-0", inlineCode && "inline")}>
     <TooltipProvider>
       <Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
         <TooltipTrigger asChild>
           <span
             onContextMenuCapture={() => setTooltipOpen(false)}
-            className={cn("not-prose inline-flex max-w-full align-baseline leading-[inherit]", className)}
+            className={cn("not-prose inline-flex max-w-full align-baseline leading-[inherit]", truncateFromStart && "min-w-0", inlineCode && "inline", className)}
           >
             <span
               data-testid={testId}
@@ -90,57 +99,90 @@ export function FileReferenceChip({
               onKeyDown={interactive ? onKeyDown : undefined}
               className={cn(
                 "inline-flex max-w-full items-baseline gap-[0.28em] font-medium leading-[inherit]",
+                truncateFromStart && "min-w-0",
+                inlineCode && "inline",
                 interactive
-                  ? "text-sky-600 transition-colors hover:text-sky-700 dark:text-sky-300 dark:hover:text-sky-200"
+                  ? "text-content-link transition-colors hover:text-content-link-hover"
                   : "text-muted-foreground",
                 interactive && [
                   "cursor-pointer rounded-compact",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/45",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--content-link)]",
                 ],
               )}
             >
-              {showIcon ? <FileReferenceIcon kind={kind} className="translate-y-[0.12em]" /> : null}
-              <span
+              {showIcon ? <FileReferenceIcon kind={kind} className={cn("translate-y-[0.12em]", inlineCode && "mr-[0.28em] inline-block")} /> : null}
+              <Text
                 data-sheen-text={active ? displayText : undefined}
                 className={cn(
-                  "min-w-0 max-w-full [overflow-wrap:anywhere] sm:truncate",
-                  active && "streaming-text-sheen file-reference-sheen",
+                  "min-w-0 max-w-full select-text",
+                  !inlineCode && !truncateFromStart && "[overflow-wrap:anywhere] sm:truncate",
+                  inlineCode && "markdown-inline-code whitespace-break-spaces font-mono text-inherit [overflow-wrap:anywhere]",
+                  active && !truncateFromStart && "streaming-text-sheen file-reference-sheen",
                   textClassName,
                 )}
               >
                 {display === "path" && directory ? (
                   <>
                     <span className="text-muted-foreground">{directory}</span>
-                    <span className={cn("font-semibold", interactive && "text-sky-700 dark:text-sky-200")}>{name}</span>
+                    <span className="font-semibold">{name}</span>
                   </>
                 ) : (
                   displayText
                 )}
-              </span>
+              </Text>
             </span>
           </span>
         </TooltipTrigger>
         <TooltipContent
-          aria-label={imageQuickLook ? t("filePreview.aria") : undefined}
+          aria-label={truncateFromStart ? fullPath : imageQuickLook ? t("filePreview.aria") : undefined}
           side="top"
-          align="center"
+          align={truncateFromStart ? "start" : "center"}
           sideOffset={8}
           collisionPadding={12}
           className={cn(
             "rounded-control text-popover-foreground",
+            imageQuickLook && truncateFromStart && "space-y-2",
             imageQuickLook
-              ? "w-max max-w-[calc(100vw-2rem)] p-2"
-              : "max-w-[min(38rem,calc(100vw-2rem))] break-all px-2.5 py-1.5 font-mono text-[11px] leading-snug",
+              ? cn("w-max p-2", truncateFromStart ? "max-w-[min(38rem,calc(100vw-2rem))]" : "max-w-[calc(100vw-2rem)]")
+              : cn("max-w-[min(38rem,calc(100vw-2rem))] px-2.5 py-1.5 font-mono text-[11px] leading-snug", truncateFromStart ? "text-left [overflow-wrap:anywhere]" : "break-all"),
           )}
         >
-          {imageQuickLook
-            ? tooltipOpen ? <FileImageQuickLook key={targetPath} path={targetPath} /> : null
-            : fullPath}
+          {truncateFromStart ? <span className="block max-w-full select-text whitespace-pre-wrap text-left font-mono text-[11px] leading-snug [overflow-wrap:anywhere]">{fullPath.split(/([\\/])/).map((part, index) => (
+            <span key={index}>{part}{/^[\\/]$/.test(part) ? <wbr /> : null}</span>
+          ))}</span> : !imageQuickLook ? fullPath : null}
+          {imageQuickLook && tooltipOpen ? <FileImageQuickLook key={targetPath} path={targetPath} /> : null}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
     </FileActions>
   );
+}
+
+function StartTruncatedText({ children, className, ...props }: HTMLAttributes<HTMLSpanElement> & { "data-sheen-text"?: string }) {
+  const container = useRef<HTMLSpanElement>(null);
+  const content = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    let availableWidth = 0;
+    let contentWidth = 0;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const width = entry.borderBoxSize[0].inlineSize;
+        if (entry.target === container.current) availableWidth = width;
+        else contentWidth = width;
+      }
+      setClipped(contentWidth > availableWidth);
+    });
+    observer.observe(container.current!, { box: "border-box" });
+    observer.observe(content.current!, { box: "border-box" });
+    return () => observer.disconnect();
+  }, []);
+  return <span ref={container} className={cn("inline-flex items-baseline overflow-hidden whitespace-nowrap", className)}>
+    {clipped ? <span aria-hidden className="shrink-0">…</span> : null}
+    <span className="flex min-w-0 justify-end overflow-hidden">
+      <span ref={content} className={cn("shrink-0", props["data-sheen-text"] && "streaming-text-sheen file-reference-sheen")} {...props}>{children}</span>
+    </span>
+  </span>;
 }
 
 /** Only loads after the normal hover/focus delay, through the session's guarded preview API. */
@@ -205,6 +247,38 @@ export function fileKindForPath(path: string): FileReferenceKind {
     return "default";
   }
   switch (ext) {
+    case "zip":
+    case "7z":
+    case "rar":
+    case "tar":
+    case "gz":
+    case "bz2":
+    case "xz":
+    case "tgz":
+      return "archive";
+    case "mp3":
+    case "wav":
+    case "ogg":
+    case "m4a":
+    case "flac":
+    case "aac":
+      return "audio";
+    case "pdf":
+    case "doc":
+    case "docx":
+    case "odt":
+    case "rtf":
+      return "document";
+    case "xls":
+    case "xlsx":
+    case "csv":
+    case "tsv":
+    case "ods":
+      return "spreadsheet";
+    case "ppt":
+    case "pptx":
+    case "odp":
+      return "presentation";
     case "avif":
       return "image";
     case "py":
@@ -246,26 +320,30 @@ export function fileKindForPath(path: string): FileReferenceKind {
 
 const FILE_ICONS = {
   default: File,
+  archive: FileArchive,
+  audio: FileAudio,
   css: FileCode2,
+  document: FileText,
   html: FileCode2,
   image: FileImage,
   javascript: FileCode2,
   json: FileJson2,
   markdown: FileText,
   notebook: FileCode2,
+  presentation: FileChartColumn,
   python: FileCode2,
   react: FileCode2,
+  spreadsheet: FileSpreadsheet,
   text: FileText,
   typescript: FileCode2,
   video: FileVideo2,
-} satisfies Record<FileReferenceKind, LucideIcon>;
+} satisfies Record<FileReferenceKind, IconComponent>;
 
-export function fileIconForPath(path: string): LucideIcon {
+export function fileIconForPath(path: string): IconComponent {
   return FILE_ICONS[fileKindForPath(path)];
 }
 
-/** The same file silhouette and stroke in replies, tabs, and attachment tiles. */
 export function FileReferenceIcon({ kind, className }: { kind: FileReferenceKind; className?: string }) {
   const Icon = FILE_ICONS[kind];
-  return <Icon aria-hidden strokeWidth={1.75} className={cn("h-[1em] w-[1em] shrink-0", className)} />;
+  return <Icon aria-hidden className={cn("h-[1em] w-[1em] shrink-0", className)} />;
 }

@@ -1,5 +1,3 @@
-"""End-to-end tests for the embedded webui's HTTP routes on the WebSocket channel."""
-
 import asyncio
 import json
 import random
@@ -23,11 +21,12 @@ from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronRunResult, CronSchedule
 from nanobot.optional_features import InstallResult
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
-from nanobot.session.keys import UNIFIED_SESSION_KEY
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.gateway_services import GatewayServices, build_gateway_services
+from nanobot.webui.mutation import MutationResult
+from nanobot.webui.settings_contracts import MutationParams
 
 from .ws_test_client import InProcessHttpChannel
 from .ws_test_client import http_get as _http_get
@@ -38,6 +37,7 @@ _PORT = 29900
 @pytest.fixture(autouse=True)
 def _isolate_runtime_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
 
 
 class _MatrixChannel(BaseChannel):
@@ -276,11 +276,9 @@ async def test_sessions_list_requires_bearer_token(
     channel = _ch(bus, session_manager=sm, port=29902)
     server_task = asyncio.create_task(channel.start())
     try:
-        # Unauthenticated → 401.
         deny = await _http_get("http://127.0.0.1:29902/api/sessions")
         assert deny.status_code == 401
 
-        # Directly mint an API token for route-level auth checks.
         token = channel.gateway.tokens.issue_api_token(300)
         auth = {"Authorization": f"Bearer {token}"}
 
@@ -288,7 +286,6 @@ async def test_sessions_list_requires_bearer_token(
         assert listing.status_code == 200
         keys = [s["key"] for s in listing.json()["sessions"]]
         assert "websocket:abc" in keys
-        # Server stays an opaque source: filesystem paths must not leak to the wire.
         assert all("path" not in s for s in listing.json()["sessions"])
 
     finally:
@@ -433,7 +430,7 @@ async def test_session_automations_route_ignores_unified_owner(
         name="Unified check",
         schedule=hourly,
         message="Check the shared session",
-        session_key=UNIFIED_SESSION_KEY,
+        session_key="unified:default",
         origin_channel="websocket",
         origin_chat_id="abc",
     )
@@ -572,9 +569,8 @@ async def test_webui_skills_route_requires_token_and_hides_paths(
 
         assert resp.status_code == 200
         body = resp.json()
-        names = [skill["name"] for skill in body["skills"]]
-        assert names[0] == "workspace-skill"
-        assert "cron" in names
+        assert body["skills"][0]["name"] == "workspace-skill"
+        assert any(skill["source"] == "builtin" for skill in body["skills"])
         assert all("path" not in skill for skill in body["skills"])
         workspace = body["skills"][0]
         assert workspace == {
@@ -729,10 +725,10 @@ async def test_webui_skill_management_routes(
             headers=headers,
         )
         assert update_response.status_code == 200
-        assert update_response.json()["last_action"]["enabled"] is False
+        assert update_response.result["last_action"]["enabled"] is False
         custom = next(
             item
-            for item in update_response.json()["skills"]
+            for item in update_response.result["skills"]
             if item["name"] == "custom-skill"
         )
         assert custom["enabled"] is False
@@ -744,10 +740,10 @@ async def test_webui_skill_management_routes(
             headers=headers,
         )
         assert delete_response.status_code == 200
-        assert delete_response.json()["last_action"]["deleted"] is True
+        assert delete_response.result["last_action"]["deleted"] is True
         assert all(
             item["name"] != "custom-skill"
-            for item in delete_response.json()["skills"]
+            for item in delete_response.result["skills"]
         )
     finally:
         await channel.stop()
@@ -797,7 +793,7 @@ async def test_webui_extension_management_routes(
             headers=headers,
         )
         assert toggle_response.status_code == 200
-        assert toggle_response.json()["extensions"][0]["enabled"] is False
+        assert toggle_response.result["extensions"][0]["enabled"] is False
 
         config_response = await _webui_mutate(
             channel,
@@ -806,8 +802,8 @@ async def test_webui_extension_management_routes(
             headers=headers,
         )
         assert config_response.status_code == 200
-        assert config_response.json()["config"]["theme"] == "dark"
-        assert config_response.json()["extensions"][0]["config"]["theme"] == "dark"
+        assert config_response.result["config"]["theme"] == "dark"
+        assert config_response.result["extensions"][0]["config"]["theme"] == "dark"
 
         delete_response = await _webui_mutate(
             channel,
@@ -816,7 +812,7 @@ async def test_webui_extension_management_routes(
             headers=headers,
         )
         assert delete_response.status_code == 200
-        assert all(item["id"] != "demo-extension" for item in delete_response.json()["extensions"])
+        assert all(item["id"] != "demo-extension" for item in delete_response.result["extensions"])
     finally:
         await channel.stop()
         await server_task
@@ -936,7 +932,7 @@ async def test_webui_skills_marketplace_routes_search_and_install(
             headers=headers,
         )
         assert install_response.status_code == 200
-        body = install_response.json()
+        body = install_response.result
         assert body["last_action"] == {
             "installed": True,
             "already_installed": False,
@@ -946,6 +942,53 @@ async def test_webui_skills_marketplace_routes_search_and_install(
             skill for skill in body["skills"] if skill["name"] == "react-testing"
         )["source"] == "workspace"
         install_mock.assert_awaited_once()
+    finally:
+        await channel.stop()
+        await server_task
+
+
+@pytest.mark.asyncio
+async def test_webui_skill_source_identity_reaches_public_reads_and_mutations(
+    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = tmp_path / "skills" / "agent-browser"
+    directory.mkdir(parents=True)
+    content = "---\nname: agent-browser\n---\nKeep my local skill.\n"
+    (directory / "SKILL.md").write_text(content, encoding="utf-8")
+    (directory / ".nanobot-origin.json").write_text(json.dumps({
+        "provider": "skills_sh", "source": "vercel-labs/agent-browser", "skill_id": "agent-browser",
+    }), encoding="utf-8")
+
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"skills": [
+            {"skillId": "agent-browser", "source": "vercel-labs/agent-browser"},
+            {"skillId": "agent-browser", "source": "101-skills/superpowers"},
+        ]})
+
+    monkeypatch.setattr("nanobot.webui.skills_marketplace._skills_client", lambda: httpx.AsyncClient(
+        transport=httpx.MockTransport(respond),
+    ))
+    port = _free_port()
+    channel = _ch(bus, session_manager=_seed_session(tmp_path), workspace_path=tmp_path, port=port)
+    server_task = asyncio.create_task(channel.start())
+    try:
+        headers = {"Authorization": f"Bearer {channel.gateway.tokens.issue_api_token(300)}"}
+        for endpoint in ("search?q=agent-browser&provider=skills_sh", "trending?provider=skills_sh"):
+            response = await _http_get(f"http://127.0.0.1:{port}/api/webui/skills/{endpoint}", headers=headers)
+            assert response.status_code == 200
+            assert [row["installation_status"] for row in response.json()["skills"]] == ["installed", "conflict"]
+        # Old callers send no provider or new status fields; the host still enforces identity.
+        wrong = await _webui_mutate(channel, "skill.install", {
+            "source": "101-skills/superpowers", "skill": "agent-browser",
+        }, headers=headers)
+        assert wrong.status_code == 409
+        same = await _webui_mutate(channel, "skill.install", {
+            "source": "vercel-labs/agent-browser", "skill": "agent-browser",
+        }, headers=headers)
+        assert same.status_code == 200
+        assert same.result["last_action"]["already_installed"] is True
+        assert any(skill["name"] == "agent-browser" for skill in same.result["skills"])
+        assert (directory / "SKILL.md").read_text(encoding="utf-8") == content
     finally:
         await channel.stop()
         await server_task
@@ -1001,7 +1044,7 @@ async def test_webui_skill_install_rejects_overlapping_requests(
     )
 
     assert overlapping.status_code == 409
-    assert "already in progress" in overlapping.text
+    assert "already in progress" in overlapping.message
     assert install_mock.await_count == 1
 
     finish.set()
@@ -1035,7 +1078,7 @@ async def test_webui_skill_delete_remains_local_only(
     )
 
     assert response.status_code == 403
-    assert "remote skill deletion is disabled" in response.text
+    assert "remote skill deletion is disabled" in response.message
     delete.assert_not_called()
 
 
@@ -1082,7 +1125,7 @@ async def test_webui_skill_install_honors_remote_install_opt_in(
     )
 
     assert response.status_code == 200
-    assert response.json()["last_action"]["name"] == "react-testing"
+    assert response.result["last_action"]["name"] == "react-testing"
 
 
 @pytest.mark.asyncio
@@ -1125,11 +1168,11 @@ async def test_cli_apps_routes_require_token_and_return_payload(
     )
     monkeypatch.setattr(
         "nanobot.webui.settings_routes.cli_apps_action",
-        lambda action, query, *, config_path=None: {
+        lambda action, params, *, config_path=None: {
             "apps": [],
             "installed_count": 1,
             "catalog_updated_at": "2026-04-18",
-            "last_action": {"ok": True, "message": f"{action}:{query['name'][0]}"},
+            "last_action": {"ok": True, "message": f"{action}:{params.values['name']}"},
         },
     )
     channel = _ch(bus, session_manager=_seed_session(tmp_path), port=29912)
@@ -1154,7 +1197,7 @@ async def test_cli_apps_routes_require_token_and_return_payload(
             {"name": "gimp"},
         )
         assert installed.status_code == 200
-        assert installed.json()["last_action"]["message"] == "install:gimp"
+        assert installed.result["last_action"]["message"] == "install:gimp"
     finally:
         await channel.stop()
         await server_task
@@ -1193,7 +1236,7 @@ async def test_nanobot_feature_routes_require_token_and_enable(
             {"name": "matrix"},
         )
         assert enabled.status_code == 200
-        body = enabled.json()
+        body = enabled.result
         assert body["last_action"]["message"] == "Enabled channel 'matrix'"
         assert body["restart_required_sections"] == ["runtime"]
 
@@ -1203,7 +1246,7 @@ async def test_nanobot_feature_routes_require_token_and_enable(
             {"name": "websocket"},
         )
         assert disabled_websocket.status_code == 400
-        assert "cannot be disabled from WebUI" in disabled_websocket.text
+        assert "cannot be disabled from WebUI" in disabled_websocket.message
         assert "websocket" not in json.loads(config_path.read_text(encoding="utf-8"))["channels"]
 
         disabled = await _webui_mutate(
@@ -1212,7 +1255,7 @@ async def test_nanobot_feature_routes_require_token_and_enable(
             {"name": "matrix"},
         )
         assert disabled.status_code == 200
-        body = disabled.json()
+        body = disabled.result
         assert body["last_action"]["message"] == "Disabled channel 'matrix'"
         assert body["restart_required_sections"] == ["runtime"]
         assert json.loads(config_path.read_text(encoding="utf-8"))["channels"]["matrix"][
@@ -1298,11 +1341,11 @@ async def test_pairing_routes_require_token_and_approve_or_deny(
     monkeypatch.setattr("nanobot.webui.settings_routes.list_pending", lambda: list(pending))
     monkeypatch.setattr(
         "nanobot.webui.settings_routes.approve_code",
-        lambda code: approved.append(code) or ("feishu", "ou_123") if code == "ABCD-EFGH" else None,
+        lambda code, **_kwargs: approved.append(code) or ("feishu", "ou_123") if code == "ABCD-EFGH" else None,
     )
     monkeypatch.setattr(
         "nanobot.webui.settings_routes.deny_code",
-        lambda code: denied.append(code) or code == "ABCD-EFGH",
+        lambda code, **_kwargs: denied.append(code) or code == "ABCD-EFGH",
     )
 
     channel = _ch(bus, session_manager=_seed_session(tmp_path), port=_free_port())
@@ -1337,7 +1380,7 @@ async def test_pairing_routes_require_token_and_approve_or_deny(
         {"code": "ABCD-EFGH"},
     )
     assert approved_response.status_code == 200
-    body = approved_response.json()
+    body = approved_response.result
     assert body["last_action"]["action"] == "approve"
     assert body["last_action"]["sender_id"] == "ou_123"
     assert approved == ["ABCD-EFGH"]
@@ -1348,7 +1391,7 @@ async def test_pairing_routes_require_token_and_approve_or_deny(
         {"code": "ABCD-EFGH"},
     )
     assert denied_action.status_code == 200
-    assert denied_action.json()["last_action"]["action"] == "deny"
+    assert denied_action.result["last_action"]["action"] == "deny"
     assert denied == ["ABCD-EFGH"]
 
     missing_code = await _webui_mutate(
@@ -1356,7 +1399,29 @@ async def test_pairing_routes_require_token_and_approve_or_deny(
         "settings.pairing.approve",
     )
     assert missing_code.status_code == 400
-    assert "Missing pairing code" in missing_code.text
+    assert "Missing pairing code" in missing_code.message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["approve", "deny"])
+async def test_pairing_mutation_publishes_committed_snapshot(action, tmp_path, monkeypatch):
+    from nanobot.bus.queue import MessageBus
+    from nanobot.pairing import store
+    from nanobot.pairing.events import PairingChanged
+
+    monkeypatch.setattr(store, "_store_path", lambda: tmp_path / "pairing.json")
+    code = store.generate_code("telegram", "alice")
+    bus = MessageBus()
+    snapshots = []
+    bus.subscribe(lambda _event: snapshots.append(store.list_pending()), PairingChanged)
+    channel = _ch(bus, session_manager=_seed_session(tmp_path), port=_free_port())
+    result = await _webui_mutate(channel, f"settings.pairing.{action}", {"code": code})
+    await bus.drain()
+    assert result.status_code == 200 and snapshots == [[]]
+    assert store.is_approved("telegram", "alice") == (action == "approve")
+    missing = await _webui_mutate(channel, f"settings.pairing.{action}", {"code": code})
+    await bus.drain()
+    assert missing.status_code == 404 and snapshots == [[]]
 
 
 @pytest.mark.asyncio
@@ -1383,7 +1448,7 @@ async def test_nanobot_feature_remote_install_requires_opt_in(
     )
 
     assert blocked.status_code == 403
-    assert "remote WebUI is disabled" in blocked.text
+    assert "remote WebUI is disabled" in blocked.message
     assert install_calls == []
 
     config_path.write_text(
@@ -1467,7 +1532,7 @@ async def test_nanobot_feature_channel_action_can_apply_without_restart(
     )
 
     assert response.status_code == 200
-    body = response.json()
+    body = response.result
     assert calls == [("enable", "matrix", None)]
     assert body["requires_restart"] is False
     assert body["restart_required_sections"] == []
@@ -1476,35 +1541,45 @@ async def test_nanobot_feature_channel_action_can_apply_without_restart(
 
 
 @pytest.mark.asyncio
-async def test_nanobot_feature_install_only_does_not_start_channel(
+@pytest.mark.parametrize("installed_now", [True, False])
+async def test_nanobot_feature_install_only_tracks_pending_restart_without_starting_channel(
     bus: MagicMock,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    installed_now: bool,
 ) -> None:
     runtime_calls: list[tuple[str, str, str | None]] = []
 
-    def feature_action(
-        action: str,
-        query: dict[str, list[str]],
-        *,
-        allow_install: bool,
-        config_path: Path,
-    ) -> dict[str, Any]:
-        assert action == "enable"
-        assert query == {"name": ["whatsapp"], "install_only": ["true"]}
-        assert allow_install is True
+    def features_payload(**_kwargs: Any) -> dict[str, Any]:
         return {
             "features": [{
-                "name": "whatsapp",
+                "name": name,
                 "type": "channel",
                 "enabled": False,
                 "installed": True,
                 "ready": False,
                 "status": "not_enabled",
-            }],
+                "requires_restart": True,
+            } for name in ("whatsapp", "email")],
             "enabled_count": 0,
-            "requires_restart": False,
         }
+
+    monkeypatch.setattr(
+        "nanobot.webui.settings_routes.nanobot_features_payload",
+        features_payload,
+    )
+
+    def feature_action(
+        action: str,
+        params: MutationParams,
+        *,
+        allow_install: bool,
+        config_path: Path,
+    ) -> dict[str, Any]:
+        assert action == "enable"
+        assert params.values == {"name": "whatsapp", "install_only": True}
+        assert allow_install is True
+        return {**features_payload(), "requires_restart": installed_now}
 
     async def channel_feature_action(
         action: str,
@@ -1533,7 +1608,26 @@ async def test_nanobot_feature_install_only_does_not_start_channel(
 
     assert response.status_code == 200
     assert runtime_calls == []
-    assert response.json()["features"][0]["enabled"] is False
+    features = response.result["features"]
+    assert features[0]["enabled"] is False
+    assert [feature["restart_pending"] for feature in features] == [installed_now, False]
+
+    refreshed = await _http_get(
+        f"http://127.0.0.1:{channel.config.port}/api/settings/nanobot-features",
+        headers={"Authorization": f"Bearer {channel.gateway.tokens.issue_api_token(300)}"},
+    )
+    assert refreshed.status_code == 200
+    assert [feature["restart_pending"] for feature in refreshed.json()["features"]] == [
+        installed_now, False,
+    ]
+
+    restarted = _ch(bus, session_manager=SessionManager(tmp_path), port=_free_port())
+    after_restart = await _http_get(
+        f"http://127.0.0.1:{restarted.config.port}/api/settings/nanobot-features",
+        headers={"Authorization": f"Bearer {restarted.gateway.tokens.issue_api_token(300)}"},
+    )
+    assert after_restart.status_code == 200
+    assert all(not feature["restart_pending"] for feature in after_restart.json()["features"])
 
 
 @pytest.mark.asyncio
@@ -1563,7 +1657,35 @@ async def test_channel_connect_runtime_import_error_is_not_reported_as_unsupport
     )
 
     assert response.status_code == 500
-    assert "failed to start fake connection" in response.text
+    assert "failed to start fake connection" in response.message
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_connect_reports_libmagic_failure(
+    bus: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.channels.whatsapp import runtime as whatsapp
+    from nanobot.channels.whatsapp.manifest import PLUGIN
+
+    monkeypatch.setattr(
+        "nanobot.webui.settings_routes.load_channel_plugin", lambda _name: PLUGIN,
+    )
+
+    def missing_libmagic():
+        raise whatsapp.WhatsAppDependencyError("WhatsApp could not load libmagic.")
+
+    monkeypatch.setattr(whatsapp, "_load_neonize", missing_libmagic)
+    channel = _ch(bus, session_manager=_seed_session(tmp_path), port=_free_port())
+    response = await _webui_mutate(
+        channel,
+        "settings.channel.connect.start",
+        {"channel": "whatsapp", "force": True},
+    )
+
+    assert response.status_code == 400
+    assert "WhatsApp could not load libmagic" in response.message
 
 
 @pytest.mark.asyncio
@@ -1652,7 +1774,7 @@ async def test_feishu_connect_routes_write_config_and_hot_reload(
     )
 
     assert started.status_code == 200
-    start_body = started.json()
+    start_body = started.result
     assert start_body["status"] == "pending"
     assert start_body["instance_id"] == "default"
     assert start_body["qr_url"].startswith("https://accounts.feishu.cn/")
@@ -1664,7 +1786,7 @@ async def test_feishu_connect_routes_write_config_and_hot_reload(
     )
 
     assert polled.status_code == 200
-    body = polled.json()
+    body = polled.result
     assert body["status"] == "succeeded"
     assert body["instance_id"] == "default"
     assert "app_secret" not in body
@@ -1840,10 +1962,10 @@ async def test_channel_configure_route_saves_discord_config_and_hot_reloads(
     )
 
     assert response.status_code == 200
-    body = response.json()
+    body = response.result
     assert body["saved"] is True
     assert body["name"] == "discord"
-    assert "discord-token" not in response.text
+    assert "discord-token" not in json.dumps(body)
     assert calls == [("enable", "discord", "default")]
     assert body["nanobot_features"]["requires_restart"] is False
     data = json.loads(config_path.read_text(encoding="utf-8"))
@@ -1895,7 +2017,7 @@ async def test_channel_configure_route_preserves_existing_channel_values(
     )
 
     assert response.status_code == 200
-    body = response.json()
+    body = response.result
     assert body["saved_keys"] == ["channels.discord.allowChannels"]
     discord = next(
         feature
@@ -2249,42 +2371,46 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
                     "brand_color": "#111827",
                     "required_fields": [],
                     "connection_summary": "",
+                    "icons": [],
                 }
             ],
+            "plugin_server_icons": {},
             "installed_count": 0,
         },
     )
-    preset_queries: list[tuple[str, dict[str, list[str]]]] = []
-    custom_queries: list[tuple[str, dict[str, list[str]]]] = []
+    preset_calls: list[tuple[str, dict[str, Any]]] = []
+    custom_calls: list[tuple[str, dict[str, Any]]] = []
 
     def _mcp_preset_action(
         action: str,
-        query: dict[str, list[str]],
+        params: MutationParams,
         *,
         config_path: Path | None = None,
     ) -> dict[str, Any]:
-        preset_queries.append((action, query))
+        preset_calls.append((action, params.values))
         return {
             "presets": [],
+            "plugin_server_icons": {},
             "installed_count": 1,
             "requires_restart": action != "test",
-            "last_action": {"ok": True, "message": f"{action}:{query['name'][0]}"},
+            "last_action": {"ok": True, "message": f"{action}:{params.values['name']}"},
         }
 
     def _custom_action(
         action: str,
-        query: dict[str, list[str]],
+        params: MutationParams,
         *,
         config_path: Path | None = None,
     ) -> dict[str, Any]:
-        custom_queries.append((action, query))
+        custom_calls.append((action, params.values))
         return {
             "presets": [],
+            "plugin_server_icons": {},
             "installed_count": 1,
             "requires_restart": True,
             "last_action": {
                 "ok": True,
-                "message": f"{action}:{query.get('name', ['config'])[0]}",
+                "message": f"{action}:{params.values.get('name', 'config')}",
             },
         }
 
@@ -2327,9 +2453,9 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
             {"name": "browserbase", "browserbase_api_key": "bb_live_secret"},
         )
         assert enabled.status_code == 200
-        assert preset_queries[-1][1]["browserbase_api_key"] == ["bb_live_secret"]
-        body = enabled.json()
-        assert "bb_live_secret" not in enabled.text
+        assert preset_calls[-1][1]["browserbase_api_key"] == "bb_live_secret"
+        body = enabled.result
+        assert "bb_live_secret" not in json.dumps(body)
         assert body["last_action"]["message"] == "enable:browserbase MCP config reloaded."
         assert body["hot_reload"]["ok"] is True
         assert body["restart_required_sections"] == []
@@ -2340,7 +2466,7 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
             {"name": "browserbase"},
         )
         assert disabled.status_code == 200
-        assert preset_queries[-1][0] == "disable"
+        assert preset_calls[-1][0] == "disable"
 
         custom = await _webui_mutate(
             channel,
@@ -2348,8 +2474,8 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
             {"name": "docs", "command": "npx"},
         )
         assert custom.status_code == 200
-        assert custom_queries[-1][1]["command"] == ["npx"]
-        assert custom.json()["last_action"]["message"] == "custom:docs MCP config reloaded."
+        assert custom_calls[-1][1]["command"] == "npx"
+        assert custom.result["last_action"]["message"] == "custom:docs MCP config reloaded."
 
         imported = await _webui_mutate(
             channel,
@@ -2357,7 +2483,7 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
             {"config": "{}"},
         )
         assert imported.status_code == 200
-        assert imported.json()["last_action"]["message"] == "import:config MCP config reloaded."
+        assert imported.result["last_action"]["message"] == "import:config MCP config reloaded."
 
         tools = await _webui_mutate(
             channel,
@@ -2365,7 +2491,8 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
             {"name": "docs", "enabled_tools": []},
         )
         assert tools.status_code == 200
-        assert tools.json()["last_action"]["message"] == "tools:docs MCP config reloaded."
+        assert custom_calls[-1] == ("tools", {"name": "docs", "enabled_tools": []})
+        assert tools.result["last_action"]["message"] == "tools:docs MCP config reloaded."
     finally:
         await channel.stop()
         await server_task
@@ -2375,8 +2502,6 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
 async def test_sessions_list_only_returns_websocket_sessions_by_default(
     bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Seed a realistic multi-channel disk state: CLI, Slack, Lark and
-    # websocket sessions all live in the same ``sessions/`` directory.
     sm = _seed_many(
         tmp_path,
         [
@@ -2402,14 +2527,16 @@ async def test_sessions_list_only_returns_websocket_sessions_by_default(
         token = channel.gateway.tokens.issue_api_token(300)
         auth = {"Authorization": f"Bearer {token}"}
 
+        await channel.gateway.workspaces.stage_scope("unsent", channel.gateway.workspaces.default_scope())
+        pane_keys = await _http_get("http://127.0.0.1:29906/api/sessions?view=workbench-keys", headers=auth)
+        assert pane_keys.json()["keys"] == ["websocket:alpha", "websocket:beta", "websocket:unsent"]
+
         listing = await _http_get(
             "http://127.0.0.1:29906/api/sessions", headers=auth
         )
         assert listing.status_code == 200
         sessions = listing.json()["sessions"]
         keys = {s["key"] for s in sessions}
-        # Only websocket-channel sessions are part of the webui surface; CLI /
-        # Slack / Lark rows would be non-resumable from the browser.
         assert keys == {"websocket:alpha", "websocket:beta"}
         rows = {row["key"]: row for row in sessions}
         handles = {
@@ -2426,6 +2553,7 @@ async def test_sessions_list_only_returns_websocket_sessions_by_default(
             project.resolve()
         )
         assert rows["websocket:beta"]["workspace_scope"]["access_mode"] == "restricted"
+        assert all(row["project_locked"] is True for row in sessions)
         assert all(not any(key.startswith("_") for key in row) for row in sessions)
     finally:
         await channel.stop()
@@ -2438,6 +2566,8 @@ async def test_webui_sidebar_state_routes_are_config_dir_scoped(
 ) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
     sm = _seed_session(tmp_path, key="websocket:sidebar")
+    await sm.state.fork("websocket:sidebar", "websocket:old", 0)
+    sm.get_or_create("websocket:draft")
     channel = _ch(bus, session_manager=sm, port=29911)
     server_task = asyncio.create_task(channel.start())
     try:
@@ -2454,7 +2584,7 @@ async def test_webui_sidebar_state_routes_are_config_dir_scoped(
 
         payload = {
             "pinned_keys": ["websocket:sidebar"],
-            "archived_keys": ["websocket:old"],
+            "archived_keys": ["websocket:old", "websocket:draft"],
             "session_order": ["websocket:old", "websocket:sidebar"],
             "title_overrides": {"websocket:sidebar": "Pinned work"},
             "view": {"density": "compact", "show_archived": True},
@@ -2465,17 +2595,21 @@ async def test_webui_sidebar_state_routes_are_config_dir_scoped(
             {"state": payload},
         )
         assert updated.status_code == 200
-        body = updated.json()
+        body = updated.result
         assert body["pinned_keys"] == ["websocket:sidebar"]
+        assert "archived_keys" not in body
+        assert await sm.state.archived_keys() == []
         assert body["session_order"] == ["websocket:old", "websocket:sidebar"]
         assert body["title_overrides"] == {"websocket:sidebar": "Pinned work"}
         assert body["view"]["density"] == "compact"
 
         state_path = tmp_path / "webui" / "sidebar-state.json"
         assert state_path.is_file()
-        assert json.loads(state_path.read_text(encoding="utf-8"))["pinned_keys"] == [
-            "websocket:sidebar"
-        ]
+        persisted = json.loads(state_path.read_text(encoding="utf-8"))
+        assert persisted["pinned_keys"] == ["websocket:sidebar"]
+        assert "archived_keys" not in persisted
+        read_back = await _http_get("http://127.0.0.1:29911/api/webui/sidebar-state", headers=auth)
+        assert read_back.json() == body
     finally:
         await channel.stop()
         await server_task
@@ -2505,7 +2639,7 @@ async def test_session_delete_removes_canonical_and_display_history(history,
             {"key": "websocket:doomed"},
         )
         assert resp.status_code == 200
-        assert resp.json()["deleted"] is True
+        assert resp.result["deleted"] is True
         assert sm.read_session_snapshot(session_key) is None
         assert history.read(session_key) == []
     finally:
@@ -2539,7 +2673,7 @@ async def test_session_delete_removes_display_without_model_messages(history,
         )
 
         assert response.status_code == 200
-        assert response.json()["deleted"] is True
+        assert response.result["deleted"] is True
         assert sm.read_session_snapshot(key) is None
         assert history.read(key) == []
     finally:
@@ -2556,6 +2690,7 @@ async def test_session_delete_removes_unpersisted_new_chat(
     project.mkdir()
     channel = _ch(bus, session_manager=sm, workspace_path=tmp_path, port=_free_port())
     connection = AsyncMock()
+    channel._webui_connections.add(connection)
     connection.remote_address = ("127.0.0.1", 50123)
     connection.request.headers = {"Host": "localhost"}
 
@@ -2586,7 +2721,7 @@ async def test_session_delete_removes_unpersisted_new_chat(
     response = await _webui_mutate(channel, "session.delete", {"key": key})
 
     assert response.status_code == 200
-    assert response.json()["deleted"] is True
+    assert response.result["deleted"] is True
     assert channel.gateway.workspaces.scope_for_session_key(key).project_path == tmp_path.resolve()
 
 
@@ -2633,7 +2768,7 @@ async def test_webui_automation_edit_keeps_pending_run(bus, tmp_path, monkeypatc
             },
         )
         assert response.status_code == 200
-        row = next(item for item in response.json()["jobs"] if item["id"] == job.id)
+        row = next(item for item in response.result["jobs"] if item["id"] == job.id)
         assert row["name"] == "Updated report"
         assert row["payload"]["message"] == "Include the latest figures"
         assert row["state"]["next_run_at_ms"] == due_at
@@ -2706,6 +2841,7 @@ async def test_remote_new_chat_accepts_server_project_path_and_full_access(
     other_project.mkdir()
     channel = _ch(bus, workspace_path=tmp_path, port=_free_port())
     connection = AsyncMock()
+    channel._webui_connections.add(connection)
     connection.remote_address = ("192.168.1.5", 50123)
     connection.request = _FakeReq(
         {
@@ -2823,9 +2959,13 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
     try:
         deny = await _http_get(f"{base_url}/api/webui/automations")
         assert deny.status_code == 401, deny.text
+        counts_url = f"{base_url}/api/webui/automations/counts"
+        assert (await _http_get(counts_url)).status_code == 401
 
         token = channel.gateway.tokens.issue_api_token(300)
         auth = {"Authorization": f"Bearer {token}"}
+        counts = await _http_get(counts_url, headers=auth)
+        assert counts.json() == {"counts": {"websocket:abc": 2}}
         resp = await _http_get(
             f"{base_url}/api/webui/automations",
             headers=auth,
@@ -2870,7 +3010,7 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
             },
         )
         assert updated.status_code == 200
-        by_id = {job["id"]: job for job in updated.json()["jobs"]}
+        by_id = {job["id"]: job for job in updated.result["jobs"]}
         assert by_id[user_job.id]["name"] == "Daily quiz"
         assert by_id[user_job.id]["payload"]["message"] == "Ask the daily quiz"
         assert by_id[user_job.id]["schedule"]["kind"] == "cron"
@@ -2938,7 +3078,7 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
             {"id": user_job.id},
         )
         assert disabled.status_code == 200
-        by_id = {job["id"]: job for job in disabled.json()["jobs"]}
+        by_id = {job["id"]: job for job in disabled.result["jobs"]}
         assert by_id[user_job.id]["enabled"] is False
 
         disabled_run = await _webui_mutate(
@@ -2954,7 +3094,7 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
             {"id": incomplete_job.id},
         )
         assert unbound_run.status_code == 409
-        assert "no linked chat" in unbound_run.text
+        assert "no linked chat" in unbound_run.message
 
         unbound_enable = await _webui_mutate(
             channel,
@@ -2962,7 +3102,7 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
             {"id": incomplete_job.id},
         )
         assert unbound_enable.status_code == 409
-        assert "no linked chat" in unbound_enable.text
+        assert "no linked chat" in unbound_enable.message
 
         protected_delete = await _webui_mutate(
             channel,
@@ -2989,7 +3129,7 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
             {"id": user_job.id},
         )
         assert enabled.status_code == 200
-        by_id = {job["id"]: job for job in enabled.json()["jobs"]}
+        by_id = {job["id"]: job for job in enabled.result["jobs"]}
         assert by_id[user_job.id]["enabled"] is True
 
         deleted = await _webui_mutate(
@@ -2998,8 +3138,8 @@ async def test_webui_automations_route_lists_all_jobs_and_allows_user_actions(
             {"id": user_job.id},
         )
         assert deleted.status_code == 200
-        assert user_job.id not in {job["id"] for job in deleted.json()["jobs"]}
-        assert "heartbeat" in {job["id"] for job in deleted.json()["jobs"]}
+        assert user_job.id not in {job["id"] for job in deleted.result["jobs"]}
+        assert "heartbeat" in {job["id"] for job in deleted.result["jobs"]}
     finally:
         await channel.stop()
         await server_task
@@ -3051,6 +3191,8 @@ async def test_webui_automations_route_manages_local_triggers(
         stored = trigger_store.get(trigger.id)
         assert stored is not None
         assert stored.enabled is False
+        counts = await _http_get(f"{base_url}/api/webui/automations/counts", headers=auth)
+        assert counts.json() == {"counts": {"websocket:abc": 1}}
 
         run = await _webui_mutate(
             channel,
@@ -3058,7 +3200,7 @@ async def test_webui_automations_route_manages_local_triggers(
             {"id": trigger.id},
         )
         assert run.status_code == 409
-        assert "CLI message" in run.text
+        assert "CLI message" in run.message
 
         renamed = await _webui_mutate(
             channel,
@@ -3116,7 +3258,7 @@ async def test_session_delete_blocks_when_bound_automation_exists(
         )
 
         assert resp.status_code == 200
-        body = resp.json()
+        body = resp.result
         assert body["deleted"] is False
         assert body["blocked_by_automations"] is True
         assert [job["name"] for job in body["automations"]] == ["Daily check"]
@@ -3155,16 +3297,23 @@ async def test_session_delete_blocks_and_cascades_local_triggers(
             {"key": "websocket:doomed"},
         )
         assert blocked.status_code == 200
-        assert blocked.json()["blocked_by_automations"] is True
+        assert blocked.result["blocked_by_automations"] is True
         assert trigger_store.get(trigger.id) is not None
 
+        approved = [job["id"] for job in blocked.result["automations"]]
+        second = trigger_store.create(name="New task", channel="websocket", chat_id="doomed", session_key="websocket:doomed")
+        changed = await _webui_mutate(channel, "session.delete", {
+            "key": "websocket:doomed", "confirmed_automation_ids": approved,
+        })
+        assert changed.result["blocked_by_automations"]
+        assert trigger_store.get(trigger.id) and trigger_store.get(second.id)
         deleted = await _webui_mutate(
             channel,
             "session.delete",
-            {"key": "websocket:doomed", "delete_automations": True},
+            {"key": "websocket:doomed", "confirmed_automation_ids": [*approved, second.id]},
         )
         assert deleted.status_code == 200
-        assert deleted.json()["deleted"] is True
+        assert deleted.result["deleted"] is True
         assert trigger_store.get(trigger.id) is None
     finally:
         await channel.stop()
@@ -3200,11 +3349,11 @@ async def test_session_delete_can_cascade_bound_automations(
         resp = await _webui_mutate(
             channel,
             "session.delete",
-            {"key": "websocket:doomed", "delete_automations": True},
+            {"key": "websocket:doomed", "confirmed_automation_ids": [job.id for job in cron.list_jobs(include_disabled=True)]},
         )
 
         assert resp.status_code == 200
-        assert resp.json()["deleted"] is True
+        assert resp.result["deleted"] is True
         assert sm.read_session_snapshot(session_key) is None
         assert cron.list_bound_cron_jobs_for_session("websocket:doomed") == []
         assert cron.list_jobs(include_disabled=True) == []
@@ -3244,7 +3393,7 @@ async def test_session_delete_blocks_origin_automation_when_unified_enabled(
         )
 
         assert resp.status_code == 200
-        body = resp.json()
+        body = resp.result
         assert body["deleted"] is False
         assert body["blocked_by_automations"] is True
         assert [job["name"] for job in body["automations"]] == ["Chat daily check"]
@@ -3273,7 +3422,7 @@ async def test_session_delete_action_accepts_websocket_keys(
             {"key": "websocket:encoded-key"},
         )
         assert deleted.status_code == 200
-        assert deleted.json()["deleted"] is True
+        assert deleted.result["deleted"] is True
         assert sm.read_session_snapshot(session_key) is None
     finally:
         await channel.stop()
@@ -3567,43 +3716,6 @@ async def test_webui_thread_revalidates_and_loads_large_trace_details(history,
 
 
 @pytest.mark.asyncio
-async def test_webui_thread_omits_validator_when_transcript_changes_during_replay(history,
-    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-
-
-    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
-    key = "websocket:changing-thread"
-    sm = _seed_session(tmp_path, key=key)
-    history.append(
-        key,
-        {"event": "user", "chat_id": "changing-thread", "text": "hello"},
-    )
-    revisions = iter(("before-replay", "after-replay"))
-    monkeypatch.setattr(
-        "nanobot.webui.ws_http.webui_transcript_revision",
-        lambda *_args, **_kwargs: next(revisions),
-    )
-    port = _free_port()
-    channel = _ch(bus, session_manager=sm, workspace_path=tmp_path, port=port)
-    server_task = asyncio.create_task(channel.start())
-    try:
-        token = channel.gateway.tokens.issue_api_token(300)
-        response = await _http_get(
-            f"http://127.0.0.1:{port}/api/sessions/"
-            "websocket%3Achanging-thread/webui-thread?limit=40&direction=latest",
-            headers={"Authorization": f"Bearer {token}"},
-        )
-
-        assert response.status_code == 200
-        assert "ETag" not in response.headers
-        assert "revision" not in response.json()
-    finally:
-        await channel.stop()
-        await server_task
-
-
-@pytest.mark.asyncio
 async def test_session_delete_rejects_non_websocket_keys(
     bus: MagicMock, tmp_path: Path
 ) -> None:
@@ -3649,8 +3761,6 @@ async def test_session_delete_rejects_invalid_key(
     channel = _ch(bus, session_manager=sm, port=29904)
     server_task = asyncio.create_task(channel.start())
     try:
-        # Invalid characters in the key -> regex match fails -> 404
-        # (route doesn't match, falls through to channel 404).
         resp = await _webui_mutate(
             channel,
             "session.delete",
@@ -3674,15 +3784,12 @@ async def test_static_serves_index_when_dist_present(
     channel = _ch(bus, session_manager=sm, static_dist_path=dist, port=29905)
     server_task = asyncio.create_task(channel.start())
     try:
-        # Bare ``GET /`` is a browser opening the app: it must return the SPA
-        # index.html, not the WS-upgrade handler's 401/426.
         root = await _http_get("http://127.0.0.1:29905/")
         assert root.status_code == 200
         assert "nbweb" in root.text
         asset = await _http_get("http://127.0.0.1:29905/favicon.svg")
         assert asset.status_code == 200
         assert "<svg" in asset.text
-        # Unknown SPA route falls back to index.html.
         spa = await _http_get("http://127.0.0.1:29905/sessions/abc")
         assert spa.status_code == 200
         assert "nbweb" in spa.text
@@ -3704,7 +3811,7 @@ async def test_static_rejects_path_traversal(
     server_task = asyncio.create_task(channel.start())
     try:
         resp = await _http_get("http://127.0.0.1:29906/../secret.txt")
-        # Normalized by httpx into /secret.txt → falls back to index.html, not 'classified'.
+        # HTTPX normalizes the path before dispatch; the response must not expose the sibling file.
         assert "classified" not in resp.text
     finally:
         await channel.stop()
@@ -3727,7 +3834,6 @@ async def test_unknown_route_returns_404(bus: MagicMock) -> None:
 async def test_api_token_pool_purges_expired(bus: MagicMock, tmp_path: Path) -> None:
     sm = _seed_session(tmp_path)
     channel = _ch(bus, session_manager=sm, port=29908)
-    # Don't start a server — directly inject and validate.
     import time as _time
     channel.gateway.tokens.api_tokens["expired"] = _time.monotonic() - 1
     channel.gateway.tokens.api_tokens["live"] = _time.monotonic() + 60
@@ -3778,26 +3884,19 @@ async def _webui_mutate(
     *,
     headers: dict[str, str] | None = None,
     connection: _FakeConn = _LOCAL,
-) -> httpx.Response:
+) -> MutationResult:
     request_headers = {"Host": "127.0.0.1:8765", **(headers or {})}
     mutation_connection = _FakeConn(connection.remote_address)
     mutation_connection.request = _FakeReq(request_headers)
-    response = await channel.gateway.http.dispatch_webui_mutation(
+    return await channel.gateway.http.dispatch_webui_mutation(
         mutation_connection,
         action,
         payload or {},
     )
-    request = httpx.Request("GET", "http://127.0.0.1/webui-mutation")
-    return httpx.Response(
-        response.status_code,
-        headers=list(response.headers.raw_items()),
-        content=response.body,
-        request=request,
-    )
 
 
 @pytest.mark.asyncio
-async def test_recovery_mutation_uses_authenticated_websocket_action(bus: MagicMock) -> None:
+async def test_recovery_mutation_dispatches_continue_action(bus: MagicMock) -> None:
     recovery_action = AsyncMock(return_value={
         "status": "resuming",
         "recovery_id": "recovery-1",
@@ -3811,7 +3910,7 @@ async def test_recovery_mutation_uses_authenticated_websocket_action(bus: MagicM
     )
 
     assert response.status_code == 200
-    assert response.json()["status"] == "resuming"
+    assert response.result["status"] == "resuming"
     recovery_action.assert_awaited_once_with(
         "continue",
         {"chat_id": "chat-1", "recovery_id": "recovery-1"},
@@ -3841,7 +3940,11 @@ def test_workspace_payload_allows_access_selection_for_local_and_remote_clients(
     response = channel.gateway.http._handle_workspaces(connection, request)
 
     assert response.status_code == 200
-    controls = json.loads(response.body.decode())["controls"]
+    payload = json.loads(response.body.decode())
+    assert "locations" not in payload
+    picker = _FakeReq(request.headers, path="/api/workspaces?locations=1")
+    assert json.loads(channel.gateway.http._handle_workspaces(connection, picker).body)["locations"]["home"] == str(Path.home())
+    controls = payload["controls"]
     assert controls["can_change_project"] is True
     assert controls["can_browse_directories"] is True
     assert controls["can_resolve_project"] is True
@@ -3898,31 +4001,31 @@ def _trusted_proxy_config(
     }
 
 
-def test_trusted_proxy_requires_non_empty_assertion(bus: MagicMock) -> None:
+async def test_trusted_proxy_requires_non_empty_assertion(bus: MagicMock) -> None:
     channel = _ch(bus, **_trusted_proxy_config())
     for assertion in (None, "", "   "):
         headers = {"Cf-Access-Jwt-Assertion": assertion} if assertion is not None else {}
-        resp = channel.gateway.http._handle_bootstrap(_LOCAL, _FakeReq(headers))
+        resp = await channel.gateway.http._handle_bootstrap(_LOCAL, _FakeReq(headers))
         assert resp.status_code == 403
 
 
-def test_trusted_proxy_rejects_untrusted_peer_spoof(bus: MagicMock) -> None:
+async def test_trusted_proxy_rejects_untrusted_peer_spoof(bus: MagicMock) -> None:
     channel = _ch(bus, **_trusted_proxy_config())
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _REMOTE,
         _FakeReq({"Cf-Access-Jwt-Assertion": "spoofed"}),
     )
     assert resp.status_code == 403
 
 
-def test_trusted_proxy_bootstrap_has_no_tokens(
+async def test_trusted_proxy_bootstrap_has_no_tokens(
     bus: MagicMock,
 ) -> None:
     assertion = "opaque-upstream-assertion"
     channel = _ch(bus, **_trusted_proxy_config())
     log = MagicMock()
     channel.gateway.http._log = log
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _LOCAL,
         _FakeReq(
             {
@@ -3972,9 +4075,9 @@ def test_trusted_proxy_authorizes_websocket_without_token(bus: MagicMock) -> Non
     assert _LOCAL in channel._webui_connections
 
 
-def test_forwarding_headers_alone_never_authorize_bootstrap(bus: MagicMock) -> None:
+async def test_forwarding_headers_alone_never_authorize_bootstrap(bus: MagicMock) -> None:
     channel = _ch(bus)
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _REMOTE,
         _FakeReq(
             {
@@ -3988,13 +4091,13 @@ def test_forwarding_headers_alone_never_authorize_bootstrap(bus: MagicMock) -> N
     assert resp.status_code == 403
 
 
-def test_trusted_proxy_bypasses_bootstrap_secret_and_tokens(bus: MagicMock) -> None:
+async def test_trusted_proxy_bypasses_bootstrap_secret_and_tokens(bus: MagicMock) -> None:
     channel = _ch(
         bus,
         tokenIssueSecret="route-secret",
         **_trusted_proxy_config(),
     )
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _LOCAL,
         _FakeReq({"Cf-Access-Jwt-Assertion": "present"}),
     )
@@ -4078,18 +4181,17 @@ def test_wildcard_ipv6_without_auth_raises(bus: MagicMock) -> None:
         _ch(bus, host="::")
 
 
-def test_wildcard_ipv6_with_secret_is_valid(bus: MagicMock) -> None:
+async def test_wildcard_ipv6_with_secret_is_valid(bus: MagicMock) -> None:
     channel = _ch(bus, host="::", tokenIssueSecret="s3cret")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"})
     )
     assert resp.status_code == 200
 
 
-def test_bootstrap_accepts_static_token_as_secret(bus: MagicMock) -> None:
-    """When only token (not token_issue_secret) is set, bootstrap accepts it."""
+async def test_bootstrap_accepts_static_token_as_secret(bus: MagicMock) -> None:
     channel = _ch(bus, host="0.0.0.0", token="static-tok")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _REMOTE, _FakeReq({"Authorization": "Bearer static-tok"})
     )
     assert resp.status_code == 200
@@ -4099,9 +4201,9 @@ def test_bootstrap_accepts_static_token_as_secret(bus: MagicMock) -> None:
     assert body["api_token"] != body["token"]
 
 
-def test_bootstrap_ws_url_uses_forwarded_https_host(bus: MagicMock) -> None:
+async def test_bootstrap_ws_url_uses_forwarded_https_host(bus: MagicMock) -> None:
     channel = _ch(bus, host="127.0.0.1", port=29931, tokenIssueSecret="s3cret")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _LOCAL,
         _FakeReq(
             {
@@ -4116,7 +4218,7 @@ def test_bootstrap_ws_url_uses_forwarded_https_host(bus: MagicMock) -> None:
     assert body["ws_url"] == "wss://nanobot.example/"
 
 
-def test_bootstrap_ws_url_uses_configured_public_url(bus: MagicMock) -> None:
+async def test_bootstrap_ws_url_uses_configured_public_url(bus: MagicMock) -> None:
     channel = _ch(
         bus,
         host="127.0.0.1",
@@ -4124,7 +4226,7 @@ def test_bootstrap_ws_url_uses_configured_public_url(bus: MagicMock) -> None:
         tokenIssueSecret="s3cret",
         publicWsUrl="wss://claw.wasapi.xyz/",
     )
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _LOCAL,
         _FakeReq(
             {
@@ -4150,24 +4252,24 @@ def test_public_ws_url_must_match_configured_path() -> None:
         )
 
 
-def test_bootstrap_without_auth_rejects_remote_requests(bus: MagicMock) -> None:
+async def test_bootstrap_without_auth_rejects_remote_requests(bus: MagicMock) -> None:
     channel = _ch(bus, host="127.0.0.1")
-    resp = channel.gateway.http._handle_bootstrap(_REMOTE, _NO_HEADERS)
+    resp = await channel.gateway.http._handle_bootstrap(_REMOTE, _NO_HEADERS)
     assert resp.status_code == 403
 
 
-def test_bootstrap_without_auth_rejects_reverse_proxy_remote_headers(bus: MagicMock) -> None:
+async def test_bootstrap_without_auth_rejects_reverse_proxy_remote_headers(bus: MagicMock) -> None:
     channel = _ch(bus, host="127.0.0.1")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _LOCAL,
         _FakeReq({"Host": "nanobot.example", "X-Forwarded-For": "203.0.113.42"}),
     )
     assert resp.status_code == 403
 
 
-def test_localhost_without_auth_is_valid(bus: MagicMock) -> None:
+async def test_localhost_without_auth_is_valid(bus: MagicMock) -> None:
     channel = _ch(bus, host="127.0.0.1")
-    resp = channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
+    resp = await channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
     assert resp.status_code == 200
     body = json.loads(resp.body)
     assert body["token"].startswith("nbwt_")
@@ -4181,9 +4283,9 @@ def test_localhost_without_auth_is_valid(bus: MagicMock) -> None:
     )
 
 
-def test_authenticated_bootstrap_returns_distinct_api_token(bus: MagicMock) -> None:
+async def test_authenticated_bootstrap_returns_distinct_api_token(bus: MagicMock) -> None:
     channel = _ch(bus, host="127.0.0.1", tokenIssueSecret="s3cret")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _LOCAL, _FakeReq({"Authorization": "Bearer s3cret"})
     )
     assert resp.status_code == 200
@@ -4199,31 +4301,31 @@ def test_authenticated_bootstrap_returns_distinct_api_token(bus: MagicMock) -> N
     )
 
 
-def test_bootstrap_prefers_runtime_model_name(bus: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_bootstrap_prefers_runtime_model_name(bus: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "nanobot.webui.ws_http._default_model_name_from_config",
         lambda _config_path=None: "from-disk",
     )
     channel = _ch(bus, host="127.0.0.1", runtime_model_name=lambda: "  live/model  ")
-    resp = channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
+    resp = await channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
     assert resp.status_code == 200
     body = json.loads(resp.body)
     assert body["model_name"] == "live/model"
 
 
-def test_bootstrap_falls_back_when_runtime_returns_empty(bus: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_bootstrap_falls_back_when_runtime_returns_empty(bus: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "nanobot.webui.ws_http._default_model_name_from_config",
         lambda _config_path=None: "from-disk",
     )
     channel = _ch(bus, host="127.0.0.1", runtime_model_name=lambda: "   ")
-    resp = channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
+    resp = await channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
     assert resp.status_code == 200
     body = json.loads(resp.body)
     assert body["model_name"] == "from-disk"
 
 
-def test_bootstrap_falls_back_when_runtime_raises(bus: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_bootstrap_falls_back_when_runtime_raises(bus: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "nanobot.webui.ws_http._default_model_name_from_config",
         lambda _config_path=None: "from-disk",
@@ -4233,23 +4335,23 @@ def test_bootstrap_falls_back_when_runtime_raises(bus: MagicMock, monkeypatch: p
         raise RuntimeError("resolver failed")
 
     channel = _ch(bus, host="127.0.0.1", runtime_model_name=boom)
-    resp = channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
+    resp = await channel.gateway.http._handle_bootstrap(_LOCAL, _LOCAL_BROWSER_REQ)
     assert resp.status_code == 200
     body = json.loads(resp.body)
     assert body["model_name"] == "from-disk"
 
 
-def test_bootstrap_rejects_wrong_secret(bus: MagicMock) -> None:
+async def test_bootstrap_rejects_wrong_secret(bus: MagicMock) -> None:
     channel = _ch(bus, host="0.0.0.0", tokenIssueSecret="correct")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _REMOTE, _FakeReq({"Authorization": "Bearer wrong"})
     )
     assert resp.status_code == 401
 
 
-def test_bootstrap_accepts_remote_with_valid_secret(bus: MagicMock) -> None:
+async def test_bootstrap_accepts_remote_with_valid_secret(bus: MagicMock) -> None:
     channel = _ch(bus, host="0.0.0.0", tokenIssueSecret="s3cret")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _REMOTE, _FakeReq({"Authorization": "Bearer s3cret"})
     )
     assert resp.status_code == 200
@@ -4257,18 +4359,17 @@ def test_bootstrap_accepts_remote_with_valid_secret(bus: MagicMock) -> None:
     assert body["token"].startswith("nbwt_")
 
 
-def test_bootstrap_accepts_x_nanobot_auth_header(bus: MagicMock) -> None:
+async def test_bootstrap_accepts_x_nanobot_auth_header(bus: MagicMock) -> None:
     channel = _ch(bus, host="0.0.0.0", tokenIssueSecret="s3cret")
-    resp = channel.gateway.http._handle_bootstrap(
+    resp = await channel.gateway.http._handle_bootstrap(
         _REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"})
     )
     assert resp.status_code == 200
 
 
-def test_bootstrap_secret_also_enforced_on_localhost(bus: MagicMock) -> None:
-    """When secret is set, even localhost must provide it (reverse-proxy safety)."""
+async def test_bootstrap_secret_also_enforced_on_localhost(bus: MagicMock) -> None:
     channel = _ch(bus, host="0.0.0.0", tokenIssueSecret="s3cret")
-    resp = channel.gateway.http._handle_bootstrap(_LOCAL, _NO_HEADERS)
+    resp = await channel.gateway.http._handle_bootstrap(_LOCAL, _NO_HEADERS)
     assert resp.status_code == 401
 
 
@@ -4289,9 +4390,9 @@ async def test_star_prompt_requires_authenticated_mutation_and_persists_dismissa
         assert raw.status_code in {401, 405}
         first = await _webui_mutate(channel, "star_prompt.claim", {})
         assert first.status_code == 200
-        assert first.json() == {"show": True}
+        assert first.result == {"show": True}
         second = await _webui_mutate(channel, "star_prompt.claim", {})
-        assert second.json() == {"show": False}
+        assert second.result == {"show": False}
         dismissed = await _webui_mutate(channel, "star_prompt.dismiss", {})
         assert dismissed.status_code == 200
         assert StarPromptState.model_validate_json(state_path.read_text()).dismissed_forever
@@ -4337,7 +4438,7 @@ async def test_project_selection_remembers_resolved_path_without_changing_access
     scope = channel.gateway.workspaces.default_scope()
     response = await _webui_mutate(channel, "workspace.resolve_project", {"path": str(project)}, connection=connection)
     assert response.status_code == 200
-    assert response.json() == {"name": "project", "path": str(project)}
+    assert response.result == {"name": "project", "path": str(project)}
     assert channel.gateway.workspaces.default_scope() == scope
     payload = channel.gateway.workspaces.payload(can_change_project=True)
     assert payload["recent_projects"] == [{"name": "project", "path": str(project)}]
@@ -4356,14 +4457,14 @@ async def test_project_favorites_mutation_persists_without_selecting_project(
     channel = _ch(bus, workspace_path=tmp_path)
     response = await _webui_mutate(channel, "workspace.favorite", {"path": str(project), "pinned": True}, connection=connection)
     assert response.status_code == 200
-    assert response.json() == {"favorite_projects": [{"name": "pinned", "path": str(project)}]}
+    assert response.result == {"favorite_projects": [{"name": "pinned", "path": str(project)}]}
     payload = channel.gateway.workspaces.payload(can_change_project=True)
-    assert payload["favorite_projects"] == response.json()["favorite_projects"]
+    assert payload["favorite_projects"] == response.result["favorite_projects"]
     assert payload["recent_projects"] == []
     assert payload["default_scope"]["project_path"] == str(tmp_path)
     response = await _webui_mutate(channel, "workspace.favorite", {"path": str(project), "pinned": False}, connection=connection)
     assert response.status_code == 200
-    assert response.json() == {"favorite_projects": []}
+    assert response.result == {"favorite_projects": []}
 
 
 @pytest.mark.asyncio

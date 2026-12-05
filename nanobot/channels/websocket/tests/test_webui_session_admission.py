@@ -1,5 +1,3 @@
-"""WebUI admission binds the generation of the session that executes the turn."""
-
 from __future__ import annotations
 
 import asyncio
@@ -10,18 +8,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.loop import AgentLoop
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.websocket.runtime import WebSocketChannel
-from nanobot.config.schema import Config
+from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.runtime_context import public_history_message
-from nanobot.session.keys import UNIFIED_SESSION_KEY, session_key_for_channel
 from nanobot.session.manager import SessionManager
 from nanobot.session.webui_turns import clear_websocket_turns
+from nanobot.webui.session_list_index import list_webui_sessions
 
 
 class _Provider(LLMProvider):
@@ -56,34 +55,33 @@ class _Runtime:
     connection: _Connection
     provider: _Provider
 
-    async def message(self, chat_id: str, text: str = "hello") -> InboundMessage:
+    async def message(self, chat_id: str, text: str = "hello", *, turn_id: str | None = None) -> InboundMessage:
         await self.channel._dispatch_envelope(
             self.connection,
             "webui-client",
-            {"type": "message", "chat_id": chat_id, "content": text, "webui": True},
+            {"type": "message", "chat_id": chat_id, "content": text, "webui": True, "turn_id": turn_id},
         )
         return await self.bus.consume_inbound()
 
     async def execute(self, message: InboundMessage) -> None:
         await self.loop._enqueue_session_message(message)
-        tasks = self.loop._active_tasks[self.loop._effective_session_key(message)]
+        tasks = self.loop._active_tasks[message.session_key]
         await asyncio.gather(*tuple(tasks))
 
 
-@pytest.fixture(params=[False, True], ids=["separate", "shared"])
-async def runtime(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[_Runtime]:
-    unified = request.param
+@pytest.fixture
+async def runtime(tmp_path: Path) -> AsyncIterator[_Runtime]:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     config = Config.model_validate({"agents": {"defaults": {
-        "workspace": str(workspace), "unifiedSession": unified,
+        "workspace": str(workspace), "unifiedSession": True,
     }}})
     bus = MessageBus()
     sessions = SessionManager(workspace)
     provider = _Provider()
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=workspace,
-        session_manager=sessions, unified_session=unified,
+        session_manager=sessions, model_presets={"default": ModelPresetConfig(model=provider.get_default_model())},
     )
     manager = ChannelManager(
         config, bus, session_manager=sessions, webui_static_dist=False,
@@ -109,19 +107,47 @@ async def test_webui_admission_executes_with_the_routed_session(runtime: _Runtim
         message = await runtime.message(chat_id)
         await runtime.execute(message)
 
-        key = session_key_for_channel(
-            "websocket", chat_id, unified_session=runtime.channel.gateway.unified_session,
-        )
+        key = f"websocket:{chat_id}"
         session = await runtime.sessions.state.read(key)
         assert session is not None
         assert [public_history_message(record)["content"] for record in session.messages
-                if record["role"] == "user"] == (
-            ["hello", "hello"] if key == UNIFIED_SESSION_KEY and chat_id == "chat-b"
-            else ["hello"]
-        )
-        display = await runtime.sessions.state.read_metadata(f"websocket:{chat_id}")
-        assert display is not None and display["metadata"]["webui"] is True
+                if record["role"] == "user"] == ["hello"]
+        assert session.metadata["webui"] is True
     assert runtime.provider.calls == 2
+
+
+async def test_preset_draft_appears_in_history_only_after_the_first_prompt(runtime: _Runtime) -> None:
+    async def send(text: str, turn_id: str) -> list[str]:
+        message = await runtime.message("draft", text, turn_id=turn_id)
+        await runtime.execute(message)
+        return [row["key"] for row in list_webui_sessions(runtime.sessions)]
+
+    assert await send("/model missing", "webui-system:attempt") == []
+    assert await send("/model default", "webui-system:retry") == []
+    assert runtime.provider.calls == 0
+    assert await send("hello", "first-prompt") == ["websocket:draft"]
+    assert runtime.provider.calls == 1
+    assert await send("/model missing", "webui-system:existing") == ["websocket:draft"]
+
+
+async def test_existing_session_preview_ignores_picker_but_includes_typed_model_command(runtime: _Runtime) -> None:
+    chat = "existing"
+    key = f"websocket:{chat}"
+    await runtime.sessions.state.get(key)
+
+    async def switch(turn_id: str) -> str:
+        msg = await runtime.message(chat, "/model default", turn_id=turn_id)
+        await runtime.execute(msg)
+        while runtime.bus.outbound_size:
+            await runtime.channel.send(await runtime.bus.consume_outbound())
+        assert any(event.get("turn_id") == turn_id and event.get("command_result") == {
+            "command": "/model", "switched_preset": "default",
+        } for event in runtime.connection.sent), runtime.connection.sent
+        row, = list_webui_sessions(runtime.sessions)
+        return row["preview"]
+
+    assert await switch("webui-system:picker") == ""
+    assert await switch("typed") == "/model default"
 
 
 @pytest.mark.parametrize("operation", ["reset", "delete"])
@@ -129,7 +155,7 @@ async def test_replaced_execution_session_rejects_accepted_input(
     runtime: _Runtime, operation: str,
 ) -> None:
     message = await runtime.message("chat-stale")
-    key = runtime.loop._effective_session_key(message)
+    key = message.session_key
     if operation == "reset":
         await runtime.sessions.state.reset(key)
     else:
@@ -155,6 +181,11 @@ async def test_failed_transport_admission_removes_new_sessions(
 
 
 async def test_temporary_chat_retains_its_own_generation(history, runtime: _Runtime) -> None:
+    state = runtime.sessions.state
+    retired = await state.get("unified:default")
+    retired.add_message("user", "Old shared history")
+    await state.finish_turn(retired)
+
     await runtime.channel._dispatch_envelope(
         runtime.connection, "webui-client", {"type": "new_temporary_chat"},
     )
@@ -163,8 +194,8 @@ async def test_temporary_chat_retains_its_own_generation(history, runtime: _Runt
     first = await runtime.message(chat_id)
     await runtime.execute(first)
     assert runtime.provider.calls == 1
-    assert runtime.loop._effective_session_key(first) == f"websocket:{chat_id}"
-    assert await runtime.sessions.state.list_sessions() == []
+    assert first.session_key == f"websocket:{chat_id}"
+    assert {row["key"] for row in await state.list_sessions()} == {retired.key}
     assert history.read(f"websocket:{chat_id}") == []
 
     queued = await runtime.message(chat_id, "discarded input")
@@ -172,5 +203,97 @@ async def test_temporary_chat_retains_its_own_generation(history, runtime: _Runt
     await runtime.execute(queued)
 
     assert runtime.provider.calls == 1
-    assert await runtime.sessions.state.read(first.session_key) is None
-    assert await runtime.sessions.state.list_sessions() == []
+    assert await state.read(first.session_key) is None
+    assert {row["key"] for row in await state.list_sessions()} == {retired.key}
+    saved = runtime.sessions.read_session_snapshot(retired.key)
+    assert saved is not None and saved.messages == retired.messages
+
+
+async def test_active_dialogues_share_order_and_deny_untrusted_or_transient_keys(runtime: _Runtime) -> None:
+    channel, first, second, generic = runtime.channel, runtime.connection, _Connection(), _Connection()
+    channel._webui_connections.add(second)
+    key = 'websocket:shared'
+    await runtime.sessions.state.update_metadata(key, {'title': 'Shared'}, create_if_missing=True)
+
+    async def command(client: _Connection, kind: str, **fields: object) -> None:
+        await channel._dispatch_envelope(client, 'client', {'type': kind, **fields})
+
+    async def take(client: _Connection, event: str) -> dict[str, Any]:
+        async with asyncio.timeout(3):
+            while True:
+                for i, frame in enumerate(client.sent):
+                    if frame.get('event') == event:
+                        return client.sent.pop(i)
+                await asyncio.sleep(0)
+
+    try:
+        for client in [first, second]:
+            await command(client, 'get_active_dialogues')
+            assert (await take(client, 'active_dialogues'))['rows'] == []
+        await command(generic, 'get_active_dialogues')
+        assert (await take(generic, 'error'))['detail'] == 'access_denied'
+        await command(generic, 'update_active_dialogue', key=key, unread=True)
+        assert (await take(generic, 'error'))['detail'] == 'access_denied'
+        await command(first, 'update_active_dialogue', key=key, viewed=True)
+        admission = await take(first, 'active_dialogues')
+        assert admission == await take(second, 'active_dialogues')
+        assert admission['rows'][0]['key'] == key
+        await command(second, 'update_active_dialogue', key=key, queued=True)
+        changed = await take(first, 'active_dialogues')
+        assert changed == await take(second, 'active_dialogues')
+        assert changed['rows'][0]['sequence'] == admission['rows'][0]['sequence']
+        assert changed['rows'][0]['queued']
+        await command(second, 'update_active_dialogue', key=key, queued=True)
+        await command(second, 'get_active_dialogues')
+        assert await take(second, 'active_dialogues') == changed
+        await command(first, 'new_temporary_chat')
+        temporary = await take(first, 'attached')
+        await runtime.sessions.state.update_metadata('websocket:private', {'session_type': 'subagent'}, create_if_missing=True)
+        for foreign in ['websocket:missing', 'websocket:private', f"websocket:{temporary['chat_id']}"]:
+            await command(second, 'update_active_dialogue', key=foreign, viewed=True)
+            assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
+        await command(first, 'webui_request', request_id='archive', action='sessions.archive',
+                      payload={'keys': [key], 'archived': True})
+        assert (await take(first, 'webui_response'))['ok']
+        assert (await take(second, 'active_dialogues'))['rows'] == []
+        await command(second, 'update_active_dialogue', key=key, viewed=True)
+        assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
+        assert not generic.sent
+    finally:
+        await channel._cleanup_connection(second)
+        await channel._cleanup_connection(generic)
+
+
+async def test_panel_restart_expiry_and_readmission(runtime: _Runtime, tmp_path: Path, monkeypatch) -> None:
+    from nanobot.webui import active_dialogue_feed as panel
+
+    now = 2_000_000_000_000
+    monkeypatch.setattr(panel.time, 'time_ns', lambda: now * 1_000_000)
+    client = runtime.connection
+    events = []
+
+    async def send(_, event, **fields):
+        assert event == 'active_dialogues'
+        events.append(fields['rows'])
+
+    path = tmp_path / 'webui' / 'active-dialogues.json'
+    def restart():
+        return panel.ActiveDialogueFeed(runtime.sessions, path, {client}, send)
+
+    a, b = 'websocket:first', 'websocket:second'
+    for key in [a, b]:
+        await runtime.sessions.state.update_metadata(key, {}, create_if_missing=True)
+    feed = restart()
+    await feed.command(client, {'type': 'get_active_dialogues'})
+    await asyncio.gather(*(feed.command(client, {'type': 'update_active_dialogue', 'key': key, 'viewed': True})
+                           for key in [a, b]))
+    now += 60_000
+    await feed.command(client, {'type': 'update_active_dialogue', 'key': b, 'viewed': True})
+    before = events[-1]
+    assert [row['key'] for row in before] == [a, b]
+    feed = restart()
+    await feed.command(client, {'type': 'get_active_dialogues'})
+    assert events[-1] == before
+    now += panel.VIEW_MS - 60_000
+    await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'viewed': True})
+    assert [row['key'] for row in events[-1]] == [b, a]

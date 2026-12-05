@@ -38,6 +38,8 @@ def test_systemd_install_dry_run_renders_user_unit(tmp_path):
     assert 'WorkingDirectory="/tmp/nanobot workspace"' in result.content
     assert 'ExecStart=/venv/bin/python -m nanobot gateway --foreground --port 18790 --verbose' in result.content
     assert '--workspace "/tmp/nanobot workspace" --config /tmp/nanobot/config.json' in result.content
+    assert 'Restart=on-failure' in result.content
+    assert 'SuccessExitStatus=SIGTERM' in result.content
 
 
 def test_systemd_install_writes_unit_and_runs_commands(tmp_path):
@@ -212,3 +214,28 @@ def test_auto_manager_rejects_windows_services(tmp_path):
 
     assert result.ok is False
     assert result.message == "unsupported_service_manager:windows"
+
+
+def test_launchd_install_places_home_service_logs_under_selected_home(tmp_path):
+    installer = GatewayServiceInstaller(platform_name="Darwin", home=tmp_path)
+    instance_home = tmp_path / "work-home"
+
+    result = installer.install(
+        GatewayServiceOptions(
+            start=GatewayStartOptions(
+                home=str(instance_home),
+                port=18790,
+                auto_gateway_port=True,
+                config_path=str(instance_home / "config.json"),
+            ),
+            name="nanobot-work",
+            python_executable="/venv/bin/python",
+        ),
+        dry_run=True,
+    )
+
+    assert result.ok is True
+    assert result.content is not None
+    payload = plistlib.loads(result.content.encode("utf-8"))
+    assert payload["StandardOutPath"] == str(instance_home / "logs" / "nanobot-work.launchd.log")
+    assert payload["StandardErrorPath"] == str(instance_home / "logs" / "nanobot-work.launchd.err.log")

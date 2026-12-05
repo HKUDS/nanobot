@@ -11,7 +11,6 @@ const CACHE_NAME = "nanobot-static-v2";
 const ICON_CACHE_NAME = "nanobot-icons-v1";
 const ICON_CACHE_LIMIT = 128;
 
-/** Minimal Cache-compatible in-memory store with SW-style URL normalization. */
 class FakeCacheStore {
   entries = new Map<string, Response>();
 
@@ -109,8 +108,6 @@ function loadSw(noticeStore = new FakeCacheStore()): LoadedSw {
     }),
   };
   const fetchMock = vi.fn();
-  // Execute the plain public/sw.js script inside a controlled scope so the
-  // service worker globals (self/caches/fetch) are fully mocked.
   new Function("self", "caches", "fetch", SW_SCRIPT)(self, caches, fetchMock);
 
   const fire = async (type: string, event: Record<string, unknown> = {}) => {
@@ -256,8 +253,8 @@ function fetchEvent(url: string, init?: RequestInit) {
   return { event, respondWith };
 }
 
-function imageRequest(url: string): Request {
-  const request = new Request(url);
+function imageRequest(url: string, init?: RequestInit): Request {
+  const request = new Request(url, init);
   Object.defineProperty(request, "destination", { value: "image" });
   return request;
 }
@@ -287,7 +284,6 @@ describe("service worker", () => {
   it("removes stale cache names and prunes unreferenced static entries on activate", async () => {
     const sw = loadSw();
     await sw.fire("install");
-    // Simulate the latest loaded build: index.html references only v2 assets.
     await sw.store.put(`${ORIGIN}/`, indexHtml(["/assets/index-v2.js", "/assets/index-v2.css"]));
     await sw.store.put(`${ORIGIN}/assets/index-v2.js`, new Response("v2"));
     await sw.store.put(`${ORIGIN}/assets/index-v2.css`, new Response("v2 css"));
@@ -351,6 +347,13 @@ describe("service worker", () => {
     await sw.fire("fetch", crossEvent);
     expect(cross).not.toHaveBeenCalled();
     expect(sw.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves referrerless remote icons to the HTTP cache even at /favicon.ico", async () => {
+    const sw = loadSw();
+    const event = { request: imageRequest("https://docs.example/favicon.ico", { referrerPolicy: "no-referrer" }), respondWith: vi.fn() };
+    await sw.fire("fetch", event);
+    expect(event.respondWith).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -508,11 +511,9 @@ describe("service worker", () => {
   it("serves navigation network-first, prunes on shell refresh, and falls back when offline", async () => {
     const sw = loadSw();
     await sw.store.put(`${ORIGIN}/`, indexHtml(["/assets/index-v2.js"]));
-    // Assets from an older build, still referenced by the cached v2 shell.
     await sw.store.put(`${ORIGIN}/assets/index-v2.js`, new Response("v2"));
     await sw.store.put(`${ORIGIN}/assets/index-v1.js`, new Response("v1"));
 
-    // Offline: network rejects, cached shell is returned.
     sw.fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const offlineEvent = {
       request: new Request(`${ORIGIN}/`),
@@ -522,8 +523,6 @@ describe("service worker", () => {
     const offlineResponse = (await offlineEvent.respondWith.mock.calls[0][0]) as Response;
     expect(await offlineResponse.text()).toContain("assets/index-v2.js");
 
-    // Online: network response wins, refreshes the cached shell, and prunes
-    // entries the new index.html no longer references.
     const freshShell = indexHtml(["/assets/index-v3.js"]);
     sw.fetchMock.mockImplementation((input: Request | string) => {
       const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
@@ -541,8 +540,6 @@ describe("service worker", () => {
     await sw.fire("fetch", onlineEvent);
     const onlineResponse = (await onlineEvent.respondWith.mock.calls[0][0]) as Response;
     expect(await onlineResponse.text()).toContain("assets/index-v3.js");
-    // The prune is fire-and-forget; give its microtasks a chance to settle.
-    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sw.store.entries.has(`${ORIGIN}/`)).toBe(true);
     expect(sw.store.entries.has(`${ORIGIN}/assets/index-v1.js`)).toBe(false);
     expect(sw.store.entries.has(`${ORIGIN}/assets/index-v2.js`)).toBe(false);

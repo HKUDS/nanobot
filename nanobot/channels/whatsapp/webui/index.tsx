@@ -1,4 +1,4 @@
-import { MessageCircle } from "lucide-react";
+import { ConversationLargeIcon } from "@/icons";
 
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
@@ -7,16 +7,16 @@ import { WhatsAppConnectFlow } from "./WhatsAppConnectFlow";
 
 export default {
   presentation: {
-    logoUrl: "https://static.whatsapp.net/rsrc.php/y1/r/FJbTMJqMap7.svg",
+    logoUrl: "/brand/channels/whatsapp.svg",
     displayName: "WhatsApp",
     initials: "WA",
     color: "#25D366",
-    icon: MessageCircle,
+    icon: ConversationLargeIcon,
     setup: {
       mode: "connect",
       docsUrl: chatAppGuideUrl("whatsapp"),
       manualFields: [
-        { key: "channels.whatsapp.proxy", section: "connection" },
+        { key: "channels.whatsapp.useProxy", section: "connection", control: "switch" },
         { key: "channels.whatsapp.allowFrom", section: "access" },
         { key: "channels.whatsapp.groupPolicy", section: "behavior" },
       ],

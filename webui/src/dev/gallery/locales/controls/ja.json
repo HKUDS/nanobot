@@ -54,6 +54,11 @@
     "model": "サンプルのモデル",
     "disabledModel": "無効化されたモデル選択"
   },
+  "codexSpeed": {
+    "title": "Codex の速度",
+    "description": "Fast または超高速を選びます。選択中のモードをもう一度選ぶと解除できます。",
+    "options": "対応モデルでは超高速を表示します。"
+  },
   "segmented": {
     "title": "セグメント選択",
     "description": "少数の選択肢を常に表示します。",
@@ -100,6 +105,15 @@
     "confirm": "削除を確定",
     "removed": "サンプルを削除しました。",
     "available": "サンプルは利用可能です。"
+  },
+  "toast": {
+    "title": "トースト通知",
+    "description": "エラー、成功、取り消せる操作を短く知らせます。",
+    "options": "ToastProvider を配置し、useToast を使って通知を表示します。操作ボタン付きの通知は長めに表示されます。",
+    "showError": "エラーを表示",
+    "error": "サンプルを保存できませんでした。",
+    "pending": "サンプルを削除します。",
+    "restored": "サンプルを復元しました。"
   },
   "sheet": {
     "title": "サイドパネル",
@@ -165,6 +179,11 @@
     "title": "画像表示領域",
     "description": "画像単位のフィット、ズーム、移動、ピンチ操作。",
     "options": "className で領域を制限し、画像の識別情報が変わったら再マウントします。ギャラリーが矢印キー操作を管理する場合は panWithArrows=false にします。"
+  },
+  "loadingRing": {
+    "title": "処理リング",
+    "description": "背景リングを省略できる共通の処理インジケーター。",
+    "options": "className でサイズと色を設定します。track=false で背景リングを非表示にし、strokeWidth と strokeDasharray で円弧を調整します。視差効果を減らす設定に従います。"
   },
   "streaming": {
     "title": "アニメーションラベル",
@@ -481,7 +500,10 @@
     "options": "AboutSettingsView はバージョンとサポートリンクの組み合わせを受け取ります。VersionCheckRowView は checking/result を表示し、onCheck で確認を要求します。実際の確認と診断リンクのデータは機能の入口が管理します。",
     "error": "バージョン情報を取得できませんでした。再試行してください。",
     "state": "バージョンの状態",
-    "selectedLink": "GitHub リンクを選択しました"
+    "selectedLink": "GitHub リンクを選択しました",
+    "preferenceSaved": "サンプル設定を保存しました。インストールや再起動は行いません。",
+    "updateRequested": "更新の確認を選択しました。このプレビューではインストールや再起動は行いません。",
+    "dismissed": "更新通知を閉じました"
   },
   "appearance": {
     "title": "表示設定",
@@ -496,5 +518,12 @@
     "view": "招待を表示",
     "dismissed": "プレビューで今後表示しないを選択しました",
     "starred": "プレビューで GitHub リンクを選択しました"
+  },
+  "sidebarPanel": {
+    "title": "サイドパネル",
+    "toggle": "パネルの表示を切り替え",
+    "content": "詳細は現在のペイン内に表示されます。",
+    "description": "共通の開くアニメーションを持つ非モーダルのサイドパネル。",
+    "options": "width, header, isClosing, floating, contentClassName"
   }
 }

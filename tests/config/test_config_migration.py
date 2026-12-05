@@ -60,24 +60,44 @@ def test_onboard_refresh_backfills_missing_channel_fields(tmp_path, monkeypatch)
     assert saved["channels"]["qq"]["msgFormat"] == "plain"
 
 
-def test_load_config_migrates_legacy_my_tool_keys(tmp_path) -> None:
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps(
-            {
-                "tools": {
-                    "myEnabled": False,
-                    "mySet": True,
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
+@pytest.mark.parametrize(
+    ("existing", "override", "restricted"),
+    [
+        (None, None, True),
+        (None, False, False),
+        ({}, None, False),
+        ({}, True, True),
+        ({"tools": {"restrictToWorkspace": False}}, None, False),
+        ({"tools": {"restrictToWorkspace": True}}, None, True),
+        ({"tools": {"exec": {"restrictToWorkspace": True}}}, None, True),
+    ],
+)
+def test_workspace_default_survives_onboard_and_refresh(tmp_path, monkeypatch, existing, override, restricted) -> None:
+    from typer.testing import CliRunner
 
-    config = load_config(config_path)
+    from nanobot.cli.commands import app
 
-    assert config.tools.my.enable is False
-    assert config.tools.my.allow_set is True
+    path = tmp_path / "config.json"
+    if existing is not None:
+        path.write_text(json.dumps(existing), encoding="utf-8")
+    if override is not None:
+        monkeypatch.setenv("NANOBOT_TOOLS__RESTRICT_TO_WORKSPACE", json.dumps(override))
+    monkeypatch.setattr("nanobot.config.loader.get_config_path", lambda: path)
+    result = CliRunner().invoke(app, ["onboard", "--refresh", "--workspace", str(tmp_path / "workspace")])
+    assert result.exit_code == 0, result.output
+    assert json.loads(path.read_text(encoding="utf-8"))["tools"]["restrictToWorkspace"] is restricted
+    assert load_config(path).tools.restrict_to_workspace is restricted
+
+
+def test_environment_only_runtime_keeps_its_permissions_without_onboarding(tmp_path, monkeypatch) -> None:
+    from nanobot.cli.runtime_config import _load_runtime_config
+
+    monkeypatch.setattr("nanobot.config.loader.get_config_path", lambda: tmp_path / "config.json")
+    monkeypatch.setenv("NANOBOT_AGENTS__DEFAULTS__WORKSPACE", str(tmp_path / "project"))
+    config = _load_runtime_config()
+    assert config.workspace_path == tmp_path / "project"
+    assert config.tools.restrict_to_workspace is False
+    assert not (tmp_path / "config.json").exists()
 
 
 def test_save_config_rewrites_legacy_my_tool_keys(tmp_path) -> None:
@@ -95,6 +115,8 @@ def test_save_config_rewrites_legacy_my_tool_keys(tmp_path) -> None:
     )
 
     config = load_config(config_path)
+    assert config.tools.my.enable is False
+    assert config.tools.my.allow_set is True
     save_config(config, config_path)
     saved = json.loads(config_path.read_text(encoding="utf-8"))
 

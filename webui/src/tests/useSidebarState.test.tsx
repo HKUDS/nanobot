@@ -52,6 +52,13 @@ async function renderLoadedSidebarState() {
 }
 
 describe("useSidebarState", () => {
+  it("preserves a saved Windows project name across drive-letter normalization", async () => {
+    const { result, receive, unmount } = await renderLoadedSidebarState();
+    act(() => receive({ ...result.current.state, project_name_overrides: { "c:/work": "My project" } }));
+    expect(result.current.state.project_name_overrides["C:/work"]).toBe("My project");
+    unmount();
+  });
+
   it("blocks writes after a failed read and retries before allowing edits", async () => {
     const setSidebarState = vi.fn(async (state: SidebarStatePayload) => state);
     const client = {
@@ -62,7 +69,6 @@ describe("useSidebarState", () => {
     } as unknown as NanobotClient;
     const saved = {
       pinned_keys: ["websocket:old"],
-      archived_keys: ["websocket:archived"],
       title_overrides: { "websocket:old": "Saved title" },
       tags_by_key: { "websocket:old": ["important"] },
       session_order: ["websocket:old", "websocket:archived"],
@@ -78,6 +84,8 @@ describe("useSidebarState", () => {
     await act(async () => {});
     expect(fetch).toHaveBeenCalled();
     await act(async () => {
+      await expect(result.current.updateConfirmed((current) => ({ ...current, session_order: [] })))
+        .rejects.toThrow("Sidebar state is not loaded");
       await expect(result.current.rename("websocket:old", "New title"))
         .rejects.toThrow("Sidebar state is not loaded");
       await result.current.update((current) => ({ ...current, pinned_keys: ["websocket:new"] }));
@@ -123,7 +131,6 @@ describe("useSidebarState", () => {
     const pushed: SidebarStatePayload = {
       ...result.current.state,
       pinned_keys: ["websocket:saved"],
-      archived_keys: ["websocket:archived"],
       session_order: ["websocket:saved", "websocket:archived"],
       title_overrides: { "websocket:saved": "Saved title" },
       tags_by_key: { "websocket:saved": ["saved-tag"] },
@@ -184,7 +191,31 @@ describe("useSidebarState", () => {
     }
   });
 
-  it("keeps queued rename titles hidden until each acknowledgement", async () => {
+  it("confirms each optimistic update only after its snapshot is acknowledged", async () => {
+    const { result, writes } = await renderLoadedSidebarState();
+    const finished: string[] = [];
+    act(() => {
+      void result.current.updateConfirmed(current => ({ ...current, pinned_keys: ["a"] }))
+        .then(() => finished.push("first"));
+      void result.current.updateConfirmed(current => ({ ...current, session_order: ["b"] }))
+        .then(() => finished.push("second"));
+      result.current.update(current => ({ ...current, collapsed_groups: { c: true } }));
+    });
+    await result.current.updateConfirmed(current => ({ ...current }));
+    expect(result.current.state.session_order).toEqual(["b"]);
+    expect(finished).toEqual([]);
+    expect(writes).toHaveLength(1);
+    await act(async () => { writes[0].resolve(); });
+    expect(finished).toEqual(["first"]);
+    expect(writes[1].state).toEqual(result.current.state);
+    expect(writes[1].state.collapsed_groups).toEqual({ c: true });
+    await act(async () => { writes[1].resolve(); });
+    expect(finished).toEqual(["first", "second"]);
+    await result.current.updateConfirmed(current => ({ ...current }));
+    expect(writes).toHaveLength(2);
+  });
+
+  it("shows queued rename titles immediately without leaking them into earlier writes", async () => {
     const { result, writes, setSidebarState, receive } = await renderLoadedSidebarState();
     let first!: Promise<void>;
     let second!: Promise<void>;
@@ -201,7 +232,7 @@ describe("useSidebarState", () => {
     expect(writes[0].state.title_overrides["websocket:a"]).toBe("First requested");
     act(() => receive(writes[0].state));
     expect(result.current.state.title_overrides).toEqual({
-      "websocket:a": "Saved title", "websocket:b": "Other title",
+      "websocket:a": "First requested", "websocket:b": "Second requested",
     });
     expect(finished).toEqual([]);
 
@@ -214,7 +245,7 @@ describe("useSidebarState", () => {
     });
     expect(finished).toEqual(["a"]);
     expect(result.current.state.title_overrides).toEqual({
-      "websocket:a": "First canonical", "websocket:b": "Other title",
+      "websocket:a": "First canonical", "websocket:b": "Second requested",
     });
     expect(setSidebarState).toHaveBeenCalledTimes(2);
     expect(writes[1].state.title_overrides).toEqual({
@@ -225,6 +256,24 @@ describe("useSidebarState", () => {
     expect(result.current.state.title_overrides).toEqual({
       "websocket:a": "First canonical", "websocket:b": "Second requested",
     });
+  });
+
+  it("keeps a newer rename visible when an older write for the same key fails", async () => {
+    const { result, writes } = await renderLoadedSidebarState();
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.rename("websocket:a", "First");
+      second = result.current.rename("websocket:a", "Latest");
+    });
+    expect(result.current.state.title_overrides["websocket:a"]).toBe("Latest");
+    await act(async () => {
+      writes[0].reject(new Error("Offline"));
+      await expect(first).rejects.toThrow("Offline");
+    });
+    expect(result.current.state.title_overrides["websocket:a"]).toBe("Latest");
+    expect(writes[1].state.title_overrides["websocket:a"]).toBe("Latest");
+    await act(async () => { writes[1].resolve(); await second; });
   });
 
   it("rejects a failed rename without retrying it until the user asks again", async () => {
@@ -247,29 +296,31 @@ describe("useSidebarState", () => {
 
     act(() => { rename = result.current.rename("websocket:a", "Requested title"); });
     expect(setSidebarState).toHaveBeenCalledTimes(3);
-    expect(result.current.state.title_overrides["websocket:a"]).toBe("Saved title");
+    expect(result.current.state.title_overrides["websocket:a"]).toBe("Requested title");
     expect(writes[2].state.pinned_keys).toEqual(["websocket:b"]);
     await act(async () => { writes[2].resolve(); await rename; });
     expect(result.current.state.title_overrides["websocket:a"]).toBe("Requested title");
   });
 
   it("drains optimistic writes before renaming and preserves edits made during the rename", async () => {
-    const { result, writes, setSidebarState } = await renderLoadedSidebarState();
+    const { result, writes, setSidebarState, receive } = await renderLoadedSidebarState();
     let rename!: Promise<void>;
     act(() => {
       void result.current.update((current) => ({ ...current, pinned_keys: ["websocket:a"] }));
       rename = result.current.rename("websocket:a", "Requested title");
-      void result.current.update((current) => ({ ...current, archived_keys: ["websocket:b"] }));
+      void result.current.update((current) => ({ ...current, session_order: ["websocket:b"] }));
       void result.current.update((current) => ({
         ...current, view: { ...current.view, density: "compact" },
       }));
     });
     expect(setSidebarState).toHaveBeenCalledTimes(1);
+    act(() => receive(writes[0].state));
+    expect(result.current.state.session_order).toEqual(["websocket:b"]);
     await act(async () => { writes[0].resolve(); });
     expect(setSidebarState).toHaveBeenCalledTimes(2);
     expect(writes[1].state).toEqual(expect.objectContaining({
       pinned_keys: ["websocket:a"],
-      archived_keys: ["websocket:b"],
+      session_order: ["websocket:b"],
       view: expect.objectContaining({ density: "compact" }),
     }));
     expect(writes[1].state.title_overrides["websocket:a"]).toBe("Saved title");
@@ -279,7 +330,7 @@ describe("useSidebarState", () => {
       ...writes[1].state,
       title_overrides: { "websocket:a": "Requested title", "websocket:b": "Other title" },
     });
-    expect(result.current.state.title_overrides["websocket:a"]).toBe("Saved title");
+    expect(result.current.state.title_overrides["websocket:a"]).toBe("Requested title");
 
     act(() => {
       void result.current.update((current) => ({ ...current, pinned_keys: [] }));
@@ -291,7 +342,7 @@ describe("useSidebarState", () => {
       }));
     });
     expect(setSidebarState).toHaveBeenCalledTimes(3);
-    expect(result.current.state.title_overrides["websocket:a"]).toBe("Saved title");
+    expect(result.current.state.title_overrides["websocket:a"]).toBe("Requested title");
     await act(async () => {
       writes[2].resolve({
         ...writes[2].state,
@@ -301,7 +352,7 @@ describe("useSidebarState", () => {
     });
     expect(result.current.state).toEqual(expect.objectContaining({
       pinned_keys: [],
-      archived_keys: ["websocket:b"],
+      session_order: ["websocket:b"],
       tags_by_key: { "websocket:b": ["important"] },
       view: expect.objectContaining({ density: "comfortable" }),
       title_overrides: { "websocket:a": "Canonical title", "websocket:b": "Other title" },
@@ -312,23 +363,18 @@ describe("useSidebarState", () => {
     expect(result.current.state.title_overrides["websocket:a"]).toBe("Canonical title");
   });
 
-  it("rejects waiting renames when an earlier optimistic write fails but retains its latest retry", async () => {
+  it("rejects confirmations and waiting renames when a save fails but retains the latest edits for retry", async () => {
     const { result, writes, setSidebarState, setStatus } = await renderLoadedSidebarState();
-    let first!: Promise<void>;
-    let second!: Promise<void>;
-    act(() => {
-      void result.current.update((current) => ({ ...current, pinned_keys: ["websocket:a"] }));
-      first = result.current.rename("websocket:a", "First requested");
-      second = result.current.rename("websocket:b", "Second requested");
-      void result.current.update((current) => ({
-        ...current, tags_by_key: { "websocket:b": ["important"] },
-      }));
-    });
-    const firstRejected = expect(first).rejects.toThrow("Save failed");
-    const secondRejected = expect(second).rejects.toThrow("Save failed");
     await act(async () => {
+      const pending = [
+        result.current.updateConfirmed(current => ({ ...current, pinned_keys: ["websocket:a"] })),
+        result.current.rename("websocket:a", "First requested"),
+        result.current.rename("websocket:b", "Second requested"),
+        result.current.updateConfirmed(current => ({ ...current, session_order: ["websocket:b"] })),
+      ];
+      result.current.update(current => ({ ...current, tags_by_key: { "websocket:b": ["important"] } }));
       writes[0].reject(new Error("Save failed"));
-      await Promise.all([firstRejected, secondRejected]);
+      await Promise.all(pending.map(save => expect(save).rejects.toThrow("Save failed")));
     });
     expect(setSidebarState).toHaveBeenCalledTimes(1);
     expect(result.current.state.title_overrides).toEqual({
@@ -339,93 +385,35 @@ describe("useSidebarState", () => {
     expect(setSidebarState).toHaveBeenCalledTimes(2);
     expect(writes[1].state).toEqual(result.current.state);
     expect(writes[1].state.pinned_keys).toEqual(["websocket:a"]);
+    expect(writes[1].state.session_order).toEqual(["websocket:b"]);
     await act(async () => { writes[1].resolve(); });
     expect(setSidebarState).toHaveBeenCalledTimes(2);
   });
 
-  it("rejects new and waiting renames on disconnect without replaying them on reconnect", async () => {
+  it("rejects confirmations and renames on disconnect but saves ordinary offline edits on reconnect", async () => {
     const { result, writes, setSidebarState, setStatus } = await renderLoadedSidebarState();
-    let rename!: Promise<void>;
-    act(() => {
-      void result.current.update((current) => ({ ...current, pinned_keys: ["websocket:a"] }));
-      rename = result.current.rename("websocket:a", "Requested title");
-    });
-    const rejected = expect(rename).rejects.toThrow("WebUI connection is not open");
-    await act(async () => { setStatus("closed"); await rejected; });
+    const offline = "WebUI connection is not open";
     await act(async () => {
-      await expect(result.current.rename("websocket:b", "Offline title"))
-        .rejects.toThrow("WebUI connection is not open");
-      await result.current.update((current) => ({ ...current, archived_keys: ["websocket:b"] }));
+      const active = result.current.updateConfirmed(current => ({ ...current, pinned_keys: ["websocket:a"] }));
+      const waiting = result.current.rename("websocket:a", "Requested title");
+      setStatus("closed");
+      await expect(active).rejects.toThrow(offline);
+      await expect(waiting).rejects.toThrow(offline);
+      await expect(result.current.rename("websocket:b", "Offline title")).rejects.toThrow(offline);
+      await expect(result.current.updateConfirmed(current => ({ ...current, pinned_keys: [] }))).rejects.toThrow(offline);
+      result.current.update(current => ({ ...current, session_order: ["websocket:b"] }));
       writes[0].resolve();
     });
     expect(setSidebarState).toHaveBeenCalledTimes(1);
     expect(result.current.state.title_overrides).toEqual({
       "websocket:a": "Saved title", "websocket:b": "Other title",
     });
-    expect(result.current.state.archived_keys).toEqual(["websocket:b"]);
+    expect(result.current.state.session_order).toEqual(["websocket:b"]);
+    expect(result.current.state.pinned_keys).toEqual(["websocket:a"]);
     act(() => setStatus("open"));
     expect(setSidebarState).toHaveBeenCalledTimes(2);
     expect(writes[1].state).toEqual(result.current.state);
     await act(async () => { writes[1].resolve(); });
     expect(setSidebarState).toHaveBeenCalledTimes(2);
-  });
-
-  it("serializes full-state writes so an older request cannot overwrite a newer update", async () => {
-    let resolveFirstWrite: (() => void) | null = null;
-    let sidebarStateUpdateHandler: ((state: SidebarStatePayload) => void) | null = null;
-    const setSidebarState = vi.fn()
-      .mockImplementationOnce((state: SidebarStatePayload) => new Promise<SidebarStatePayload>(
-        (resolve) => {
-          resolveFirstWrite = () => resolve(state);
-        },
-      ))
-      .mockImplementation(async (state: SidebarStatePayload) => state);
-    const client = {
-      status: "open" as const,
-      onStatus: () => () => {},
-      onSidebarStateUpdate: (handler: (state: SidebarStatePayload) => void) => {
-        sidebarStateUpdateHandler = handler;
-        return () => {
-          sidebarStateUpdateHandler = null;
-        };
-      },
-      setSidebarState,
-    } as unknown as NanobotClient;
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({}),
-    }));
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <ClientProvider client={client} token="token">
-        {children}
-      </ClientProvider>
-    );
-    const { result } = renderHook(() => useSidebarState([], false), { wrapper });
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    act(() => {
-      void result.current.update((current) => ({
-        ...current,
-        title_overrides: { "websocket:a": "First" },
-      }));
-      void result.current.update((current) => ({
-        ...current,
-        title_overrides: { "websocket:a": "Second" },
-      }));
-    });
-
-    expect(setSidebarState).toHaveBeenCalledTimes(1);
-    act(() => {
-      sidebarStateUpdateHandler?.(setSidebarState.mock.calls[0]?.[0]);
-    });
-    expect(result.current.state.title_overrides).toEqual({
-      "websocket:a": "Second",
-    });
-    act(() => resolveFirstWrite?.());
-    await waitFor(() => expect(setSidebarState).toHaveBeenCalledTimes(2));
-    expect(setSidebarState.mock.calls[1]?.[0]).toEqual(expect.objectContaining({
-      title_overrides: { "websocket:a": "Second" },
-    }));
   });
 });

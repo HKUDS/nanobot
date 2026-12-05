@@ -1,13 +1,14 @@
-import { useAutoSave } from "@/components/settings/shared/useAutoSave";
+import { useEditCompletion, type EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { Eye, EyeOff, Pencil } from "lucide-react";
+import { ApiKeyField } from "@/components/settings/shared/ApiKeyField";
 import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
 import {
   CapabilityInstallNotice,
   NumberInput,
+  SettingsInput,
   RestartSettingsFooter,
   SettingsGroup,
   SettingsRow,
@@ -15,8 +16,6 @@ import {
   StatusPill,
 } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type {
   NanobotFeatureInfo,
   SettingsPayload,
@@ -76,6 +75,7 @@ export function webSearchDraftState(settings: SettingsPayload, form: WebSearchSe
 
 export function WebSettings({
   embedded = false,
+  editCompletion,
   error,
   enabled = true,
   settings,
@@ -99,6 +99,7 @@ export function WebSettings({
   children,
 }: {
   embedded?: boolean;
+  editCompletion?: EditCompletion;
   error?: string;
   enabled?: boolean;
   settings: SettingsPayload;
@@ -128,12 +129,12 @@ export function WebSettings({
     settings.web_search.providers[0];
   const { hasExistingSecret, dirty, jinaReaderDirty, missingCredential } = webSearchDraftState(settings, form);
   const effectiveJinaReader = form.useJinaReader ?? settings.web.fetch.use_jina_reader;
-  const showKeyInput = webSearchProviderAcceptsApiKey(selectedProvider) && (!hasExistingSecret || keyEditing);
 
-  useAutoSave(form, dirty, saving, onSave, !embedded && !missingCredential && (form.provider !== "olostep" || olostepFeature?.installed === true));
+  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion && !missingCredential && (form.provider !== "olostep" || olostepFeature?.installed === true));
+  const edits = editCompletion ?? localEdits;
 
   return (
-    <div className="settings-stack">
+    <div className="settings-stack" onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}>
       <section>
         {enabled && !embedded ? <SettingsSectionTitle>{tx("settings.sections.webSearch", "Web search")}</SettingsSectionTitle> : null}
         <div hidden={!embedded && !enabled}>
@@ -161,7 +162,7 @@ export function WebSettings({
               value={form.provider}
               emptyLabel={t("settings.byok.webSearch.selectProvider")}
               showProviderLogos={showBrandLogos}
-              onChange={onChangeProvider}
+              onChange={(provider) => { edits.complete(); onChangeProvider(provider); }}
             />
           </SettingsRow>
 
@@ -176,57 +177,10 @@ export function WebSettings({
               title={t("settings.byok.apiKey")}
               description={t("settings.byok.webSearch.apiKeyHelp")}
             >
-              <div className="relative w-full">
-                {showKeyInput ? (
-                  <>
-                    <Input
-                      type={keyVisible ? "text" : "password"}
-                      value={form.apiKey ?? ""}
-                      onChange={(event) =>
-                        onChangeForm((prev) => ({ ...prev, apiKey: event.target.value }))
-                      }
-                      placeholder={
-                        hasExistingSecret
-                          ? t("settings.byok.apiKeyConfiguredPlaceholder")
-                          : t("settings.byok.apiKeyPlaceholder")
-                      }
-                      className="h-9 rounded-full pr-11 text-[13px]"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={onToggleKey}
-                      aria-label={
-                        keyVisible ? t("settings.byok.hideApiKey") : t("settings.byok.showApiKey")
-                      }
-                      className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-                    >
-                      {keyVisible ? (
-                        <EyeOff className="h-3.5 w-3.5" aria-hidden />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex h-9 items-center rounded-full border border-input bg-background px-3 pr-11 text-[13px] text-muted-foreground">
-                      {settings.web_search.api_key_hint ?? t("settings.byok.configuredKeyHint")}
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={onToggleKeyEditing}
-                      aria-label={t("settings.actions.edit")}
-                      className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden />
-                    </Button>
-                  </>
-                )}
-              </div>
+              <ApiKeyField aria-label={t("settings.byok.apiKey")} className="w-full" value={form.apiKey ?? ""} visible={keyVisible}
+                hint={hasExistingSecret ? settings.web_search.api_key_hint : undefined}
+                onChange={(apiKey) => onChangeForm((prev) => ({ ...prev, apiKey }))}
+                onToggle={onToggleKey} onEdit={hasExistingSecret && !keyEditing ? onToggleKeyEditing : undefined} />
             </SettingsRow>
           ) : null}
 
@@ -235,7 +189,7 @@ export function WebSettings({
               title={t("settings.byok.webSearch.baseUrl")}
               description={t("settings.byok.webSearch.baseUrlHelp")}
             >
-              <Input
+              <SettingsInput
                 value={form.baseUrl ?? ""}
                 onChange={(event) =>
                   onChangeForm((prev) => ({ ...prev, baseUrl: event.target.value }))
