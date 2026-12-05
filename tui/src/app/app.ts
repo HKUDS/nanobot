@@ -91,7 +91,7 @@ import {
   type FooterMode,
 } from "../views/footer-hints"
 import { copyWithSystemClipboard } from "../platform/clipboard"
-import { configureOpenTuiEnvironment, createTuiHost, type TuiHost } from "../platform/host"
+import { configureOpenTuiEnvironment, createTuiHost, type ProgramStatus, type TuiHost } from "../platform/host"
 import { applySelectionColors } from "../platform/selection"
 import { LOCAL_COMMANDS } from "./commands"
 import { CooperativeEventQueue } from "./event-queue"
@@ -163,7 +163,8 @@ export class NanobotTui {
   private palette: Palette
   private activeThemeMode: ThemeMode
   private backgroundKnown: boolean
-  private activeTurn = false
+  private turnStatus: ProgramStatus = "idle"
+  private get activeTurn(): boolean { return this.turnStatus === "working" }
   private activeTurnId: string | null = null
   private activeLabel = "Thinking"
   private retryStatus: RenderedRetryStatus | null = null
@@ -238,7 +239,7 @@ export class NanobotTui {
     private readonly options: AppOptions,
     client?: ChatClient,
     treeSitterClient = getTreeSitterClient(),
-    host: TuiHost = createTuiHost({}),
+    host: TuiHost = createTuiHost({}, undefined, null),
     clipboardImageReader: ClipboardImageReader = createClipboardImageReader(),
   ) {
     this.renderer = renderer
@@ -454,6 +455,7 @@ export class NanobotTui {
     this.handleResize()
     this.composer.focus()
     this.transcript.header({ workspace: options.workspace, version: options.version })
+    this.host.reportStatus(this.turnStatus)
   }
 
   static async create(options: AppOptions): Promise<NanobotTui> {
@@ -683,7 +685,7 @@ export class NanobotTui {
     this.activeLabel = "Thinking"
     this.retryStatus = null
     this.currentFileEdits = []
-    this.setActive(true, startedAt)
+    this.setTurnStatus("working", startedAt)
   }
 
   private reconcileTurnOwnership(event: {
@@ -729,10 +731,8 @@ export class NanobotTui {
       this.modelCommandTurns.clear()
       const restoring = this.attachedOnce
       this.attachedOnce = true
-      if (restoring) {
-        this.activeTurnId = null
-        this.setActive(false)
-      }
+      if (restoring) this.activeTurnId = null
+      this.setTurnStatus("idle")
       const queuesEvents = restoring || (!this.historyLoaded && Boolean(this.options.chatId))
       if (queuesEvents) {
         this.ready = false
@@ -808,7 +808,7 @@ export class NanobotTui {
       }
       case "delta":
         this.retryStatus = null
-        this.setActive(true)
+        this.setTurnStatus("working")
         this.activeLabel = "Writing"
         this.turnHadAnswer = true
         this.transcript.stream(event.text)
@@ -831,7 +831,7 @@ export class NanobotTui {
           this.retryStatus = null
           this.activeLabel = event.kind === "tool_hint" ? "Working" : "Thinking"
           this.transcript.progress(event.text, event.tool_events)
-          this.setActive(true)
+          this.setTurnStatus("working")
         } else if (event.side_channel === true || event.render_as === "text") {
           this.transcript.assistant(event.text, event.render_as)
         } else {
@@ -844,12 +844,12 @@ export class NanobotTui {
         this.currentFileEdits = mergeFileEdits(this.currentFileEdits, event.edits)
         if (this.diffViewer.visible) this.diffViewer.update(this.currentFileEdits)
         this.transcript.fileEdits(event.edits)
-        this.setActive(true)
+        this.setTurnStatus("working")
         return
       case "reasoning_delta":
         this.retryStatus = null
         this.activeLabel = "Thinking"
-        this.setActive(true)
+        this.setTurnStatus("working")
         return
       case "reasoning_end":
         return
@@ -879,7 +879,7 @@ export class NanobotTui {
             ? { nextRetryAtMs: Date.now() + retryAfterSeconds * 1000 }
             : {}),
         }
-        this.setActive(true)
+        this.setTurnStatus("working")
         this.renderActiveStatus()
         return
       case "turn_failure_notice":
@@ -909,9 +909,11 @@ export class NanobotTui {
           this.contextWindowTokens = event.context_window_tokens
         }
         this.updateTitle()
-        this.setActive(false)
-        // A synthetic/rehydrated turn may already be idle, in which case
-        // setActive(false) intentionally does not repaint the footer.
+        if (failed) this.setTurnStatus("error")
+        else if (event.outcome === "cancelled" || event.outcome === "interrupted") this.setTurnStatus("idle")
+        else if (event.goal_state?.status === "blocked") this.setTurnStatus("blocked")
+        else this.setTurnStatus("done")
+        // A synthetic/rehydrated turn may already be inactive.
         this.updateMeta()
         this.readyDetail = !failed && typeof event.latency_ms === "number"
           ? `${(event.latency_ms / 1000).toFixed(1)}s`
@@ -926,12 +928,16 @@ export class NanobotTui {
         if (event.status === "running") {
           if (event.turn_id) this.activeTurnId = event.turn_id
           this.activeLabel = "Working"
-          this.setActive(true, typeof event.started_at === "number" ? event.started_at * 1000 : undefined)
-        } else {
-          this.setActive(false)
+          this.setTurnStatus("working", typeof event.started_at === "number" ? event.started_at * 1000 : undefined)
+        } else if (this.activeTurn) {
+          this.setTurnStatus("idle")
         }
         return
       case "goal_state":
+        if (!this.activeTurn && !this.recoveryState) {
+          if (event.goal_state.status === "blocked") this.setTurnStatus("blocked")
+          else if (this.turnStatus === "blocked") this.setTurnStatus("idle")
+        }
         return
       case "recovery_state":
         this.applyRecoveryState(event)
@@ -977,7 +983,7 @@ export class NanobotTui {
         this.finalMessage = ""
         this.turnHadAnswer = false
         this.restoreQueuedPrompts()
-        this.setActive(false)
+        this.setTurnStatus("error")
         return
     }
   }
@@ -1066,20 +1072,24 @@ export class NanobotTui {
 
   private applyRecoveryState(state: RecoveryState | null): void {
     if (!state) {
+      if (this.recoveryState && (this.turnStatus === "blocked" || this.turnStatus === "error")) {
+        this.setTurnStatus("idle")
+      }
       this.clearRecoveryState()
       return
     }
+    const previous = this.recoveryState?.status
     this.recoveryState = state
     this.recoveryPending = false
     if (state.status === "resuming") {
       this.recoveryNotice.hide()
       this.activeLabel = "Continuing"
-      this.setActive(true)
+      this.setTurnStatus("working")
       return
     }
     if (state.status === "awaiting_user" || state.status === "failed") {
       this.activeTurnId = null
-      this.setActive(false)
+      this.setTurnStatus(state.status === "failed" ? "error" : "blocked")
       this.recoveryNotice.show(state)
       this.status.content = state.can_continue === false
         ? "Interrupted. Dismiss to start a new message."
@@ -1089,7 +1099,8 @@ export class NanobotTui {
     }
     this.clearRecoveryState()
     this.activeTurnId = null
-    this.setActive(false)
+    // Recovery cleanup may follow turn_end; retain its outcome unless dismissing a notice.
+    if (this.activeTurn || previous === "awaiting_user" || previous === "failed") this.setTurnStatus("idle")
     if (this.ready) this.status.content = this.readyStatus()
   }
 
@@ -1194,19 +1205,19 @@ export class NanobotTui {
     }
     if (["starting", "connecting", "reconnecting", "unavailable"].includes(status)) {
       this.ready = false
-      if (status === "reconnecting" || status === "unavailable") this.setActive(false)
+      if (status === "reconnecting" || status === "unavailable") this.setTurnStatus("idle")
       this.renderConnectionMessage()
       return
     }
     if (status === "error") {
       if (info) this.ready = false
-      this.setActive(false)
+      this.setTurnStatus("error")
       this.renderConnectionMessage()
       return
     }
     if (!this.quitting) {
       this.ready = false
-      this.setActive(false)
+      this.setTurnStatus("idle")
       this.renderConnectionMessage()
     }
   }
@@ -1226,19 +1237,22 @@ export class NanobotTui {
     this.renderConnectionMessage()
   }
 
-  private setActive(active: boolean, startedAt?: number): void {
-    if (this.activeTurn === active) {
-      if (active && startedAt !== undefined) this.activeStartedAt = startedAt
+  private setTurnStatus(status: ProgramStatus, startedAt?: number): void {
+    const wasActive = this.activeTurn
+    if (status === this.turnStatus) {
+      if (wasActive && startedAt !== undefined) this.activeStartedAt = startedAt
       return
     }
-    this.activeTurn = active
-    if (active) {
+    this.turnStatus = status
+    this.host.reportStatus(status)
+    if (wasActive === this.activeTurn) return
+    if (this.activeTurn) {
       this.historyEditor.disarm()
       if (this.historyEditor.phase === "select") this.historyEditor.close()
     }
     this.updateMeta()
     this.syncComposerPlaceholder()
-    if (active) {
+    if (this.activeTurn) {
       this.activeStartedAt = startedAt ?? Date.now()
       this.shimmerFrame = 0
       this.renderActiveStatus()
@@ -1639,7 +1653,7 @@ export class NanobotTui {
           this.client.send("/stop")
           this.status.content = "Stopping…"
         } catch {
-          this.setActive(false)
+          this.setTurnStatus("error")
         }
       } else if (this.composer.plainText) {
         this.clearComposer()
@@ -2338,7 +2352,7 @@ export class NanobotTui {
     try {
       this.ready = false
       this.activeTurnId = null
-      this.setActive(false)
+      this.setTurnStatus("idle")
       this.clearRecoveryState()
       this.queuePreview.update([])
       this.sessionMetadataId += 1
@@ -2437,7 +2451,7 @@ export class NanobotTui {
       this.transcript.finishActivity()
       this.finalMessage = ""
       this.turnHadAnswer = false
-      this.setActive(false)
+      this.setTurnStatus("idle")
       this.status.content = "Resetting chat…"
     } else if (!this.activeTurn) {
       this.status.content = `Running ${content.split(/\s+/u, 1)[0]}…`
