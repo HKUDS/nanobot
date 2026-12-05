@@ -1766,32 +1766,29 @@ export function ThreadComposer({
   );
 
   const attachButtonDisabled = interactionDisabled || full;
+  const { recording, state: voiceState } = voiceRecorder;
+  const isRecording = recording !== null;
   const showVoiceButton = Boolean(onTranscribeAudio) && (
-    voiceRecorder.state !== "idle"
+    voiceState !== "idle"
     || (!hasComposerContent && images.length === 0 && !isStreaming && !modelNeedsSetup)
   );
   const voiceButtonLabel =
-    voiceRecorder.state === "recording"
+    isRecording
       ? t("thread.composer.voice.stop")
-      : voiceRecorder.state === "transcribing"
+      : voiceState === "transcribing"
         ? t("thread.composer.voice.transcribing")
         : t("thread.composer.tools.voice");
-  const voiceButtonTooltip =
-    voiceRecorder.state === "recording"
-      ? t("thread.composer.voice.stop")
-      : voiceRecorder.state === "transcribing"
-        ? t("thread.composer.voice.transcribing")
-        : t("thread.composer.voice.hint");
+  const voiceButtonTooltip = voiceState === "idle" ? t("thread.composer.voice.hint") : voiceButtonLabel;
   // Touch users need an explicit send action; keep Stop while sending is unavailable.
   const showStopButton = isStreaming && !!onStop && !canSend;
   const actionState: ComposerActionState = showVoiceButton
-    ? voiceRecorder.state === "transcribing" ? "busy" : voiceRecorder.isRecording ? "recording" : "voice"
+    ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
     : showStopButton ? stopPending ? "busy" : "stop" : canSend || !isStreaming ? "send" : "busy";
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
   const compactIdle = compactWhenIdle && !compactControls && !isHero && !composerFocused
     && value.length === 0 && images.length === 0
     && !normalizedQuotedContext && !queuedPrompt
-    && !isDragging && !sessionDragPreview && !voiceRecorder.isRecording && !showProjectPicker;
+    && !isDragging && !sessionDragPreview && !isRecording && !showProjectPicker;
   useLayoutEffect(() => {
     if (!compactWhenIdle || compactControls) return;
     const form = formRef.current;
@@ -1812,7 +1809,7 @@ export function ThreadComposer({
     controls.forEach((control) => observer?.observe(control));
     observer?.observe(actions);
     return () => observer?.disconnect();
-  }, [compactControls, compactWhenIdle, modelLabel, voiceRecorder.isRecording, workspaceScope]);
+  }, [compactControls, compactWhenIdle, modelLabel, isRecording, workspaceScope]);
   const accessControl = workspaceScope && !workspaceControlsHidden ? (
     <WorkspaceAccessMenu
       scope={workspaceScope}
@@ -1837,7 +1834,7 @@ export function ThreadComposer({
       onChange={onWorkspaceScopeChange}
     />
   ) : null;
-  const modelControl = modelLabel && !voiceRecorder.isRecording ? (
+  const modelControl = modelLabel && !isRecording ? (
     <ModelPresetBadge
       label={modelLabel}
       modelDetail={modelDetail}
@@ -1868,7 +1865,7 @@ export function ThreadComposer({
     />
   ) : null;
   const usageInMeta = mobileWorkspaceControls || compactControls;
-  const usageControl = !voiceRecorder.isRecording
+  const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
   const inputTextClasses = cn(
     // The native input and its reference overlay must wrap and space text alike.
@@ -2072,7 +2069,7 @@ export function ThreadComposer({
           data-expandable={expandable || undefined}
           data-expanded={draftExpanded || undefined}
           data-overflowing={draftOverflows || undefined}
-          data-recording={voiceRecorder.isRecording ? "true" : undefined}
+          data-recording={isRecording ? "true" : undefined}
         >
           {placeholder === undefined ? (
             <span className="pointer-events-none invisible absolute h-0 w-0 overflow-hidden">
@@ -2185,8 +2182,8 @@ export function ThreadComposer({
               <AttachIcon className="h-3.5 w-3.5" />
             </Button>
             {!mobileWorkspaceControls ? accessControl : null}
-            {voiceRecorder.recording ? (
-              <VoiceRecordingMeter isHero={isHero} recording={voiceRecorder.recording} />
+            {recording ? (
+              <VoiceRecordingMeter isHero={isHero} recording={recording} />
             ) : null}
           </div>
           <div
@@ -2253,7 +2250,7 @@ export function ThreadComposer({
                           ? "border border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
                           : "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
                       actionState === "send" && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
-                      showVoiceButton && voiceRecorder.isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
+                      showVoiceButton && isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
                       isHero ? "h-8 w-8" : "h-9 w-9",
                     )}
                   >
@@ -2269,7 +2266,7 @@ export function ThreadComposer({
                     className="flex items-center gap-2 rounded-full border border-border/70 bg-popover px-3 py-1.5 text-[13px] font-medium text-popover-foreground shadow-[0_8px_24px_rgba(15,23,42,0.13)] dark:border-white/10"
                   >
                     <span>{voiceButtonTooltip}</span>
-                    {voiceRecorder.state === "idle" ? (
+                    {voiceState === "idle" ? (
                       <kbd className="rounded-full bg-muted px-2 py-0.5 font-sans text-[12px] font-semibold leading-none text-muted-foreground dark:bg-white/10">
                         {voiceShortcutLabel}
                       </kbd>

@@ -25,7 +25,6 @@ const VOICE_MIME_CANDIDATES = [
   "audio/ogg;codecs=opus",
 ] as const;
 
-export type VoiceRecorderState = "idle" | "recording" | "transcribing";
 export interface VoiceRecording {
   startedAt: number;
   audio: Pick<VoiceAudioState, "analyser" | "context"> | null;
@@ -69,7 +68,7 @@ export function useVoiceRecorder({
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shortcutActiveRef = useRef(false);
   const [session, setSession] = useState<"idle" | "transcribing" | VoiceRecording>("idle");
-  const state: VoiceRecorderState = typeof session === "string" ? session : "recording";
+  const state = typeof session === "string" ? session : "recording" as const;
 
   const clearSuppressClickTimer = useCallback(() => clearTimer(suppressClickTimerRef), []);
 
@@ -275,7 +274,6 @@ export function useVoiceRecorder({
     endShortcutHold,
     endPress,
     handleClick,
-    isRecording: state === "recording",
     recording: typeof session === "string" ? null : session,
     state,
   };
