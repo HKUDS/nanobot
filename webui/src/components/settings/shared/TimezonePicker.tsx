@@ -78,7 +78,7 @@ function TimezoneChoices({ read, value, label, open, onSelect, onClose }: {
   const [query, setQuery] = useState("");
   const search = useSettledSearch(query);
   const input = useRef<HTMLInputElement>(null);
-  // Keep the visible list through its close animation; the next open uses fresh offsets.
+  // Keep the visible choices stable through the popover's close animation.
   const [options] = useState(read);
   const needle = search.query.trim().toLocaleLowerCase(i18n.language);
   const filtered = useMemo(() => needle ? options.filter((row) => row.searchable.includes(needle)) : options, [needle, options]);
