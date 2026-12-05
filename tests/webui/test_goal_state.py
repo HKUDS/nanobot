@@ -56,7 +56,7 @@ async def test_long_goal_uses_same_display_snapshot_for_live_end_and_reconnect(t
     sessions = SessionManager(tmp_path)
     bus = MessageBus()
     coordinator = WebuiTurnCoordinator(
-        bus=bus, sessions=sessions, schedule_background=lambda coro: coro.close(),
+        bus=bus, sessions=sessions,
     )
     coordinator.subscribe()
     key = "websocket:goal-view"

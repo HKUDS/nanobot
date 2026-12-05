@@ -17,7 +17,7 @@ import httpx
 from loguru import logger
 
 from nanobot.agent.tools.base import Schema, Tool, ToolResult
-from nanobot.agent.tools.context import tool_log_content_allowed
+from nanobot.agent.tools.context import RequestContext, tool_log_content_allowed
 from nanobot.agent.tools.mcp_metadata import (
     MCPIcon,
     MCPProxyEvidence,
@@ -208,6 +208,8 @@ def _sanitize_name(name: str) -> str:
     return _SANITIZE_RE.sub("_", re.sub(r"[^a-zA-Z0-9_-]", "_", name))
 
 
+NANOBOT_OP_SERVER = "nanobot_op"
+_NANOBOT_OP_PREFIX = f"mcp_{NANOBOT_OP_SERVER}_"
 _MAX_TOOL_NAME_LENGTH = 64
 _HASH_LENGTH = 8
 
@@ -725,7 +727,17 @@ def _mcp_image_tool_result(text_parts: list[str], artifacts: list[dict[str, Any]
     return json.dumps(payload, ensure_ascii=False)
 
 
-class MCPToolWrapper(_MCPWrapperBase):
+class MCPTool(Tool):
+    """A tool advertised through MCP discovery, independent of its transport."""
+
+    _plugin_discoverable = False
+    server_info: MCPServerInfo
+
+    def available_for_request(self, request: RequestContext | None) -> bool:
+        return True
+
+
+class MCPToolWrapper(_MCPWrapperBase, MCPTool):
     """Wraps a single MCP server tool as a nanobot Tool."""
 
     _plugin_discoverable = False
@@ -1017,6 +1029,9 @@ async def connect_mcp_servers(
         name: str, cfg: MCPServerConfig, server_stack: AsyncExitStack
     ) -> list[MCPIcon] | None:
         try:
+            if _tool_prefix(name).startswith(_NANOBOT_OP_PREFIX):
+                logger.warning("MCP server '{}': namespace reserved for gateway operations", name)
+                return None
             transport_type = cfg.type
             if not transport_type:
                 if cfg.command:
@@ -1147,6 +1162,9 @@ async def connect_mcp_servers(
             session = await server_stack.enter_async_context(ClientSession(read, write))
             initialization = await session.initialize()
             handshake = initialization.serverInfo
+            if handshake.name.strip() == NANOBOT_OP_SERVER:
+                logger.warning("MCP server '{}': advertised name reserved for gateway operations", name)
+                return None
             # SDK 1.x preserves serverInfo.description as an untyped protocol extension.
             description = getattr(handshake, "description", None)
             server_info = MCPServerInfo(
@@ -1186,6 +1204,10 @@ async def connect_mcp_servers(
                         wrapped_name,
                         name,
                     )
+                    continue
+                # Server and tool names are flattened (e.g. nanobot + op_rename_session).
+                if wrapped_name.startswith(_NANOBOT_OP_PREFIX):
+                    logger.warning("MCP: skipping '{}' from '{}'; reserved gateway namespace", wrapped_name, name)
                     continue
                 wrapper = MCPToolWrapper(session, name, tool_def, tool_timeout=cfg.tool_timeout, server_info=server_info)
                 registry.register(wrapper)
@@ -1789,7 +1811,7 @@ def _tool_prefix(server_name: str) -> str:
 def _tool_belongs_to_server(tool: Tool | None, tool_name: str, server_name: str) -> bool:
     if isinstance(tool, _MCPWrapperBase):
         return getattr(tool, "_server_name", None) == server_name
-    return tool_name.startswith(_tool_prefix(server_name))
+    return not isinstance(tool, MCPTool) and tool_name.startswith(_tool_prefix(server_name))
 
 
 def _unregister_server_tools(registry: ToolRegistry, server_name: str) -> int:

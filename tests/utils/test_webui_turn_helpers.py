@@ -200,7 +200,6 @@ async def test_coordinator_connections_end_on_scope_exit_and_can_reconnect(tmp_p
     bus.publish_outbound = AsyncMock()
     coordinator = wth.WebuiTurnCoordinator(
         bus=bus, sessions=SessionManager(tmp_path),
-        schedule_background=lambda coro: coro.close(),
     )
     event = RuntimeModelChanged("model", None)
     with pytest.raises(RuntimeError, match="shutdown"):
@@ -222,7 +221,6 @@ async def test_admitted_runtime_publishes_chat_scoped_model_and_preset(tmp_path)
     coordinator = wth.WebuiTurnCoordinator(
         bus=bus,
         sessions=SessionManager(tmp_path),
-        schedule_background=lambda coro: coro.close(),
     )
     coordinator.subscribe()
     runtime = LLMRuntime(
@@ -266,7 +264,6 @@ async def test_turn_retry_cause_survives_only_actual_exhaustion(
     bus = MessageBus()
     coordinator = wth.WebuiTurnCoordinator(
         bus=bus, sessions=SessionManager(tmp_path),
-        schedule_background=lambda coro: coro.close(),
     )
     with coordinator.connected():
         msg = InboundMessage(
@@ -316,7 +313,6 @@ async def test_session_input_is_projected_by_the_webui_coordinator(
     coordinator = wth.WebuiTurnCoordinator(
         bus=bus,
         sessions=sessions,
-        schedule_background=lambda coro: coro.close(),
     )
     coordinator.subscribe()
 
@@ -355,7 +351,7 @@ async def test_session_input_rejects_replaced_target_generation(tmp_path) -> Non
     sessions.save(target)
     source = session_handle_for_name("websocket:source", "luma")
     coordinator = wth.WebuiTurnCoordinator(
-        bus=bus, sessions=sessions, schedule_background=lambda coro: coro.close(),
+        bus=bus, sessions=sessions,
     )
     coordinator.subscribe()
     await bus.publish(UserInputAccepted(
@@ -422,7 +418,7 @@ async def test_turn_end_reads_goal_without_loading_conversation_history(
     monkeypatch.setattr(sessions._store, "_open_connection", protected_connection)
     bus = MessageBus()
     coordinator = wth.WebuiTurnCoordinator(
-        bus=bus, sessions=sessions, schedule_background=lambda coro: coro.close(),
+        bus=bus, sessions=sessions,
     )
     msg = InboundMessage(
         channel="websocket", sender_id="user", chat_id="long-chat", content="hello",

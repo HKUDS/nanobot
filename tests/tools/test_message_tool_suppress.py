@@ -211,7 +211,7 @@ class TestMessageToolSuppressLogic:
         completed: list[TurnCompleted] = []
         loop.bus.subscribe(completed.append, TurnCompleted)
         delivery = loop.turn_delivery_factory.create(msg, msg.session_key)
-        with WebuiTurnCoordinator(loop.bus, loop.sessions, loop.schedule_background).connected():
+        with WebuiTurnCoordinator(loop.bus, loop.sessions).connected():
             result = await loop._process_message(msg, delivery=delivery)
             await delivery.complete(result, publish_completion=True)
 

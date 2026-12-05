@@ -1001,13 +1001,13 @@ function Shell({
 
   const onCreateChat = useCallback(async (
     workspaceScope?: WorkspaceScopePayload | null,
-    _initialMessage?: string,
+    initialMessage?: string,
     modelPreset?: string | null,
   ) => {
     const visit = ++creationNavigation.current;
     try {
       const scope = workspaceScope ?? activeWorkspaceScope;
-      const chatId = await createChat(scope, modelPreset);
+      const chatId = await createChat(scope, modelPreset, initialMessage);
       if (visit !== creationNavigation.current) return null;
       const key = `websocket:${chatId}`;
       pendingCreatedSessionKeyRef.current = key;

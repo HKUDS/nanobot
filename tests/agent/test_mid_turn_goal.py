@@ -290,7 +290,6 @@ async def test_goal_checkpoint_failure_finishes_visible_run_without_restarting(t
     loop = _assembled_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model", max_tool_iterations=1)
     WebuiTurnCoordinator(
         bus=bus, sessions=loop.sessions,
-        schedule_background=lambda coro: loop.schedule_background(coro),
     ).subscribe()
     session = await loop.sessions.state.get("websocket:goal-save-fail")
     await loop.sessions.state.update_metadata(session.key, {
@@ -378,7 +377,6 @@ async def test_active_goal_keeps_candidate_history_until_successful_closure(tmp_
     loop._process_message = AsyncMock(wraps=loop._process_message)
     WebuiTurnCoordinator(
         bus=bus, sessions=loop.sessions,
-        schedule_background=lambda coro: loop.schedule_background(coro),
     ).subscribe()
     session = await loop.sessions.state.get("websocket:goal-limit")
     await loop.sessions.state.update_metadata(session.key, {

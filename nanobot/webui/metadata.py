@@ -7,3 +7,5 @@ WEBUI_PRESET_DRAFT_KEY = "_webui_preset_draft"
 WEBUI_RESTART_CONTROL_METADATA_KEY = "_webui_restart_control"
 WEBSOCKET_TURN_OWNER_METADATA_KEY = "_websocket_turn_owner"
 WEBUI_MESSAGE_SOURCE_METADATA_KEY = "_webui_message_source"
+# Only authenticated, saved WebUI chat inputs can offer session tools to their agent.
+WEBUI_SESSION_TOOLS_METADATA_KEY = "_webui_session_tools"
