@@ -150,8 +150,10 @@ it("distinguishes the active pane from other visible panes and omits View all wh
   const backgroundRow = within(dialog).getByRole("button", { name: /Background/ });
   expect(activeRow).toHaveAttribute("aria-current", "page");
   expect(activeRow).toHaveAttribute("data-pane-state", "active");
+  expect(activeRow).toHaveClass("bg-foreground/[0.06]");
   expect(visibleRow).not.toHaveAttribute("aria-current");
   expect(visibleRow).toHaveAttribute("data-pane-state", "visible");
+  expect(visibleRow).not.toHaveClass("bg-foreground/[0.06]");
   expect(backgroundRow).not.toHaveAttribute("aria-current");
   expect(backgroundRow).not.toHaveAttribute("data-pane-state");
   expect(within(dialog).queryByRole("button", { name: i18n.t("common.viewAll") })).toBeNull();

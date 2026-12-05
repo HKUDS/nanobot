@@ -86,11 +86,7 @@ function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverv
             data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
             className={cn(
               panelRow,
-              isActive
-                ? "relative bg-foreground/[0.08] text-foreground dark:bg-white/[0.10] before:pointer-events-none before:absolute before:inset-y-1.5 before:start-0.5 before:w-[2.5px] before:rounded-full before:bg-foreground/70"
-                : isVisible
-                  ? "bg-foreground/[0.03] text-foreground/90 ring-1 ring-inset ring-foreground/[0.08] dark:bg-white/[0.04] dark:ring-white/[0.10]"
-                  : "text-foreground/80 hover:text-foreground",
+              isActive ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 hover:text-foreground",
             )}
             onClick={() => onSelectSession(key)}
           >
@@ -98,7 +94,7 @@ function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverv
               <span
                 className={cn(
                   "block truncate text-[13px] leading-[1.35]",
-                  isActive ? "font-medium text-foreground" : isVisible ? "font-normal text-foreground/90" : "font-normal",
+                  isActive ? "font-medium text-foreground" : "font-normal",
                 )}
               >
                 {title}
