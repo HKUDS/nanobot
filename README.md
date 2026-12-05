@@ -187,8 +187,7 @@ Self-host: [Docker&nbsp;Compose](./docs/deployment.md#docker-compose) · [Linux&
 
 ## Contribute
 
-1. [Discuss a bug or idea in an issue](https://github.com/HKUDS/nanobot/issues).
-2. [Pull requests](./CONTRIBUTING.md): collaborators only.
+Everyone is welcome to [open an issue](https://github.com/HKUDS/nanobot/issues) with a bug, reproduction, use case, or suggestion. Discuss the problem first; pull requests are limited to repository collaborators. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the process and&nbsp;recognition.
 
 ## Maintainers
 
