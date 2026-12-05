@@ -51,9 +51,9 @@ export function useRuntimeConfigSettings(
     : value(field.when.path) === field.when.value);
   const dirty = (field: RuntimeConfigField) =>
     drafts[field.path] !== undefined && drafts[field.path] !== displayValue(settings?.runtime_config?.[field.path]);
-  const discard = (group: string) => {
-    setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([path]) =>
-      !RUNTIME_CONFIG_FIELDS.some((field) => field.group === group && field.path === path),
+  const discard = (group: string, submitted?: Record<string, Draft>) => {
+    setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([path, draft]) =>
+      (submitted && draft !== submitted[path]) || !RUNTIME_CONFIG_FIELDS.some((field) => field.group === group && field.path === path),
     )));
     setErrors((prev) => ({ ...prev, [group]: "" }));
     setInvalidField(null);
@@ -117,7 +117,7 @@ export function useRuntimeConfigSettings(
         invalidateToolsCatalog(client);
       }
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
-      discard(group);
+      discard(group, { ...drafts, ...edits });
       setSaved((prev) => ({ ...prev, [group]: true }));
     } catch (error) {
       const message = (error as Error).message;
@@ -220,7 +220,7 @@ export function RuntimeConfigSettings({
                   void state.save(group.id);
                 }
               }}>
-              <fieldset disabled={state.saving === group.id || isRestarting} className="min-w-0">
+              <fieldset disabled={isRestarting} aria-busy={state.saving === group.id || undefined} className="min-w-0">
                 <legend className="sr-only">{title}</legend>
                 <button type="submit" hidden />
                 <SettingsGroup>
@@ -238,7 +238,9 @@ export function RuntimeConfigSettings({
                     const key = field.path.replaceAll(".", "_");
                     const text = tr(`fields.${key}.label`);
                     const help = tr(`fields.${key}.help`);
-                    const disabled = (field.path === "agents.defaults.timezone" && state.value("agents.defaults.timezone_mode") === "auto")
+                    const acceptsTyping = !field.manual && (field.kind === "text" || field.kind === "nullable" || field.kind === "number");
+                    const disabled = (state.saving === group.id && !acceptsTyping)
+                      || (field.path === "agents.defaults.timezone" && state.value("agents.defaults.timezone_mode") === "auto")
                       || (field.path === "tools.webui_allow_remote_package_install" && remoteBrowserAccess);
                     const common = {
                       id, disabled, "aria-label": text, "aria-describedby": `${id}-help${state.invalidField === field.path ? ` ${errorId}` : ""}`,

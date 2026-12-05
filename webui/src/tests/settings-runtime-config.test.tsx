@@ -33,6 +33,33 @@ function runtimeSettings() {
 describe("Runtime configuration settings", () => {
   installSettingsViewTestHooks();
 
+  it("keeps editing a number while its last autosave is in flight", async () => {
+    const payload = runtimeSettings(), path = "agents.defaults.max_tool_iterations";
+    const persisted = (rounds: number) => ({ ...payload, runtime_config: { ...payload.runtime_config, [path]: rounds } });
+    let acknowledge!: (snapshot: SettingsPayload) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { acknowledge = resolve; }))
+      .mockResolvedValueOnce(persisted(200));
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+
+    const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    const user = userEvent.setup();
+    await user.click(field);
+    await user.keyboard("{Control>}a{/Control}201");
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { [path]: 201 } }, 20_000,
+    ));
+    expect(field).toHaveFocus();
+    expect(field).toBeEnabled();
+    await user.keyboard("{Control>}a{/Control}200");
+    acknowledge(persisted(201));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { [path]: 200 } }, 20_000,
+    ));
+    expect(field).toHaveValue(200);
+    expect(field).toHaveFocus();
+    expect(requestMutationMock).toHaveBeenCalledTimes(2);
+  });
+
   it("covers the shared runtime wire-key catalogue without duplicate editors", () => {
     const paths = RUNTIME_CONFIG_FIELDS.map((field) => field.path);
     expect(new Set(paths).size).toBe(paths.length);
