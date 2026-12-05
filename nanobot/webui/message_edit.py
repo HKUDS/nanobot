@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 class MessageEditHost(Protocol):
     gateway: GatewayServices
 
-    async def invalidate_history(self, chat_id: str) -> None: ...
+    async def invalidate_history(self, chat_id: str, turn_id: str) -> None: ...
 
 
 def _check_metadata(message: Mapping[str, Any]) -> None:
@@ -204,7 +204,7 @@ async def edit_webui_message(
         message.session_generation = session.generation
         committed = True
         try:
-            await channel.invalidate_history(chat_id)
+            await channel.invalidate_history(chat_id, turn_id)
         except Exception:
             # A disconnected subscriber must not prevent the durable input from running.
             logger.exception("Unable to announce history invalidation for {}", key)

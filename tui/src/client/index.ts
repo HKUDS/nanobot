@@ -16,6 +16,7 @@ export {
   sanitizeConnectionFailure,
 } from "./connection"
 export { NanobotClient } from "./nanobot-client"
+export { editSourceId } from "./validation"
 export type {
   ApiReauthenticator,
   ConnectionStatus,

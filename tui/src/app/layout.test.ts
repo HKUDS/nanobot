@@ -446,8 +446,7 @@ describe("NanobotTui layout and themes", () => {
       transcript: {
         markdown: Set<{ fg?: { toInts(): number[] }; syntaxStyle: object }>
         frames: Set<{ borderColor: { toInts(): number[] } }>
-        userRows: Set<{ backgroundColor: { intent: string; toInts(): number[] } }>
-        userMessages: Set<{ renderable: TextRenderable }>
+        userRows: Map<{ backgroundColor: { intent: string; toInts(): number[] } }, { renderable: TextRenderable }>
         user(content: string, turnId?: string, media?: Array<{ kind: "image"; name: string }>): void
       }
     }
@@ -455,8 +454,7 @@ describe("NanobotTui layout and themes", () => {
       kind: "image",
       name: "clipboard-image-1.png",
     }])
-    const userRow = [...internals.transcript.userRows][0]
-    const userMessage = [...internals.transcript.userMessages][0]
+    const [userRow, userMessage] = [...internals.transcript.userRows][0]!
     const markdown = [...internals.transcript.markdown][0]
     const sessionFrame = [...internals.transcript.frames][0]
     const darkSyntax = markdown?.syntaxStyle
@@ -668,14 +666,14 @@ describe("NanobotTui layout and themes", () => {
 
     const transcript = (app as unknown as {
       transcript: {
-        userRows: Set<{ backgroundColor: { intent: string; toInts(): number[] } }>
+        userRows: Map<{ backgroundColor: { intent: string; toInts(): number[] } }, unknown>
         styledText: Array<{
           renderable: { id: string; fg: { toInts(): number[] } }
           tone: string
         }>
       }
     }).transcript
-    const userRow = [...transcript.userRows][0]
+    const userRow = [...transcript.userRows.keys()][0]
     const assistantMarker = transcript.styledText.find(({ renderable, tone }) => (
       tone === "muted" && renderable.id.includes("role-marker")
     ))
@@ -797,7 +795,7 @@ describe("NanobotTui layout and themes", () => {
 
     const transcript = (app as unknown as {
       transcript: {
-        userRows: Set<{ backgroundColor: { intent: string } }>
+        userRows: Map<{ backgroundColor: { intent: string } }, unknown>
         user(content: string): void
       }
     }).transcript
@@ -810,7 +808,7 @@ describe("NanobotTui layout and themes", () => {
     }
     expect(ui.composer.textColor.intent).toBe("default")
     expect(ui.composer.backgroundColor.intent).toBe("default")
-    expect([...transcript.userRows][0]?.backgroundColor.intent).toBe("default")
+    expect([...transcript.userRows.keys()][0]?.backgroundColor.intent).toBe("default")
     app.accept({ event: "delta", chat_id: "chat", text: "Readable answer" })
     app.accept({ event: "stream_end", chat_id: "chat" })
     await setup.flush()
@@ -851,7 +849,7 @@ describe("NanobotTui layout and themes", () => {
     expect(ui.composer.textColor.toInts().slice(0, 3)).toEqual(
       mode === "light" ? [24, 24, 27] : [236, 237, 238],
     )
-    expect([...transcript.userRows][0]?.backgroundColor.intent).toBe("rgb")
+    expect([...transcript.userRows.keys()][0]?.backgroundColor.intent).toBe("rgb")
   })
 
   test("keeps semantic colors legible in both terminal appearances", async () => {

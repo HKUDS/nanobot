@@ -204,6 +204,7 @@ export async function fetchHistory(
           role: "user", content: event.text,
           ...(media.length ? { media } : {}),
           ...(event.turn_id ? { turnId: event.turn_id } : {}),
+          ...(event.editSourceId ? { editSourceId: event.editSourceId } : {}),
         })
         lastAnswer = null
         break

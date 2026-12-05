@@ -724,7 +724,7 @@ async def test_streams_wait_for_replacement_and_cannot_repopulate_retired_text(h
                 await sending.wait()
                 await history.sessions.state.reset(key)
                 fresh = await history.metadata(chat, {"webui_turn_id": "turn"})
-                await channel._commands.invalidate_history(chat)
+                await channel._commands.invalidate_history(chat, "turn")
             # Adjacent old/new chunks share the stream id, so coalescing also has to respect the boundary.
             await publish("obsolete", StreamDeltaEvent(), old)
             await publish("answer", StreamDeltaEvent(), fresh)
@@ -745,7 +745,7 @@ async def test_streams_wait_for_replacement_and_cannot_repopulate_retired_text(h
             "history_invalidated", "session_updated", "delta", "reasoning_delta", "reasoning_end", "stream_end", "message",
         ]
         assert [frame.get("text") for frame in frames[2:]] == ["answer", "thought", None, "answer!", "reply"]
-        assert frames[0] == {"event": "history_invalidated", "chat_id": chat}
+        assert frames[0] == {"event": "history_invalidated", "chat_id": chat, "turn_id": "turn"}
         assert [row["text"] for row in history.read(key)] == ["thought", "answer!", "reply"]
     finally:
         dispatcher.cancel()

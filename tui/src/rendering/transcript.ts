@@ -18,6 +18,7 @@ import {
   type TreeSitterClient,
 } from "@opentui/core"
 
+import { editSourceId } from "../client"
 import type {
   ContextCompaction,
   FileEditEvent,
@@ -79,6 +80,21 @@ export interface UserMessageMedia {
   name?: string
 }
 
+export interface EditablePrompt {
+  sourceId: string
+  content: string
+  hasMedia: boolean
+}
+
+interface UserRow {
+  marker: TextRenderable
+  renderable: TextRenderable
+  content: string
+  media: UserMessageMedia[]
+  displayContent?: string
+  editSourceId?: string
+}
+
 interface UserMessageProjection {
   imageLabels: string[]
   attachmentNames: string[]
@@ -127,14 +143,9 @@ export class Transcript {
     text: TextRenderable
   }>()
   private readonly frames = new Set<BoxRenderable>()
-  private readonly userRows = new Set<BoxRenderable>()
-  private readonly userMessages = new Set<{
-    renderable: TextRenderable
-    content: string
-    media: UserMessageMedia[]
-    displayContent?: string
-  }>()
-  private readonly userTurnIds = new Set<string>()
+  private readonly userRows = new Map<BoxRenderable, UserRow>()
+  private readonly userTurns = new Map<string, UserRow>()
+  private editSelection: UserRow | null = null
   private readonly failedTurnIds = new Set<string>()
   private wrote = false
   private nextId = 0
@@ -187,7 +198,7 @@ export class Transcript {
     for (const { text, phase } of this.compactions.values()) {
       text.fg = phase === "failed" ? theme.error : theme.muted
     }
-    for (const message of this.userMessages) {
+    for (const message of this.userRows.values()) {
       message.renderable.content = this.userMessageContent(
         message.content,
         message.media,
@@ -199,7 +210,7 @@ export class Transcript {
       renderable.syntaxStyle = theme.syntax
     }
     for (const frame of this.frames) frame.borderColor = theme.border
-    for (const row of this.userRows) {
+    for (const row of this.userRows.keys()) {
       row.backgroundColor = theme.userBackground
         ? parseColor(theme.userBackground)
         : RGBA.defaultBackground()
@@ -248,8 +259,8 @@ export class Transcript {
     this.compactions.clear()
     this.frames.clear()
     this.userRows.clear()
-    this.userMessages.clear()
-    this.userTurnIds.clear()
+    this.userTurns.clear()
+    this.editSelection = null
     this.failedTurnIds.clear()
     this.wrote = false
     this.nextId = 0
@@ -263,7 +274,7 @@ export class Transcript {
     for (const message of messages) {
       if (message.compaction) this.compaction(message.compaction)
       else if (message.role === "user") {
-        this.user(message.content, message.turnId, message.media)
+        this.user(message.content, message.turnId, message.media, undefined, message.editSourceId)
       }
       else if (message.role === "assistant") this.assistant(message.content, message.renderAs)
       else if (message.role === "error") this.turnFailure(message.content, message.turnId)
@@ -282,9 +293,8 @@ export class Transcript {
       if (message.compaction) {
         if (this.compaction(message.compaction, index)) index += 1
       } else if (message.role === "user") {
-        if (message.turnId && this.userTurnIds.has(message.turnId)) continue
-        this.writeUser(message.content, message.media, index++)
-        if (message.turnId) this.userTurnIds.add(message.turnId)
+        if (message.turnId && this.userTurns.has(message.turnId)) continue
+        this.writeUser(message.content, message.media, index++, undefined, message.turnId, message.editSourceId)
       } else if (message.role === "assistant") {
         this.writeAnswer(message.content, message.renderAs, index++)
       } else if (message.role === "error") {
@@ -316,13 +326,44 @@ export class Transcript {
     turnId?: string,
     media: readonly UserMessageMedia[] = [],
     displayContent?: string,
+    editSourceId?: string,
   ): boolean {
-    if (turnId && this.userTurnIds.has(turnId)) return false
+    if (turnId && this.userTurns.has(turnId)) return false
     this.noteOutput()
     this.finishActivity()
-    this.writeUser(content, media, undefined, displayContent)
-    if (turnId) this.userTurnIds.add(turnId)
+    this.writeUser(content, media, undefined, displayContent, turnId, editSourceId)
     return true
+  }
+
+  acceptUser(turnId: string): void {
+    const row = this.userTurns.get(turnId)
+    if (row) row.editSourceId ??= editSourceId({ text: row.content, turn_id: turnId, media_urls: row.media })
+  }
+
+  selectEditable(direction: "latest" | -1 | 1): EditablePrompt | null {
+    // Render order includes prepended pages; insertion order does not.
+    const choices = this.root.getChildren().flatMap((row) => {
+      const item = this.userRows.get(row as BoxRenderable)
+      return item?.editSourceId ? [{ row, item, sourceId: item.editSourceId }] : []
+    })
+    const index = direction === "latest" ? choices.length - 1
+      : choices.findIndex(({ item }) => item === this.editSelection) + direction
+    const choice = choices[index]
+    if (!choice) return null
+    this.clearEditSelection()
+    this.editSelection = choice.item
+    choice.item.marker.content = "▶"
+    choice.item.renderable.attributes = TextAttributes.BOLD | TextAttributes.UNDERLINE
+    this.root.scrollChildIntoView(choice.row.id)
+    this.updateNavigation(false)
+    return { sourceId: choice.sourceId, content: choice.item.content, hasMedia: !!choice.item.media.length }
+  }
+
+  clearEditSelection(): void {
+    if (!this.editSelection) return
+    this.editSelection.marker.content = "›"
+    this.editSelection.renderable.attributes = 0
+    this.editSelection = null
   }
 
   assistant(content: string, renderAs?: "text"): void {
@@ -473,7 +514,8 @@ export class Transcript {
     this.compactions.clear()
     this.frames.clear()
     this.userRows.clear()
-    this.userMessages.clear()
+    this.userTurns.clear()
+    this.editSelection = null
     this.theme.syntax.destroy()
   }
 
@@ -628,13 +670,12 @@ export class Transcript {
     content: string | StyledText,
     tone: "muted" | "error" | "user",
     index?: number,
-  ): TextRenderable {
+  ) {
     const row = this.createRow(tone === "user" ? "user" : "notice", "row")
     if (tone === "user") {
       row.backgroundColor = this.theme.userBackground
         ? parseColor(this.theme.userBackground)
         : RGBA.defaultBackground()
-      this.userRows.add(row)
     }
     const prefix = this.createText(marker, tone, true, "role-marker")
     prefix.width = 2
@@ -647,7 +688,7 @@ export class Transcript {
     row.add(text)
     this.root.add(row, index)
     this.wrote = true
-    return text
+    return { row, prefix, text }
   }
 
   private writeUser(
@@ -655,15 +696,19 @@ export class Transcript {
     media: readonly UserMessageMedia[] = [],
     index?: number,
     displayContent?: string,
+    turnId?: string,
+    editSourceId?: string,
   ): void {
     const retainedMedia = [...media]
-    const renderable = this.writeRole(
+    const { row, prefix, text } = this.writeRole(
       "›",
       this.userMessageContent(content, retainedMedia, displayContent),
       "user",
       index,
     )
-    this.userMessages.add({ renderable, content, media: retainedMedia, displayContent })
+    const item = { marker: prefix, renderable: text, content, media: retainedMedia, displayContent, editSourceId }
+    this.userRows.set(row, item)
+    if (turnId) this.userTurns.set(turnId, item)
   }
 
   private userMessageContent(

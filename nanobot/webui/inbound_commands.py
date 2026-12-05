@@ -222,10 +222,10 @@ class WebUICommandRouter:
         )
         await self._outbound.hydrate(fork_id)
 
-    async def invalidate_history(self, chat_id: str) -> None:
+    async def invalidate_history(self, chat_id: str, turn_id: str) -> None:
         self._outbound.discard(chat_id)
         for connection in self._transport.webui_subscribers(chat_id):
-            await self._transport.webui_send_event(connection, "history_invalidated", chat_id=chat_id)
+            await self._transport.webui_send_event(connection, "history_invalidated", chat_id=chat_id, turn_id=turn_id)
         await self._outbound.session_updated(chat_id, scope="thread")
 
     async def discard_owned_chat(

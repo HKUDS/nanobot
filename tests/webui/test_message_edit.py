@@ -89,7 +89,7 @@ async def test_edit_keeps_the_same_topic_and_prefix_in_both_histories(editing, i
     assert len(await manager.state.list_sessions()) == 1
     assert after.key == before.key and after.created_at == before.created_at
     assert after.revision > before.revision
-    host.invalidate_history.assert_awaited_once_with("edit-chat")
+    host.invalidate_history.assert_awaited_once_with("edit-chat", "new-edit")
     assert before.metadata.items() <= after.metadata.items()
     assert after.messages == before.messages[:index * 2]
     assert [(msg.content, msg.metadata["webui_turn_id"]) for msg in pending_followups(after)] == [("replacement", "new-edit")]
@@ -118,7 +118,7 @@ async def test_retry_after_lost_ack_runs_the_edited_input_only_once(editing):
         await edit_webui_message(host, {**request, "text": "different"})
     assert (await manager.state.read(KEY)).revision == accepted.revision
     assert [msg.content for msg in pending_followups(accepted)] == [request["text"]]
-    host.invalidate_history.assert_awaited_once_with("edit-chat")
+    host.invalidate_history.assert_awaited_once_with("edit-chat", request["turn_id"])
 
 
 async def test_edit_at_a_displayed_input_discards_a_later_append(editing, tmp_path, monkeypatch):
