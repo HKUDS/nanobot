@@ -277,15 +277,15 @@ jobs:
           retention-days: 7
 
   windows_installers:
-    name: Python (Windows installer compatibility ${{ matrix.shard }}/2)
+    name: Python (Windows installer compatibility ${{ matrix.shard }}/3)
     needs: changes
     if: github.event_name != 'push' && needs.changes.outputs.python_required == 'true' && needs.changes.outputs.native_required == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     env:
       PYTEST_ADDOPTS: "-o tmp_path_retention_policy=failed -p scripts.pytest_timing"
     steps:
@@ -309,7 +309,7 @@ jobs:
       - name: Run Windows installer checks
         run: >-
           uv run --no-sync python -m pytest tests/test_install_scripts.py
-          -n 2 --dist load --shard=${{ matrix.shard }}/2 -x -vv --durations=10
+          -n 2 --dist load --shard=${{ matrix.shard }}/3 -x -vv --durations=10
           --junitxml=test-results/installers-${{ matrix.shard }}.xml
           --timing-report=test-results/installers-${{ matrix.shard }}.json
 
@@ -692,7 +692,7 @@ jobs:
         env:
           HOME: ${{ runner.temp }}
         run: |
-          docker compose run --rm --no-deps --no-build -T nanobot-cli status
+          docker compose run --rm --no-deps -T nanobot-cli status
           docker compose run --rm --no-deps -T --entrypoint sh nanobot-cli -s <<'OUTER'
           set -eu
           field() {

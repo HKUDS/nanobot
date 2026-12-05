@@ -156,15 +156,15 @@ def test_native_acceptance_shards_cover_every_packaged_update_scenario_once():
 
 def test_windows_update_jobs_and_installers_are_sharded_and_required():
     jobs = workflow("ci.yml")["jobs"]
-    for job_name, test_file in (
-        ("windows_installers", "tests/test_install_scripts.py"),
-        ("windows_update_jobs", "tests/test_update_jobs.py"),
+    for job_name, test_file, shard_count in (
+        ("windows_installers", "tests/test_install_scripts.py", 3),
+        ("windows_update_jobs", "tests/test_update_jobs.py", 2),
     ):
         job = jobs[job_name]
         assert job["runs-on"] == "windows-latest"
-        assert job["strategy"]["matrix"]["shard"] == ["1", "2"]
+        assert job["strategy"]["matrix"]["shard"] == [str(i) for i in range(1, shard_count + 1)]
         commands = [step.get("run", "") for step in job["steps"]]
-        assert any(test_file in cmd and "--shard=${{ matrix.shard }}/2" in cmd for cmd in commands)
+        assert any(test_file in cmd and f"--shard=${{{{ matrix.shard }}}}/{shard_count}" in cmd for cmd in commands)
         assert job_name in jobs["required"]["needs"]
 
 
