@@ -25,6 +25,14 @@ jobs:
       tui_required: ${{ steps.paths.outputs.tui_required }}
       docker_required: ${{ steps.paths.outputs.docker_required }}
       native_required: ${{ steps.paths.outputs.native_required }}
+      force_full: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+      python_impact_mode: ${{ steps.python_impact.outputs.python_impact_mode || 'full' }}
+      linux_isolated_required: ${{ steps.python_impact.outputs.linux_isolated_required || 'true' }}
+      windows_core_required: ${{ steps.python_impact.outputs.windows_core_required || 'true' }}
+      windows_clients_required: ${{ steps.python_impact.outputs.windows_clients_required || 'true' }}
+      windows_process_required: ${{ steps.python_impact.outputs.windows_process_required || 'true' }}
+      windows_installers_required: ${{ steps.python_impact.outputs.windows_installers_required || 'true' }}
+      windows_update_jobs_required: ${{ steps.python_impact.outputs.windows_update_jobs_required || 'true' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +49,41 @@ jobs:
         run: >-
           python scripts/ci_scope.py --event "$EVENT_NAME"
           --base "$BASE_SHA" --head "$HEAD_SHA"
+          --changed-files-output .ci-impact/changed-files.json
+
+      - name: Restore Python coverage-context test map
+        if: steps.paths.outputs.python_required == 'true' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-cache/python-test-map.json
+          key: python-test-map-v1-${{ github.sha }}
+          restore-keys: |
+            python-test-map-v1-
+
+      - name: Analyze Python module-level test impact
+        id: python_impact
+        if: steps.paths.outputs.python_required == 'true'
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          ARGS=(--event "$EVENT_NAME" --changed-files-json .ci-impact/changed-files.json --output .ci-impact/python-impact.json)
+          if [ -f .ci-cache/python-test-map.json ]; then
+            ARGS+=(--coverage-map .ci-cache/python-test-map.json)
+          fi
+          if [ "$FORCE_FULL" = "true" ]; then
+            ARGS+=(--force-full)
+          fi
+          python scripts/ci_impact.py "${ARGS[@]}"
+
+      - name: Upload CI impact plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-impact
+          path: .ci-impact/
+          if-no-files-found: error
+          retention-days: 1
 
   test:
     name: Python (${{ matrix.name }})
@@ -60,6 +103,7 @@ jobs:
             os: ubuntu-latest
             python-version: "3.11"
             coverage: false
+            lane: linux_main
             # Keep exact Rich output and real prompt_toolkit pipes in a fresh
             # CLI process: long-lived workers can exceed select()'s fd limit.
             # Run the two heavy isolated-subprocess suites with --dist load below
@@ -69,23 +113,27 @@ jobs:
             os: ubuntu-latest
             python-version: "3.14"
             coverage: true
+            lane: linux_main
             pytest_args: "-n 4 --dist loadfile --ignore=tests/cli/test_commands.py --ignore=tests/cli/test_cli_input.py --ignore=tests/cli/test_desktop_target.py --ignore=tests/cli/test_desktop_target_entrypoints.py --ignore=tests/test_update_jobs.py --ignore=tests/test_install_scripts.py"
           - name: minimum isolated, 3.11
             os: ubuntu-latest
             python-version: "3.11"
             coverage: false
             linux_isolated: true
+            lane: linux_isolated
             pytest_args: "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py"
           - name: latest isolated, 3.14
             os: ubuntu-latest
             python-version: "3.14"
             coverage: false
             linux_isolated: true
+            lane: linux_isolated
             pytest_args: "-n 4 --dist load tests/test_update_jobs.py tests/test_install_scripts.py"
           - name: Windows, 3.14
             os: windows-latest
             python-version: "3.14"
             coverage: false
+            lane: windows_core
             # Process identities run serially; isolated update jobs use case-level
             # scheduling below so one file cannot serialize all real venv work.
             # Bound real persistence contention: six workers can delay session
@@ -98,12 +146,40 @@ jobs:
             python-version: "3.14"
             coverage: false
             windows_clients: true
+            lane: windows_clients
             # Only split collection. Keep the channel resolution and per-runner
             # worker bound identical; new files under either tree follow it.
             pytest_args: "-n 4 --dist loadfile tests/webui nanobot/channels"
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download CI impact plan
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-impact
+          path: .ci-impact
+
+      - name: Determine whether this lane has affected tests
+        id: lane_active
+        shell: bash
+        env:
+          LANE: ${{ matrix.lane }}
+          IMPACT_MODE: ${{ needs.changes.outputs.python_impact_mode }}
+          LINUX_ISOLATED_REQ: ${{ needs.changes.outputs.linux_isolated_required }}
+          WINDOWS_CORE_REQ: ${{ needs.changes.outputs.windows_core_required }}
+          WINDOWS_CLIENTS_REQ: ${{ needs.changes.outputs.windows_clients_required }}
+        run: |
+          ACTIVE=true
+          if [ "$IMPACT_MODE" = "affected" ]; then
+            case "$LANE" in
+              linux_isolated) ACTIVE="$LINUX_ISOLATED_REQ" ;;
+              windows_core) ACTIVE="$WINDOWS_CORE_REQ" ;;
+              windows_clients) ACTIVE="$WINDOWS_CLIENTS_REQ" ;;
+            esac
+          fi
+          echo "run=$ACTIVE" >> "$GITHUB_OUTPUT"
+          echo "Lane $LANE active=$ACTIVE (mode=$IMPACT_MODE)"
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -115,37 +191,41 @@ jobs:
         run: python -m scripts.check_import_boundaries
 
       - name: Install uv
+        if: steps.lane_active.outputs.run == 'true'
         uses: astral-sh/setup-uv@v4
         with:
           enable-cache: true
           cache-dependency-glob: pyproject.toml
 
       - name: Install system dependencies (Linux)
-        if: runner.os == 'Linux' && !matrix.linux_isolated
+        if: steps.lane_active.outputs.run == 'true' && runner.os == 'Linux' && !matrix.linux_isolated
         run: sudo apt-get update && sudo apt-get install -y libolm-dev build-essential
 
       - name: Install dependencies
+        if: steps.lane_active.outputs.run == 'true'
         run: uv sync --all-extras --dev
 
       # Feishu selects websockets<16. Check the default transport before the
       # all-channel suite exercises the older compatible resolution.
       - name: Test default WebSocket transport
-        if: ${{ !matrix.windows_clients && !matrix.linux_isolated }}
+        if: ${{ steps.lane_active.outputs.run == 'true' && !matrix.windows_clients && !matrix.linux_isolated }}
         run: >-
-          uv run --no-sync python -m pytest -q
+          python scripts/ci_run_pytest.py --uv
+          --plan .ci-impact/python-impact.json --lane websocket_default --
+          -q
           nanobot/channels/websocket/tests/test_handshake_disconnect.py
           nanobot/channels/websocket/tests/test_binary_http.py
 
       - name: Install channel dependencies
-        if: ${{ !matrix.linux_isolated }}
+        if: ${{ steps.lane_active.outputs.run == 'true' && !matrix.linux_isolated }}
         run: uv run --no-sync python -m scripts.install_channel_dependencies --all-channels
 
       - name: Verify dependency consistency
-        if: ${{ !matrix.linux_isolated }}
+        if: ${{ steps.lane_active.outputs.run == 'true' && !matrix.linux_isolated }}
         run: uv pip check
 
       - name: Install pipx for offline installer checks
-        if: runner.os == 'Linux' && matrix.linux_isolated
+        if: steps.lane_active.outputs.run == 'true' && runner.os == 'Linux' && matrix.linux_isolated
         shell: bash
         run: |
           uv tool install pipx==1.17.12
@@ -155,7 +235,7 @@ jobs:
       # later uv run sync pruning the packages installed by the previous step.
       - name: Lint with ruff
         if: matrix.coverage
-        run: uv run --no-sync ruff check nanobot tests conftest.py scripts/check_import_boundaries.py scripts/pytest_timing.py scripts/ci_scope.py scripts/ci_gate.py scripts/native_acceptance_input.py scripts/verify_packaged_update.py
+        run: uv run --no-sync ruff check nanobot tests conftest.py scripts/check_import_boundaries.py scripts/pytest_timing.py scripts/ci_scope.py scripts/ci_gate.py scripts/ci_impact.py scripts/ci_coverage_map.py scripts/ci_run_pytest.py scripts/native_acceptance_input.py scripts/verify_packaged_update.py
 
       - name: Check direct HTTP shortcuts in agent tools
         if: matrix.coverage
@@ -170,7 +250,8 @@ jobs:
         # Real gateway startup/stop must not compete with the parallel package
         # and session-index fixtures. Keep its startup and lease assertions intact.
         run: >-
-          uv run --no-sync python -m pytest
+          python scripts/ci_run_pytest.py --uv
+          --plan .ci-impact/python-impact.json --lane windows_coordination --
           tests/test_installation_lock.py
           tests/test_update_profiles.py
           tests/test_update_stop.py
@@ -182,7 +263,9 @@ jobs:
       - name: Run tests with coverage
         if: matrix.coverage
         run: >-
-          uv run --no-sync python -m pytest
+          python scripts/ci_run_pytest.py --uv
+          --plan .ci-impact/python-impact.json --lane linux_main
+          ${{ github.event_name == 'push' && '--cov-context' || '' }} --
           ${{ matrix.pytest_args }}
           --cov=nanobot --cov-report=term-missing:skip-covered
           -o faulthandler_timeout=60
@@ -192,26 +275,41 @@ jobs:
       - name: Run serial CLI input and command tests with coverage
         if: matrix.coverage
         run: >-
-          uv run --no-sync python -m pytest
+          python scripts/ci_run_pytest.py --uv
+          --plan .ci-impact/python-impact.json --lane serial_cli
+          ${{ github.event_name == 'push' && '--cov-context' || '' }} --
           tests/cli/test_cli_input.py tests/cli/test_desktop_target.py
           tests/cli/test_desktop_target_entrypoints.py tests/cli/test_commands.py
           --cov=nanobot --cov-append --cov-report=term-missing:skip-covered
           --junitxml=test-results/cli.xml --timing-report=test-results/cli.json
           --durations=25 --durations-min=1.0
 
+      - name: Export Python coverage-context test map
+        if: matrix.coverage && github.event_name == 'push'
+        run: uv run --no-sync python scripts/ci_coverage_map.py --coverage-db .coverage --output .ci-cache/python-test-map.json
+
+      - name: Save Python coverage-context test map
+        if: matrix.coverage && github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-cache/python-test-map.json
+          key: python-test-map-v1-${{ github.sha }}
+
       - name: Run compatibility tests
-        if: ${{ !matrix.coverage }}
+        if: ${{ steps.lane_active.outputs.run == 'true' && !matrix.coverage }}
         run: >-
-          uv run --no-sync python -m pytest
+          python scripts/ci_run_pytest.py --uv
+          --plan .ci-impact/python-impact.json --lane ${{ matrix.lane }} --
           ${{ matrix.pytest_args }}
           -o faulthandler_timeout=60
           --junitxml=test-results/main.xml --timing-report=test-results/main.json
           --durations=25 --durations-min=1.0
 
       - name: Run serial CLI input and command compatibility tests
-        if: ${{ !matrix.coverage && !matrix.windows_clients && !matrix.linux_isolated }}
+        if: ${{ steps.lane_active.outputs.run == 'true' && !matrix.coverage && !matrix.windows_clients && !matrix.linux_isolated }}
         run: >-
-          uv run --no-sync python -m pytest
+          python scripts/ci_run_pytest.py --uv
+          --plan .ci-impact/python-impact.json --lane serial_cli --
           tests/cli/test_cli_input.py tests/cli/test_desktop_target.py
           tests/cli/test_desktop_target_entrypoints.py tests/cli/test_commands.py
           --junitxml=test-results/cli.xml --timing-report=test-results/cli.json
@@ -230,12 +328,18 @@ jobs:
     env:
       PYTEST_ADDOPTS: "-o tmp_path_retention_policy=failed -p scripts.pytest_timing"
     needs: changes
-    if: needs.changes.outputs.python_required == 'true'
+    if: needs.changes.outputs.python_required == 'true' && needs.changes.outputs.windows_process_required == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download CI impact plan
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-impact
+          path: .ci-impact
 
       # Keep this focused job on the affected pre-3.14 ctypes runtime family;
       # the full Windows suite above continues to cover the latest Python.
@@ -261,7 +365,8 @@ jobs:
 
       - name: Run Windows process compatibility tests
         run: >-
-          uv run --no-sync python -m pytest
+          python scripts/ci_run_pytest.py --uv
+          --plan .ci-impact/python-impact.json --lane windows_process --
           tests/tools/test_exec_platform.py
           tests/cli/test_wsl_browser.py
           tests/gateway/test_runtime.py
@@ -279,7 +384,7 @@ jobs:
   windows_installers:
     name: Python (Windows installer compatibility ${{ matrix.shard }}/3)
     needs: changes
-    if: github.event_name != 'push' && needs.changes.outputs.python_required == 'true' && needs.changes.outputs.native_required == 'true'
+    if: github.event_name != 'push' && needs.changes.outputs.python_required == 'true' && needs.changes.outputs.native_required == 'true' && needs.changes.outputs.windows_installers_required == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -324,7 +429,7 @@ jobs:
   windows_update_jobs:
     name: Python (Windows update jobs ${{ matrix.shard }}/2)
     needs: changes
-    if: github.event_name != 'push' && needs.changes.outputs.python_required == 'true' && needs.changes.outputs.native_required == 'true'
+    if: github.event_name != 'push' && needs.changes.outputs.python_required == 'true' && needs.changes.outputs.native_required == 'true' && needs.changes.outputs.windows_update_jobs_required == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -430,6 +535,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Download CI impact plan
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-impact
+          path: .ci-impact
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.13
@@ -443,11 +553,29 @@ jobs:
       - name: Install WebUI dependencies
         working-directory: webui
         run: bun install --frozen-lockfile
+      - name: Analyze WebUI test impact
+        id: webui_impact
+        working-directory: webui
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_FULL: ${{ needs.changes.outputs.force_full }}
+        run: |
+          ARGS=(--event "$EVENT_NAME" --changed-files-json ../.ci-impact/changed-files.json --output ../.ci-impact/webui-impact.json --format github-output)
+          if [ "$FORCE_FULL" = "true" ]; then
+            ARGS+=(--force-full)
+          fi
+          bun scripts/ci-impact.mjs "${ARGS[@]}" >> "$GITHUB_OUTPUT"
       # Vitest 2's Istanbul blob merge can mark an unhit inner branch covered
-      # using another shard's outer range. Keep the original full V8 coverage gate.
+      # using another shard's outer range. Keep the original full V8 coverage gate
+      # on main pushes, full-mode PRs, and global/high-fanout WebUI changes.
       - name: Run all unit tests with original coverage thresholds
+        if: steps.webui_impact.outputs.unit_mode != 'affected'
         working-directory: webui
         run: bun run test:coverage --reporter=default --reporter=json --outputFile.json=test-results/unit/results.json
+      - name: Run affected WebUI unit tests
+        if: steps.webui_impact.outputs.unit_mode == 'affected'
+        working-directory: webui
+        run: bun scripts/run-affected-unit.mjs --impact-file ../.ci-impact/webui-impact.json
       - name: Retain unit and coverage results
         if: always()
         uses: actions/upload-artifact@v4
@@ -474,6 +602,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download CI impact plan
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-impact
+          path: .ci-impact
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -491,31 +625,45 @@ jobs:
         working-directory: webui
         run: bun install --frozen-lockfile
 
+      - name: Analyze WebUI test impact
+        id: webui_impact
+        working-directory: webui
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_FULL: ${{ needs.changes.outputs.force_full }}
+        run: |
+          ARGS=(--event "$EVENT_NAME" --changed-files-json ../.ci-impact/changed-files.json --output ../.ci-impact/webui-impact.json --format github-output)
+          if [ "$FORCE_FULL" = "true" ]; then
+            ARGS+=(--force-full)
+          fi
+          bun scripts/ci-impact.mjs "${ARGS[@]}" >> "$GITHUB_OUTPUT"
+
       - name: Cache Playwright browsers
         id: playwright-cache
+        if: steps.webui_impact.outputs.browser_mode != 'affected' || steps.webui_impact.outputs.selected_browser_count != '0'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ matrix.shard == 1 && 'chromium-webkit' || 'chromium' }}-${{ hashFiles('webui/bun.lock') }}
 
       - name: Install browser for layout regressions
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        if: (steps.webui_impact.outputs.browser_mode != 'affected' || steps.webui_impact.outputs.selected_browser_count != '0') && steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: webui
         run: bun x playwright install --with-deps --only-shell chromium ${{ matrix.shard == 1 && 'webkit' || '' }}
 
       - name: Install Playwright OS dependencies (cached browsers)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        if: (steps.webui_impact.outputs.browser_mode != 'affected' || steps.webui_impact.outputs.selected_browser_count != '0') && steps.playwright-cache.outputs.cache-hit == 'true'
         working-directory: webui
         run: bun x playwright install-deps chromium ${{ matrix.shard == 1 && 'webkit' || '' }}
 
       - name: Check welcome composer resizing in WebKit
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && steps.webui_impact.outputs.run_webkit_resize == 'true'
         working-directory: webui
         run: bun x playwright test --browser=webkit browser/welcome-resize.spec.ts
 
       - name: Test full-suite browser shard with real layout and motion
         working-directory: webui
-        run: bun run test:browser:shard --shard=${{ matrix.shard }}/4
+        run: bun run test:browser:shard --shard=${{ matrix.shard }}/4 --impact-file=../.ci-impact/webui-impact.json
 
       - name: Retain browser timings and failure details
         if: always()

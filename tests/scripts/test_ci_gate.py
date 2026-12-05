@@ -69,3 +69,16 @@ def test_selected_windows_installers_are_required_independently_of_process_tests
     needs["windows_update_jobs"]["result"] = "skipped"
     needs["native"]["result"] = "skipped"
     assert check_results(needs, "push") == []
+
+
+def test_affected_mode_may_skip_unaffected_windows_lanes():
+    needs = results("python", "native")
+    needs["changes"]["outputs"]["windows_process_required"] = "false"
+    needs["changes"]["outputs"]["windows_installers_required"] = "false"
+    needs["changes"]["outputs"]["windows_update_jobs_required"] = "false"
+    needs["test"]["result"] = "success"
+    needs["native"]["result"] = "success"
+    assert check_results(needs, "pull_request") == []
+
+    needs["changes"]["outputs"]["windows_process_required"] = "invalid"
+    assert check_results(needs, "pull_request") == ["Invalid lane selection: windows_process_required"]

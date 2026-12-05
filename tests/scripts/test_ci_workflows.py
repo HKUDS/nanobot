@@ -183,3 +183,34 @@ def test_pytest_shard_partitions_collected_items_without_loss(tmp_path, monkeypa
         collected.extend(line.split("::")[-1] for line in result.stdout.splitlines() if "::test_case_" in line)
     assert len(collected) == 7
     assert set(collected) == {f"test_case_{i}" for i in range(7)}
+
+
+def test_tia_workflow_exports_coverage_map_on_main_and_defaults_fail_closed():
+    jobs = workflow("ci.yml")["jobs"]
+    changes = jobs["changes"]
+    assert changes["outputs"]["python_impact_mode"].endswith("|| 'full' }}")
+    for lane_out in (
+        "linux_isolated_required",
+        "windows_core_required",
+        "windows_clients_required",
+        "windows_process_required",
+        "windows_installers_required",
+        "windows_update_jobs_required",
+    ):
+        assert changes["outputs"][lane_out].endswith("|| 'true' }}")
+    test_steps = jobs["test"]["steps"]
+    assert any(
+        step.get("name") == "Export Python coverage-context test map"
+        and "github.event_name == 'push'" in step.get("if", "")
+        and "scripts/ci_coverage_map.py" in step.get("run", "")
+        for step in test_steps
+    )
+    assert any(
+        step.get("name") == "Run affected WebUI unit tests"
+        and "run-affected-unit.mjs" in step.get("run", "")
+        for step in jobs["webui_unit"]["steps"]
+    )
+    assert any(
+        "--impact-file=../.ci-impact/webui-impact.json" in step.get("run", "")
+        for step in jobs["webui_browser"]["steps"]
+    )
