@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GatewayOfflineBanner } from "@/components/GatewayOfflineBanner";
 import { ThreadShell } from "@/components/thread/ThreadShell";
+import { ToastProvider } from "@/components/ui/toast";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { NanobotClient } from "@/lib/nanobot-client";
@@ -399,41 +400,43 @@ describe("reconnect across chat selection and transport generations", () => {
     client.connect();
     sockets[0].open();
 
-    const { unmount } = render(<GatewayOfflineBanner client={client} />);
-    expect(screen.queryByTestId("gateway-offline-banner")).not.toBeInTheDocument();
+    const { unmount } = render(<GatewayOfflineBanner client={client} />, { wrapper: ToastProvider });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Drop the socket and let a retry attempt bounce through connecting -> reconnecting.
     act(() => sockets[0].close());
     await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
-    expect(screen.queryByTestId("gateway-offline-banner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // Simulate the reconnect attempt failing before 2s elapsed.
     act(() => sockets.at(-1)?.close());
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
 
-    const banner = screen.getByTestId("gateway-offline-banner");
-    expect(banner).toHaveTextContent("Local gateway disconnected. Reconnecting…");
-    expect(banner).toHaveTextContent("nanobot webui");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Local gateway disconnected. Reconnecting…");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("nanobot webui");
 
     const socketsBeforeRetry = sockets.length;
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
     });
     expect(sockets.length).toBe(socketsBeforeRetry + 1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
 
     act(() => sockets.at(-1)!.open());
-    expect(screen.queryByTestId("gateway-offline-banner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    // Browser offline events (e.g., network drop or DevTools Offline) also surface the banner after 2s.
+    // Browser offline events (e.g., network drop or DevTools Offline) also surface the toast after 2s.
     act(() => {
       window.dispatchEvent(new Event("offline"));
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-    expect(screen.getByTestId("gateway-offline-banner")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
 
     act(() => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(screen.queryByTestId("gateway-offline-banner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     unmount();
     client.close();
