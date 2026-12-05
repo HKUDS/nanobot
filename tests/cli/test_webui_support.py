@@ -19,6 +19,11 @@ from nanobot.config.schema import Config
 def test_webui_ready_keeps_the_complete_login_url_copyable(monkeypatch, width: int) -> None:
     output = StringIO()
     monkeypatch.setattr(webui_support, "console", Console(file=output, width=width))
+    monkeypatch.setattr(
+        webui_support.shutil,
+        "which",
+        lambda name: "/usr/local/bin/nanobot" if name == "nanobot" else None,
+    )
     password = "local/中文+#?" * 5
     config = Config(channels={"websocket": {"tokenIssueSecret": password}})
     url = webui_support._webui_browser_url(config)
@@ -37,7 +42,13 @@ def test_webui_ready_keeps_the_complete_login_url_copyable(monkeypatch, width: i
     assert "Open in your browser:" in output.getvalue()
     assert f"Config: {config_path}" in lines
     log_command = next(line.removeprefix("Logs: ") for line in lines if line.startswith("Logs: "))
-    assert shlex.split(log_command) == ["nanobot", "gateway", "logs", "--config", str(config_path)]
+    assert shlex.split(log_command, posix=sys.platform != "win32") == [
+        "nanobot",
+        "gateway",
+        "logs",
+        "--config",
+        str(config_path),
+    ]
 
 
 def test_unix_browser_reports_delayed_launcher_failure_without_raw_output(monkeypatch, tmp_path, capfd) -> None:
@@ -199,3 +210,256 @@ def test_gateway_health_ready_rejects_foreign_instance_id() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.25"])
+def test_ensure_local_webui_channel_preserves_explicit_non_loopback_host_on_port_change(
+    host: str,
+) -> None:
+    config = Config(
+        channels={
+            "websocket": {
+                "enabled": True,
+                "host": host,
+                "port": 8765,
+                "tokenIssueSecret": "existing-secret",
+            }
+        }
+    )
+
+    changed = webui_support._ensure_local_webui_channel(config, port=9001, yes=True)
+
+    assert changed is True
+    websocket = config.channels.websocket
+    assert websocket["host"] == host
+    assert websocket["port"] == 9001
+    assert websocket["tokenIssueSecret"] == "existing-secret"
+
+
+def test_ensure_local_webui_channel_defaults_fresh_config_to_loopback() -> None:
+    config = Config()
+
+    changed = webui_support._ensure_local_webui_channel(config, port=9002, yes=True)
+
+    assert changed is True
+    websocket = config.channels.websocket
+    assert websocket["enabled"] is True
+    assert websocket["host"] == "127.0.0.1"
+    assert websocket["port"] == 9002
+    assert websocket["tokenIssueSecret"]
+
+
+def test_attach_to_background_gateway_reports_stopping_for_sole_on_demand_client(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    output = StringIO()
+    monkeypatch.setattr(webui_support, "console", Console(file=output, width=120))
+    log_path = tmp_path / "gateway.log"
+    log_path.touch()
+
+    class _FakeRuntime:
+        def status(self):
+            return SimpleNamespace(
+                running=True,
+                log_path=log_path,
+                lifetime="on_demand",
+                clients=1,
+            )
+
+    def _interrupt(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    webui_support._attach_to_background_gateway(_FakeRuntime(), sleep=_interrupt)
+
+    rendered = output.getvalue()
+    assert "Stopping WebUI and gateway" in rendered
+    assert "WebUI launcher detached" not in rendered
+
+
+@pytest.mark.parametrize(
+    ("lifetime", "clients"),
+    [
+        ("explicit", 1),
+        ("on_demand", 2),
+    ],
+)
+def test_attach_to_background_gateway_reports_detached_when_gateway_keeps_running(
+    monkeypatch,
+    tmp_path: Path,
+    lifetime: str,
+    clients: int,
+) -> None:
+    output = StringIO()
+    monkeypatch.setattr(webui_support, "console", Console(file=output, width=120))
+    log_path = tmp_path / "gateway.log"
+    log_path.touch()
+
+    class _FakeRuntime:
+        def status(self):
+            return SimpleNamespace(
+                running=True,
+                log_path=log_path,
+                lifetime=lifetime,
+                clients=clients,
+            )
+
+    def _interrupt(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    webui_support._attach_to_background_gateway(_FakeRuntime(), sleep=_interrupt)
+
+    rendered = output.getvalue()
+    assert "WebUI launcher detached" in rendered
+    assert "continues running in the background" in rendered
+    assert "Stopping WebUI and gateway" not in rendered
+
+
+def test_print_webui_ready_distinguishes_stop_vs_detach_lifecycle(monkeypatch) -> None:
+    config = Config(channels={"websocket": {"tokenIssueSecret": "fixture-secret"}})
+    url = webui_support._webui_browser_url(config)
+    config_path = Path("/srv/nanobot/config.json")
+    monkeypatch.setattr(
+        webui_support.shutil,
+        "which",
+        lambda name: "/usr/local/bin/nanobot" if name == "nanobot" else None,
+    )
+
+    stop_output = StringIO()
+    monkeypatch.setattr(webui_support, "console", Console(file=stop_output, width=120))
+    webui_support._print_webui_ready(
+        config, config_path, url, workspace=None, dev=False, managed=True, stops_on_exit=True,
+    )
+    assert "Press Ctrl+C to stop WebUI and the gateway." in stop_output.getvalue()
+
+    detach_output = StringIO()
+    monkeypatch.setattr(webui_support, "console", Console(file=detach_output, width=120))
+    webui_support._print_webui_ready(
+        config, config_path, url, workspace=None, dev=False, managed=True, stops_on_exit=False,
+    )
+    assert "Press Ctrl+C to detach (gateway keeps running)." in detach_output.getvalue()
+
+
+def test_print_foreground_port_conflict_distinguishes_ports_and_foreign_processes(
+    monkeypatch,
+) -> None:
+    def render(**kwargs) -> str:
+        output = StringIO()
+        monkeypatch.setattr(webui_support, "console", Console(file=output, width=140))
+        webui_support._print_foreground_port_conflict(
+            webui_url="http://127.0.0.1:8765/#/?bootstrapSecret=do-not-leak",
+            gateway_host="127.0.0.1",
+            gateway_port=18790,
+            **kwargs,
+        )
+        return output.getvalue()
+
+    webui_only = render(
+        webui_port_taken=True,
+        gateway_port_taken=False,
+        existing_nanobot_gateway=False,
+    )
+    assert "WebUI port 8765" in webui_only
+    assert "--port" in webui_only
+    assert "--gateway-port" not in webui_only
+    assert "Another process" in webui_only
+    assert "Another nanobot" not in webui_only
+    assert "do-not-leak" not in webui_only
+
+    gateway_foreign = render(
+        webui_port_taken=False,
+        gateway_port_taken=True,
+        existing_nanobot_gateway=False,
+    )
+    assert "Gateway health port 18790" in gateway_foreign
+    assert "--gateway-port" in gateway_foreign
+    assert "--port" not in gateway_foreign
+    assert "Another process" in gateway_foreign
+    assert "Another nanobot" not in gateway_foreign
+
+    gateway_nanobot = render(
+        webui_port_taken=False,
+        gateway_port_taken=True,
+        existing_nanobot_gateway=True,
+    )
+    assert "Gateway health port 18790" in gateway_nanobot
+    assert "Another nanobot gateway" in gateway_nanobot
+    assert "--gateway-port" in gateway_nanobot
+
+    both_nanobot = render(
+        webui_port_taken=True,
+        gateway_port_taken=True,
+        existing_nanobot_gateway=True,
+    )
+    assert "WebUI port 8765" in both_nanobot
+    assert "Gateway health port 18790" in both_nanobot
+    assert "--port" in both_nanobot
+    assert "--gateway-port" in both_nanobot
+    assert "Another nanobot instance" in both_nanobot
+
+
+def test_gateway_instance_command_uses_full_executable_path_when_nanobot_not_on_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    venv_bin = tmp_path / "managed venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    fake_python = venv_bin / "python"
+    fake_python.write_text("", encoding="utf-8")
+    fake_nanobot = venv_bin / "nanobot"
+    fake_nanobot.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_nanobot.chmod(0o755)
+    config_path = tmp_path / "config.json"
+
+    monkeypatch.setattr(webui_support.sys, "platform", "linux")
+    monkeypatch.setattr(webui_support.sys, "executable", str(fake_python))
+    monkeypatch.setattr(webui_support.shutil, "which", lambda _name: None)
+
+    output = StringIO()
+    monkeypatch.setattr(webui_support, "console", Console(file=output, width=40))
+    config = Config(channels={"websocket": {"tokenIssueSecret": "fixture-secret"}})
+    url = webui_support._webui_browser_url(config)
+    webui_support._print_webui_ready(
+        config, config_path, url, workspace=None, dev=False, managed=True, detached=True,
+    )
+
+    lines = output.getvalue().splitlines()
+    log_cmd = next(line.removeprefix("Logs: ") for line in lines if line.startswith("Logs: "))
+    stop_cmd = next(
+        line.removeprefix("Stop nanobot: ") for line in lines if line.startswith("Stop nanobot: ")
+    )
+    assert shlex.split(log_cmd) == [str(fake_nanobot), "gateway", "logs", "--config", str(config_path)]
+    assert shlex.split(stop_cmd) == [str(fake_nanobot), "gateway", "stop", "--config", str(config_path)]
+
+    # Falls back to `python -m nanobot` when no sibling console script exists.
+    fake_nanobot.unlink()
+    module_cmd = webui_support._gateway_instance_command(
+        "logs", config_path=config_path, workspace=None,
+    )
+    assert shlex.split(module_cmd) == [
+        str(fake_python), "-m", "nanobot", "gateway", "logs", "--config", str(config_path),
+    ]
+
+
+def test_gateway_instance_command_formats_windows_paths_without_posix_single_quotes(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    scripts_dir = tmp_path / "venv" / "Scripts"
+    scripts_dir.mkdir(parents=True)
+    fake_python = scripts_dir / "python.exe"
+    fake_python.write_text("", encoding="utf-8")
+    fake_nanobot = scripts_dir / "nanobot.exe"
+    fake_nanobot.write_text("", encoding="utf-8")
+    config_path = tmp_path / "config.json"
+
+    monkeypatch.setattr(webui_support.sys, "platform", "win32")
+    monkeypatch.setattr(webui_support.sys, "executable", str(fake_python))
+    monkeypatch.setattr(webui_support.shutil, "which", lambda _name: None)
+
+    cmd = webui_support._gateway_instance_command(
+        "stop", config_path=config_path, workspace=None,
+    )
+    assert str(fake_nanobot) in cmd
+    assert "gateway stop --config" in cmd
+    assert not cmd.startswith("'")

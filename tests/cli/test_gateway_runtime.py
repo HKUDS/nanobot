@@ -253,3 +253,21 @@ async def test_cancelled_runtime_tasks_gather_does_not_raise() -> None:
     assert runtime_tasks.done()
     assert agent.close_calls == 1
     assert provider.close_calls == 1
+
+
+def test_publish_health_host_records_webui_endpoint_for_gateway_status(tmp_path) -> None:
+    from nanobot.gateway import GatewayRuntime, GatewayRuntimePaths, GatewayStartOptions
+
+    paths = GatewayRuntimePaths.for_instance(data_dir=tmp_path)
+    runtime = GatewayRuntime(paths=paths)
+    options = GatewayStartOptions(port=18790, config_path=str(tmp_path / "config.json"))
+
+    with runtime.foreground_instance(options):
+        runtime.publish_health_host("127.0.0.1", webui_endpoint=("0.0.0.0", 8765))
+        status = runtime.status()
+
+    assert status.running is True
+    assert status.port == 18790
+    assert status.health_host == "127.0.0.1"
+    assert status.webui_host == "0.0.0.0"
+    assert status.webui_port == 8765
