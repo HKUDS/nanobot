@@ -46,6 +46,11 @@ function makeSizedBox(width: number, height: number, radius = "16px", cornerShap
   return el;
 }
 
+function deliverBorderBox(target: HTMLElement, callback: ResizeObserverCallback, observer: ResizeObserver) {
+  const borderBoxSize = [{ inlineSize: target.offsetWidth, blockSize: target.offsetHeight }];
+  callback([{ target, borderBoxSize } as unknown as ResizeObserverEntry], observer);
+}
+
 describe("liquid-glass optical attachment", () => {
   let restoreCanvas: () => void;
   const originalUA = navigator.userAgent;
@@ -55,6 +60,11 @@ describe("liquid-glass optical attachment", () => {
   beforeEach(() => {
     restoreCanvas = stubCanvas2d();
     vi.useFakeTimers();
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: HTMLElement) { deliverBorderBox(target, this.callback, this as unknown as ResizeObserver); }
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
   });
 
   afterEach(() => {
@@ -111,6 +121,7 @@ describe("liquid-glass optical attachment", () => {
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver;
+    const resize = (target: HTMLElement) => deliverBorderBox(target, resizeCallback!, {} as ResizeObserver);
 
     Object.defineProperty(navigator, "userAgent", {
       configurable: true,
@@ -120,16 +131,16 @@ describe("liquid-glass optical attachment", () => {
 
     const safariBox = makeSizedBox(220, 44, "22px", "squircle");
     const detachSafari = attachLiquidGlass(safariBox, { rim: "along", refract: true });
+    resize(safariBox);
     expect(safariBox.hasAttribute("data-lg-rim")).toBe(true);
     expect(safariBox.hasAttribute("data-lg-refract")).toBe(false);
     expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
 
-    // An initial ResizeObserver callback with unchanged bounds must not churn --lg-rim to 9-slice SVG.
-    resizeCallback?.([], {} as ResizeObserver);
+    resize(safariBox);
     expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
 
     Object.defineProperty(safariBox, "offsetWidth", { configurable: true, value: 320 });
-    resizeCallback?.([], {} as ResizeObserver);
+    resize(safariBox);
     expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/svg+xml,");
 
     vi.advanceTimersByTime(150);
@@ -142,6 +153,7 @@ describe("liquid-glass optical attachment", () => {
     });
     const hugePanel = makeSizedBox(500, 300, "20px", "square");
     const detachHuge = attachLiquidGlass(hugePanel, { rim: "diagonal", refract: true });
+    resize(hugePanel);
     expect(hugePanel.hasAttribute("data-lg-rim")).toBe(true);
     expect(hugePanel.hasAttribute("data-lg-refract")).toBe(false);
     detachHuge();
