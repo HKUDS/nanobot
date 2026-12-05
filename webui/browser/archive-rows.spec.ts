@@ -1,6 +1,22 @@
 import { expect, test } from "@playwright/test";
 import { installArchiveCatalog } from "./archive-rows-fixture";
 
+test.describe("touch topic actions", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+
+  test("archives a topic from its menu and restores it without hover", async ({ page }) => {
+    await installArchiveCatalog(page);
+    await page.goto("/#/overview");
+    const title = "Check the illustrations";
+    const topic = page.getByRole("button", { name: title, exact: true });
+    await page.getByRole("button", { name: `Topic actions for ${title}` }).tap();
+    await page.getByRole("menuitem", { name: "Archive", exact: true }).tap();
+    await expect(topic).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo", exact: true }).tap();
+    await expect(topic).toBeVisible();
+  });
+});
+
 test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-01-01T10:14:00Z"));
   await installArchiveCatalog(page);

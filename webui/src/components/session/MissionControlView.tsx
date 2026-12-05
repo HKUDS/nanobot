@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { MAX_WORKBENCH_PANES } from "@/components/workbench/workbench-model";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import {
   type DecoupledWorkbenchGroup,
@@ -1208,6 +1209,7 @@ function SessionRows({
   recentlyGroupedKeys: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
+  const canHover = useMediaQuery("(hover: hover)", true);
   return (
       <ul>
         {items.map((item) => {
@@ -1328,72 +1330,74 @@ function SessionRows({
                     </span>
 
                     <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:col-start-1 media-hover:row-start-1 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100 media-hover:group-has-[[data-state=open]]:pointer-events-auto media-hover:group-has-[[data-state=open]]:opacity-100">
-                      {canArchive ? (
-                        <HoverHint content={t("chat.archive")} side="top">
-                          <button
-                            type="button"
-                            aria-label={t("missionControl.archiveNamed", { title: item.title })}
-                            onClick={() => onCompleteSession(item.session.key)}
-                            className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
-                          >
-                            <Archive className="h-3.5 w-3.5" aria-hidden />
-                          </button>
-                        </HoverHint>
-                      ) : null}
-                      <HoverHint content={item.pinned ? t("chat.unpin") : t("chat.pin")} side="top">
-                        <button
-                          type="button"
-                          aria-label={item.pinned ? t("chat.unpin") : t("chat.pin")}
-                          onClick={() => onTogglePin(item.session.key)}
-                          className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
-                        >
-                          {item.pinned ? <PinOff className="h-3.5 w-3.5" aria-hidden /> : <Pin className="h-3.5 w-3.5" aria-hidden />}
-                        </button>
-                      </HoverHint>
-                      {item.workbenchTabKey && onDetachPaneFromTab ? (
-                        <HoverHint content={t("missionControl.removeFromGroup")} side="top">
-                          <button
-                            type="button"
-                            aria-label={t("missionControl.removeFromGroupNamed", { title: item.title })}
-                            onClick={() => onDetachPaneFromTab(item.workbenchTabKey!, item.session.key)}
-                            className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
-                          >
-                            <Ungroup className="h-3.5 w-3.5" aria-hidden />
-                          </button>
-                        </HoverHint>
-                      ) : onCreateTab && !item.workbenchTabKey ? (
-                        <DropdownMenu modal={false}>
-                          <HoverHint content={t("missionControl.group")} side="top">
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                aria-label={t("missionControl.groupNamed", { title: item.title })}
-                                className="hidden h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground media-hover:inline-flex"
-                              >
-                                <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
-                              </button>
-                            </DropdownMenuTrigger>
+                      {canHover && <>
+                        {canArchive ? (
+                          <HoverHint content={t("chat.archive")} side="top">
+                            <button
+                              type="button"
+                              aria-label={t("missionControl.archiveNamed", { title: item.title })}
+                              onClick={() => onCompleteSession(item.session.key)}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
+                            >
+                              <Archive className="h-3.5 w-3.5" aria-hidden />
+                            </button>
                           </HoverHint>
-                          <DropdownMenuContent align="end" className="w-48">
-                            <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
-                              {t("workbench.createGroup")}
-                            </DropdownMenuItem>
-                            {joinableGroups.length > 0 && onAttachPaneToTab ? (
-                              <>
-                                <DropdownMenuSeparator />
-                                {joinableGroups.map((group) => (
-                                  <DropdownMenuItem
-                                    key={group.tabKey}
-                                    onSelect={() => onAttachPaneToTab(group.tabKey, item.session.key)}
-                                  >
-                                    <span className="min-w-0 flex-1 truncate">{group.title}</span>
-                                  </DropdownMenuItem>
-                                ))}
-                              </>
-                            ) : null}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : null}
+                        ) : null}
+                        <HoverHint content={item.pinned ? t("chat.unpin") : t("chat.pin")} side="top">
+                          <button
+                            type="button"
+                            aria-label={item.pinned ? t("chat.unpin") : t("chat.pin")}
+                            onClick={() => onTogglePin(item.session.key)}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
+                          >
+                            {item.pinned ? <PinOff className="h-3.5 w-3.5" aria-hidden /> : <Pin className="h-3.5 w-3.5" aria-hidden />}
+                          </button>
+                        </HoverHint>
+                        {item.workbenchTabKey && onDetachPaneFromTab ? (
+                          <HoverHint content={t("missionControl.removeFromGroup")} side="top">
+                            <button
+                              type="button"
+                              aria-label={t("missionControl.removeFromGroupNamed", { title: item.title })}
+                              onClick={() => onDetachPaneFromTab(item.workbenchTabKey!, item.session.key)}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
+                            >
+                              <Ungroup className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                          </HoverHint>
+                        ) : onCreateTab && !item.workbenchTabKey ? (
+                          <DropdownMenu modal={false}>
+                            <HoverHint content={t("missionControl.group")} side="top">
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  aria-label={t("missionControl.groupNamed", { title: item.title })}
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
+                                >
+                                  <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
+                                </button>
+                              </DropdownMenuTrigger>
+                            </HoverHint>
+                            <DropdownMenuContent align="end" className="w-48">
+                              <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
+                                {t("workbench.createGroup")}
+                              </DropdownMenuItem>
+                              {joinableGroups.length > 0 && onAttachPaneToTab ? (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  {joinableGroups.map((group) => (
+                                    <DropdownMenuItem
+                                      key={group.tabKey}
+                                      onSelect={() => onAttachPaneToTab(group.tabKey, item.session.key)}
+                                    >
+                                      <span className="min-w-0 flex-1 truncate">{group.title}</span>
+                                    </DropdownMenuItem>
+                                  ))}
+                                </>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : null}
+                      </>}
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <button
