@@ -1503,7 +1503,6 @@
       "configuredInstances_other": "설정된 인스턴스 {{count}}개",
       "configuredInstances": "인스턴스 {{count}}개 설정됨",
       "connectPreview": "다음 단계에서 브라우저 내 연결을 진행합니다. 지금은 아래 명령을 실행하세요.",
-      "copyCommand": "명령 복사",
       "enabledOnly": "활성화된 항목만",
       "filterOff": "중지됨",
       "filterOn": "실행 중",
@@ -1737,8 +1736,12 @@
         "none": "다음 실행 없음"
       },
       "message": {
-        "showMore": "전체 메시지 보기",
+        "showMore": "더 보기",
         "showLess": "접기"
+      },
+      "trigger": {
+        "latestMessage": "최근 수신 메시지",
+        "noMessageYet": "아직 수신된 메시지가 없습니다"
       },
       "fields": {
         "name": "이름",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "작업 1개",
     "automationCount": "작업 {{count}}개",
     "excludeSession": "유지",
-    "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외"
+    "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외",
+    "triggerCreated": "트리거를 만들었습니다: {{name}}"
   },
   "common": {
+    "copyCommand": "명령 복사",
     "nameRequired": "이름을 입력하세요.",
     "noChanges": "저장할 변경 사항이 없습니다.",
     "enterField": "{{field}} 항목을 입력하세요.",

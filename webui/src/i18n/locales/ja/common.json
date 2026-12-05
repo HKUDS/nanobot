@@ -1503,7 +1503,6 @@
       "configuredInstances_other": "設定済みインスタンス：{{count}} 件",
       "configuredInstances": "{{count}} 個のインスタンスを設定済み",
       "connectPreview": "次の手順でブラウザー内接続を行います。今は下のコマンドを実行してください。",
-      "copyCommand": "コマンドをコピー",
       "enabledOnly": "有効のみ",
       "filterOff": "停止中",
       "filterOn": "実行中",
@@ -1737,8 +1736,12 @@
         "none": "次回実行なし"
       },
       "message": {
-        "showMore": "メッセージ全文を表示",
+        "showMore": "さらに表示",
         "showLess": "折りたたむ"
+      },
+      "trigger": {
+        "latestMessage": "最新の受信メッセージ",
+        "noMessageYet": "まだメッセージを受信していません"
       },
       "fields": {
         "name": "名前",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "タスク 1 件",
     "automationCount": "タスク {{count}} 件",
     "excludeSession": "残す",
-    "excludeSessionAria": "「{{title}}」を削除対象から外す"
+    "excludeSessionAria": "「{{title}}」を削除対象から外す",
+    "triggerCreated": "トリガーを作成しました: {{name}}"
   },
   "common": {
+    "copyCommand": "コマンドをコピー",
     "nameRequired": "名前を入力してください。",
     "noChanges": "保存する変更はありません。",
     "enterField": "{{field}}を入力してください。",

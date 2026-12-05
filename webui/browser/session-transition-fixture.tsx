@@ -49,7 +49,7 @@ export function SessionTransitionFixture() {
     }
     if (new URLSearchParams(location.search).has("preview")) {
       const send = preview.client.sendSystemCommand.bind(preview.client);
-      preview.client.sendSystemCommand = (chatId, command) => send(chatId, command, 600_000);
+      preview.client.sendSystemCommand = (chatId, command, options) => send(chatId, command, { ...options, timeoutMs: 600_000 });
     }
     return preview;
   });

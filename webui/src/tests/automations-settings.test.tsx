@@ -119,7 +119,7 @@ describe("Automation task list and detail sheet", () => {
   const triggerTask: SessionAutomationJob = {
     ...task, id: "trigger-review", name: "Review on request", kind: "local_trigger",
     schedule: { kind: "local" }, state: {},
-    payload: { kind: "local_trigger", message: "nanobot trigger trg_review \"message\"" },
+    payload: { kind: "local_trigger", message: "", command: "nanobot trigger trg_review \"message\"" },
     trigger: { id: "trg_review", command: "nanobot trigger trg_review \"message\"" },
   };
 
@@ -134,6 +134,8 @@ describe("Automation task list and detail sheet", () => {
     expect(within(row).queryByText(/nanobot trigger/)).not.toBeInTheDocument();
     await user.click(row);
     const dialog = screen.getByRole("dialog", { name: "Review on request" });
+    expect(within(dialog).getByText("Latest message")).toBeVisible();
+    expect(within(dialog).getByText("No message received yet")).toBeVisible();
     expect(within(dialog).getByText(triggerTask.trigger!.command)).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Copy" })).toBeVisible();
     expect(within(dialog).queryByText("Next")).not.toBeInTheDocument();
@@ -1035,14 +1037,47 @@ describe("Automation task list and detail sheet", () => {
     const user = userEvent.setup();
     render(<Harness payload={{ jobs: [{
       ...task, kind: "local_trigger", schedule: { kind: "local" },
+      payload: { kind: "local_trigger", message: "" },
       trigger: { id: "trigger-1", command: "nanobot trigger run trigger-1" },
     }] }} />);
     await user.click(screen.getByRole("button", { name: /PR watch/ }));
-    expect(screen.getByText("Command")).toBeVisible();
-    expect(within(screen.getByRole("dialog")).getByText("nanobot trigger run trigger-1")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Copy" })).toBeEnabled();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Latest message")).toBeVisible();
+    expect(within(dialog).getByText("No message received yet")).toBeVisible();
+    expect(within(dialog).getByText("Command")).toBeVisible();
+    expect(within(dialog).getByText("nanobot trigger run trigger-1")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Copy" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Run now" })).not.toBeInTheDocument();
     expect(taskMenuItem("Delete")).toBeVisible();
+  });
+
+  it("shows verbatim multiline received message before the copyable command and never guesses missing commands", async () => {
+    const user = userEvent.setup();
+    const multiline = "**Build failed** on `main`\n- check [logs](https://example.invalid/logs)\nLine 3";
+    const command = 'nanobot trigger trg_build --workspace "/tmp/my app" "message"';
+    const { rerender } = render(<Harness payload={{ jobs: [{
+      ...task, id: "trg_build", name: "Build watcher", kind: "local_trigger", schedule: { kind: "local" },
+      payload: { kind: "local_trigger", message: multiline, command },
+    }] }} />);
+    await user.click(screen.getByRole("button", { name: /Build watcher/ }));
+    const dialog = screen.getByRole("dialog", { name: "Build watcher" });
+    const latestSection = dialog.querySelector<HTMLElement>("[data-trigger-latest-message]")!;
+    const commandSection = dialog.querySelector<HTMLElement>("[data-trigger-command]")!;
+    expect(latestSection.compareDocumentPosition(commandSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const preview = dialog.querySelector<HTMLElement>("[data-trigger-message-preview] p")!;
+    expect(preview.textContent).toBe(multiline);
+    expect(preview).toHaveClass("whitespace-pre-wrap");
+    expect(preview.querySelector("strong, a, code, ul")).toBeNull();
+    expect(within(dialog).queryByText("No message received yet")).not.toBeInTheDocument();
+    expect(within(commandSection).getByText(command)).toBeVisible();
+
+    rerender(<Harness payload={{ jobs: [{
+      ...task, id: "trg_build", name: "Build watcher", kind: "local_trigger", schedule: { kind: "local" },
+      payload: { kind: "local_trigger", message: "Alert without command" },
+    }] }} />);
+    expect(dialog.querySelector<HTMLElement>("[data-trigger-message-preview] p")?.textContent).toBe("Alert without command");
+    expect(within(dialog).queryByText("Command")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/nanobot trigger/)).not.toBeInTheDocument();
   });
 
   it("shows paused failures honestly and does not fabricate successful runs", () => {
@@ -1069,7 +1104,7 @@ describe("Automation task list and detail sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: /PR watch/ }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByText("Not run yet")).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Show full message" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show more" }));
     expect(within(dialog).getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
     const disclosure = within(dialog).getByRole("button", { name: "Task information" });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");

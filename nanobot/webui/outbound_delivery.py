@@ -12,6 +12,7 @@ from loguru import logger
 
 from nanobot.bus.events import (
     INBOUND_META_MODEL_CONTROL,
+    INBOUND_META_TRIGGER_CONTROL,
     INBOUND_META_USER_SHELL,
     OUTBOUND_META_AGENT_UI,
     OutboundMessage,
@@ -505,6 +506,15 @@ class WebUIOutboundDelivery:
             or not self._temporary_chats.should_persist_transcript(chat_id)
         ):
             return True
+        if (metadata or {}).get(INBOUND_META_TRIGGER_CONTROL) is True:
+            # The idle worker emits a completion; the inline (busy) path does not.
+            if phase == "complete" and event.get("outcome", "completed") == "completed":
+                return True
+            # Successful receipts bypass history. Retained diagnostics need a
+            # visible replay identity, not the hidden live request correlation.
+            turn_id = record.get("turn_id")
+            if isinstance(turn_id, str):
+                record["turn_id"] = "trigger:" + turn_id.removeprefix(WEBUI_SYSTEM_COMMAND_TURN_PREFIX)
         if deferred_receipt:
             # Let channel delivery retry storage failures with the original generation, before fanout.
             return await self._transcripts.append_many(chat_id, [record], metadata=metadata, raise_storage_errors=True)
@@ -604,6 +614,11 @@ class WebUIOutboundDelivery:
         notification_id = msg.event.notification_id if isinstance(msg.event, SideChannelReplyEvent) else None
         recipients = self._transport.webui_recipients(ChatAudience(msg.chat_id))
         body = await self._message_payload(msg, progress)
+        if (msg.metadata.get(INBOUND_META_TRIGGER_CONTROL) is True and isinstance(msg.event, CommandResultEvent)
+                and msg.event.created_trigger is not None):
+            body["command_result"] = {"command": msg.event.command, "trigger": msg.event.created_trigger}
+            await self._fanout(recipients, body, label=" ", on_sent=msg.confirm_sent if msg.sent is not None else None)
+            return
         guarded_receipt = notification_id is not None and bool(msg.metadata.get(HISTORY_GENERATION_METADATA_KEY))
         persisted = await self._persist_turn_transcript_event(
             msg.chat_id, body, metadata=msg.metadata,

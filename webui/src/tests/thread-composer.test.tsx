@@ -4425,4 +4425,58 @@ describe("session composer drafts", () => {
       media: expect.objectContaining({ name: "draft.png" }),
     })], { quotedContext: "quoted answer" });
   });
+
+  it("suppresses optimistic user messages only for plain named /trigger commands", () => {
+    const onSend = vi.fn();
+    const triggerCommands = [
+      ...COMMANDS,
+      {
+        command: "/trigger",
+        title: "Create local trigger",
+        description: "Create a local CLI trigger.",
+        icon: "zap",
+        argHint: "<name>",
+        lifecycle: "side_channel" as const,
+        acceptsArgs: true,
+      },
+    ];
+    const { rerender } = render(
+      <ThreadComposer onSend={onSend} slashCommands={triggerCommands} />,
+    );
+    const input = screen.getByLabelText("Message input");
+
+    // Plain named /trigger suppresses the optimistic user bubble.
+    fireEvent.change(input, { target: { value: "/trigger Release monitor" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/trigger Release monitor", undefined, {
+      sideChannel: true,
+      createLocalTrigger: true,
+    });
+
+    // Missing-name /trigger keeps its optimistic user row so usage is contextual.
+    fireEvent.change(input, { target: { value: "/trigger" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/trigger", undefined, {
+      sideChannel: true,
+    });
+
+    // Other slash commands keep their existing behavior.
+    fireEvent.change(input, { target: { value: "/inspect now" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/inspect now", undefined, {
+      sideChannel: true,
+    });
+
+    // Slash commands ignore quoted context on the wire; classify the effective command.
+    rerender(
+      <ThreadComposer onSend={onSend} slashCommands={triggerCommands} quotedContext="Earlier reply" />,
+    );
+    fireEvent.change(input, { target: { value: "/trigger Release monitor" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/trigger Release monitor", undefined, {
+      quotedContext: "Earlier reply",
+      sideChannel: true,
+      createLocalTrigger: true,
+    });
+  });
 });

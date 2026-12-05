@@ -1503,7 +1503,6 @@
       "configuredInstances_other": "{{count}} instans dikonfigurasi",
       "configuredInstances": "{{count}} instans dikonfigurasi",
       "connectPreview": "Langkah berikutnya adalah koneksi di browser. Untuk saat ini, jalankan perintah di bawah.",
-      "copyCommand": "Salin perintah",
       "enabledOnly": "Hanya yang aktif",
       "filterOff": "Berhenti",
       "filterOn": "Berjalan",
@@ -1737,8 +1736,12 @@
         "none": "Tidak ada jadwal berikutnya"
       },
       "message": {
-        "showMore": "Tampilkan pesan lengkap",
+        "showMore": "Tampilkan lebih banyak",
         "showLess": "Tampilkan lebih sedikit"
+      },
+      "trigger": {
+        "latestMessage": "Pesan terbaru",
+        "noMessageYet": "Belum ada pesan yang diterima"
       },
       "fields": {
         "name": "Nama",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "1 otomatisasi",
     "automationCount": "{{count}} otomatisasi",
     "excludeSession": "Simpan",
-    "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini"
+    "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini",
+    "triggerCreated": "Pemicu dibuat: {{name}}"
   },
   "common": {
+    "copyCommand": "Salin perintah",
     "nameRequired": "Masukkan nama.",
     "noChanges": "Tidak ada perubahan untuk disimpan.",
     "enterField": "Isi kolom {{field}}.",

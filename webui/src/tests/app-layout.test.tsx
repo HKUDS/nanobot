@@ -2321,7 +2321,7 @@ describe("App layout", () => {
     const preview = message!.closest(".expandable-text")!;
     expect(preview).toHaveAttribute("data-state", "closed");
 
-    fireEvent.click(within(detailPanel).getByRole("button", { name: "Show full message" }));
+    fireEvent.click(within(detailPanel).getByRole("button", { name: "Show more" }));
     expect(within(detailPanel).getByRole("button", { name: "Show less" })).toBeInTheDocument();
     expect(preview).toHaveAttribute("data-state", "open");
     expect(preview).toContainElement(message!);

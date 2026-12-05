@@ -216,6 +216,10 @@ async function loadFixture() {
       const { SessionMessagesFixture } = await import("./history-fixture");
       return <SessionMessagesFixture />;
     }
+    case "local-trigger": {
+      const { LocalTriggerFixture } = await import("./local-trigger-fixture");
+      return <LocalTriggerFixture />;
+    }
     case "history": {
       const { HistoryFixture } = await import("./history-fixture");
       return <HistoryFixture />;
@@ -236,7 +240,7 @@ if (fixtureCase === "toast" && parameters.has("lang")) {
   if (previous === null) localStorage.removeItem(LOCALE_STORAGE_KEY);
   else localStorage.setItem(LOCALE_STORAGE_KEY, previous);
 }
-if ((["appearance", "chat-failure", "composer-action", "long-user-message", "session-transition", "tools-catalog"].includes(fixtureCase ?? "") || historyPreview) && parameters.has("lang")) {
+if ((["appearance", "chat-failure", "composer-action", "local-trigger", "long-user-message", "session-transition", "tools-catalog"].includes(fixtureCase ?? "") || historyPreview) && parameters.has("lang")) {
   await setAppLanguage(normalizeLocale(parameters.get("lang")));
 }
 createRoot(document.getElementById("root")!).render(<TooltipProvider>{fixture}</TooltipProvider>);

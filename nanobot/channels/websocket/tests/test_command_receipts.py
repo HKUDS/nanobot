@@ -6,10 +6,12 @@ import pytest
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel
+from nanobot.command.application import register_builtin_commands
 from nanobot.command.builtin import cmd_dream_log, cmd_model, cmd_skill, cmd_stop
 from nanobot.command.results import command_reply, line, message_text
-from nanobot.command.router import CommandContext
+from nanobot.command.router import CommandContext, CommandRouter
 from nanobot.session.display_history import MAX_HISTORY_FACT_BYTES, HistoryFact, HistoryKind
+from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.utils.gitstore import CommitInfo
 
 from .test_websocket_channel import _basic_handler, _sent_ws_payloads
@@ -88,6 +90,52 @@ async def test_model_switch_confirms_canonical_preset_to_requester(history, chat
     await channel.send_command_result(await cmd_model(ctx))
     reply, = _sent_ws_payloads(connection)
     assert reply["command_result"] == {"command": "/model", "switched_preset": "Fast"}
+
+
+async def _deliver_trigger(chat, store, raw, turn_id, **fields):
+    channel, connection = chat
+    connection.remote_address = None
+    channel._webui_connections.add(connection)
+    await channel._dispatch_envelope(connection, "user", {
+        "type": "message", "chat_id": "chat", "content": raw, "webui": True, "turn_id": turn_id, **fields,
+    })
+    msg = await channel.bus.consume_inbound()
+    ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw=raw, loop=MagicMock())
+    ctx.loop.local_trigger_store = store
+    router = CommandRouter()
+    register_builtin_commands(router)
+    await channel.send_command_result(await router.dispatch(ctx))
+    live, = (e for e in _sent_ws_payloads(connection) if e["event"] == "message")
+    return ctx, live
+
+
+@pytest.mark.parametrize(("raw", "turn_id", "extra", "reply_text"), [
+    ("/trigger update webui", "ordinary", {}, "Trigger created: update webui"),
+    ("/trigger", "usage", {}, "Usage: /trigger <name>"),
+    ("/trigger update webui", "webui-system:enriched", {"quoted_context": "selected"}, "Trigger created: update webui"),
+])
+async def test_ordinary_and_enriched_trigger_commands_keep_visible_text(
+    history, chat, tmp_path, raw, turn_id, extra, reply_text,
+):
+    ctx, live = await _deliver_trigger(chat, LocalTriggerStore(tmp_path), raw, turn_id, **extra)
+    assert ctx.record_exchange
+    user, replay = history.build(ctx.key)["events"]
+    assert user["text"] == raw
+    assert reply_text in live["text"] and live["text"] == replay["text"]
+    assert "command_result" not in live and "command_result" not in replay
+
+
+async def test_trigger_control_failure_is_correlated_live_and_replays_as_visible_text(history, chat, tmp_path):
+    turn_id = "webui-system:failed"
+    store = LocalTriggerStore(tmp_path)
+    # Simulate a workspace that cannot store new triggers, even when running as root.
+    store.root.write_text("not a directory")
+    ctx, live = await _deliver_trigger(chat, store, "/trigger fail", turn_id)
+    replay, = history.build(ctx.key)["events"]
+    assert live["turn_id"] == turn_id and "command_result" not in live
+    assert "Could not save" in live["text"] and live["text"] == replay["text"]
+    # A system turn ID belongs to the requesting client; thread projection hides it on reload.
+    assert not replay.get("turn_id", "").startswith("webui-system:")
 
 
 async def test_large_dream_log_delivers_and_replays_the_full_diff(history, chat):

@@ -113,6 +113,13 @@ export interface RetryStatus extends WireRetryStatus {
   next_retry_at?: number;
   turn_id?: string;
 }
+export interface TriggerCommandResultInfo {
+  id: string;
+  name: string;
+  command: string;
+}
+
+
 export interface UIMessage {
   id: string;
   role: Role;
@@ -1595,7 +1602,7 @@ export type InboundEvent =
       chat_id: string;
       text: string;
       side_channel?: true;
-      command_result?: { command: "/model"; switched_preset: string };
+      command_result?: { command: "/model"; switched_preset: string } | { command: "/trigger"; trigger: TriggerCommandResultInfo };
       render_as?: "text";
       reply_to?: string;
       media?: string[];

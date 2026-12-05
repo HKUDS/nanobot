@@ -1503,7 +1503,6 @@
       "configuredInstances_other": "{{count}} instâncias configuradas",
       "configuredInstances": "{{count}} instâncias configuradas",
       "connectPreview": "A próxima etapa é a conexão no navegador. Por enquanto, execute o comando abaixo.",
-      "copyCommand": "Copiar comando",
       "enabledOnly": "Só ativados",
       "filterOff": "Parados",
       "filterOn": "Em execução",
@@ -1737,8 +1736,12 @@
         "none": "Sem próxima execução"
       },
       "message": {
-        "showMore": "Mostrar mensagem completa",
+        "showMore": "Mostrar mais",
         "showLess": "Mostrar menos"
+      },
+      "trigger": {
+        "latestMessage": "Última mensagem",
+        "noMessageYet": "Nenhuma mensagem recebida ainda"
       },
       "fields": {
         "name": "Nome",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "1 automação",
     "automationCount": "{{count}} automações",
     "excludeSession": "Manter",
-    "excludeSessionAria": "Remover {{title}} desta exclusão"
+    "excludeSessionAria": "Remover {{title}} desta exclusão",
+    "triggerCreated": "Gatilho criado: {{name}}"
   },
   "common": {
+    "copyCommand": "Copiar comando",
     "nameRequired": "Insira um nome.",
     "noChanges": "Não há alterações para salvar.",
     "enterField": "Preencha o campo {{field}}.",

@@ -9,6 +9,7 @@ import { SessionSearchDialog } from "@/components/SessionSearchDialog";
 import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { useSessions } from "@/hooks/useSessions";
+import * as clipboard from "@/lib/clipboard";
 import { ComposerDraftStore, clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { CLI_APPS_CHANGED_EVENT } from "@/lib/cli-app-events";
 import type { CanonicalRunSnapshot, StreamError } from "@/lib/nanobot-client";
@@ -6552,6 +6553,69 @@ describe("ThreadShell", () => {
 
     expect(client.sendMessage).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Stop response" })).toBeInTheDocument();
+  });
+
+  it("submits named /trigger without flashing or persisting a user bubble in new and existing chats while showing the creation toast", async () => {
+    const client = makeClient();
+    const command = `nanobot --home /tmp/team trigger trg_new "message"`;
+    let confirm!: () => void;
+    client.sendSystemCommand.mockImplementationOnce(() => new Promise((resolve) => {
+      confirm = () => resolve({ command_result: { command: "/trigger", trigger: { id: "trg_new", name: "Release monitor", command } } });
+    }));
+    let resolveCreate!: (id: string) => void;
+    const onCreateChat = vi.fn(() => new Promise<string>((resolve) => { resolveCreate = resolve; }));
+
+    const { rerender } = render(wrap(
+      client,
+      <ThreadShell
+        session={null}
+        title="New chat"
+        onToggleSidebar={() => {}}
+        onCreateChat={onCreateChat}
+      />,
+    ), { wrapper: ToastProvider });
+
+    // New chat (/new): while session creation is pending, /trigger <name> must not flash as an opening bubble.
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/trigger Release monitor" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(onCreateChat).toHaveBeenCalledOnce());
+    expect(within(screen.getByRole("status")).queryByText("/trigger Release monitor")).not.toBeInTheDocument();
+
+    // Complete session creation and navigate ThreadShell to the newly bound chat.
+    await act(async () => {
+      resolveCreate("chat-trigger-new");
+    });
+    rerender(wrap(
+      client,
+      <ThreadShell
+        session={session("chat-trigger-new")}
+        title="New chat"
+        onToggleSidebar={() => {}}
+        onCreateChat={onCreateChat}
+      />,
+    ));
+
+    await waitFor(() => expect(client.sendSystemCommand).toHaveBeenCalledWith("chat-trigger-new", "/trigger Release monitor", expect.any(Object)));
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    rerender(wrap(client, <ThreadShell session={session("other-chat")} title="Other chat" onToggleSidebar={() => {}} />));
+    await act(async () => confirm());
+
+    expect(await screen.findByText("Trigger created: Release monitor")).toBeVisible();
+    const copy = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("Copied")).toBeVisible();
+      expect(copy.mock.calls).toEqual([[command], [command]]);
+    } finally { copy.mockRestore(); }
+    expect(screen.queryByText("/trigger Release monitor")).not.toBeInTheDocument();
+
+    // Existing chat: a second named /trigger also avoids flashing a user bubble, while errors stay visible.
+    client.sendSystemCommand.mockResolvedValueOnce({ text: "Trigger name already exists." });
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "/TRIGGER@bot\tDeploy check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(await screen.findByText("Trigger name already exists.")).toBeVisible();
   });
 
 });

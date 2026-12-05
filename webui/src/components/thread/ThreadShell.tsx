@@ -42,7 +42,8 @@ import { ThreadHeader, ThreadHeaderActions } from "@/components/thread/ThreadHea
 import { GoalIsland, useNarrowGoalViewport } from "@/components/thread/GoalIsland";
 import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton";
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
-import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider } from "@/components/ui/toast";
+import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
+import { createLocalTrigger } from "./trigger-created-toast";
 import { emptyFinalMessageKey, isImageRequestFailure, resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
@@ -352,7 +353,8 @@ function useInstalledSettingItems<Payload, Item>({
 }
 
 export function ThreadShell(props: ThreadShellProps) {
-  return <ToastProvider scopeKey={props.session?.key ?? props.openingHistoryKey ?? null}><ThreadShellContent {...props} /></ToastProvider>;
+  const notify = useToast();
+  return <ToastProvider scopeKey={props.session?.key ?? props.openingHistoryKey ?? null}><ThreadShellContent {...props} notify={notify} /></ToastProvider>;
 }
 
 function ThreadShellContent({
@@ -406,7 +408,8 @@ function ThreadShellContent({
   onInspectImagePreset,
   onOpenSandboxSettings,
   skills = [],
-}: ThreadShellProps) {
+  notify,
+}: ThreadShellProps & { notify: ReturnType<typeof useToast> }) {
   const { t } = useTranslation();
   const chatId = session?.chatId ?? null;
   const historyKey = temporary ? null : session?.key ?? openingHistoryKey;
@@ -588,7 +591,7 @@ function ThreadShellContent({
     recoveryState,
     continueRecovery,
     dismissRecovery,
-    send,
+    send: sendToThread,
     transcribeAudio,
     stop,
     history: {
@@ -614,6 +617,11 @@ function ThreadShellContent({
     streamChatId, undefined, false, handleTurnEnd, undefined, undefined,
     { key: historyKey, cache: messageCacheRef.current, temporary },
   );
+  const send = useCallback((content: string, images?: SendAttachment[], options?: SendOptions) => {
+    if (!options?.createLocalTrigger || !chatId) return sendToThread(content, images, options);
+    const { workspaceScope, intent } = options;
+    return { sideChannel: true as const, delivery: createLocalTrigger(client, chatId, content, { workspaceScope, intent }, notify) };
+  }, [chatId, client, notify, sendToThread]);
   const displayMessages = useMemo(() => projectWebuiThreadMessages(messages), [messages]);
   const waitingForSession = !!openingHistoryKey && !session;
   const initialHistoryLoading = loading || (waitingForSession && !historyError && !displayMessages.length);
@@ -1127,7 +1135,7 @@ function ThreadShellContent({
       setOpeningMessage(pending);
       let newId;
       try {
-        newId = await onCreateChat?.(workspaceScope, content, localModelPreset);
+        newId = await onCreateChat?.(workspaceScope, options?.createLocalTrigger ? undefined : content, localModelPreset);
       } finally {
         if (!newId) setOpeningMessage(null);
       }
@@ -1370,13 +1378,21 @@ function ThreadShellContent({
   );
 
   const emptyState = !session && openingMessage?.draftKey === draftKey ? (
-    <div role="status" className="mx-4 flex max-h-full w-full max-w-2xl flex-col items-end gap-2 overflow-y-auto">
-      <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {openingMessage.content}
-        {openingMessage.images?.map(({ preview }, index) => (
-          <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
-        ))}
-      </div>
+    <div
+      role="status"
+      className={cn(
+        "mx-4 flex max-h-full w-full max-w-2xl flex-col gap-2 overflow-y-auto",
+        openingMessage.options?.createLocalTrigger ? "items-center" : "items-end",
+      )}
+    >
+      {!openingMessage.options?.createLocalTrigger ? (
+        <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {openingMessage.content}
+          {openingMessage.images?.map(({ preview }, index) => (
+            <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
+          ))}
+        </div>
+      ) : null}
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <LoadingRing className="size-3.5" />{t("thread.composer.placeholderOpening")}
       </span>

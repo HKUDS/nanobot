@@ -15,7 +15,11 @@ from loguru import logger
 
 from nanobot import __version__
 from nanobot.agent.model_presets import UnknownModelPresetError
-from nanobot.bus.events import INBOUND_META_MODEL_CONTROL, OutboundMessage
+from nanobot.bus.events import (
+    INBOUND_META_MODEL_CONTROL,
+    INBOUND_META_TRIGGER_CONTROL,
+    OutboundMessage,
+)
 from nanobot.bus.outbound_events import CommandLine
 from nanobot.command.results import command_reply, line, render
 from nanobot.command.router import CommandContext, CommandRouter, Handler
@@ -461,17 +465,23 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     if store is None:
         store = LocalTriggerStore(loop.workspace)
 
-    trigger = store.create(
-        name=name,
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        session_key=ctx.key,
-        sender_id="trigger",
-        origin_metadata=dict(ctx.msg.metadata or {}),
-    )
+    try:
+        trigger = store.create(
+            name=name, channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
+            session_key=ctx.key, origin_metadata=ctx.msg.metadata,
+        )
+    except Exception:
+        logger.exception("Could not save local trigger in {}", store.root)
+        return command_reply(
+            ctx.msg, "/trigger", "Could not save the trigger. Check the gateway log and verify that "
+            "the workspace's triggers directory is writable, then retry.",
+        )
+    if ctx.msg.metadata.get(INBOUND_META_TRIGGER_CONTROL) is True:
+        ctx.record_exchange = False
+    command = store.command_for(trigger.id)
     return command_reply(ctx.msg, "/trigger", line("trigger.created", name=trigger.name),
-                         line("trigger.id", id=trigger.id), "", line("trigger.command"),
-                         f'nanobot trigger {trigger.id} "message"')
+                         line("trigger.id", id=trigger.id), "", line("trigger.command"), command,
+                         created_trigger={"id": trigger.id, "name": trigger.name, "command": command})
 
 
 def _help_parts(specs: tuple[BuiltinCommandSpec, ...]) -> list[CommandLine | str]:

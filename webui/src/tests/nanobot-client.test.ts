@@ -2692,7 +2692,7 @@ describe("NanobotClient", () => {
     client.connect();
     lastSocket().fakeOpen();
 
-    const pending = client.sendSystemCommand("chat-x", "  /model fast  ", 1_000);
+    const pending = client.sendSystemCommand("chat-x", "  /model fast  ", { timeoutMs: 1_000 });
     const frame = JSON.parse(lastSocket().sent.at(-1) as string);
     expect(frame).toMatchObject({
       type: "message",
@@ -2721,7 +2721,7 @@ describe("NanobotClient", () => {
       text: "normal reply",
       turn_id: "normal-turn",
     }));
-    const interrupted = client.sendSystemCommand("chat-x", "/model fast", 1_000);
+    const interrupted = client.sendSystemCommand("chat-x", "/model fast", { timeoutMs: 1_000 });
     lastSocket().close();
     await expect(interrupted).rejects.toThrow("socket closed");
   });

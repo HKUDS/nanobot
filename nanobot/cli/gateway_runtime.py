@@ -584,7 +584,7 @@ def _run_claimed_gateway(
 
     cron_store_path = config.workspace_path / "cron" / "jobs.json"
     cron = CronService(cron_store_path, admission=bus.admission)
-    trigger_store = LocalTriggerStore(config.workspace_path)
+    trigger_store = LocalTriggerStore(config.workspace_path, gateway_workspace=gateway_instance.workspace)
 
     webui_route_policy = WebuiTurnRoutePolicy(session_manager)
     turn_delivery_factory = TurnDeliveryFactory(

@@ -1503,7 +1503,6 @@
       "configuredInstances_other": "已配置 {{count}} 个实例",
       "configuredInstances": "已配置 {{count}} 个实例",
       "connectPreview": "请先在终端运行下方命令，完成连接。",
-      "copyCommand": "复制命令",
       "enabledOnly": "仅显示已启用",
       "filterOff": "未运行",
       "filterOn": "运行中",
@@ -1737,8 +1736,12 @@
         "none": "无后续运行计划"
       },
       "message": {
-        "showMore": "查看完整消息",
+        "showMore": "展开",
         "showLess": "收起消息"
+      },
+      "trigger": {
+        "latestMessage": "最近收到的消息",
+        "noMessageYet": "尚未收到消息"
       },
       "fields": {
         "name": "名称",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "1 个任务",
     "automationCount": "{{count}} 个任务",
     "excludeSession": "保留",
-    "excludeSessionAria": "从本次删除中移除「{{title}}」"
+    "excludeSessionAria": "从本次删除中移除「{{title}}」",
+    "triggerCreated": "已创建触发器：{{name}}"
   },
   "common": {
+    "copyCommand": "复制命令",
     "nameRequired": "请输入名称。",
     "noChanges": "没有需要保存的更改。",
     "enterField": "请输入{{field}}。",

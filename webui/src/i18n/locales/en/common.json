@@ -1501,7 +1501,6 @@
       "commandCopyFailed": "Could not copy command.",
       "configuredInstances": "{{count}} instances configured",
       "connectPreview": "Run the command below in your terminal to connect.",
-      "copyCommand": "Copy command",
       "enabledOnly": "Enabled only",
       "filterOff": "Not running",
       "filterOn": "Running",
@@ -1737,8 +1736,12 @@
         "none": "No next run"
       },
       "message": {
-        "showMore": "Show full message",
+        "showMore": "Show more",
         "showLess": "Show less"
+      },
+      "trigger": {
+        "latestMessage": "Latest message",
+        "noMessageYet": "No message received yet"
       },
       "fields": {
         "name": "Name",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "1 automation",
     "automationCount": "{{count}} automations",
     "excludeSession": "Keep",
-    "excludeSessionAria": "Exclude {{title}} from deletion"
+    "excludeSessionAria": "Exclude {{title}} from deletion",
+    "triggerCreated": "Trigger created: {{name}}"
   },
   "common": {
+    "copyCommand": "Copy command",
     "nameRequired": "Enter a name.",
     "noChanges": "No changes to save.",
     "enterField": "Enter {{field}}.",

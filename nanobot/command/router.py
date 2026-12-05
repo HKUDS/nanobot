@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 Handler = Callable[["CommandContext"], Awaitable["CommandExpansion | InboundMessage | OutboundMessage | None"]]
 InputHandler = Callable[["CommandInput"], Awaitable["CommandExpansion | OutboundMessage"]]
-_BOT_SUFFIX_RE = re.compile(r"^[A-Za-z0-9_]+$")
+_BOT_SUFFIX_RE = re.compile(r"@[A-Za-z0-9_]+$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,13 +50,11 @@ def normalize_command_text(text: str) -> str:
     stripped = text.strip()
     if not stripped.startswith("/"):
         return stripped
-    first, sep, rest = stripped.partition(" ")
-    if "@" not in first:
-        return stripped
-    command, suffix = first.rsplit("@", 1)
-    if command and suffix and _BOT_SUFFIX_RE.fullmatch(suffix):
-        return f"{command}{sep}{rest}" if sep else command
-    return stripped
+    parts = stripped.split(maxsplit=1)
+    parts[0] = _BOT_SUFFIX_RE.sub("", parts[0])
+    # Prefix registrations use a single space; accept the same whitespace as
+    # command-name lookup without changing whitespace inside the argument.
+    return " ".join(parts)
 
 
 @dataclass

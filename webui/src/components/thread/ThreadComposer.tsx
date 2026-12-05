@@ -114,6 +114,7 @@ import type {
 import { requestSkillsRefresh } from "@/lib/skill-events";
 import {
   isRegisteredSlashCommand,
+  isNamedLocalTriggerCommand,
   isSideChannelLifecycle,
   matchingSlashCommand,
   slashCommandLifecycle,
@@ -1576,10 +1577,12 @@ export function ThreadComposer({
       onQuotedContextChange?.(null);
       return;
     }
-    const isSideChannel = isUserShell || isSideChannelLifecycle(slashLifecycle);
+    const isPlainNamedLocalTrigger = hasPlainTextCommandPayload
+      && isNamedLocalTriggerCommand(content, slashCommands);
+    const isSideChannel = isUserShell || isSideChannelLifecycle(slashLifecycle) || isPlainNamedLocalTrigger;
     const finalizeActiveTurn =
       slashLifecycle === "finalize_active_turn";
-    if (!isUserShell && !slashLifecycle) {
+    if (!isUserShell && !slashLifecycle && !isPlainNamedLocalTrigger) {
       const prompt = collectGuidancePrompt();
       if (!validatePrompt(prompt)) return;
       if (queuedPrompt) {
@@ -1613,6 +1616,7 @@ export function ThreadComposer({
             sideChannel: true,
             ...(isUserShell ? { userShell: true } : {}),
             ...(finalizeActiveTurn ? { finalizeActiveTurn } : {}),
+            ...(isPlainNamedLocalTrigger ? { createLocalTrigger: true } : {}),
           }
         : isStreaming ? { ...options, continueActiveTurn: true } : options,
     );

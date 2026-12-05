@@ -6,6 +6,7 @@ import pytest
 from nanobot.cron.types import CronJob, CronPayload
 from nanobot.session.display_history import HistoryFact, HistoryKind
 from nanobot.session.manager import SessionManager
+from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.triggers.local_types import LocalTrigger
 from nanobot.webui.session_automations import serialize_automation_jobs
 
@@ -42,7 +43,9 @@ def test_linked_chat_title_reads_current_session_metadata(
     )
 
     for expected in (title, "Updated title"):
-        rows = serialize_automation_jobs([cron, trigger], include_details=True, session_manager=manager)
+        rows = serialize_automation_jobs(
+            [cron, trigger], local_trigger_store=LocalTriggerStore(tmp_path), include_details=True, session_manager=manager,
+        )
         for row in rows:
             assert row["origin"] == {
                 "session_key": key,

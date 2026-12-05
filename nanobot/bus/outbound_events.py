@@ -74,6 +74,12 @@ class LiteralLine(TypedDict):
     text: str
 
 
+class CreatedTrigger(TypedDict):
+    id: str
+    name: str
+    command: str
+
+
 CommandPart = CommandLine | LiteralLine
 CommandOutcome = Literal["stopped", "session_reset"]
 
@@ -86,6 +92,7 @@ class CommandResultEvent(SideChannelReplyEvent):
     parts: tuple[CommandPart, ...]
     outcome: CommandOutcome | None = None
     switched_preset: str | None = None
+    created_trigger: CreatedTrigger | None = None
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import shlex
 import signal
 import sys
 import urllib.error
@@ -4305,18 +4306,27 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
     assert shutdown_order == ["channels_stopped", "channel_task_cleaned_up"]
 
 
+@pytest.mark.parametrize("selection", ["legacy", "home-pinned", "home-relative", "home-config-edited"])
 def test_trigger_cli_queues_message_in_workspace(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    selection: str,
 ) -> None:
+    from nanobot.config import home, loader
+    from nanobot.config.selectors import remember_home_selectors
     from nanobot.triggers.local_store import LocalTriggerStore
 
-    config_file = _write_instance_config(tmp_path)
-    config = Config()
-    config.agents.defaults.workspace = str(tmp_path / "workspace")
-    _patch_cli_command_runtime(monkeypatch, config)
-
-    store = LocalTriggerStore(config.workspace_path)
+    instance_home = tmp_path / "team home" if selection != "legacy" else None
+    config_file = _write_instance_config(tmp_path / "team config")
+    workspace = tmp_path / "team workspace"
+    implicit = selection in {"home-relative", "home-config-edited"}
+    monkeypatch.chdir(tmp_path)
+    configured_workspace = workspace.name if selection == "home-relative" else str(workspace)
+    config_file.write_text(json.dumps({"agents": {"defaults": {"workspace": configured_workspace}}}))
+    workspace_flag = None if implicit else str(workspace)
+    if instance_home:
+        remember_home_selectors(instance_home, config_file, workspace_flag)
+    store = LocalTriggerStore(Path(configured_workspace), gateway_workspace=workspace_flag)
     trigger = store.create(
         name="Review hook",
         channel="websocket",
@@ -4324,14 +4334,27 @@ def test_trigger_cli_queues_message_in_workspace(
         session_key="websocket:chat-1",
     )
 
-    result = runner.invoke(
-        app,
-        ["trigger", "--config", str(config_file), trigger.id, "Review PR #4502"],
-    )
+    with monkeypatch.context() as running_instance:
+        running_instance.setattr(home, "_home_path", instance_home)
+        running_instance.setattr(loader, "_current_config_path", config_file)
+        command = shlex.split(store.command_for(trigger.id))
+    if selection == "home-pinned":
+        assert command == ["nanobot", "--home", str(instance_home), "trigger", trigger.id, "message"]
+    elif selection == "legacy":
+        assert command == ["nanobot", "trigger", "--config", str(config_file), "--workspace", str(workspace),
+                           trigger.id, "message"]
+    caller = tmp_path / "script"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    if selection == "home-config-edited":
+        config_file.write_text(json.dumps({"agents": {"defaults": {"workspace": str(caller / "new")}}}))
+    monkeypatch.setattr(loader, "_current_config_path", None)
+    result = runner.invoke(app, [*command[1:-1], "Review PR #4502"])
 
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
     assert f"Queued {trigger.id}" in result.stdout
-    deliveries = store.claim_deliveries()
+    assert list(caller.iterdir()) == []
+    deliveries = LocalTriggerStore(workspace).claim_deliveries()
     assert len(deliveries) == 1
     assert deliveries[0].trigger_id == trigger.id
     assert deliveries[0].content == "Review PR #4502"

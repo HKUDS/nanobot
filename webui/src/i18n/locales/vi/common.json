@@ -1503,7 +1503,6 @@
       "configuredInstances_other": "Đã thiết lập {{count}} cấu hình kênh",
       "configuredInstances": "Đã thiết lập {{count}} cấu hình kênh",
       "connectPreview": "Bước tiếp theo là kết nối trong trình duyệt. Hiện tại, hãy chạy lệnh bên dưới.",
-      "copyCommand": "Sao chép lệnh",
       "enabledOnly": "Chỉ mục đã bật",
       "filterOff": "Đã dừng",
       "filterOn": "Đang chạy",
@@ -1737,8 +1736,12 @@
         "none": "Không có lần chạy tiếp theo"
       },
       "message": {
-        "showMore": "Hiển thị toàn bộ tin nhắn",
+        "showMore": "Hiển thị thêm",
         "showLess": "Thu gọn"
+      },
+      "trigger": {
+        "latestMessage": "Tin nhắn gần nhất",
+        "noMessageYet": "Chưa nhận được tin nhắn nào"
       },
       "fields": {
         "name": "Tên",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "1 tác vụ",
     "automationCount": "{{count}} tác vụ",
     "excludeSession": "Giữ lại",
-    "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này"
+    "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này",
+    "triggerCreated": "Đã tạo trình kích hoạt: {{name}}"
   },
   "common": {
+    "copyCommand": "Sao chép lệnh",
     "nameRequired": "Nhập tên.",
     "noChanges": "Không có thay đổi nào để lưu.",
     "enterField": "Điền vào trường {{field}}.",

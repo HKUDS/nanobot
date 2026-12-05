@@ -199,7 +199,7 @@ export function ChannelSetupSurfaceView({
                     onClick={copyCommand}
                   >
                     <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                    {tx("settings.channels.copyCommand", "Copy command")}
+                    {tx("common.copyCommand", "Copy command")}
                   </Button>
                 ) : null}
               </div>

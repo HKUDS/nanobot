@@ -1503,7 +1503,6 @@
       "configuredInstances_other": "已設定 {{count}} 個執行個體",
       "configuredInstances": "已設定 {{count}} 個執行個體",
       "connectPreview": "請先在終端機執行下方指令，完成連線。",
-      "copyCommand": "複製指令",
       "enabledOnly": "僅顯示已啟用",
       "filterOff": "未執行",
       "filterOn": "執行中",
@@ -1737,8 +1736,12 @@
         "none": "沒有後續執行排程"
       },
       "message": {
-        "showMore": "檢視完整訊息",
+        "showMore": "展開",
         "showLess": "收起訊息"
+      },
+      "trigger": {
+        "latestMessage": "最近收到的訊息",
+        "noMessageYet": "尚未收到訊息"
       },
       "fields": {
         "name": "名稱",
@@ -2717,9 +2720,11 @@
     "automationCountSingle": "1 個任務",
     "automationCount": "{{count}} 個任務",
     "excludeSession": "保留",
-    "excludeSessionAria": "從本次刪除中移除「{{title}}」"
+    "excludeSessionAria": "從本次刪除中移除「{{title}}」",
+    "triggerCreated": "已建立觸發器：{{name}}"
   },
   "common": {
+    "copyCommand": "複製指令",
     "nameRequired": "請輸入名稱。",
     "noChanges": "沒有需要儲存的變更。",
     "enterField": "請輸入{{field}}。",
