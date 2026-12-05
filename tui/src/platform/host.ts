@@ -1,4 +1,9 @@
+export type ProgramStatus = "idle" | "working" | "blocked" | "done" | "error"
+
+type TerminalOutput = { isTTY?: boolean; write(frame: string): void }
+
 export interface TuiHost {
+  reportStatus(status: ProgramStatus): void
   reportTitle(title: string): void
   release(): void
 }
@@ -21,14 +26,8 @@ export function configureOpenTuiEnvironment(
   environment.OPENTUI_FORCE_EXPLICIT_WIDTH ??= "false"
 }
 
-class StandaloneHost implements TuiHost {
-  reportTitle(): void {}
-  release(): void {}
-}
-
-class HerdrHost implements TuiHost {
+class HerdrPaneTitle {
   private sequence = 0
-  private released = false
   private lastTitle = ""
   private queue: Promise<void> = Promise.resolve()
 
@@ -39,7 +38,6 @@ class HerdrHost implements TuiHost {
   ) {}
 
   reportTitle(title: string): void {
-    if (this.released) return
     const cleanTitle = normalize(title)
     if (cleanTitle === this.lastTitle) return
     this.lastTitle = cleanTitle
@@ -51,12 +49,6 @@ class HerdrHost implements TuiHost {
     ]
     if (cleanTitle) args.push(cleanTitle)
     this.enqueue(args)
-  }
-
-  release(): void {
-    if (this.released) return
-    this.reportTitle("")
-    this.released = true
   }
 
   private nextSequence(): number {
@@ -82,8 +74,28 @@ async function runCommand(command: readonly string[]): Promise<void> {
 export function createTuiHost(
   environment: Environment = process.env,
   run: CommandRunner = runCommand,
+  output: TerminalOutput | null = process.stdout,
 ): TuiHost {
-  const paneId = environment.HERDR_PANE_ID?.trim() || ""
-  if (environment.HERDR_ENV !== "1" || !paneId) return new StandaloneHost()
-  return new HerdrHost(paneId, environment.HERDR_BIN_PATH?.trim() || "herdr", run)
+  const paneId = environment.HERDR_PANE_ID?.trim()
+  const pane = environment.HERDR_ENV === "1" && paneId
+    ? new HerdrPaneTitle(paneId, environment.HERDR_BIN_PATH?.trim() || "herdr", run)
+    : undefined
+  let released = false
+  let reported = false
+  return {
+    reportTitle(title) {
+      if (!released) pane?.reportTitle(title)
+    },
+    reportStatus(status) {
+      if (released || !output?.isTTY) return
+      output.write(`\x1b]7501;state=${status}:id=nanobot:app=nanobot\x1b\\`)
+      reported = true
+    },
+    release() {
+      if (released) return
+      released = true
+      pane?.reportTitle("")
+      if (reported) output?.write("\x1b]7501;state=clear:id=nanobot\x1b\\")
+    },
+  }
 }
