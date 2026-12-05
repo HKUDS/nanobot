@@ -477,28 +477,17 @@ export function ModelIdPicker({
                   <p className="font-medium text-foreground">
                     {tx("settings.models.catalogAuthRequired", "Authorization expired. Please sign in again.")}
                   </p>
-                ) : payload?.status === "auth_error" ? (
-                  <>
-                    <p className="break-words font-medium text-destructive">
-                      {payload.message || tx("settings.models.catalogAuthError", "Authentication failed. Check your API key.")}
-                    </p>
-                    <button
-                      type="button"
-                      className="mt-1 rounded-sm text-left text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => {
-                        void retry();
-                        searchInputRef.current?.focus();
-                      }}
-                    >
-                      {tx("settings.models.catalogUnavailable", "Refresh failed. Click to retry")}
-                    </button>
-                  </>
                 ) : (
                   <>
-                    <p className="font-medium text-foreground">
+                    {payload?.status === "auth_error" ? (
+                      <p className="break-words font-medium text-destructive">
+                        {payload.message || tx("settings.models.catalogAuthError", "Authentication failed. Check your API key.")}
+                      </p>
+                    ) : null}
+                    <p className={payload?.status === "auth_error" ? "mt-1 text-muted-foreground" : "font-medium text-foreground"}>
                       <button
                         type="button"
-                        className="rounded-sm text-left underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="rounded-sm text-left underline decoration-current/30 underline-offset-2 hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => {
                           void retry();
                           searchInputRef.current?.focus();

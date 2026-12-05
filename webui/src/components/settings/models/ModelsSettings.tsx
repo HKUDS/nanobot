@@ -796,6 +796,12 @@ export function ModelsSettings({
 
   const showMigration = !settings.model_call_order_editable
     && settings.model_configuration_migratable !== false;
+  const openNewPreset = (trigger: HTMLElement) => {
+    editorTriggerRef.current = trigger;
+    setEditorRowKey(null);
+    setEditorOpen(true);
+    onBeginCreate();
+  };
 
   return (
     <div className="settings-stack">
@@ -977,12 +983,7 @@ export function ModelsSettings({
               type="button"
               disabled={callOrderBusy}
               aria-label={tx("settings.models.newPreset", "New preset")}
-              onClick={(event) => {
-                editorTriggerRef.current = event.currentTarget;
-                setEditorRowKey(null);
-                setEditorOpen(true);
-                onBeginCreate();
-              }}
+              onClick={(event) => openNewPreset(event.currentTarget)}
               className="settings-list-inset group flex w-full items-center gap-4 py-7 text-left transition-colors settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
             >
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-dashed border-border/80 bg-muted/40 text-muted-foreground transition-colors group-hover:border-foreground/30 group-hover:bg-muted/70 group-hover:text-foreground">
@@ -1021,12 +1022,7 @@ export function ModelsSettings({
               size="sm"
               className="mr-auto h-11 gap-2 text-[13px] font-normal text-muted-foreground hover:font-semibold hover:text-orange-700 hover:no-underline dark:hover:text-orange-400 sm:h-9"
               disabled={callOrderBusy}
-              onClick={(event) => {
-                editorTriggerRef.current = event.currentTarget;
-                setEditorRowKey(null);
-                setEditorOpen(true);
-                onBeginCreate();
-              }}
+              onClick={(event) => openNewPreset(event.currentTarget)}
             >
               {tx("settings.models.newPreset", "New preset")}
             </Button>

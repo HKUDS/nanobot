@@ -590,6 +590,66 @@ def _extract_model_rows(
     return rows
 
 
+def _resolved_provider_api_base(spec: ProviderSpec, raw_api_base: str | None) -> str:
+    api_base = _resolve_env_placeholders(raw_api_base) or spec.default_api_base
+    if not api_base and spec.name == "openai":
+        return "https://api.openai.com/v1"
+    if not api_base and spec.name == "anthropic":
+        return "https://api.anthropic.com"
+    return api_base
+
+
+def _probe_provider_models_http(
+    config: Config,
+    spec: ProviderSpec,
+    *,
+    api_base: str,
+    api_key: str | None,
+    use_proxy: bool,
+    http_get: HttpGet,
+    http_error_label: str,
+    network_error_label: str,
+) -> tuple[str, list[ProviderModelRowPayload], str | None]:
+    headers = {"Accept": "application/json"}
+    trimmed_base = api_base.rstrip("/")
+    if spec.backend == "anthropic":
+        headers["anthropic-version"] = "2023-06-01"
+        if api_key:
+            headers["X-Api-Key"] = api_key
+        models_url = (
+            f"{trimmed_base}/models"
+            if trimmed_base.endswith("/v1")
+            else f"{trimmed_base}/v1/models"
+        )
+    else:
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        models_url = f"{trimmed_base}/models"
+
+    try:
+        proxy = config.network.resolve_proxy(use_proxy)
+        response = http_get(
+            models_url,
+            headers=headers,
+            timeout=10.0,
+            follow_redirects=False,
+            **({"proxy": proxy, "trust_env": False} if proxy else {}),
+        )
+        response.raise_for_status()
+        return "ok", _extract_model_rows(response.json(), spec=spec), None
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status in {401, 403}:
+            return (
+                "auth_error",
+                [],
+                f"The provider rejected the configured credential (HTTP {status}).",
+            )
+        return "error", [], f"{http_error_label} with HTTP {status}."
+    except (httpx.HTTPError, ValueError) as exc:
+        return "error", [], f"{network_error_label}: {exc}"
+
+
 def provider_models_payload(
     config: Config,
     query: QueryParams,
@@ -673,9 +733,7 @@ def provider_models_payload(
             "fetched_at": catalog.fetched_at,
         }
 
-    api_base = _resolve_env_placeholders(provider_config.api_base) or spec.default_api_base
-    if spec.name == "openai" and not api_base:
-        api_base = "https://api.openai.com/v1"
+    api_base = _resolved_provider_api_base(spec, provider_config.api_base)
     if not api_base:
         return {
             **base_payload,
@@ -691,48 +749,18 @@ def provider_models_payload(
             "message": "Configure this provider before loading models.",
         }
 
-    headers = {"Accept": "application/json"}
-    if api_key:
-        if spec.name == "minimax_anthropic":
-            headers["X-Api-Key"] = api_key
-        else:
-            headers["Authorization"] = f"Bearer {api_key}"
-
-    models_url = f"{api_base.rstrip('/')}/models"
-    if spec.name == "minimax_anthropic" and not api_base.rstrip("/").endswith("/v1"):
-        models_url = f"{api_base.rstrip('/')}/v1/models"
-
-    try:
-        proxy = config.network.resolve_proxy(provider_config.use_proxy)
-        response = http_get(
-            models_url,
-            headers=headers,
-            timeout=10.0,
-            follow_redirects=False,
-            **({"proxy": proxy, "trust_env": False} if proxy else {}),
-        )
-        response.raise_for_status()
-        rows = _extract_model_rows(response.json(), spec=spec)
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        if status in {401, 403}:
-            return {
-                **base_payload,
-                "status": "auth_error",
-                "message": f"The provider rejected the configured credential (HTTP {status}).",
-            }
-        return {
-            **base_payload,
-            "status": "error",
-            "message": f"Model list request failed with HTTP {status}.",
-        }
-    except (httpx.HTTPError, ValueError) as exc:
-        return {
-            **base_payload,
-            "status": "error",
-            "message": f"Could not load models: {exc}",
-        }
-
+    probe_status, rows, message = _probe_provider_models_http(
+        config,
+        spec,
+        api_base=api_base,
+        api_key=api_key,
+        use_proxy=provider_config.use_proxy,
+        http_get=http_get,
+        http_error_label="Model list request failed",
+        network_error_label="Could not load models",
+    )
+    if probe_status != "ok":
+        return {**base_payload, "status": probe_status, "message": message}
     return {
         **base_payload,
         "status": "available",
@@ -753,9 +781,7 @@ def provider_connection_test_payload(
         raise WebUISettingsError("provider is required")
 
     if provider_name == "custom":
-        spec = create_dynamic_spec("custom")
-        provider_key = "custom"
-        provider_config = ProviderConfig()
+        spec, provider_key, provider_config = create_dynamic_spec("custom"), "custom", ProviderConfig()
     else:
         resolved_provider = resolve_settings_provider(config, provider_name)
         if resolved_provider is None:
@@ -780,11 +806,7 @@ def provider_connection_test_payload(
         if query_has_alias(query, "api_base", "apiBase")
         else provider_config.api_base
     )
-    api_base = _resolve_env_placeholders(raw_api_base) or spec.default_api_base
-    if spec.name == "openai" and not api_base:
-        api_base = "https://api.openai.com/v1"
-    elif spec.name == "anthropic" and not api_base:
-        api_base = "https://api.anthropic.com"
+    api_base = _resolved_provider_api_base(spec, raw_api_base)
     if not api_base:
         return {
             **base_payload,
@@ -816,63 +838,24 @@ def provider_connection_test_payload(
         if query_has_alias(query, "use_proxy", "useProxy")
         else provider_config.use_proxy
     )
-
-    headers = {"Accept": "application/json"}
-    if spec.backend == "anthropic":
-        headers["anthropic-version"] = "2023-06-01"
-        if api_key:
-            headers["X-Api-Key"] = api_key
-        models_url = (
-            f"{api_base.rstrip('/')}/models"
-            if api_base.rstrip("/").endswith("/v1")
-            else f"{api_base.rstrip('/')}/v1/models"
-        )
-    else:
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        models_url = f"{api_base.rstrip('/')}/models"
-
-    try:
-        proxy = config.network.resolve_proxy(use_proxy)
-        response = http_get(
-            models_url,
-            headers=headers,
-            timeout=10.0,
-            follow_redirects=False,
-            **({"proxy": proxy, "trust_env": False} if proxy else {}),
-        )
-        response.raise_for_status()
-        rows = _extract_model_rows(response.json(), spec=spec)
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        if status in {401, 403}:
-            return {
-                **base_payload,
-                "status": "auth_error",
-                "message": f"The provider rejected the configured credential (HTTP {status}).",
-            }
-        return {
-            **base_payload,
-            "status": "error",
-            "message": f"Connection test failed with HTTP {status}.",
-        }
-    except (httpx.HTTPError, ValueError) as exc:
-        return {
-            **base_payload,
-            "status": "error",
-            "message": f"Could not reach provider: {exc}",
-        }
-
+    probe_status, rows, message = _probe_provider_models_http(
+        config,
+        spec,
+        api_base=api_base,
+        api_key=api_key,
+        use_proxy=use_proxy,
+        http_get=http_get,
+        http_error_label="Connection test failed",
+        network_error_label="Could not reach provider",
+    )
+    if probe_status != "ok":
+        return {**base_payload, "status": probe_status, "message": message}
     return {
         **base_payload,
         "status": "ok",
         "ok": True,
         "model_count": len(rows),
-        "message": (
-            f"Connected ({len(rows)} models available)."
-            if rows
-            else "Connected."
-        ),
+        "message": f"Connected ({len(rows)} models available)." if rows else "Connected.",
     }
 
 

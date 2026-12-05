@@ -167,6 +167,47 @@ function updateProviderRequestOption(
   };
 }
 
+function ProviderApiKeyLabel({ optional }: { optional: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <span className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
+      <span>{t("settings.byok.apiKey")}</span>
+      {optional ? (
+        <span className="font-normal text-muted-foreground/80">
+          {t("settings.providers.optional", { defaultValue: "Optional" })}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function ProviderTestConnectionButton({
+  testing,
+  disabled,
+  onClick,
+}: {
+  testing: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      onClick={onClick}
+      disabled={disabled || testing}
+      className="mr-auto rounded-full"
+    >
+      {testing ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
+      {testing
+        ? t("settings.providers.testingConnection", { defaultValue: "Testing..." })
+        : t("settings.providers.testConnection", { defaultValue: "Test connection" })}
+    </Button>
+  );
+}
+
 function ProviderConnectionResultBanner({
   result,
 }: {
@@ -634,6 +675,7 @@ export function ProvidersSettings({
   const testRequestIdRef = useRef(0);
   const clearTestResult = () => {
     testRequestIdRef.current += 1;
+    setProviderTesting(false);
     setProviderTestResult(null);
   };
   const runConnectionTest = async (target: string, params: ProviderConnectionTestRequest) => {
@@ -909,14 +951,7 @@ export function ProvidersSettings({
                   </label>
                 ) : null}
                 <label className="block space-y-1.5">
-                  <span className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
-                    <span>{t("settings.byok.apiKey")}</span>
-                    {!apiKeyRequired ? (
-                      <span className="font-normal text-muted-foreground/80">
-                        {tx("settings.providers.optional", "Optional")}
-                      </span>
-                    ) : null}
-                  </span>
+                  <ProviderApiKeyLabel optional={!apiKeyRequired} />
                   <ApiKeyField value={form.apiKey} hint={provider.api_key_hint} visible={keyVisible}
                     onChange={(apiKey) => {
                       clearTestResult();
@@ -979,24 +1014,16 @@ export function ProvidersSettings({
                     || provider.name === "kimi_coding"
                     || provider.is_custom
                   ) ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
+                    <ProviderTestConnectionButton
+                      testing={providerTesting}
+                      disabled={saving}
                       onClick={() => void runConnectionTest(provider.name, {
                         provider: provider.name,
                         apiKey: form.apiKey.trim() || undefined,
                         apiBase: form.apiBase.trim(),
                         use_proxy: form.useProxy,
                       })}
-                      disabled={saving || providerTesting}
-                      className="mr-auto rounded-full"
-                    >
-                      {providerTesting ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
-                      {providerTesting
-                        ? tx("settings.providers.testingConnection", "Testing...")
-                        : tx("settings.providers.testConnection", "Test connection")}
-                    </Button>
+                    />
                   ) : null}
                   <Button
                     size="sm"
@@ -1072,12 +1099,7 @@ export function ProvidersSettings({
           />
         </label>
         <label className="block space-y-1.5">
-          <span className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
-            <span>{t("settings.byok.apiKey")}</span>
-            <span className="font-normal text-muted-foreground/80">
-              {tx("settings.providers.optional", "Optional")}
-            </span>
-          </span>
+          <ProviderApiKeyLabel optional />
           <ApiKeyField value={customProviderDraft.apiKey} visible={customProviderKeyVisible}
             autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false}
             onChange={(apiKey) => {
@@ -1107,24 +1129,16 @@ export function ProvidersSettings({
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onTestProvider ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
+            <ProviderTestConnectionButton
+              testing={providerTesting}
+              disabled={customProviderSaving}
               onClick={() => void runConnectionTest(CUSTOM_PROVIDER_CREATION_KEY, {
                 provider: "custom",
                 apiKey: customProviderDraft.apiKey.trim() || undefined,
                 apiBase: customProviderDraft.apiBase.trim(),
                 use_proxy: customProviderDraft.useProxy,
               })}
-              disabled={customProviderSaving || providerTesting}
-              className="mr-auto rounded-full"
-            >
-              {providerTesting ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
-              {providerTesting
-                ? tx("settings.providers.testingConnection", "Testing...")
-                : tx("settings.providers.testConnection", "Test connection")}
-            </Button>
+            />
           ) : null}
           <Button
             size="sm"

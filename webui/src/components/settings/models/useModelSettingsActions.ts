@@ -31,7 +31,6 @@ import {
 } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
-  ProviderConnectionTestPayload,
   ProviderConnectionTestRequest,
   ProviderOAuthAuthorizationRequired,
   ProviderOAuthCompletionResult,
@@ -676,11 +675,8 @@ export function useModelSettingsActions({
     });
   };
 
-  const testProvider = async (
-    params: ProviderConnectionTestRequest,
-  ): Promise<ProviderConnectionTestPayload> => {
-    return testProviderConnection(client, params);
-  };
+  const testProvider = (params: ProviderConnectionTestRequest) =>
+    testProviderConnection(client, params);
 
   return {
     modelEditIdentity: String(editTarget.identity),

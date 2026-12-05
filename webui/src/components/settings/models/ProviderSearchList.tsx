@@ -14,24 +14,11 @@ const PROVIDER_GROUPS = [
   { id: "local", labelKey: "settings.providers.providerGroupLocal", label: "Local" },
 ] as const;
 
-const PROVIDER_DISPLAY_PRIORITY: Record<string, number> = Object.fromEntries([
-  "openai",
-  "anthropic",
-  "gemini",
-  "deepseek",
-  "openrouter",
-  "dashscope",
-  "moonshot",
-  "zhipu",
-  "minimax",
-  "minimax_anthropic",
-  "volcengine",
-  "siliconflow",
-  "groq",
-  "mistral",
-  "ollama",
-  "lm_studio",
-  "vllm",
+const PROVIDER_DISPLAY_RANK = new Map([
+  "openai", "anthropic", "gemini", "deepseek", "openrouter",
+  "dashscope", "moonshot", "zhipu", "minimax", "minimax_anthropic",
+  "volcengine", "siliconflow", "groq", "mistral",
+  "ollama", "lm_studio", "vllm",
 ].map((name, index) => [name, index]));
 
 
@@ -143,16 +130,11 @@ function providerGroup(provider: SettingsPayload["providers"][number]): typeof P
 function sortProvidersForDisplay(
   providers: SettingsPayload["providers"],
 ): SettingsPayload["providers"] {
-  return [...providers].sort((left, right) => {
-    const leftPriority = PROVIDER_DISPLAY_PRIORITY[left.name];
-    const rightPriority = PROVIDER_DISPLAY_PRIORITY[right.name];
-    if (leftPriority !== undefined && rightPriority !== undefined) {
-      return leftPriority - rightPriority;
-    }
-    if (leftPriority !== undefined) return -1;
-    if (rightPriority !== undefined) return 1;
-    return 0;
-  });
+  return [...providers].sort(
+    (left, right) =>
+      (PROVIDER_DISPLAY_RANK.get(left.name) ?? Number.MAX_SAFE_INTEGER)
+      - (PROVIDER_DISPLAY_RANK.get(right.name) ?? Number.MAX_SAFE_INTEGER),
+  );
 }
 
 
