@@ -682,7 +682,7 @@ def _print_webui_ready(
         if dev:
             lifecycle += "\nCtrl+C stops development mode."
     console.print()
-    console.print(Text(lifecycle, style="dim"))
+    console.print(Text(lifecycle, style="dim"), soft_wrap=True)
     console.print()
 
 

@@ -42,7 +42,13 @@ def test_webui_ready_keeps_the_complete_login_url_copyable(monkeypatch, width: i
     assert "Open in your browser:" in output.getvalue()
     assert f"Config: {config_path}" in lines
     log_command = next(line.removeprefix("Logs: ") for line in lines if line.startswith("Logs: "))
-    assert shlex.split(log_command) == ["nanobot", "gateway", "logs", "--config", str(config_path)]
+    assert shlex.split(log_command, posix=sys.platform != "win32") == [
+        "nanobot",
+        "gateway",
+        "logs",
+        "--config",
+        str(config_path),
+    ]
 
 
 def test_unix_browser_reports_delayed_launcher_failure_without_raw_output(monkeypatch, tmp_path, capfd) -> None:
@@ -410,7 +416,7 @@ def test_gateway_instance_command_uses_full_executable_path_when_nanobot_not_on_
     monkeypatch.setattr(webui_support.shutil, "which", lambda _name: None)
 
     output = StringIO()
-    monkeypatch.setattr(webui_support, "console", Console(file=output, width=200))
+    monkeypatch.setattr(webui_support, "console", Console(file=output, width=40))
     config = Config(channels={"websocket": {"tokenIssueSecret": "fixture-secret"}})
     url = webui_support._webui_browser_url(config)
     webui_support._print_webui_ready(
