@@ -79,12 +79,13 @@ const DIRECTORY_ROW_HEIGHT = 44;
 const DIRECTORY_OVERSCAN = 4;
 const PLACE_BUTTON_CLASS = "h-9 w-full shrink-0 justify-start gap-2 rounded-control px-3 font-normal aria-[current=location]:bg-foreground/[0.07]";
 
-function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialScrollTop, visitRevision, renderOption, children, style, className, ...props }: {
+function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialScrollTop, visitRevision, loading, renderOption, children, style, className, ...props }: {
   options: PickerOption[];
   activeIndex: number | null;
   selectedPath: string | null;
   initialScrollTop: number;
   visitRevision: number;
+  loading: boolean;
   renderOption: (option: PickerOption, index: number) => ReactElement;
 } & HTMLAttributes<HTMLDivElement>) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -122,7 +123,7 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
   // Proximity snapping allows jumps to rows before their virtual DOM mounts.
   return (
     <div className="flex h-full min-h-0 min-w-0 shrink-0 flex-col justify-center" style={style}>
-    <div {...props} ref={viewportRef} className={cn("snap-y snap-proximity", className)} style={{ height: options.length ? visibleRows * DIRECTORY_ROW_HEIGHT : "100%" }} onScroll={event => setFirstRow(Math.floor(event.currentTarget.scrollTop / DIRECTORY_ROW_HEIGHT))}>
+    <div {...props} ref={viewportRef} aria-busy={loading} className={cn("snap-y snap-proximity", className)} style={{ height: options.length ? visibleRows * DIRECTORY_ROW_HEIGHT : "100%" }} onScroll={event => setFirstRow(Math.floor(event.currentTarget.scrollTop / DIRECTORY_ROW_HEIGHT))}>
       <SidebarSelectionHighlight role="presentation" className="relative" style={{ height: options.length * DIRECTORY_ROW_HEIGHT }}
         scope="workspace-directory" activeId={activeIndex === null ? selectedPath : options[activeIndex]?.path ?? null}
         targetSelector={activeIndex === null ? '[aria-selected="true"]' : '[data-keyboard-active]'}>
@@ -133,28 +134,18 @@ function WorkspaceDirectoryColumn({ options, activeIndex, selectedPath, initialS
           </div>;
         })}
       </SidebarSelectionHighlight>
+      {loading && <WorkspaceDirectorySkeleton rows={Math.max(1, visibleRows)} />}
       {children}
     </div>
     </div>
   );
 }
 
-function WorkspaceDirectorySkeleton() {
+function WorkspaceDirectorySkeleton({ rows }: { rows: number }) {
   const { t } = useTranslation();
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const [rows, setRows] = useState(1);
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    const measure = () => setRows(Math.max(1, Math.floor(viewport.clientHeight / DIRECTORY_ROW_HEIGHT)));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    return () => observer.disconnect();
-  }, []);
   const widths = ["64%", "78%", "52%", "70%", "60%", "74%"];
   return (
-    <div ref={viewportRef} role="status" aria-label={t("workspace.picker.loading")} className="workspace-directory-loading flex h-full flex-col justify-center">
+    <div role="status" aria-label={t("workspace.picker.loading")} className="workspace-directory-loading flex h-full flex-col justify-center">
       <span className="sr-only">{t("workspace.picker.loading")}</span>
       <div aria-hidden="true">
         {Array.from({ length: rows }, (_, index) => (
@@ -755,7 +746,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
             {atComputer && <h3 className="shrink-0 px-5 pb-1 pt-4 text-xs font-medium text-muted-foreground">{t("workspace.picker.drives")}</h3>}
             <div ref={attachColumns} data-workspace-columns className="sidebar-scrollbar flex flex-1 min-h-0 min-w-0 overflow-x-auto overscroll-x-contain">
               {columns.map((column, columnIndex) => (!compact || columnIndex === currentColumnIndex) && <WorkspaceDirectoryColumn key={columnIndex} options={column.options} selectedPath={column.selectedPath} initialScrollTop={previewingPath ? 0 : currentVisit.scrollTops[columnIndex] ?? 0} visitRevision={history.revision} activeIndex={highlightActive && columnIndex === activeColumn ? activeOption : null}
-                id={`${optionsId}-${columnIndex}`} data-workspace-column={columnIndex} data-current-directory={columnIndex === currentColumnIndex ? "" : undefined} role="listbox" tabIndex={0} aria-activedescendant={highlightActive && columnIndex === activeColumn && column.options.length ? `${optionsId}-${columnIndex}-${activeOption}` : undefined} aria-label={atComputer ? computerLabel : column.path || t("thread.composer.workspace.projectAria")} aria-busy={columnIndex === currentColumnIndex && loading} style={{ width: `${compact ? 100 : 100 / columnCount}%` }} className="sidebar-scrollbar relative min-w-0 shrink-0 overflow-x-hidden overflow-y-auto px-2 outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+                id={`${optionsId}-${columnIndex}`} data-workspace-column={columnIndex} data-current-directory={columnIndex === currentColumnIndex ? "" : undefined} role="listbox" tabIndex={0} aria-activedescendant={highlightActive && columnIndex === activeColumn && column.options.length ? `${optionsId}-${columnIndex}-${activeOption}` : undefined} aria-label={atComputer ? computerLabel : column.path || t("thread.composer.workspace.projectAria")} loading={columnIndex === currentColumnIndex && loading} style={{ width: `${compact ? 100 : 100 / columnCount}%` }} className="sidebar-scrollbar relative min-w-0 shrink-0 overflow-x-hidden overflow-y-scroll px-2 outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
                 onFocus={event => { if (event.target === event.currentTarget) { setActiveColumn(columnIndex); setActiveIndex(0); } }}
                 onKeyDown={event => {
                   if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey || pickingFolder) return;
@@ -785,7 +776,6 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
                   </button>
                   {option.kind !== "drive" && favoriteButton(option.path)}
               </div>}>
-              {columnIndex === currentColumnIndex && loading && <WorkspaceDirectorySkeleton />}
               {columnIndex === currentColumnIndex && canBrowse && !loading && (atComputer || directory) && !column.options.length && !displayedError && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-xs leading-4 text-muted-foreground">
                   <FolderSearch className="h-6 w-6 opacity-50" />
