@@ -1882,7 +1882,7 @@ export function ThreadComposer({
     // The native input and its reference overlay must wrap and space text alike.
     "inset-scrollbar w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
-      ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[22px]"
+      ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[1.375]"
       : cn(
           "[scrollbar-gutter:stable]",
           compactControls

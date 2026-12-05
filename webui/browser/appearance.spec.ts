@@ -171,7 +171,11 @@ test("changing a custom size reflows an existing composer and its mention layer"
   await expect(composer).toHaveCSS("font-size", "28px");
   await expect.poll(async () => (await composer.boundingBox())!.height).toBeGreaterThan(before);
   expect(await composer.evaluate((element) => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
-  await expect(page.locator(".thread-composer-input > div[aria-hidden]")).toHaveCSS("font-size", "28px");
+  const lineHeight = await composer.evaluate((element) => getComputedStyle(element).lineHeight);
+  expect(parseFloat(lineHeight)).toBeGreaterThanOrEqual(28);
+  const mentions = page.locator(".thread-composer-input > div[aria-hidden]");
+  await expect(mentions).toHaveCSS("font-size", "28px");
+  await expect(mentions).toHaveCSS("line-height", lineHeight);
   await expect(composer).toHaveValue("Hello @typography\nKeep reading\nAnother thought");
 });
 
