@@ -13,7 +13,7 @@ import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { GripVertical, ListOrdered, Pencil } from "@/icons";
+import { ChevronRight, GripVertical, ListOrdered, Pencil, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -973,10 +973,34 @@ export function ModelsSettings({
           </div>
         ) : (
           <SettingsGroup>
-            <div className="settings-list-inset py-8">
-              <p className="text-[14px] font-medium text-foreground">{t("settings.models.noPresets")}</p>
-              <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{t("settings.models.newPresetHelp")}</p>
-            </div>
+            <button
+              type="button"
+              disabled={callOrderBusy}
+              aria-label={tx("settings.models.newPreset", "New preset")}
+              onClick={(event) => {
+                editorTriggerRef.current = event.currentTarget;
+                setEditorRowKey(null);
+                setEditorOpen(true);
+                onBeginCreate();
+              }}
+              className="settings-list-inset group flex w-full items-center gap-4 py-7 text-left transition-colors settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            >
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-dashed border-border/80 bg-muted/40 text-muted-foreground transition-colors group-hover:border-foreground/30 group-hover:bg-muted/70 group-hover:text-foreground">
+                <Plus className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-medium text-foreground">
+                  {tx("settings.models.newPreset", "New preset")}
+                </span>
+                <span className="mt-1 block text-[13px] leading-5 text-muted-foreground">
+                  {t("settings.models.newPresetHelp")}
+                </span>
+              </span>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none"
+                aria-hidden
+              />
+            </button>
           </SettingsGroup>
         )}
         <div className="settings-footer flex flex-wrap justify-end gap-2">
@@ -990,7 +1014,7 @@ export function ModelsSettings({
               </SettingsStatusMessage>
             </span>
           ) : null}
-          {!showMigration ? (
+          {!showMigration && presetRows.length > 0 ? (
             <Button
               type="button"
               variant="link"

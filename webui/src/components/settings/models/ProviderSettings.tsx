@@ -3,8 +3,10 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
+  CircleAlert,
   Clipboard,
   ExternalLink,
   Globe2,
@@ -163,6 +165,31 @@ function updateProviderRequestOption(
       ? { api: { supported_apis: ["responses"], preferred_api: "responses" } satisfies ModelAPIConfig }
       : {}),
   };
+}
+
+function ProviderConnectionResultBanner({
+  result,
+}: {
+  result: { ok: boolean; message: string };
+}) {
+  return (
+    <div
+      role={result.ok ? "status" : "alert"}
+      className={cn(
+        "flex items-start gap-2.5 rounded-floating border px-3.5 py-2.5 text-[12px] leading-5",
+        result.ok
+          ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-200"
+          : "border-destructive/20 bg-destructive/5 text-destructive",
+      )}
+    >
+      {result.ok ? (
+        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+      ) : (
+        <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+      )}
+      <span className="min-w-0 flex-1 break-words">{result.message}</span>
+    </div>
+  );
 }
 
 export function ProviderOAuthLoginDialog({
@@ -943,17 +970,7 @@ export function ProvidersSettings({
                   ))}
                 </ProviderAdvancedOptions>
                 {providerTestResult?.target === provider.name ? (
-                  <p
-                    role={providerTestResult.ok ? "status" : "alert"}
-                    className={cn(
-                      "px-3 text-[12px] leading-5",
-                      providerTestResult.ok
-                        ? "text-emerald-700 dark:text-emerald-400"
-                        : "text-destructive",
-                    )}
-                  >
-                    {providerTestResult.message}
-                  </p>
+                  <ProviderConnectionResultBanner result={providerTestResult} />
                 ) : null}
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {onTestProvider && (
@@ -1086,17 +1103,7 @@ export function ProvidersSettings({
           )}
         </ProviderAdvancedOptions>
         {providerTestResult?.target === CUSTOM_PROVIDER_CREATION_KEY ? (
-          <p
-            role={providerTestResult.ok ? "status" : "alert"}
-            className={cn(
-              "px-3 text-[12px] leading-5",
-              providerTestResult.ok
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-destructive",
-            )}
-          >
-            {providerTestResult.message}
-          </p>
+          <ProviderConnectionResultBanner result={providerTestResult} />
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onTestProvider ? (
