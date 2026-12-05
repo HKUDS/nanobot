@@ -399,7 +399,10 @@ describe("Runtime configuration settings", () => {
     const field = screen.getByRole("button", { name: "Timezone", expanded: false });
     expect(field).toBeEnabled();
     fireEvent.click(field);
-    fireEvent.change(screen.getByRole("combobox", { name: "Search" }), { target: { value: "Shanghai" } });
+    const search = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(search, { target: { value: "Shanghai" } });
+    fireEvent.keyDown(search, { key: "Tab" });
+    expect(screen.getByText("Results: 1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /Asia\/Shanghai/ }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: {
