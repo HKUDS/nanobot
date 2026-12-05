@@ -37,6 +37,12 @@ function message(
   };
 }
 
+it("uses the opening prompt even when it is a greeting or an explicit command", () => {
+  expect(deriveTitle("你好！", "新建会话")).toBe("你好！");
+  expect(deriveTitle("/model fast", "New chat")).toBe("/model fast");
+  expect(deriveTitle("  ", "New chat")).toBe("New chat");
+});
+
 describe("command display projection", () => {
   it("keeps explicit model requests and unrelated replies visible, but hides silent commands", () => {
     const visible = projectWebuiThreadMessages([

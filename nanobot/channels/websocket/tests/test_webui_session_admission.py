@@ -16,11 +16,12 @@ from nanobot.bus.queue import MessageBus
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.websocket.runtime import WebSocketChannel
 from nanobot.config.schema import Config, ModelPresetConfig
-from nanobot.providers.base import LLMProvider, LLMResponse
+from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, public_history_message
 from nanobot.session.manager import SessionManager
 from nanobot.session.webui_turns import WebuiTurnCoordinator, clear_websocket_turns
 from nanobot.triggers.local_store import LocalTriggerStore
+from nanobot.webui.mcp import register_nanobot_op_tools
 from nanobot.webui.session_list_index import list_webui_sessions
 from nanobot.webui.transcript import build_webui_thread_response
 
@@ -135,7 +136,7 @@ async def test_new_chat_trigger_control_is_delivered_without_conversation_histor
     assert msg.metadata["workspace_scope"] == scope
     assert msg.metadata[RUNTIME_CONTEXT_INPUT_META][0].source == "webui_automation_creation"
     assert not next(e for e in runtime.connection.sent if e["event"] == "message_accepted")["starts_turn"]
-    with WebuiTurnCoordinator(runtime.bus, runtime.sessions, runtime.loop.schedule_background).connected():
+    with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
         await runtime.execute(msg)
         await runtime.deliver_outbound()
 
@@ -172,7 +173,7 @@ async def test_trigger_receipt_during_stream_does_not_complete_or_replace_its_ow
 
     monkeypatch.setattr(runtime.provider, "chat_stream_with_retry", respond)
     msg = await runtime.message("chat", "First prompt", turn_id="owner")
-    with WebuiTurnCoordinator(runtime.bus, runtime.sessions, runtime.loop.schedule_background).connected():
+    with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
         task = asyncio.create_task(runtime.execute(msg))
         try:
             await asyncio.wait_for(streaming.wait(), timeout=3)
@@ -196,6 +197,32 @@ async def test_trigger_receipt_during_stream_does_not_complete_or_replace_its_ow
     assert thread and all(e.get("turn_id") == "owner" for e in thread["events"])
     assert any(e.get("text") == "First answer" for e in thread["events"])
     assert [e["turn_id"] for e in thread["events"] if e["event"] == "turn_end"] == ["owner"]
+
+
+async def test_agent_can_name_its_chat_via_builtin_mcp(runtime: _Runtime, monkeypatch: pytest.MonkeyPatch) -> None:
+    await register_nanobot_op_tools(runtime.loop.tools, runtime.sessions, runtime.bus)
+    tool = "mcp_nanobot_op_rename_session"
+    calls = iter([
+        ToolCallRequest(id="discover", name="tool_search", arguments={"query": tool}),
+        ToolCallRequest(id="rename", name="call_tool", arguments={"name": tool, "arguments": {"title": "Book exchange"}}),
+    ])
+
+    async def chat(messages, **kwargs):
+        if call := next(calls, None):
+            return LLMResponse(content=None, tool_calls=[call], finish_reason="tool_calls")
+        return LLMResponse(content="Here is an invitation.", finish_reason="stop")
+
+    monkeypatch.setattr(runtime.provider, "chat", chat)
+    key = "websocket:books"
+    await runtime.execute(await runtime.message("books", "Help me plan a book exchange"))
+    await runtime.execute(await runtime.message("books", "Shorten the invitation"))
+    session = await runtime.sessions.state.read(key)
+    assert session is not None
+    first, follow_up = [row for row in session.messages if row["role"] == "user"]
+    assert session.metadata["title"] == "Book exchange"
+    assert tool in first["content"]
+    assert '"Book exchange"' in follow_up["content"]
+    assert public_history_message(follow_up)["content"] == "Shorten the invitation"
 
 
 async def test_preset_draft_appears_in_history_only_after_the_first_prompt(runtime: _Runtime) -> None:

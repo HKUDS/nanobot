@@ -1286,9 +1286,7 @@ class SessionState:
                 if old is not None:
                     session.policy = old.policy
                     session.metadata = deepcopy(old.metadata)
-                for name in (*_RESERVED_KEYS, "webui_recovery", "_last_summary", "_stopped_at_iteration_limit", EDIT_RECEIPT_KEY):
-                    session.metadata.pop(name, None)
-                for name in self._generation_exclusions:
+                for name in GENERATION_HISTORY_KEYS | self._generation_exclusions | {"_last_summary"}:
                     session.metadata.pop(name, None)
                 if session.policy.persist:
                     self._store.delete(key, preserve_archive=True)

@@ -1092,22 +1092,6 @@ class AgentLoop:
             allowed_tools,
             disabled=session.policy.disabled_tools if session is not None else frozenset(),
         )
-        transcript_builder = partial(
-            self.context.build_transcript,
-            channel=request_ctx.channel,
-            workspace=effective_scope.project_path,
-            include_memory=include_memory,
-            has_cron=has_cron,
-            mcp_servers=mcp_server_directory(effective_tools),
-        )
-        if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata):
-            build_transcript = transcript_builder
-
-            def transcript_builder(transcript: TranscriptInput) -> list[dict[str, Any]]:
-                messages = build_transcript(transcript)
-                if transcript.current_message is not None:
-                    messages[-1][HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
-                return messages
 
         if request_context is None:
             request_ctx = dataclasses.replace(
@@ -1136,6 +1120,23 @@ class AgentLoop:
             turn_scope_stack.callback(reset_request_context, bind_request_context(request_ctx))
             turn_scope_stack.callback(reset_workspace_scope, bind_workspace_scope(effective_scope))
             turn_scope_stack.enter_context(self.context.prompt_scope(effective_scope.project_path))
+            transcript_builder = partial(
+                self.context.build_transcript,
+                channel=request_ctx.channel,
+                workspace=effective_scope.project_path,
+                include_memory=include_memory,
+                has_cron=has_cron,
+                mcp_servers=mcp_server_directory(effective_tools),
+            )
+            if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata):
+                build_transcript = transcript_builder
+
+                def transcript_builder(transcript: TranscriptInput) -> list[dict[str, Any]]:
+                    messages = build_transcript(transcript)
+                    if transcript.current_message is not None:
+                        messages[-1][HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
+                    return messages
+
             if not include_memory:
                 turn_scope_stack.enter_context(exclude_file_paths(*self.context.private_memory_paths()))
                 if not has_cron:

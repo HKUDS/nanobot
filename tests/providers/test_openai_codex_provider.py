@@ -252,44 +252,7 @@ def test_codex_error_details_do_not_retain_arbitrary_messages(raw: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_codex_title_omits_effort_even_with_high_chat_reasoning(monkeypatch, tmp_path) -> None:
-    from nanobot.session.manager import SessionManager
-    from nanobot.session.webui_turns import maybe_generate_webui_title
-
-    _mock_codex_token(monkeypatch)
-    requests: list[dict[str, Any]] = []
-
-    async def fake_request(url, headers, body, **kwargs):
-        requests.append(body)
-        return provider_base.LLMResponse(content="Context Compaction")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    provider = OpenAICodexProvider()
-    provider.generation = provider_base.GenerationSettings(reasoning_effort="high")
-    sessions = SessionManager(tmp_path)
-    session = sessions.get_or_create("websocket:default-effort-title")
-    session.metadata["webui"] = True
-    session.add_message("user", "Explain context compaction.")
-    sessions.save(session)
-
-    assert await maybe_generate_webui_title(
-        sessions=sessions, session_key=session.key,
-        provider=provider, model="openai-codex/gpt-6-astra",
-    )
-    assert len(requests) == 1
-    assert "effort" not in requests[0].get("reasoning", {})
-    persisted = await sessions.state.read(session.key)
-    assert persisted is not None
-    assert persisted.metadata["title"] == "Context Compaction"
-    assert provider.generation.reasoning_effort == "high"
-
-
-@pytest.mark.asyncio
-async def test_codex_title_failure_logs_request_purpose_and_safe_upstream_details(
-    monkeypatch, tmp_path,
-) -> None:
-    from nanobot.session.manager import SessionManager
-    from nanobot.session.webui_turns import maybe_generate_webui_title
+async def test_codex_failure_logs_request_purpose_and_safe_upstream_details(monkeypatch) -> None:
     from nanobot.utils.log_config import add_console_log_sink
 
     _mock_codex_token(monkeypatch)
@@ -317,37 +280,30 @@ async def test_codex_title_failure_logs_request_purpose_and_safe_upstream_detail
         return original_client(transport=httpx.MockTransport(handler))
 
     monkeypatch.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client)
-    sessions = SessionManager(tmp_path)
-    session = sessions.get_or_create("websocket:diagnostic-title")
-    session.metadata["webui"] = True
-    session.add_message("user", "PRIVATE PROMPT MUST NOT APPEAR")
-    sessions.save(session)
+    provider = OpenAICodexProvider(extra_body={"reasoning": {"effort": "none"}})
     sink = io.StringIO()
     logger.enable("nanobot")
     handler_id = add_console_log_sink(sink)
     try:
-        generated = await maybe_generate_webui_title(
-            sessions=sessions, session_key=session.key,
-            provider=OpenAICodexProvider(extra_body={"reasoning": {"effort": "none"}}),
-            model="openai-codex/gpt-6-astra",
-        )
-        logger.warning("Outside title generation")
+        with logger.contextualize(purpose="chat", session_key="websocket:diagnostic"):
+            response = await provider.chat(
+                [{"role": "user", "content": "PRIVATE PROMPT MUST NOT APPEAR"}],
+                model="openai-codex/gpt-6-astra",
+            )
+        logger.warning("Outside chat request")
     finally:
         logger.remove(handler_id)
 
-    assert generated is False
-    persisted = await sessions.state.read(session.key)
-    assert persisted is not None
-    assert "title" not in persisted.metadata
+    assert response.finish_reason == "error"
     log, outside_log = sink.getvalue().splitlines()
-    assert "purpose=webui_title" not in outside_log
-    assert f"session={session.key}" not in outside_log
+    assert "purpose=chat" not in outside_log
+    assert "session=websocket:diagnostic" not in outside_log
     for field in (
-        "stage=codex_request", "model=gpt-6-astra", "purpose=webui_title",
+        "stage=codex_request", "model=gpt-6-astra", "purpose=chat",
         "reasoning_effort=none", "replayed=False", "compaction_applied=False",
         "error_param=reasoning.effort", f"error_message={message}",
         "request_id=req-title-test",
-        f"session={session.key}",
+        "session=websocket:diagnostic",
     ):
         assert field in log
     assert "PRIVATE" not in log

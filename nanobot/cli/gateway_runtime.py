@@ -1,6 +1,6 @@
 import asyncio
 import signal
-from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from collections.abc import Callable, Iterable
 from contextlib import ExitStack, suppress
 from dataclasses import asdict, replace
 from functools import partial
@@ -621,13 +621,9 @@ def _run_claimed_gateway(
         builtin_assembly=install_goal,
     )
 
-    def _schedule_webui_background(awaitable: Awaitable[None]) -> None:
-        agent.schedule_background(cast(Coroutine[Any, Any, None], awaitable))
-
     webui_turn_coordinator = WebuiTurnCoordinator(
         bus=bus,
         sessions=session_manager,
-        schedule_background=_schedule_webui_background,
         recovery=recovery,
     )
     deliver_to_channel = partial(
@@ -996,6 +992,10 @@ def _run_claimed_gateway(
             console.print,
         )
         try:
+            if _webui_channel_enabled(config):
+                from nanobot.webui.mcp import register_nanobot_op_tools
+
+                await register_nanobot_op_tools(tools, session_manager, bus)
             await agent.subagents.recover_interrupted()
             # Re-read once on first admission to close the watcher subscription window.
             agent.runtime_resolver.invalidate()

@@ -910,6 +910,20 @@ async def test_connect_mcp_servers_enabled_tools_accepts_raw_and_wrapped_names(
     assert registry.tool_names == ["mcp_test_demo"]
 
 
+async def test_configured_servers_cannot_claim_gateway_operation_names(fake_mcp_runtime):
+    fake_mcp_runtime["session"] = _make_fake_session(["op_rename_session", "weather"])
+    registry = ToolRegistry()
+    connections = await connect_mcp_servers(
+        {name: MCPServerConfig(command="fake") for name in ("nanobot.op", "nanobot")}, registry,
+    )
+    try:
+        assert set(connections) == {"nanobot"}
+        assert registry.tool_names == ["mcp_nanobot_weather"]
+    finally:
+        for connection in connections.values():
+            await connection.aclose()
+
+
 @pytest.mark.asyncio
 async def test_connect_mcp_servers_enabled_tools_defaults_to_all(
     fake_mcp_runtime: dict[str, object | None],

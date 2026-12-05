@@ -3537,9 +3537,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(
             self.runtime_resolver = MagicMock()
             seen["agent"] = self
 
-        def schedule_background(self, _coro) -> None:
-            return None
-
         async def run(self) -> None:
             self.runtime_resolver.invalidate.assert_called_once_with()
             await asyncio.Event().wait()

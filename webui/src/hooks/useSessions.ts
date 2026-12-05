@@ -30,6 +30,7 @@ export function useSessions(includeArchived = false): {
   createChat: (
     workspaceScope?: WorkspaceScopePayload | null,
     modelPreset?: string | null,
+    initialMessage?: string,
   ) => Promise<string>;
   forkChat: (sourceChatId: string, beforeUserIndex: number, title?: string) => Promise<string>;
   deleteChat: (
@@ -142,6 +143,7 @@ export function useSessions(includeArchived = false): {
   const createChat = useCallback(async (
     workspaceScope?: WorkspaceScopePayload | null,
     modelPreset?: string | null,
+    initialMessage = "",
   ): Promise<string> => {
     // Claim the draft for one retry; a concurrent creation must get its own ID.
     const draft = failedDraftRef.current;
@@ -166,7 +168,7 @@ export function useSessions(includeArchived = false): {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         title: "",
-        preview: "",
+        preview: initialMessage.trim().slice(0, 120),
         modelPreset: preset,
         workspaceScope: workspaceScope ?? null,
         projectLocked: false,
