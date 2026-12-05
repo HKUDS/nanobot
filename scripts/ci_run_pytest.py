@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 _FLAGS_WITH_VALUE = {"-n", "--dist", "-o", "--maxfail"}
@@ -71,6 +73,30 @@ def build_affected_pytest_args(full_args: list[str], selected: list[str]) -> lis
     return [*filtered, *selected]
 
 
+def build_full_pytest_invocation(
+    pytest_cmd: list[str],
+    pytest_args: list[str],
+    *,
+    cov_context: bool = False,
+    base_env: Mapping[str, str] | None = None,
+) -> tuple[list[str], dict[str, str] | None]:
+    """Build the command and optional env overrides for a full-suite pytest run."""
+    cmd = [*pytest_cmd, *pytest_args]
+    has_cov_context = any(a == "--cov-context" or a.startswith("--cov-context=") for a in pytest_args)
+    enable_cov_context = has_cov_context or (cov_context and any(a.startswith("--cov") for a in pytest_args))
+    if not enable_cov_context:
+        return cmd, None
+    if not has_cov_context:
+        cmd.append("--cov-context=test")
+    env = dict(os.environ if base_env is None else base_env)
+    # coverage.py defaults to core=sysmon on Python 3.14+, which does not support
+    # dynamic contexts (emitting CoverageWarning on every pytest-cov subprocess and
+    # recording incomplete context data). Force ctrace so dynamic contexts work
+    # cleanly across pytest, xdist workers, and spawned Python subprocesses.
+    env["COVERAGE_CORE"] = "ctrace"
+    return cmd, env
+
+
 def load_plan(plan_path: Path | None) -> dict[str, object] | None:
     if plan_path is None or not plan_path.is_file():
         return None
@@ -104,11 +130,9 @@ def main(argv: list[str] | None = None) -> int:
 
     plan = load_plan(args.plan)
     if plan is None or plan.get("mode") != "affected":
-        cmd = [*pytest_cmd, *pytest_args]
-        if args.cov_context and any(a.startswith("--cov") for a in pytest_args):
-            cmd.append("--cov-context=test")
+        cmd, env = build_full_pytest_invocation(pytest_cmd, pytest_args, cov_context=args.cov_context)
         print(f"TIA (full): running full lane '{args.lane}'", flush=True)
-        return subprocess.run(cmd).returncode
+        return subprocess.run(cmd, env=env).returncode
 
     lanes = plan.get("lanes")
     if not isinstance(lanes, dict) or args.lane not in lanes:
