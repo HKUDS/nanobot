@@ -136,6 +136,21 @@ describe("notification permission and delivery boundary", () => {
     expect(postMessage).not.toHaveBeenCalled();
   });
 
+  it("does not send reply text to the worker when preview is turned off during lookup", async () => {
+    vi.stubGlobal("Notification", { permission: "granted" });
+    writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
+    const pending = showBrowserNotification("Task completed", {
+      key: "one",
+      url: notificationChatUrl("one", false),
+      readPreview: () => ({ title: "secret prompt", body: "secret" }),
+    });
+    writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: false });
+    expect(await pending).toBe("submitted");
+    expect(postMessage.mock.calls[0][0].body).toBe("Task completed");
+    expect(postMessage.mock.calls[0][0].title).toBeUndefined();
+    expect(JSON.stringify(postMessage.mock.calls[0][0])).not.toContain("secret");
+  });
+
   it("keeps links on this gateway without copying query credentials", () => {
     window.history.replaceState(null, "", "/?token=secret#/chat/old");
     expect(notificationChatUrl("a/b", false)).toBe(`${window.location.origin}/#/chat/websocket%3Aa%2Fb`);
@@ -187,6 +202,25 @@ describe("notification settings", () => {
     expect(screen.queryByRole("button", { name: "Test notification" })).not.toBeInTheDocument();
   });
 
+  it("shows reply preview toggle only when notifications are enabled and keeps it opt-in", async () => {
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission });
+    render(<Harness />);
+    expect(screen.queryByRole("switch", { name: "Show reply preview" })).not.toBeInTheDocument();
+
+    const notificationsToggle = screen.getByRole("switch", { name: "Browser notifications" });
+    fireEvent.click(notificationsToggle);
+    const previewToggle = await screen.findByRole("switch", { name: "Show reply preview" });
+    expect(previewToggle).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(previewToggle);
+    expect(previewToggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(previewToggle);
+    expect(previewToggle).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(notificationsToggle);
+    expect(screen.queryByRole("switch", { name: "Show reply preview" })).not.toBeInTheDocument();
+  });
+
   it("reconciles revocation outside settings and requires opt-in after regranting permission", async () => {
     vi.stubGlobal("Notification", { permission: "granted" });
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true, notificationSound: true });
@@ -203,7 +237,7 @@ describe("notification settings", () => {
     expect(screen.getByRole("switch")).toBeEnabled();
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
     fireEvent.click(screen.getByRole("switch"));
-    await waitFor(() => expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Browser notifications" })).toHaveAttribute("aria-checked", "true"));
   });
 
   it("allows opt-out and an explicit readiness retry when the worker is unavailable", async () => {
@@ -211,7 +245,7 @@ describe("notification settings", () => {
     getRegistration.mockResolvedValue(null);
     render(<Harness enabled />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("notification service is not ready"));
-    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.click(screen.getByRole("switch", { name: "Browser notifications" }));
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
     getRegistration.mockResolvedValue({ active: worker });
     const retry = screen.getByRole("button", { name: "Check again" });
@@ -238,23 +272,47 @@ it("subscribes outside a chat, uses generic localized text, and cleans up", asyn
   await i18n.changeLanguage("zh-CN");
   let handler!: (notice: TaskNotice) => void;
   const unsubscribe = vi.fn();
-  const client = { onTaskNotice: (value: typeof handler) => { handler = value; return unsubscribe; } };
+  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return unsubscribe; } };
   const { unmount } = render(<BrowserNotifications client={client} />);
+  writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
   const event = { event: "turn_end", chat_id: "other", turn_id: "turn", outcome: "failed", failure_message: "PRIVATE TOKEN" } as const;
   handler({ event, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalled());
   expect(postMessage.mock.calls[0][0]).toMatchObject({ body: "任务失败，点击查看详情。", url: notificationChatUrl("other", false) });
   expect(JSON.stringify(postMessage.mock.calls[0][0])).not.toContain("PRIVATE TOKEN");
+  expect(client.readTurnReply).not.toHaveBeenCalled();
+  expect(client.readTurnPrompt).not.toHaveBeenCalled();
   expect(taskNoticeKey({ event, temporary: false })).toBe('["other","turn","end"]');
   unmount();
   expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("previews only the completed turn with a reply, after opt-in", async () => {
+  vi.stubGlobal("Notification", { permission: "granted" });
+  await i18n.changeLanguage("en");
+  let handler!: (notice: TaskNotice) => void;
+  const readTurnReply = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Two tests passed." : undefined);
+  const readTurnPrompt = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Run the suite" : undefined);
+  render(<BrowserNotifications client={{ readTurnReply, readTurnPrompt, onTaskNotice: (value) => { handler = value; return () => {}; } }} />);
+  const event = { event: "turn_end", chat_id: "one", turn_id: "first" } as const;
+  handler({ event, temporary: false });
+  await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(1));
+  expect(readTurnReply).not.toHaveBeenCalled();
+  expect(readTurnPrompt).not.toHaveBeenCalled();
+  writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
+  handler({ event: { ...event, turn_id: "second" }, temporary: false });
+  handler({ event: { event: "turn_end", chat_id: "temp", turn_id: "empty" }, temporary: true });
+  await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(3));
+  expect(postMessage.mock.calls[1][0]).toMatchObject({ title: "Run the suite", body: "Two tests passed.", url: notificationChatUrl("one", false) });
+  expect(postMessage.mock.calls[2][0]).toMatchObject({ body: "Task completed. Click to view the result.", url: notificationChatUrl("temp", true) });
+  expect(postMessage.mock.calls[2][0].title).toBeUndefined();
 });
 
 it("does not report cancellation or interruption as completion", async () => {
   vi.stubGlobal("Notification", { permission: "granted" });
   await i18n.changeLanguage("en");
   let handler!: (notice: TaskNotice) => void;
-  const client = { onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
+  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
   render(<BrowserNotifications client={client} />);
   const event = { event: "turn_end", chat_id: "one", turn_id: "turn", outcome: "cancelled" } as const;
   handler({ event, temporary: false });
@@ -266,7 +324,7 @@ it("does not report cancellation or interruption as completion", async () => {
 });
 
 it("keeps validated notification navigation alive through sign-out and reveals the owning host", () => {
-  const client = { onTaskNotice: () => () => {} };
+  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: () => () => {} };
   function AuthBoundary({ authenticated }: { authenticated: boolean }) {
     useBrowserNotificationLifecycle();
     return authenticated ? <BrowserNotifications client={client} /> : null;

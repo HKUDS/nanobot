@@ -88,11 +88,19 @@ export function notificationChatUrl(chatId: string, temporary: boolean): string 
   return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : `websocket:${chatId}`)}`;
 }
 
-export async function showBrowserNotification(body: string, options: {
+export interface NotificationPreview {
+  title?: string;
+  body?: string;
+}
+
+interface ShowNotificationOptions {
   key: string;
   url: string;
   test?: boolean;
-}): Promise<NotificationResult> {
+  readPreview?: () => NotificationPreview | undefined;
+}
+
+export async function showBrowserNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {
   const result = await submitNotification(body, options).catch(() => "displayFailed" as const);
   if (result !== "skipped") {
     lastProblem = result === "submitted" ? null : result;
@@ -101,20 +109,30 @@ export async function showBrowserNotification(body: string, options: {
   return result;
 }
 
-async function submitNotification(body: string, options: { key: string; url: string; test?: boolean }): Promise<NotificationResult> {
+async function submitNotification(body: string, options: ShowNotificationOptions): Promise<NotificationResult> {
   reconcileNotificationPermission();
   const eligible = () => options.test || (readLocalPreferences().browserNotifications && document.visibilityState !== "visible");
   if (!eligible()) return "skipped";
   const problem = notificationProblem();
   if (problem) return problem;
   if (Notification.permission !== "granted") return "dismissed";
+  const preview = readLocalPreferences().notificationReplyPreview ? options.readPreview?.() : undefined;
   let worker: ServiceWorker | null;
   try { worker = await activeWorker(); }
   catch { return "workerUnavailable"; }
   if (!worker) return "workerUnavailable";
   if (!eligible()) return "skipped";
   try {
-    const data = await workerRequest(worker, { type: "nanobot:notify", body, ...options });
+    const { key, url, test } = options;
+    const allowPreview = readLocalPreferences().notificationReplyPreview;
+    const data = await workerRequest(worker, {
+      type: "nanobot:notify",
+      key,
+      url,
+      test,
+      ...(allowPreview && preview?.title ? { title: preview.title } : {}),
+      body: allowPreview && preview?.body ? preview.body : body,
+    });
     return data === "submitted" || data === "skipped" ? data : "displayFailed";
   } catch { return "workerUnavailable"; }
 }

@@ -180,6 +180,19 @@ describe("browser notification worker", () => {
     }));
   });
 
+  it("uses a validated custom title when provided and rejects malformed titles", async () => {
+    const sw = loadSw();
+    expect(await send(sw, { key: "turn-title", title: "Weather in Nanjing", body: "17.5°C" })).toHaveBeenCalledWith("submitted");
+    expect(sw.showNotification).toHaveBeenLastCalledWith("Weather in Nanjing", expect.objectContaining({ body: "17.5°C" }));
+
+    expect(await send(sw, { key: "turn-blank-title", title: "   ", body: "Done" })).toHaveBeenCalledWith("submitted");
+    expect(sw.showNotification).toHaveBeenLastCalledWith("nanobot", expect.objectContaining({ body: "Done" }));
+
+    expect(await send(sw, { key: "turn-long-title", title: "x".repeat(161) })).toHaveBeenCalledWith("displayFailed");
+    expect(await send(sw, { key: "turn-bad-title", title: 123 })).toHaveBeenCalledWith("displayFailed");
+    expect(sw.showNotification).toHaveBeenCalledTimes(2);
+  });
+
   it("isolates display rejection, then allows a later test or task", async () => {
     const sw = loadSw();
     sw.showNotification.mockRejectedValueOnce(new TypeError("unsupported display"));

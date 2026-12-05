@@ -36,7 +36,8 @@ When the WebUI is in the background, browser notifications tell you when a task 
 1. Open **Settings → Notifications**.
 2. Turn on **Browser notifications** and allow the browser's permission request.
 3. Select **Test notification** to try it. If nothing appears, check the browser's site permissions, system notification settings, and Do Not Disturb.
-4. Enable **Completion sound** separately if you want a page chime.
+4. Turn on **Show reply preview** if you want to read the start of the final reply in the notification. It is off by default because reply text may appear on your lock screen.
+5. Enable **Completion sound** separately if you want a page chime.
 
 Keep the page open and connected, and use HTTPS or localhost. On iPhone or iPad, open the web app from the Home Screen. If your browser cannot enable notifications, follow the guidance shown in Settings.
 
