@@ -20,7 +20,8 @@ def check_results(needs: dict, event: str) -> list[str]:
             "webui_browser": selected["webui"],
             "tui": selected["tui"], "docker": selected["docker"],
             "native": selected["native"] and event != "push",
-            "windows_installers": selected["python"] and selected["native"] and event != "push"}
+            "windows_installers": selected["python"] and selected["native"] and event != "push",
+            "windows_update_jobs": selected["python"] and selected["native"] and event != "push"}
     errors = []
     for job, required in jobs.items():
         result = needs[job]["result"]

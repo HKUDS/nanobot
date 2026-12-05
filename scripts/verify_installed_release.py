@@ -237,7 +237,10 @@ async def verify_installed_release(
     }
 
 
-def install_and_probe(wheel: Path, *, version: str, commit: str, gateway: bool, report: Path | None) -> None:
+def install_and_probe(
+    wheel: Path, *, version: str, commit: str, gateway: bool, report: Path | None,
+    pip_cache_dir: Path | None = None,
+) -> None:
     """Exercise the public fresh installer with a real native wheel, no toolchain."""
     wheel = wheel.resolve(strict=True)
     scripts = Path(__file__).resolve().parent
@@ -265,7 +268,10 @@ def install_and_probe(wheel: Path, *, version: str, commit: str, gateway: bool, 
             system["PATH"] = "/usr/bin:/bin"
             command = ["/bin/sh", str(scripts / "install.sh"), "--wheel", str(wheel), "--sha256", digest]
             python = root / "managed/bin/python"
-        subprocess.run(command, check=True, cwd=root, env=system, timeout=600)
+        install_env = dict(system)
+        if pip_cache_dir is not None:
+            install_env["PIP_CACHE_DIR"] = str(pip_cache_dir.resolve())
+        subprocess.run(command, check=True, cwd=root, env=install_env, timeout=600)
         receipt = json.loads((root / "managed/nanobot-install.json").read_bytes())
         if receipt != {"schema_version": 1, "owner": "nanobot-installer",
                        "environment": str((root / "managed").resolve()), "extras": []}:
@@ -287,6 +293,8 @@ def main() -> None:
     parser.add_argument("--report", type=Path)
     parser.add_argument("--install-wheel", type=Path,
                         help="First run the public installer against this exact wheel in a disposable home")
+    parser.add_argument("--pip-cache-dir", type=Path,
+                        help="Optional pip HTTP wheel cache used only during public installer dependency download")
     args = parser.parse_args()
     if args.install_wheel is not None:
         if not sys.flags.isolated:
@@ -294,7 +302,8 @@ def main() -> None:
         if args.report is not None and args.report.exists():
             parser.error("Use a new report path; prior evidence must not be overwritten")
         install_and_probe(args.install_wheel, version=args.version, commit=args.commit,
-                          gateway=args.gateway, report=args.report.resolve() if args.report else None)
+                          gateway=args.gateway, report=args.report.resolve() if args.report else None,
+                          pip_cache_dir=args.pip_cache_dir)
         return
     if not sys.flags.isolated or sys.prefix == sys.base_prefix:
         parser.error("Run the disposable installation's python -I, not the build/source interpreter")

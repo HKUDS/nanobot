@@ -135,3 +135,51 @@ def test_webui_coverage_runs_the_full_suite_and_retains_native_reports():
     assert upload["if"] == "always()"
     assert "webui/coverage/coverage-summary.json" in upload["with"]["path"].splitlines()
     assert upload["with"]["if-no-files-found"] == "error"
+
+
+def test_native_acceptance_shards_cover_every_packaged_update_scenario_once():
+    import re
+
+    from scripts.verify_packaged_update import SCENARIOS
+
+    jobs = workflow("native-acceptance.yml")["jobs"]
+    assigned = []
+    for name in ("native", "native_updates_1", "native_updates_2", "native_updates_3"):
+        job = jobs[name]
+        assert job["strategy"]["matrix"]["include"] == "${{ fromJSON(inputs.platforms) }}"
+        run_cmds = "\n".join(step.get("run", "") for step in job["steps"])
+        assert "scripts/verify_packaged_update.py" in run_cmds
+        assigned.extend(re.findall(r"--scenario\s+([a-z-]+)", run_cmds))
+    assert len(assigned) == len(SCENARIOS)
+    assert set(assigned) == set(SCENARIOS)
+
+
+def test_windows_update_jobs_and_installers_are_sharded_and_required():
+    jobs = workflow("ci.yml")["jobs"]
+    for job_name, test_file, shard_count in (
+        ("windows_installers", "tests/test_install_scripts.py", 3),
+        ("windows_update_jobs", "tests/test_update_jobs.py", 2),
+    ):
+        job = jobs[job_name]
+        assert job["runs-on"] == "windows-latest"
+        assert job["strategy"]["matrix"]["shard"] == [str(i) for i in range(1, shard_count + 1)]
+        commands = [step.get("run", "") for step in job["steps"]]
+        assert any(test_file in cmd and f"--shard=${{{{ matrix.shard }}}}/{shard_count}" in cmd for cmd in commands)
+        assert job_name in jobs["required"]["needs"]
+
+
+def test_pytest_shard_partitions_collected_items_without_loss(tmp_path, monkeypatch):
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    test_file = tmp_path / "test_sample.py"
+    test_file.write_text("\n".join(f"def test_case_{i}(): pass" for i in range(7)) + "\n")
+    collected = []
+    for shard in ("1/2", "2/2"):
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-p", "scripts.pytest_timing",
+             f"--shard={shard}", "--collect-only", "-q", str(test_file)],
+            check=True, capture_output=True, text=True,
+        )
+        collected.extend(line.split("::")[-1] for line in result.stdout.splitlines() if "::test_case_" in line)
+    assert len(collected) == 7
+    assert set(collected) == {f"test_case_{i}" for i in range(7)}
