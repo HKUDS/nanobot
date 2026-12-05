@@ -5,12 +5,12 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from difflib import get_close_matches
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from nanobot.agent.tools.mcp import MCPToolWrapper
+    from nanobot.agent.tools.mcp import MCPTool
 
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _WORD = re.compile(r"[^\W_]+")
@@ -53,7 +53,7 @@ def _parameter_text(schema: object) -> Iterator[str]:
 class ToolSearchIndex:
     """Read-only index returning registered names, with ties ordered by name."""
 
-    def __init__(self, tools: list[MCPToolWrapper]) -> None:
+    def __init__(self, tools: Sequence[MCPTool]) -> None:
         self._postings: dict[str, list[tuple[str, int]]] = {}
         lengths: dict[str, int] = {}
         for tool in tools:

@@ -175,7 +175,6 @@ async def test_cross_session_input_preserves_source_in_live_events_and_history(
     tool = SendSessionMessageTool(sessions=loop.sessions, bus=loop.bus)
     coordinator = WebuiTurnCoordinator(
         bus=loop.bus, sessions=loop.sessions,
-        schedule_background=lambda coro: coro.close(),
     )
     disconnect = coordinator.subscribe()
     accepted = []
@@ -264,7 +263,6 @@ async def test_busy_cross_session_input_uses_target_scope_and_keeps_its_answer(l
     tool = SendSessionMessageTool(sessions=loop.sessions, bus=loop.bus)
     coordinator = WebuiTurnCoordinator(
         bus=loop.bus, sessions=loop.sessions,
-        schedule_background=lambda coro: coro.close(),
     )
     disconnect = coordinator.subscribe()
     accepted = []

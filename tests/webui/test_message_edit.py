@@ -93,6 +93,7 @@ async def test_edit_keeps_the_same_topic_and_prefix_in_both_histories(editing, i
     assert before.metadata.items() <= after.metadata.items()
     assert after.messages == before.messages[:index * 2]
     assert [(msg.content, msg.metadata["webui_turn_id"]) for msg in pending_followups(after)] == [("replacement", "new-edit")]
+    assert pending_followups(after)[0].metadata["_webui_session_tools"] is True
 
     live = page(manager, limit=40)
     events = live["events"]

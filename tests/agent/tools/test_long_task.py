@@ -407,7 +407,6 @@ async def test_goal_state_events_publish_active_then_inactive(tmp_path):
     WebuiTurnCoordinator(
         bus=bus,
         sessions=sm,
-        schedule_background=lambda _coro: None,
     ).subscribe()
     create = CreateGoalTool(sessions=sm, bus=bus)
     update = UpdateGoalTool(sessions=sm, bus=bus)

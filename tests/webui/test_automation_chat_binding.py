@@ -182,7 +182,7 @@ async def test_untitled_chat_uses_message_preview_until_renamed(tmp_path):
     chats = await automation_chats(job, sessions, workspaces, {})
     choice = next(item for item in chats if item.binding.session_key == chat.key)
     assert choice.public_payload()["title"] == "十分钟后提醒我喝水"
-    await sessions.state.update_metadata(chat.key, {"title": "My reminders", "title_user_edited": True})
+    await sessions.state.update_metadata(chat.key, {"title": "My reminders"})
     renamed = next(item for item in await automation_chats(job, sessions, workspaces, {})
                    if item.binding.session_key == chat.key)
     assert renamed.id == choice.id

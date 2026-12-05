@@ -6,13 +6,15 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult
-from nanobot.agent.tools.mcp import MCPToolWrapper
+from nanobot.agent.tools.context import RequestContext, current_request_context
+from nanobot.agent.tools.mcp import MCPTool
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.tool_search_index import ToolSearchIndex
 from nanobot.providers.base import ToolCallRequest, parse_tool_arguments
 
 if TYPE_CHECKING:
     from nanobot.agent.tools.mcp_metadata import MCPServerInfo
+    from nanobot.runtime_context import RuntimeContextProvider
 
 _PAGE = 5
 DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
@@ -21,7 +23,7 @@ DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
 def tool_view(registry: ToolRegistry, *, disabled: frozenset[str] = frozenset()) -> ToolRegistry:
     """Keep permitted direct tools visible and scope MCP discovery to this run."""
     source = registry.excluding(disabled) if disabled else registry
-    if any(isinstance(source.get(name), MCPToolWrapper) for name in source.tool_names):
+    if any(isinstance(source.get(name), MCPTool) for name in source.tool_names):
         return _RunTools(source)
     return source
 
@@ -95,21 +97,26 @@ class _RunTools(ToolRegistry):
         self._snapshot: list[dict[str, Any]] | None = None
         self.disabled_names = source.disabled_names
         self._index: ToolSearchIndex | None = None
-        self._catalog: dict[str, MCPToolWrapper] = {}
-        self._discovered: dict[str, MCPToolWrapper] = {}
+        self._request: RequestContext | None = None
+        self._catalog: dict[str, MCPTool] = {}
+        self._discovered: dict[str, MCPTool] = {}
         self._gateways = (_SearchTool(self._search), _CallTool(self))
 
     def _refresh(self) -> None:
-        # Rebuild only on registration changes (including same-name reconnects), never on search.
         snapshot = self._source.get_definitions()
-        if snapshot is self._snapshot:
+        request = current_request_context()
+        if snapshot is self._snapshot and request is self._request:
             return
+        if request is not self._request:
+            self._discovered.clear()
+            self._request = request
         direct: dict[str, Tool] = {}
-        deferred: dict[str, MCPToolWrapper] = {}
+        deferred: dict[str, MCPTool] = {}
         for name in self._source.tool_names:
             tool = self._source.get(name)
-            if isinstance(tool, MCPToolWrapper):
-                deferred[name] = tool
+            if isinstance(tool, MCPTool):
+                if tool.available_for_request(request):
+                    deferred[name] = tool
             elif tool is not None:
                 direct[name] = tool
         visible = [schema for schema in snapshot if self._schema_name(schema) in direct]
@@ -142,6 +149,16 @@ class _RunTools(ToolRegistry):
     def get_definitions(self) -> list[dict[str, Any]]:
         self._refresh()
         return super().get_definitions()
+
+    def get_runtime_context_providers(self) -> list[RuntimeContextProvider]:
+        self._refresh()
+        providers: list[RuntimeContextProvider] = []
+        for name in sorted({*self._tools, *self._catalog}):
+            tool = self._tools.get(name) or self._catalog.get(name)
+            provider = tool.runtime_context_provider() if tool is not None else None
+            if provider is not None:
+                providers.append(provider)
+        return providers
 
     def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
         # A new restriction must filter searches and dispatch, not just the visible gateway names.

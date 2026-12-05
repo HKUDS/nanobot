@@ -26,8 +26,7 @@ async def loop(tmp_path):
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Answer."))
     agent = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path,
                       model="test-model", builtin_assembly=install_goal)
-    WebuiTurnCoordinator(bus=agent.bus, sessions=agent.sessions,
-                         schedule_background=lambda coro: coro.close()).subscribe()
+    WebuiTurnCoordinator(bus=agent.bus, sessions=agent.sessions).subscribe()
     try:
         yield agent
     finally:
