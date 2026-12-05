@@ -99,23 +99,19 @@ function entriesForJobs(jobs: SessionAutomationJob[]): CalendarEntry[] {
   });
 }
 
-function entryTime(entry: CalendarEntry, locale: string): string {
-  const formatter = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
-  return formatter.format(entry.startMs);
-}
-
 function isSameDay(left: Date, right: Date): boolean {
   return dateKey(left) === dateKey(right);
 }
 
-function CalendarEntryRow({ entry, locale, copy, onInspect, compact = false }: {
+function CalendarEntryRow({ entry, formatTime, copy, onInspect, compact = false }: {
   entry: CalendarEntry;
-  locale: string;
+  formatTime: (ms: number) => string;
   copy: CalendarCopy;
   onInspect: (entry: CalendarEntry, trigger: HTMLElement) => void;
   compact?: boolean;
 }) {
   const name = entry.job.name || entry.job.id;
+  const time = formatTime(entry.startMs);
   const running = Boolean(entry.job.state.pending) && entry.kind === "planned";
   const failed = entry.run?.status === "error";
   const completed = entry.run?.status === "ok";
@@ -137,7 +133,7 @@ function CalendarEntryRow({ entry, locale, copy, onInspect, compact = false }: {
         <span className={cn("mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ui-label leading-4", failed ? "text-destructive" : "text-muted-foreground")}>
           {running ? <LoadingRing className="h-3 w-3" /> : null}
           {failed ? <CircleAlert className="h-3 w-3" aria-hidden /> : null}
-          <span className="tabular-nums">{entryTime(entry, locale)}</span>
+          <span className="tabular-nums">{time}</span>
           {compact || entry.kind === "recorded" ? <span>{status}</span> : null}
           {entry.job.protected ? <span>{copy.system}</span> : null}
         </span>
@@ -156,7 +152,7 @@ function CalendarEntryRow({ entry, locale, copy, onInspect, compact = false }: {
     <button
       type="button"
       className={actionClass}
-      aria-label={`${name}, ${entryTime(entry, locale)}, ${status}${entry.job.protected ? `, ${copy.system}` : ""}`}
+      aria-label={`${name}, ${time}, ${status}${entry.job.protected ? `, ${copy.system}` : ""}`}
       aria-haspopup="dialog"
       onClick={(event) => onInspect(entry, event.currentTarget)}
     >
@@ -165,10 +161,10 @@ function CalendarEntryRow({ entry, locale, copy, onInspect, compact = false }: {
   );
 }
 
-function CalendarOverflowEntries({ entries, dayLabel, locale, copy, onInspect }: {
+function CalendarOverflowEntries({ entries, dayLabel, formatTime, copy, onInspect }: {
   entries: CalendarEntry[];
   dayLabel: string;
-  locale: string;
+  formatTime: (ms: number) => string;
   copy: CalendarCopy;
   onInspect: (entry: CalendarEntry, trigger: HTMLElement) => void;
 }) {
@@ -216,7 +212,7 @@ function CalendarOverflowEntries({ entries, dayLabel, locale, copy, onInspect }:
           <CalendarEntryRow
             key={entry.id}
             entry={entry}
-            locale={locale}
+            formatTime={formatTime}
             copy={copy}
             onInspect={(entry) => {
               pendingSelection.current = entry;
@@ -261,6 +257,8 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
   const monthLabel = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month);
   const weekdayFormatter = new Intl.DateTimeFormat(locale, { weekday: "short" });
   const dayFormatter = new Intl.DateTimeFormat(locale, { day: "numeric" });
+  const formatDayLabel = wideCalendar && new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format;
+  const formatTime = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format;
   const agendaDateFormatter = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", weekday: "short" });
   const weekdayLabels = Array.from({ length: 7 }, (_, index) => weekdayFormatter.format(addDays(new Date(2026, 0, 5), index)));
 
@@ -284,13 +282,13 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
         </div> : null}
       </div>
 
-      {wideCalendar ? <div className="automation-calendar-grid" aria-label={monthLabel}>
+      {formatDayLabel ? <div className="automation-calendar-grid" aria-label={monthLabel}>
         <div className="automation-calendar-month">
           {days.map((day) => {
             const entries = entriesByDay.get(dateKey(day)) ?? [];
             const currentMonth = day.getMonth() === month.getMonth();
             const currentDay = isSameDay(day, today);
-            const dayLabel = new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(day);
+            const dayLabel = formatDayLabel(day);
             return (
               <div
                 key={dateKey(day)}
@@ -315,7 +313,7 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
                     <CalendarEntryRow
                       key={entry.id}
                       entry={entry}
-                      locale={locale}
+                      formatTime={formatTime}
                       copy={copy}
                       onInspect={inspectEntry}
                     />
@@ -324,7 +322,7 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
                     <CalendarOverflowEntries
                       entries={entries}
                       dayLabel={dayLabel}
-                      locale={locale}
+                      formatTime={formatTime}
                       copy={copy}
                       onInspect={inspectEntry}
                     />
@@ -355,7 +353,7 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
                     <CalendarEntryRow
                       key={entry.id}
                       entry={entry}
-                      locale={locale}
+                      formatTime={formatTime}
                       copy={copy}
                       onInspect={inspectEntry}
                       compact
