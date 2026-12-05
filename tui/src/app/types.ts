@@ -35,6 +35,7 @@ export interface ChatClient {
   send(content: string, options?: MessageOptions): string
   sendAttachments(content: string, options: MessageOptions): Promise<string>
   inspectAttachment(path: string): Promise<LocalAttachment>
+  editMessage(sourceId: string, text: string, turnId: string): Promise<void>
   attach(chatId: string): void
   newChat(scope?: WorkspaceScopePayload): void
   forkChat?(sourceChatId: string, beforeUserIndex: number, title?: string): void

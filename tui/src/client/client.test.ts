@@ -121,6 +121,33 @@ describe("Desktop attach-only protocol", () => {
       })
     })
   }
+  test("edits only in the attached chat and requires a matching accepted mutation receipt", async () => {
+    await fixture(async (client, socket) => {
+      await expect(client.editMessage("user:old", "new text", "new-turn")).rejects.toThrow("chat is not ready")
+      socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "", client_id: "test", terminal: { protocolVersion: 1, gatewayId } }) })
+      socket.emit("message", { data: JSON.stringify({ event: "attached", chat_id: "edit-chat" }) })
+      const send = () => {
+        const pending = client.editMessage("user:old", "new text", "new-turn")
+        const frame = JSON.parse(socket.sent.at(-1)!)
+        expect(frame).toEqual({ type: "webui_request", request_id: expect.any(String), action: "chat.edit",
+          payload: { chat_id: "edit-chat", source_id: "user:old", text: "new text", turn_id: "new-turn" } })
+        return { pending, reply: (fields: Record<string, unknown>) => socket.emit("message", {
+          data: JSON.stringify({ event: "webui_response", request_id: frame.request_id, ...fields }),
+        }) }
+      }
+      const success = send()
+      success.reply({ ok: true, result: { accepted: true, turn_id: "new-turn" } })
+      expect(await success.pending).toBeUndefined()
+      for (const result of [null, { accepted: false, turn_id: "new-turn" }, { accepted: true }, { accepted: true, turn_id: "other" }]) {
+        const invalid = send()
+        invalid.reply({ ok: true, result })
+        await expect(invalid.pending).rejects.toThrow("invalid edit receipt")
+      }
+      const failed = send()
+      failed.reply({ ok: false, error: { status: 409, message: "edit_source_changed" } })
+      await expect(failed.pending).rejects.toThrow("edit_source_changed")
+    })
+  })
   test("explicit client exit sends no lifecycle command", async () => {
     await fixture(async (client, socket) => {
       client.close()
@@ -493,6 +520,7 @@ describe("gateway protocol", () => {
     const frames: InboundEvent[] = [
       { event: "ready", chat_id: "", client_id: "client" },
       { event: "attached", chat_id: "one" },
+      { event: "history_invalidated", chat_id: "one" },
       {
         event: "user_message",
         chat_id: "one",
@@ -523,7 +551,8 @@ describe("gateway protocol", () => {
       for (const frame of frames) {
         socket.emit("message", { data: JSON.stringify(frame) })
       }
-      expect(delivered).toEqual(frames)
+      expect(delivered).toEqual(frames.map((event) => event.event === "user_message"
+        ? { ...event, editSourceId: "user:turn-one" } : event))
       socket.emit("message", { data: JSON.stringify({
         event: "message", chat_id: "one", text: "**Markdown reply**", render_as: true,
       }) })
@@ -796,10 +825,11 @@ describe("gateway protocol", () => {
           goal_state: { active: false, status: "blocked", ui_summary: "Approval required" },
         }),
       })
+      socket.emit("message", { data: JSON.stringify({ event: "history_invalidated" }) })
       socket.emit("message", { data: JSON.stringify({ event: "future_gateway_event" }) })
       socket.emit("message", { data: JSON.stringify({ event: "error", detail: "global failure" }) })
       expect(statuses).toContain("error:gateway sent an invalid event")
-      expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(9)
+      expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(10)
       expect(events).toContainEqual({
         event: "session_updated",
         chat_id: "one",
@@ -1129,7 +1159,7 @@ describe("gateway protocol", () => {
     try {
       expect(await fetchHistory("http://nanobot.test", "token", "chat", "newer-page")).toEqual({
         messages: [
-          { role: "user", content: "hello", turnId: "turn-1" },
+          { role: "user", content: "hello", turnId: "turn-1", editSourceId: "user:turn-1" },
           { role: "assistant", content: "hi", forkIndex: 1 },
         ],
         hasMoreBefore: true, beforeCursor: "older-1", userMessageOffset: 0,

@@ -336,7 +336,7 @@ describe("NanobotTui composer", () => {
       promptHistory: string[]
       status: { plainText: string }
       transcript: {
-        userMessages: Set<{ renderable: TextRenderable }>
+        userRows: Map<unknown, { renderable: TextRenderable }>
       }
     }
 
@@ -381,7 +381,7 @@ describe("NanobotTui composer", () => {
     const frame = setup.captureCharFrame()
     expect(frame).toContain("[Image #1]")
     expect(frame).not.toContain("clipboard-image-1.png")
-    const userContent = [...ui.transcript.userMessages].at(-1)?.renderable.content
+    const userContent = [...ui.transcript.userRows.values()].at(-1)?.renderable.content
     expect(userContent).toBeInstanceOf(StyledText)
     const imageChunk = (userContent as StyledText).chunks.find(({ text }) => text === "[Image #1]")
     expect(imageChunk?.attributes).toBe(TextAttributes.BOLD)

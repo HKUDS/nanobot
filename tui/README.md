@@ -49,6 +49,8 @@ The native client accepts bare WebSocket chat IDs or `websocket:<id>` selectors.
 
 Sessions are live across clients: if two terminals or the WebUI attach to the same session, an accepted user message and the resulting agent/tool stream appear on every attached client while the gateway executes the input only once.
 
+With the chat idle and the composer empty, press `Esc` twice to select your latest editable message. Use `↑`/`↓` to choose another, then `Enter` to edit its text. Press `Enter` again to replace the conversation from that message and generate a new reply in the same chat. `Esc` cancels without changing history. Editing a message does not undo earlier tool actions or file changes.
+
 `/branch` creates a new saved conversation from a completed reply without changing the source session. The picker uses durable history indices, so paginated transcripts branch at the selected turn rather than the currently visible row.
 
 `/context` explains the session-owned material available for the next agent turn: the compacted summary, replayable raw suffix, and an estimated token count. It deliberately does not expose private reasoning and does not pretend to be the complete model prompt; workspace instructions, memory, and skills are assembled separately by the Python runtime.
