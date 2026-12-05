@@ -26,6 +26,8 @@ import type {
   NetworkSafetySettingsUpdate,
   PairingPayload,
   PromptIndex,
+  ProviderConnectionTestPayload,
+  ProviderConnectionTestRequest,
   ProviderCreationUpdate,
   ProviderModelsPayload,
   ProviderOAuthCompletionResult,
@@ -1421,6 +1423,13 @@ export async function createProviderSettings(
   update: ProviderCreationUpdate,
 ): Promise<SettingsPayload> {
   return mutation<SettingsPayload>(transport, "settings.provider.create", { ...update });
+}
+
+export async function testProviderConnection(
+  transport: WebUIMutationTransport,
+  update: ProviderConnectionTestRequest,
+): Promise<ProviderConnectionTestPayload> {
+  return mutation<ProviderConnectionTestPayload>(transport, "settings.provider.test", { ...update });
 }
 
 export async function loginProviderOAuth(

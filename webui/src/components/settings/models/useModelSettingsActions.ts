@@ -24,12 +24,14 @@ import {
   loginProviderOAuth,
   logoutProviderOAuth,
   migrateModelConfigurations,
+  testProviderConnection,
   updateModelCallOrder,
   updateModelConfiguration,
   updateProviderSettings,
 } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
+  ProviderConnectionTestRequest,
   ProviderOAuthAuthorizationRequired,
   ProviderOAuthCompletionResult,
   ProviderOAuthLoginResult,
@@ -58,6 +60,7 @@ interface ModelSettingsActionsOptions {
   applyPayload: ApplySettingsPayload;
   setError: Dispatch<SetStateAction<string | null>>;
   onModelNameChange: (modelName: string | null) => void;
+  onBackToChat?: () => void;
   remoteBrowserAccess: boolean;
   optimizedPresetSave: boolean;
   closeProviderOAuthFlow: (cancelPending?: boolean) => void;
@@ -73,6 +76,7 @@ export function useModelSettingsActions({
   applyPayload,
   setError,
   onModelNameChange,
+  onBackToChat,
   remoteBrowserAccess,
   optimizedPresetSave,
   closeProviderOAuthFlow,
@@ -202,6 +206,7 @@ export function useModelSettingsActions({
         showPresetNameConflict();
         return false;
       }
+      const wasFirstPreset = !settings.model_presets.some((preset) => !preset.is_default);
       setModelPresetNameError(null);
       setModelConfigurationSaving(true);
       previewPreset(null);
@@ -240,13 +245,28 @@ export function useModelSettingsActions({
         onModelNameChange(payload.agent.model || null);
         setModelPresetNameError(null);
         setError(null);
+        showToast?.({
+          tone: "success",
+          message: t("settings.models.presetCreated", { defaultValue: "Preset saved" }),
+          detail: createdPreset || name,
+          dedupeKey: "settings:models:preset-created",
+          ...(wasFirstPreset && onBackToChat
+            ? {
+                action: {
+                  label: t("settings.backToChat", { defaultValue: "Back to chat" }),
+                  run: onBackToChat,
+                },
+              }
+            : {}),
+        });
+        return true;
       } catch (err) {
         handlePresetSaveError(err);
+        return false;
       } finally {
         state.setPresetPreview(null);
         setModelConfigurationSaving(false);
       }
-      return false;
     }
 
     const targetName = editTarget.name;
@@ -655,6 +675,9 @@ export function useModelSettingsActions({
     });
   };
 
+  const testProvider = (params: ProviderConnectionTestRequest) =>
+    testProviderConnection(client, params);
+
   return {
     modelEditIdentity: String(editTarget.identity),
     beginModelPresetCreation,
@@ -669,6 +692,7 @@ export function useModelSettingsActions({
     saveModelSettings,
     saveModelRequestSettings,
     saveProvider,
+    testProvider,
     toggleProviderKeyEditing,
     toggleProviderKeyVisibility,
   };

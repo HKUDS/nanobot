@@ -22,19 +22,14 @@ export { formatContextWindow, formatModelContextWindow } from "@/lib/model-conte
 const DEFERRED_MODEL_LIST_PROVIDERS = new Set([
   "aihubmix",
   "aimlapi_gateway",
-  "atomic_chat",
   "byteplus",
   "byteplus_coding_plan",
   "huggingface",
-  "lm_studio",
   "modelscope",
   "novita",
-  "ollama",
   "openrouter",
   "orcarouter",
-  "ovms",
   "siliconflow",
-  "vllm",
   "volcengine",
   "volcengine_coding_plan",
 ]);
@@ -213,7 +208,10 @@ export function ModelIdPicker({
   const catalogNoticeId = useId();
   const catalogSignInRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const popoverContentRef = useRef<HTMLDivElement>(null);
   const restoreInputOnClose = useRef(false);
+  const discardOnCloseRef = useRef(false);
+  const lastCommittedQueryRef = useRef<string | null>(null);
   const effectiveProvider =
     provider === "auto" ? settings.agent.resolved_provider ?? provider : provider;
   const hasConcreteProvider = Boolean(effectiveProvider && effectiveProvider !== "auto");
@@ -235,7 +233,9 @@ export function ModelIdPicker({
     !hasStaticModels &&
     hasConcreteProvider && providerConfigured && !providerUsesManualModelIds;
   const normalizedQuery = query.trim().toLowerCase();
-  const defersModelList = DEFERRED_MODEL_LIST_PROVIDERS.has(effectiveProvider);
+  const defersModelList =
+    providerRow?.model_catalog !== "local"
+    && DEFERRED_MODEL_LIST_PROVIDERS.has(effectiveProvider);
   const hasDeferredSearchQuery =
     normalizedQuery.length >= DEFERRED_MODEL_LIST_QUERY_MIN_LENGTH;
   const shouldFetchModels =
@@ -297,6 +297,8 @@ export function ModelIdPicker({
       setQuery(nextQuery ?? (providerUsesManualModelIds || !hasConcreteProvider ? value : ""));
     }
     restoreInputOnClose.current = false;
+    discardOnCloseRef.current = false;
+    lastCommittedQueryRef.current = null;
     setOpen(true);
   };
 
@@ -304,7 +306,33 @@ export function ModelIdPicker({
     restoreInputOnClose.current = restoreFocus;
     setOpen(false);
   };
+  const cancelPicker = (restoreFocus = false) => {
+    discardOnCloseRef.current = true;
+    closePicker(restoreFocus);
+  };
+  const commitPendingQuery = () => {
+    if (!allowCustomModel || discardOnCloseRef.current) return;
+    const candidate = query.trim();
+    if (!candidate || candidate === value || lastCommittedQueryRef.current === candidate) return;
+    lastCommittedQueryRef.current = candidate;
+    const info = providerModels.find((entry) => entry.id === candidate);
+    if (info) onChange(candidate, info);
+    else onChange(candidate);
+  };
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      commitPendingQuery();
+      discardOnCloseRef.current = false;
+      setOpen(false);
+      return;
+    }
+    discardOnCloseRef.current = false;
+    lastCommittedQueryRef.current = null;
+    setOpen(true);
+  };
   const selectModel = (model: string) => {
+    discardOnCloseRef.current = true;
+    lastCommittedQueryRef.current = model;
     const info = providerModels.find((entry) => entry.id === model);
     if (info) onChange(model, info);
     else onChange(model);
@@ -322,7 +350,7 @@ export function ModelIdPicker({
     values: navigationValues,
     selectedValue: value,
     onSelect: selectModel,
-    onClose: () => closePicker(true),
+    onClose: () => cancelPicker(true),
   });
 
   const renderModelRow = (
@@ -363,7 +391,7 @@ export function ModelIdPicker({
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverAnchor asChild>
         <div className="relative w-full">
           <span className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2">
@@ -385,6 +413,13 @@ export function ModelIdPicker({
             readOnly={catalogNeedsSignIn}
             onClick={() => openPicker()}
             onChange={(event) => openPicker(event.target.value)}
+            onBlur={(event) => {
+              if (!open) return;
+              const nextFocus = event.relatedTarget as Node | null;
+              if (nextFocus && popoverContentRef.current?.contains(nextFocus)) return;
+              commitPendingQuery();
+              closePicker(false);
+            }}
             {...navigation.inputProps}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
@@ -409,6 +444,7 @@ export function ModelIdPicker({
         </div>
       </PopoverAnchor>
       <PopoverContent
+        ref={popoverContentRef}
         align="end"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
@@ -418,7 +454,10 @@ export function ModelIdPicker({
             searchInputRef.current?.focus({ preventScroll: true });
           }
         }}
-        onEscapeKeyDown={() => { restoreInputOnClose.current = true; }}
+        onEscapeKeyDown={() => {
+          discardOnCloseRef.current = true;
+          restoreInputOnClose.current = true;
+        }}
         onInteractOutside={(event) => {
           if (event.target === searchInputRef.current) event.preventDefault();
           else restoreInputOnClose.current = false;
@@ -434,20 +473,34 @@ export function ModelIdPicker({
             /> : null}
             <div className="min-w-0 flex-1">
               <div id={catalogNoticeId} role="status">
-                <p className="font-medium text-foreground">
-                  {catalogNeedsSignIn
-                    ? tx("settings.models.catalogAuthRequired", "Authorization expired. Please sign in again.")
-                    : <button
+                {catalogNeedsSignIn ? (
+                  <p className="font-medium text-foreground">
+                    {tx("settings.models.catalogAuthRequired", "Authorization expired. Please sign in again.")}
+                  </p>
+                ) : (
+                  <>
+                    {payload?.status === "auth_error" ? (
+                      <p className="break-words font-medium text-destructive">
+                        {payload.message || tx("settings.models.catalogAuthError", "Authentication failed. Check your API key.")}
+                      </p>
+                    ) : null}
+                    <p className={payload?.status === "auth_error" ? "mt-1 text-muted-foreground" : "font-medium text-foreground"}>
+                      <button
                         type="button"
-                        className="rounded-sm text-left underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="rounded-sm text-left underline decoration-current/30 underline-offset-2 hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => {
                           void retry();
                           searchInputRef.current?.focus();
                         }}
                       >
                         {tx("settings.models.catalogUnavailable", "Refresh failed. Click to retry")}
-                      </button>}
-                </p>
+                      </button>
+                    </p>
+                    {payload?.status === "error" && payload.message ? (
+                      <p className="mt-1 break-words text-muted-foreground">{payload.message}</p>
+                    ) : null}
+                  </>
+                )}
                 {!catalogNeedsSignIn && payload?.status === "available" ? <p className="mt-1 text-muted-foreground">
                   {payload.source !== "fallback"
                     ? tx("settings.models.catalogStale", "Cached list may be out of date.")

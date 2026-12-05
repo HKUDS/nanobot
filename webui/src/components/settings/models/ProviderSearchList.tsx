@@ -14,6 +14,13 @@ const PROVIDER_GROUPS = [
   { id: "local", labelKey: "settings.providers.providerGroupLocal", label: "Local" },
 ] as const;
 
+const PROVIDER_DISPLAY_RANK = new Map([
+  "openai", "anthropic", "gemini", "deepseek", "openrouter",
+  "dashscope", "moonshot", "zhipu", "minimax", "minimax_anthropic",
+  "volcengine", "siliconflow", "groq", "mistral",
+  "ollama", "lm_studio", "vllm",
+].map((name, index) => [name, index]));
+
 
 const PROVIDER_SEARCH_ALIASES: Record<string, string> = {
   aimlapi_gateway: "AI/ML API",
@@ -62,7 +69,9 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   }, [providers, search.query]);
   const groups = useMemo(() => PROVIDER_GROUPS.map((group) => ({
     ...group,
-    providers: filtered.filter((provider) => providerGroup(provider) === group.id),
+    providers: sortProvidersForDisplay(
+      filtered.filter((provider) => providerGroup(provider) === group.id),
+    ),
   })).filter((group) => group.providers.length > 0), [filtered]);
   const values = useMemo(
     () => groups.flatMap((group) => group.providers.map((provider) => provider.name)),
@@ -116,6 +125,16 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
 function providerGroup(provider: SettingsPayload["providers"][number]): typeof PROVIDER_GROUPS[number]["id"] {
   if (provider.auth_type === "oauth") return "oauth";
   return provider.model_catalog === "local" ? "local" : "api_key";
+}
+
+function sortProvidersForDisplay(
+  providers: SettingsPayload["providers"],
+): SettingsPayload["providers"] {
+  return [...providers].sort(
+    (left, right) =>
+      (PROVIDER_DISPLAY_RANK.get(left.name) ?? Number.MAX_SAFE_INTEGER)
+      - (PROVIDER_DISPLAY_RANK.get(right.name) ?? Number.MAX_SAFE_INTEGER),
+  );
 }
 
 

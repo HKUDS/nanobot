@@ -1190,7 +1190,13 @@
       "capabilityXSearch": "X 検索",
       "capabilityXSearchHelp": "対応する Grok モデルが X を検索できます。\n\n対応する Grok モデルが xAI ホストの X Search を使用できるようにします。検索状況はチャットに表示されます。",
       "capabilityOpenAISearch": "OpenAI ウェブ検索",
-      "capabilityOpenAISearchHelp": "対応するモデルがウェブ検索を使えます。\n\nResponses API 対応モデルがウェブを検索できるようにします。検索状況はチャットに表示されます。"
+      "capabilityOpenAISearchHelp": "対応するモデルがウェブ検索を使えます。\n\nResponses API 対応モデルがウェブを検索できるようにします。検索状況はチャットに表示されます。",
+      "optional": "任意",
+      "testConnection": "接続をテスト",
+      "testingConnection": "テスト中...",
+      "connectionSucceeded": "接続しました",
+      "connectionSucceededModels": "接続しました（利用可能なモデル：{{count}} 件）",
+      "connectionFailed": "接続に失敗しました"
     },
     "image": {
       "imagesApiHint": "この接続先で OpenAI Images API を使います。画像生成に対応していることを確認してください。",
@@ -1268,7 +1274,9 @@
       "noModelResults": "一致するモデルはありません",
       "unsupportedModelList": "モデル ID を手動で入力してください。",
       "providerNotConfigured": "モデルを読み込む前にこのプロバイダーを設定してください。",
-      "autoProviderCustomOnly": "プロバイダーを自動で選ぶ場合は、モデル ID を直接入力してください。"
+      "autoProviderCustomOnly": "プロバイダーを自動で選ぶ場合は、モデル ID を直接入力してください。",
+      "catalogAuthError": "認証に失敗しました。API キーを確認してください。",
+      "presetCreated": "プリセットを保存しました"
     },
     "timezone": {
       "select": "タイムゾーンを選択",

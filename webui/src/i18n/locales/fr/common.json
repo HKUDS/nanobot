@@ -1190,7 +1190,13 @@
       "capabilityXSearch": "Recherche sur X",
       "capabilityXSearchHelp": "Les modèles Grok compatibles peuvent rechercher sur X.\n\nPermet aux modèles Grok compatibles d’utiliser X Search hébergé par xAI. L’activité de recherche apparaît dans le chat.",
       "capabilityOpenAISearch": "Recherche web OpenAI",
-      "capabilityOpenAISearchHelp": "Les modèles compatibles peuvent rechercher sur le web.\n\nPermet aux modèles compatibles avec l’API Responses de rechercher sur le web. L’activité de recherche apparaît dans le chat."
+      "capabilityOpenAISearchHelp": "Les modèles compatibles peuvent rechercher sur le web.\n\nPermet aux modèles compatibles avec l’API Responses de rechercher sur le web. L’activité de recherche apparaît dans le chat.",
+      "optional": "Facultatif",
+      "testConnection": "Tester la connexion",
+      "testingConnection": "Test en cours...",
+      "connectionSucceeded": "Connecté",
+      "connectionSucceededModels": "Connecté ({{count}} modèles disponibles)",
+      "connectionFailed": "Échec de la connexion"
     },
     "image": {
       "imagesApiHint": "Utilise OpenAI Images API à l’URL de cette connexion. Vérifiez que ce point d’accès accepte les images.",
@@ -1268,7 +1274,9 @@
       "noModelResults": "Aucun modèle correspondant",
       "unsupportedModelList": "Saisissez manuellement un ID de modèle.",
       "providerNotConfigured": "Configurez ce fournisseur avant de charger les modèles.",
-      "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur."
+      "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur.",
+      "catalogAuthError": "Échec de l’authentification. Vérifiez votre clé API.",
+      "presetCreated": "Préréglage enregistré"
     },
     "timezone": {
       "select": "Choisir un fuseau horaire",

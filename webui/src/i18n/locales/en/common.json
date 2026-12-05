@@ -893,7 +893,9 @@
       "unsupportedModelList": "Type a model ID manually.",
       "providerNotConfigured": "Configure this provider before loading models.",
       "autoProviderCustomOnly": "Enter a model ID manually when using automatic provider selection.",
-      "availableCount": "Models available: {{count}}"
+      "availableCount": "Models available: {{count}}",
+      "catalogAuthError": "Authentication failed. Check your API key.",
+      "presetCreated": "Preset saved"
     },
     "notifications": {
       "scope": "This browser",
@@ -1406,7 +1408,13 @@
       "capabilityXSearch": "X Search",
       "capabilityXSearchHelp": "Supported Grok models can search X.\n\nAllow supported Grok models to use xAI-hosted X Search. Search activity appears in chat.",
       "capabilityOpenAISearch": "OpenAI web search",
-      "capabilityOpenAISearchHelp": "Supported models can search the web.\n\nAllow compatible Responses API models to search the web. Search activity appears in chat."
+      "capabilityOpenAISearchHelp": "Supported models can search the web.\n\nAllow compatible Responses API models to search the web. Search activity appears in chat.",
+      "optional": "Optional",
+      "testConnection": "Test connection",
+      "testingConnection": "Testing...",
+      "connectionSucceeded": "Connected",
+      "connectionSucceededModels": "Connected ({{count}} models available)",
+      "connectionFailed": "Connection failed"
     },
     "legal": {
       "thirdPartyBrands": "Product names, logos, and brands are property of their respective owners. Use is for identification only and does not imply endorsement."

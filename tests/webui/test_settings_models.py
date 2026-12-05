@@ -13,6 +13,7 @@ from nanobot.webui.settings_models import (
     WebUISettingsError,
     create_model_configuration,
     model_settings_payload,
+    provider_connection_test_payload,
     provider_models_payload,
     update_agent_model_settings,
     update_model_call_order,
@@ -420,3 +421,102 @@ def test_structured_api_declarations_can_be_set_and_cleared() -> None:
         config, MutationParams({"name": name, "api": None}), oauth_status=_oauth_status,
     )
     assert config.model_presets[name].api is None
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_provider_models_payload_reports_auth_error_instead_of_not_configured(
+    status_code: int,
+) -> None:
+    config = Config()
+    config.providers.deepseek.api_key = "sk-invalid"
+
+    def fake_get(url: str, **_kwargs: object) -> httpx.Response:
+        return httpx.Response(status_code, json={"error": "invalid"}, request=httpx.Request("GET", url))
+
+    payload = provider_models_payload(config, {"provider": ["deepseek"]}, http_get=fake_get)
+
+    assert payload["status"] == "auth_error"
+    assert str(status_code) in (payload["message"] or "")
+    assert payload["models"] == []
+
+
+def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_and_errors() -> None:
+    config = Config()
+    config.providers.openai.api_key = "sk-saved-openai"
+    before = config.model_dump()
+    seen: list[tuple[str, dict[str, str]]] = []
+
+    def fake_get(url: str, **kwargs: Any) -> httpx.Response:
+        seen.append((url, dict(kwargs.get("headers") or {})))
+        if "anthropic.com" in url:
+            return httpx.Response(200, json={"data": [{"id": "claude-sonnet-4-6"}]}, request=httpx.Request("GET", url))
+        if "11434" in url:
+            return httpx.Response(200, json={"data": [{"id": "qwen2.5:7b"}, {"id": "llama3.2"}]}, request=httpx.Request("GET", url))
+        if "unauthorized" in url:
+            return httpx.Response(401, json={"error": "bad key"}, request=httpx.Request("GET", url))
+        if "broken" in url:
+            return httpx.Response(502, text="bad gateway", request=httpx.Request("GET", url))
+        return httpx.Response(200, json={"data": [{"id": "gpt-4o"}]}, request=httpx.Request("GET", url))
+
+    # Falls back to saved API key for configured OpenAI provider
+    ok_saved = provider_connection_test_payload(config, MutationParams({"provider": "openai"}), http_get=fake_get)
+    assert ok_saved["ok"] is True
+    assert ok_saved["status"] == "ok"
+    assert ok_saved["model_count"] == 1
+    assert seen[-1][0] == "https://api.openai.com/v1/models"
+    assert seen[-1][1]["Authorization"] == "Bearer sk-saved-openai"
+
+    # Anthropic draft probe uses X-Api-Key, anthropic-version, and /v1/models
+    ok_anthropic = provider_connection_test_payload(
+        config,
+        MutationParams({"provider": "anthropic", "apiKey": "sk-ant-draft"}),
+        http_get=fake_get,
+    )
+    assert ok_anthropic["ok"] is True
+    assert ok_anthropic["model_count"] == 1
+    assert seen[-1][0] == "https://api.anthropic.com/v1/models"
+    assert seen[-1][1]["X-Api-Key"] == "sk-ant-draft"
+    assert seen[-1][1]["anthropic-version"] == "2023-06-01"
+
+    # Local Ollama probe works without an API key
+    ok_ollama = provider_connection_test_payload(
+        config,
+        MutationParams({"provider": "ollama", "apiBase": "http://localhost:11434/v1"}),
+        http_get=fake_get,
+    )
+    assert ok_ollama["ok"] is True
+    assert ok_ollama["model_count"] == 2
+    assert "Authorization" not in seen[-1][1]
+
+    # Custom unsaved provider probe with 401 returns auth_error
+    auth_fail = provider_connection_test_payload(
+        config,
+        MutationParams({"provider": "custom", "apiBase": "https://unauthorized.test/v1", "apiKey": "bad"}),
+        http_get=fake_get,
+    )
+    assert auth_fail["ok"] is False
+    assert auth_fail["status"] == "auth_error"
+    assert "401" in (auth_fail["message"] or "")
+
+    # Upstream 502 returns status=error with HTTP code
+    server_fail = provider_connection_test_payload(
+        config,
+        MutationParams({"provider": "custom", "apiBase": "https://broken.test/v1"}),
+        http_get=fake_get,
+    )
+    assert server_fail["ok"] is False
+    assert server_fail["status"] == "error"
+    assert "502" in (server_fail["message"] or "")
+
+    # Missing API key for cloud provider returns not_configured without calling upstream
+    missing_key = provider_connection_test_payload(config, MutationParams({"provider": "deepseek"}), http_get=fake_get)
+    assert missing_key["ok"] is False
+    assert missing_key["status"] == "not_configured"
+
+    # Unsupported provider returns unsupported
+    unsupported = provider_connection_test_payload(config, MutationParams({"provider": "bedrock"}), http_get=fake_get)
+    assert unsupported["ok"] is False
+    assert unsupported["status"] == "unsupported"
+
+    # Never mutates config
+    assert config.model_dump() == before

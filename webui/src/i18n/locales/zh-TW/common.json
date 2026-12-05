@@ -1190,7 +1190,13 @@
       "capabilityXSearch": "X 搜尋",
       "capabilityXSearchHelp": "支援的 Grok 模型可搜尋 X\n\n允許受支援的 Grok 模型使用 xAI 託管的 X Search，並在對話中展示搜尋過程。",
       "capabilityOpenAISearch": "OpenAI 網路搜尋",
-      "capabilityOpenAISearchHelp": "支援的模型可聯網搜尋"
+      "capabilityOpenAISearchHelp": "支援的模型可聯網搜尋",
+      "optional": "選填",
+      "testConnection": "測試連線",
+      "testingConnection": "正在測試...",
+      "connectionSucceeded": "連線成功",
+      "connectionSucceededModels": "連線成功（發現 {{count}} 個模型）",
+      "connectionFailed": "連線失敗"
     },
     "image": {
       "imagesApiHint": "透過此連線的網址呼叫 OpenAI Images API。請確認該介面支援生圖。",
@@ -1268,7 +1274,9 @@
       "noModelResults": "沒有符合的模型",
       "unsupportedModelList": "手動輸入模型 ID。",
       "providerNotConfigured": "載入模型前請先設定此供應商。",
-      "autoProviderCustomOnly": "自動選擇供應商時，請手動輸入模型 ID。"
+      "autoProviderCustomOnly": "自動選擇供應商時，請手動輸入模型 ID。",
+      "catalogAuthError": "驗證失敗，請檢查 API 金鑰。",
+      "presetCreated": "預設已儲存"
     },
     "timezone": {
       "select": "選擇時區",

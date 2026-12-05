@@ -737,6 +737,7 @@ export interface ProviderModelsPayload {
     | "available"
     | "unsupported"
     | "not_configured"
+    | "auth_error"
     | "missing_api_base"
     | "error";
   catalog_kind:
@@ -753,6 +754,27 @@ export interface ProviderModelsPayload {
   model_count: number;
   message?: string | null;
   fetched_at?: number;
+}
+
+export interface ProviderConnectionTestRequest {
+  provider: string;
+  apiKey?: string;
+  apiBase?: string;
+  use_proxy?: boolean;
+}
+
+export interface ProviderConnectionTestPayload {
+  provider: string;
+  status:
+    | "ok"
+    | "auth_error"
+    | "not_configured"
+    | "missing_api_base"
+    | "unsupported"
+    | "error";
+  ok: boolean;
+  model_count: number;
+  message?: string | null;
 }
 
 export interface ProviderOAuthAuthorizationRequired {

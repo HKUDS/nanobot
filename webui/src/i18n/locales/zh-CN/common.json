@@ -893,7 +893,9 @@
       "unsupportedModelList": "手动输入模型 ID。",
       "providerNotConfigured": "加载模型前请先配置此提供商。",
       "autoProviderCustomOnly": "自动选择提供商时，请手动输入模型 ID。",
-      "availableCount": "可用模型：{{count}} 个"
+      "availableCount": "可用模型：{{count}} 个",
+      "catalogAuthError": "鉴权失败，请检查 API 密钥。",
+      "presetCreated": "预设已保存"
     },
     "notifications": {
       "scope": "本浏览器",
@@ -1406,7 +1408,13 @@
       "capabilityXSearch": "X 搜索",
       "capabilityXSearchHelp": "支持的 Grok 模型可搜索 X\n\n允许受支持的 Grok 模型使用 xAI 托管的 X Search，并在对话中展示搜索过程。",
       "capabilityOpenAISearch": "OpenAI 联网搜索",
-      "capabilityOpenAISearchHelp": "支持的模型可联网搜索"
+      "capabilityOpenAISearchHelp": "支持的模型可联网搜索",
+      "optional": "可选",
+      "testConnection": "测试连接",
+      "testingConnection": "正在测试...",
+      "connectionSucceeded": "连接成功",
+      "connectionSucceededModels": "连接成功（发现 {{count}} 个模型）",
+      "connectionFailed": "连接失败"
     },
     "legal": {
       "thirdPartyBrands": "产品名称、Logo 和品牌归各自所有者所有；此处仅用于识别，不代表背书或合作。"
