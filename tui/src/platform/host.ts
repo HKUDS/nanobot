@@ -88,14 +88,14 @@ export function createTuiHost(
     },
     reportStatus(status) {
       if (released || !output?.isTTY) return
-      output.write(`\x1b]7501;state=${status}:id=nanobot:app=nanobot\x1b\\`)
+      output.write(`\x1b]7501;state=${status}:app=nanobot\x1b\\`)
       reported = true
     },
     release() {
       if (released) return
       released = true
       pane?.reportTitle("")
-      if (reported) output?.write("\x1b]7501;state=clear:id=nanobot\x1b\\")
+      if (reported) output?.write("\x1b]7501;state=clear\x1b\\")
     },
   }
 }

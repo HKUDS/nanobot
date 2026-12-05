@@ -46,7 +46,7 @@ describe("TUI host integration", () => {
     expect(commands).toEqual([])
   })
 
-  test("writes OSC 7501 records to a tty and clears only nanobot's record on release", () => {
+  test("reports the whole pane via OSC 7501 and clears the root record on release", () => {
     const frames: string[] = []
     const host = createTuiHost({}, undefined, { isTTY: true, write: (frame) => frames.push(frame) })
     host.reportStatus("working")
@@ -55,9 +55,9 @@ describe("TUI host integration", () => {
     host.reportStatus("idle")
     host.release()
     expect(frames).toEqual([
-      "\x1b]7501;state=working:id=nanobot:app=nanobot\x1b\\",
-      "\x1b]7501;state=error:id=nanobot:app=nanobot\x1b\\",
-      "\x1b]7501;state=clear:id=nanobot\x1b\\",
+      "\x1b]7501;state=working:app=nanobot\x1b\\",
+      "\x1b]7501;state=error:app=nanobot\x1b\\",
+      "\x1b]7501;state=clear\x1b\\",
     ])
   })
 
