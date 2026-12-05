@@ -579,7 +579,6 @@ function PresetPill({
 }) {
   const showLabel = !iconOnly || needsSetup;
   const labelRef = useRef<HTMLSpanElement | null>(null);
-  const [labelOverflows, setLabelOverflows] = useState(false);
   const inferredProvider = needsSetup
     ? null
     : provider || inferProviderFromModelName(modelDetail || label);
@@ -587,11 +586,12 @@ function PresetPill({
   useLayoutEffect(() => {
     const node = labelRef.current;
     if (!node) return;
-    const update = () => setLabelOverflows(node.scrollWidth > node.clientWidth + 1);
-    update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(node);
-    return () => observer?.disconnect();
+    const update = () => node.toggleAttribute("data-overflow", node.scrollWidth > node.clientWidth + 1);
+    if (typeof ResizeObserver === "undefined") { update(); return; }
+    // The initial resize delivery already has layout. The fade changes paint only.
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
   }, [label, showLabel]);
 
   return (
@@ -632,10 +632,7 @@ function PresetPill({
       {showLabel ? (
         <span
           ref={labelRef}
-          className={cn(
-            "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center",
-            labelOverflows && "thread-composer-model-label-fade",
-          )}
+          className="thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center"
         >
           {needsSetup ? <SetupPromptLabel label={label} /> : label}
         </span>
