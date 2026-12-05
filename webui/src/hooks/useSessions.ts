@@ -168,7 +168,7 @@ export function useSessions(includeArchived = false): {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         title: "",
-        preview: initialMessage.trim().slice(0, 120),
+        preview: initialMessage.replace(/\s+/g, " ").trim().slice(0, 120),
         modelPreset: preset,
         workspaceScope: workspaceScope ?? null,
         projectLocked: false,

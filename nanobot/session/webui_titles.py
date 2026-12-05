@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from nanobot.agent.tools.context import RequestContext
@@ -10,14 +11,18 @@ from nanobot.bus.queue import MessageBus
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import request_origin_from_metadata
 from nanobot.session.sqlite_store import SessionConflictError
-from nanobot.webui.title_context import webui_rename_allowed
+from nanobot.webui.sidebar_state import has_webui_title_override
+from nanobot.webui.title_context import normalize_webui_title, webui_rename_allowed
 
 
 async def set_webui_title(
     *, sessions: SessionManager, bus: MessageBus, context: RequestContext, title: str,
 ) -> bool:
     """Set a validated title for this turn only; notify clients after a visible change."""
-    if not webui_rename_allowed(context) or context.session_key is None or not context.turn_id:
+    normalized = normalize_webui_title(title)
+    if normalized is None or not webui_rename_allowed(context) or context.session_key is None or not context.turn_id:
+        return False
+    if await asyncio.to_thread(has_webui_title_override, context.session_key):
         return False
 
     def change(metadata: dict[str, Any]) -> None:
@@ -26,9 +31,9 @@ async def set_webui_title(
             raise SessionConflictError("title belongs to another turn")
         if metadata.get("webui") is not True or metadata.get("title_user_edited") is True:
             raise SessionConflictError("session title is not managed by the WebUI agent")
-        if metadata.get("title") == title:
+        if metadata.get("title") == normalized:
             raise SessionConflictError("session already has this title")
-        metadata["title"] = title
+        metadata["title"] = normalized
 
     try:
         await sessions.state.mutate_metadata(context.session_key, change, expected_generation=context.session_generation)

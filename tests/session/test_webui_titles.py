@@ -9,6 +9,8 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import REQUEST_ORIGIN_METADATA_KEY
 from nanobot.session.webui_titles import set_webui_title
 from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
+from nanobot.webui.sidebar_state import write_webui_sidebar_state
+from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS, normalize_webui_title
 
 _KEY = "websocket:work"
 
@@ -48,10 +50,19 @@ async def test_rename_survives_turn_save_and_notifies_chat_once(turn):
 
 async def test_manual_rename_wins_even_after_request_admission(turn):
     sessions, bus, context, _ = turn
-    legacy_topic = {"auto_title": "Book exchange"}
     await sessions.state.update_metadata(_KEY, {
-        "title": "Keep this", "title_user_edited": True, "webui_topic": legacy_topic,
+        "title": "Keep this", "title_user_edited": True,
     })
+    before = await sessions.state.read_header(_KEY)
+    assert not await set_webui_title(sessions=sessions, bus=bus, context=context, title="Invitation")
+    after = await sessions.state.read_header(_KEY)
+    assert (after.metadata, after.revision) == (before.metadata, before.revision)
+    assert bus.outbound_size == 0
+
+
+async def test_sidebar_title_override_blocks_automatic_rename(turn):
+    sessions, bus, context, _ = turn
+    write_webui_sidebar_state({"title_overrides": {_KEY: "Pinned topic"}})
     before = await sessions.state.read_header(_KEY)
     assert not await set_webui_title(sessions=sessions, bus=bus, context=context, title="Invitation")
     after = await sessions.state.read_header(_KEY)
@@ -77,3 +88,25 @@ async def test_title_requires_own_webui_route(turn, route):
     assert not await set_webui_title(sessions=sessions, bus=bus, context=replace(context, **route), title="Wrong chat")
     assert "title" not in (await sessions.state.read_header(_KEY)).metadata
     assert bus.outbound_size == 0
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("  Book   exchange  ", "Book exchange"),
+        ("👩‍💻 Team Standup", "👩‍💻 Team Standup"),
+        ("🛠️ WebUI Refactor", "🛠️ WebUI Refactor"),
+        ("<think>hidden</think> Book exchange", "Book exchange"),
+        ("a" * WEBUI_TITLE_MAX_CHARS, "a" * WEBUI_TITLE_MAX_CHARS),
+        ("a" * (WEBUI_TITLE_MAX_CHARS + 1), None),
+        ("Line1\nLine2", None),
+        ("Tab\there", None),
+        ("Esc\x1b[31m", None),
+        ("Bidi\u202espoof", None),
+        ("<think>only reasoning</think>", None),
+        ("   ", None),
+        (123, None),
+    ],
+)
+def test_normalize_webui_title(raw, expected):
+    assert normalize_webui_title(raw) == expected

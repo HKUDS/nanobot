@@ -14,6 +14,7 @@ from nanobot.providers.base import ToolCallRequest, parse_tool_arguments
 
 if TYPE_CHECKING:
     from nanobot.agent.tools.mcp_metadata import MCPServerInfo
+    from nanobot.runtime_context import RuntimeContextProvider
 
 _PAGE = 5
 DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
@@ -148,6 +149,16 @@ class _RunTools(ToolRegistry):
     def get_definitions(self) -> list[dict[str, Any]]:
         self._refresh()
         return super().get_definitions()
+
+    def get_runtime_context_providers(self) -> list[RuntimeContextProvider]:
+        self._refresh()
+        providers: list[RuntimeContextProvider] = []
+        for name in sorted({*self._tools, *self._catalog}):
+            tool = self._tools.get(name) or self._catalog.get(name)
+            provider = tool.runtime_context_provider() if tool is not None else None
+            if provider is not None:
+                providers.append(provider)
+        return providers
 
     def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
         # A new restriction must filter searches and dispatch, not just the visible gateway names.

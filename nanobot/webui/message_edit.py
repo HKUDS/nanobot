@@ -23,7 +23,10 @@ from nanobot.session.webui_turns import (
 )
 from nanobot.webui.attachments import inspect_local_attachment
 from nanobot.webui.history import MODEL_PROJECTED_INPUT, fact_from_record
-from nanobot.webui.metadata import WEBSOCKET_TURN_OWNER_METADATA_KEY
+from nanobot.webui.metadata import (
+    WEBSOCKET_TURN_OWNER_METADATA_KEY,
+    WEBUI_SESSION_TOOLS_METADATA_KEY,
+)
 from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_session_key
 from nanobot.webui.transcript import (
     build_user_transcript_event,
@@ -151,8 +154,11 @@ async def edit_webui_message(
     queued_owner = register_queued_websocket_turn_if_idle(chat_id, turn_id)
     message = InboundMessage(
         channel="websocket", chat_id=chat_id, sender_id="webui", content=text,
-        metadata={"webui": True, "_wants_stream": True, "webui_turn_id": turn_id,
-                  WEBSOCKET_TURN_OWNER_METADATA_KEY: queued_owner},
+        metadata={
+            "webui": True, "_wants_stream": True, "webui_turn_id": turn_id,
+            WEBSOCKET_TURN_OWNER_METADATA_KEY: queued_owner,
+            WEBUI_SESSION_TOOLS_METADATA_KEY: True,
+        },
     )
     committed = False
 

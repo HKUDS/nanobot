@@ -200,7 +200,7 @@ async def test_trigger_receipt_during_stream_does_not_complete_or_replace_its_ow
 
 
 async def test_agent_can_name_its_chat_via_builtin_mcp(runtime: _Runtime, monkeypatch: pytest.MonkeyPatch) -> None:
-    await register_nanobot_op_tools(runtime.loop.tools, runtime.sessions, runtime.bus)
+    register_nanobot_op_tools(runtime.loop.tools, runtime.sessions, runtime.bus)
     tool = "mcp_nanobot_op_rename_session"
     calls = iter([
         ToolCallRequest(id="discover", name="tool_search", arguments={"query": tool}),

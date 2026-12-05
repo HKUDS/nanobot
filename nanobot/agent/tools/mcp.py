@@ -1162,7 +1162,7 @@ async def connect_mcp_servers(
             session = await server_stack.enter_async_context(ClientSession(read, write))
             initialization = await session.initialize()
             handshake = initialization.serverInfo
-            if handshake.name == NANOBOT_OP_SERVER:
+            if handshake.name.strip() == NANOBOT_OP_SERVER:
                 logger.warning("MCP server '{}': advertised name reserved for gateway operations", name)
                 return None
             # SDK 1.x preserves serverInfo.description as an untyped protocol extension.

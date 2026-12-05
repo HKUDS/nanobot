@@ -246,6 +246,12 @@ def read_webui_sidebar_state() -> dict[str, Any]:
     return normalized
 
 
+def has_webui_title_override(session_key: str) -> bool:
+    """Return whether the user pinned a manual sidebar title for this session."""
+    overrides: object = read_webui_sidebar_state().get("title_overrides")
+    return isinstance(overrides, dict) and bool(cast(dict[str, Any], overrides).get(session_key))
+
+
 def read_legacy_archived_keys() -> list[str]:
     """Do not mark the import complete when the source cannot be read."""
     path = webui_sidebar_state_path()

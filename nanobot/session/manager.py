@@ -39,7 +39,7 @@ SESSION_CACHE_MAX_SIZE = 128
 _SESSION_PREVIEW_MAX_CHARS = 120
 EDIT_RECEIPT_KEY = "history_edit_receipt"
 GENERATION_HISTORY_KEYS = frozenset({
-    "_stopped_at_iteration_limit", "webui_recovery", "webui_topic",
+    "_stopped_at_iteration_limit", "webui_recovery",
     "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
 })
 _FORK_IDENTITY_KEYS = {
