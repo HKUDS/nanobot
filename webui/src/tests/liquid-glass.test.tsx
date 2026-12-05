@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { attachLiquidGlass, supportsBackdropRefraction, useLiquidGlass } from "@/lib/liquid-glass";
 
-function stubCanvas2d() {
+function stubCanvas2d(onPaint: (image: ImageData) => void) {
   const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
     this: HTMLCanvasElement,
     type: string,
@@ -24,7 +24,7 @@ function stubCanvas2d() {
         height: h,
         data: new Uint8ClampedArray(w * h * 4),
       }),
-      putImageData: () => {},
+      putImageData: onPaint,
     } as unknown as CanvasRenderingContext2D;
   });
   const toDataUrlSpy = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AA==");
@@ -53,12 +53,13 @@ function deliverBorderBox(target: HTMLElement, callback: ResizeObserverCallback,
 
 describe("liquid-glass optical attachment", () => {
   let restoreCanvas: () => void;
+  let painted: ImageData;
   const originalUA = navigator.userAgent;
   const originalMatchMedia = window.matchMedia;
   const originalRO = globalThis.ResizeObserver;
 
   beforeEach(() => {
-    restoreCanvas = stubCanvas2d();
+    restoreCanvas = stubCanvas2d(image => { painted = image; });
     vi.useFakeTimers();
     globalThis.ResizeObserver = class {
       constructor(private readonly callback: ResizeObserverCallback) {}
@@ -101,6 +102,10 @@ describe("liquid-glass optical attachment", () => {
     const detachPanel = attachLiquidGlass(panel, { rim: "diagonal", refract: false });
     expect(panel.hasAttribute("data-lg-rim")).toBe(true);
     expect(panel.hasAttribute("data-lg-refract")).toBe(false);
+    const alpha = (x: number, y: number) => painted.data[(y * painted.width + x) * 4 + 3];
+    // The diagonal light reaches opposite corners; the other pair only gets the dim edge.
+    expect(alpha(4, 4)).toBeGreaterThan(alpha(painted.width - 5, 4)!);
+    expect(alpha(painted.width - 5, painted.height - 5)).toBe(alpha(4, 4));
 
     detachCapsule();
     expect(capsule.hasAttribute("data-lg-rim")).toBe(false);

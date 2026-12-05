@@ -245,6 +245,7 @@ function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: n
 
   const image = surface.ctx.createImageData(columns, rows);
   const data = image.data;
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, columns * rows);
   const halfWidth = shape.width / 2;
   const halfHeight = shape.height / 2;
   const corner = clamp(shape.radius, 0, Math.min(halfWidth, halfHeight));
@@ -252,7 +253,8 @@ function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: n
   const band = 2 * RIM_WIDTH + 2 / density;
   const at: Edge = { distance: 0, x: 0, y: 0 };
 
-  for (let row = 0; row < rows; row++) {
+  // At the opposite pixel both normal signs reverse, so |nx + ny| and the edge color are identical.
+  for (let row = 0; row < Math.ceil(rows / 2); row++) {
     const y = ((row + 0.5) / rows) * shape.height - halfHeight;
     const down = halfHeight - Math.abs(y);
     const inner = down > band ? halfWidth - Math.max(band, down < corner ? corner : 0) : 0;
@@ -277,11 +279,13 @@ function renderDiagonalRim(shape: Shape, shine: number, edge: Colour, density: n
       const alpha = light + line;
       if (alpha <= 0) continue;
 
-      const idx = (row * columns + col) * 4;
+      const pixel = row * columns + col;
+      const idx = pixel * 4;
       data[idx] = Math.round((255 * light + edge[0] * line) / alpha);
       data[idx + 1] = Math.round((255 * light + edge[1] * line) / alpha);
       data[idx + 2] = Math.round((255 * light + edge[2] * line) / alpha);
       data[idx + 3] = Math.round(255 * alpha);
+      pixels[pixels.length - 1 - pixel] = pixels[pixel]!;
     }
   }
 
