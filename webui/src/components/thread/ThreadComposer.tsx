@@ -2,7 +2,6 @@ import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsC
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
-  AlertTriangle,
   AttachIcon,
   CornerDownRight,
   EditIcon,
@@ -544,7 +543,6 @@ export function ThreadComposer({
   pathCheckScope.current = scopeIdentity;
   useEffect(() => () => { pathCheckGeneration.current += 1; }, []);
   const [modelSetupAttempt, setModelSetupAttempt] = useState(0);
-  const [offlineSendAttempt, setOfflineSendAttempt] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaId = useId();
   const [draftExpanded, setDraftExpanded] = useState(false);
@@ -832,9 +830,29 @@ export function ThreadComposer({
     && !hasErrors
     && hasComposerContent;
   useEffect(() => setModelSetupAttempt(0), [draftKey, requiresModelSetup]);
-  useEffect(() => setOfflineSendAttempt(0), [draftKey, offlineBlocked]);
   const showModelSetupHint = requiresModelSetup && modelSetupAttempt > 0;
-  const showOfflineSendHint = !requiresModelSetup && offlineBlocked && offlineSendAttempt > 0;
+  const beginSetupPrompt = useToastAttempt(
+    requiresModelSetup ? `${draftKey}:${Boolean(onModelBadgeClick)}` : "model-ready",
+  );
+  const beginOfflinePrompt = useToastAttempt(offlineBlocked ? draftKey : "gateway-online");
+  const promptModelSetup = useCallback(() => {
+    setModelSetupAttempt((attempt) => attempt + 1);
+    beginSetupPrompt().show?.({
+      message: t("thread.composer.setupBeforeSending"),
+      tone: "error",
+      dedupeKey: "composer-model-setup",
+      action: onModelBadgeClick
+        ? { label: t("thread.composer.reauthSettings"), run: onModelBadgeClick }
+        : undefined,
+    });
+  }, [beginSetupPrompt, onModelBadgeClick, t]);
+  const promptOfflineSend = useCallback(() => {
+    beginOfflinePrompt().show?.({
+      message: t("thread.composer.offlineBeforeSending"),
+      tone: "error",
+      dedupeKey: "composer-offline-send",
+    });
+  }, [beginOfflinePrompt, t]);
   const canQueueGuidance =
     isStreaming
     && !isUserShell
@@ -1534,13 +1552,13 @@ export function ThreadComposer({
   const submit = useCallback(() => {
     if (requiresModelSetup) {
       if (hasComposerContent) {
-        setModelSetupAttempt(attempt => attempt + 1);
+        promptModelSetup();
       }
       return;
     }
     if (offlineBlocked) {
       if (hasComposerContent) {
-        setOfflineSendAttempt(attempt => attempt + 1);
+        promptOfflineSend();
       }
       return;
     }
@@ -1672,6 +1690,8 @@ export function ThreadComposer({
     isUserShell,
     maxTextBytes,
     offlineBlocked,
+    promptModelSetup,
+    promptOfflineSend,
     requiresModelSetup,
     onSend,
     onStop,
@@ -2161,45 +2181,9 @@ export function ThreadComposer({
           />
         </div>
         {requiresModelSetup && (
-          showModelSetupHint ? (
-            <div
-              data-testid="composer-model-setup-hint"
-              className={cn(
-                "pointer-events-auto absolute inset-x-0 bottom-full z-20 mb-2 flex items-center justify-between gap-2 rounded-control border border-amber-500/30 bg-popover/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-md",
-                "motion-safe:animate-in fade-in-0 slide-in-from-bottom-1",
-              )}
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
-                <span role="status" className="min-w-0 break-words">{t("thread.composer.setupBeforeSending")}</span>
-              </span>
-              {onModelBadgeClick ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  onClick={onModelBadgeClick}
-                  className="h-auto shrink-0 px-0 py-0 text-xs font-medium"
-                >
-                  {t("thread.composer.reauthSettings")}
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <p role="status" className="sr-only" />
-          )
-        )}
-        {showOfflineSendHint && (
-          <div
-            data-testid="composer-offline-hint"
-            className={cn(
-              "pointer-events-auto absolute inset-x-0 bottom-full z-20 mb-2 flex items-center gap-1.5 rounded-control border border-amber-500/30 bg-popover/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-md",
-              "motion-safe:animate-in fade-in-0 slide-in-from-bottom-1",
-            )}
-          >
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
-            <span role="status" className="min-w-0 break-words">{t("thread.composer.offlineBeforeSending")}</span>
-          </div>
+          <p role="status" className="sr-only">
+            {showModelSetupHint ? t("thread.composer.setupBeforeSending") : null}
+          </p>
         )}
         <div
           className={cn(
@@ -2290,8 +2274,8 @@ export function ThreadComposer({
                       data-testid={requiresModelSetup ? "composer-send-disabled-trigger" : "composer-send-offline-trigger"}
                       className="inline-flex cursor-not-allowed rounded-full"
                       onClick={() => {
-                        if (requiresModelSetup) setModelSetupAttempt((attempt) => attempt + 1);
-                        else setOfflineSendAttempt((attempt) => attempt + 1);
+                        if (requiresModelSetup) promptModelSetup();
+                        else promptOfflineSend();
                       }}
                     >
                       <Button

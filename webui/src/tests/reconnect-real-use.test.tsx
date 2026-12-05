@@ -423,6 +423,18 @@ describe("reconnect across chat selection and transport generations", () => {
     act(() => sockets.at(-1)!.open());
     expect(screen.queryByTestId("gateway-offline-banner")).not.toBeInTheDocument();
 
+    // Browser offline events (e.g., network drop or DevTools Offline) also surface the banner after 2s.
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.getByTestId("gateway-offline-banner")).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(screen.queryByTestId("gateway-offline-banner")).not.toBeInTheDocument();
+
     unmount();
     client.close();
   });

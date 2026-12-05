@@ -4480,37 +4480,47 @@ describe("session composer drafts", () => {
     });
   });
 
-  it("shows a visible inline setup prompt and settings shortcut when sending without a configured model", () => {
+  it("shows a visible toast prompt and settings shortcut when sending without a configured model", () => {
     const onSend = vi.fn();
     const onModelBadgeClick = vi.fn();
-    render(
+    const { rerender } = render(
       <ThreadComposer
         onSend={onSend}
         modelNeedsSetup
         modelLabel="Set up model"
         onModelBadgeClick={onModelBadgeClick}
       />,
+      { wrapper: ToastProvider },
     );
 
     // Keep the initial landing surface clean before the user attempts to send.
-    expect(screen.queryByTestId("composer-model-setup-hint")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     const input = screen.getByLabelText("Message input");
     fireEvent.change(input, { target: { value: "Hello nanobot" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onSend).not.toHaveBeenCalled();
-    const hint = screen.getByTestId("composer-model-setup-hint");
-    expect(hint).toBeVisible();
-    expect(hint).not.toHaveClass("sr-only");
-    expect(hint).toHaveTextContent("Set up a model before sending.");
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("Set up a model before sending.");
     expect(screen.getByRole("button", { name: "Set up model" })).toHaveAttribute("data-setup-feedback", "true");
 
-    fireEvent.click(within(hint).getByRole("button", { name: "Open model settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
     expect(onModelBadgeClick).toHaveBeenCalledOnce();
+
+    // Configuring a model dismisses the prompt cleanly.
+    rerender(
+      <ThreadComposer
+        onSend={onSend}
+        modelNeedsSetup={false}
+        modelLabel="gpt-4o"
+      />,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("shows the visible setup prompt when clicking the disabled send area without a model", () => {
+  it("shows the visible toast prompt when clicking the disabled send area without a model", () => {
     const onSend = vi.fn();
     render(
       <ThreadComposer
@@ -4519,20 +4529,22 @@ describe("session composer drafts", () => {
         modelLabel="Set up model"
         onModelBadgeClick={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
 
     fireEvent.click(screen.getByTestId("composer-send-disabled-trigger"));
 
     expect(onSend).not.toHaveBeenCalled();
-    const hint = screen.getByTestId("composer-model-setup-hint");
-    expect(hint).toBeVisible();
-    expect(hint).toHaveTextContent("Set up a model before sending.");
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("Set up a model before sending.");
   });
 
-  it("blocks new-topic sending with visible feedback when offline and degrades send appearance in active sessions", () => {
+  it("blocks new-topic sending with a toast when offline and degrades send appearance in active sessions", () => {
     const onSend = vi.fn();
     const { rerender } = render(
       <ThreadComposer onSend={onSend} connectionOffline blockSendWhileOffline />,
+      { wrapper: ToastProvider },
     );
 
     const input = screen.getByLabelText("Message input");
@@ -4540,11 +4552,12 @@ describe("session composer drafts", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getByTestId("composer-offline-hint")).toHaveTextContent(
+    expect(screen.getByRole("alert")).toHaveTextContent(
       "Gateway disconnected. Waiting to reconnect…",
     );
 
     rerender(<ThreadComposer onSend={onSend} connectionOffline blockSendWhileOffline={false} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send message" })).toHaveAttribute(
       "data-offline-degraded",
       "true",

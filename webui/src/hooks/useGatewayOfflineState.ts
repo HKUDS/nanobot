@@ -8,10 +8,14 @@ export function isDisconnectedStatus(status: ConnectionStatus): boolean {
   return status === "reconnecting" || status === "closed" || status === "error";
 }
 
+function readBrowserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
 /**
- * Tracks whether the gateway WebSocket is currently disconnected and whether
- * the outage has persisted past *delayMs* (default 2s) so brief reconnect blips
- * do not flash an offline banner.
+ * Tracks whether the gateway WebSocket or browser network is currently offline
+ * and whether the outage has persisted past *delayMs* (default 2s) so brief
+ * reconnect blips do not flash an offline banner.
  */
 export function useGatewayOfflineState(
   client: Pick<NanobotClient, "status" | "onStatus">,
@@ -22,6 +26,7 @@ export function useGatewayOfflineState(
   showBanner: boolean;
 } {
   const [status, setStatus] = useState<ConnectionStatus>(client.status);
+  const [browserOffline, setBrowserOffline] = useState<boolean>(readBrowserOffline);
   const [bannerReady, setBannerReady] = useState(false);
   const wasDisconnectedRef = useRef(isDisconnectedStatus(client.status));
 
@@ -39,8 +44,22 @@ export function useGatewayOfflineState(
     });
   }, [client]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOffline = () => setBrowserOffline(true);
+    const handleOnline = () => setBrowserOffline(false);
+    setBrowserOffline(readBrowserOffline());
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, []);
+
   const disconnected =
-    isDisconnectedStatus(status)
+    browserOffline
+    || isDisconnectedStatus(status)
     || (status === "connecting" && wasDisconnectedRef.current);
 
   useEffect(() => {
