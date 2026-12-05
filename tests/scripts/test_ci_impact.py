@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -302,3 +305,128 @@ def test_ci_run_pytest_filters_coverage_and_xdist_for_small_affected_lanes(tmp_p
     ])
     assert rc == 0
     assert json.loads(timing_file.read_text(encoding="utf-8"))["skipped"] is True
+
+
+def test_ci_run_pytest_forces_ctrace_when_cov_context_is_enabled(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import scripts.ci_run_pytest as ci_run_pytest
+
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps({"mode": "full", "lanes": {}}), encoding="utf-8")
+
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+
+    def fake_run(cmd: list[str], *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        calls.append((cmd, env))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(ci_run_pytest.subprocess, "run", fake_run)
+
+    # Unset COVERAGE_CORE + --cov-context + --cov -> appends --cov-context=test and forces ctrace
+    monkeypatch.delenv("COVERAGE_CORE", raising=False)
+    assert ci_run_pytest.main([
+        "--plan", str(plan_file),
+        "--lane", "linux_main",
+        "--cov-context",
+        "--",
+        "--cov=nanobot",
+        "tests/utils/test_rotating_output.py",
+    ]) == 0
+    cmd, env = calls[-1]
+    assert "--cov-context=test" in cmd
+    assert env is not None
+    assert env["COVERAGE_CORE"] == "ctrace"
+
+    # Existing COVERAGE_CORE=sysmon is overridden to ctrace when --cov-context is enabled
+    monkeypatch.setenv("COVERAGE_CORE", "sysmon")
+    assert ci_run_pytest.main([
+        "--plan", str(plan_file),
+        "--lane", "serial_cli",
+        "--cov-context",
+        "--",
+        "--cov=nanobot",
+        "--cov-append",
+        "tests/cli/test_commands.py",
+    ]) == 0
+    cmd, env = calls[-1]
+    assert "--cov-context=test" in cmd
+    assert env is not None
+    assert env["COVERAGE_CORE"] == "ctrace"
+
+    # Without --cov-context (e.g. PR full mode), do not force COVERAGE_CORE or add --cov-context=test
+    monkeypatch.delenv("COVERAGE_CORE", raising=False)
+    assert ci_run_pytest.main([
+        "--plan", str(plan_file),
+        "--lane", "linux_main",
+        "--",
+        "--cov=nanobot",
+        "tests/utils/test_rotating_output.py",
+    ]) == 0
+    cmd, env = calls[-1]
+    assert "--cov-context=test" not in cmd
+    assert env is None
+
+    # --cov-context without any --cov flag leaves command and environment untouched
+    assert ci_run_pytest.main([
+        "--plan", str(plan_file),
+        "--lane", "linux_main",
+        "--cov-context",
+        "--",
+        "-q",
+        "tests/utils/test_rotating_output.py",
+    ]) == 0
+    cmd, env = calls[-1]
+    assert "--cov-context=test" not in cmd
+    assert env is None
+
+
+def test_ci_run_pytest_cov_context_keeps_subprocess_stderr_clean_and_records_contexts(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps({"mode": "full", "lanes": {}}), encoding="utf-8")
+    cov_db = tmp_path / ".coverage"
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("COV_CORE_")
+        and k not in {"COVERAGE_PROCESS_START", "COVERAGE_CORE", "PYTEST_ADDOPTS"}
+    }
+    env["COVERAGE_FILE"] = str(cov_db)
+    if sys.version_info < (3, 14):
+        # Simulate Python 3.14's default core=sysmon on older interpreters.
+        env["COVERAGE_CORE"] = "sysmon"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/ci_run_pytest.py",
+            "--plan",
+            str(plan_file),
+            "--lane",
+            "linux_main",
+            "--cov-context",
+            "--",
+            "tests/utils/test_rotating_output.py::test_background_output_environment_redirects_stdout_and_stderr",
+            "--cov=nanobot",
+            "--cov-fail-under=0",
+            "--cov-report=",
+        ],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    combined_output = f"{result.stdout}\n{result.stderr}"
+    assert result.returncode == 0, combined_output
+    assert "no-sysmon-context" not in combined_output
+    extracted = extract_coverage_map(cov_db, root=repo_root)
+    cov_map = extracted["map"]
+    assert isinstance(cov_map, dict)
+    assert cov_map.get("nanobot/utils/rotating_output.py") == ["tests/utils/test_rotating_output.py"]
