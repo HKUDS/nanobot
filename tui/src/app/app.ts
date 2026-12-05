@@ -176,6 +176,7 @@ export class NanobotTui {
   private historyLoadingOlder = false
   private attachedOnce = false
   private pendingEvents: InboundEvent[] | null = null
+  private awaitingEditRun: InboundEvent[] | null = null
   private readonly eventQueue: CooperativeEventQueue<InboundEvent>
   private hydrationId = 0
   private ready = false
@@ -269,7 +270,14 @@ export class NanobotTui {
     )
     this.historyEditor = new HistoryEditor(this.transcript, {
       available: () => this.ready && !this.activeTurn,
-      replace: (sourceId, text, turnId) => this.client.editMessage(sourceId, text, turnId),
+      replace: async (sourceId, text, turnId) => {
+        const chatId = this.client.activeChatId
+        await this.client.editMessage(sourceId, text, turnId)
+        // The invalidation frame may still be waiting in the render queue.
+        this.eventQueue.enqueueTask(() => {
+          if (chatId === this.currentChatId) this.restoreEditedChat(chatId, turnId)
+        })
+      },
       setText: (text) => this.setComposer(text),
       status: (text) => { this.status.content = text },
       refresh: () => {
@@ -706,6 +714,7 @@ export class NanobotTui {
 
   accept(event: InboundEvent): void {
     if (event.event === "attached") {
+      this.awaitingEditRun = null
       const switchedSession = Boolean(this.currentChatId && this.currentChatId !== event.chat_id)
       if (switchedSession || this.historyEditor.phase === "select") this.historyEditor.close()
       this.historyEditor.disarm()
@@ -750,18 +759,31 @@ export class NanobotTui {
       return
     }
 
-    switch (event.event) {
-      case "history_invalidated": {
-        if (this.historyEditor.phase === "select") this.historyEditor.close()
-        this.ready = false
-        this.pendingEvents = []
-        const generation = ++this.hydrationId
-        this.beginTurn(event.turn_id)
-        void this.prepareChat(event.chat_id, true, generation, event.turn_id).then(() => {
-          if (this.hydrationId === generation) this.flushPendingEvents()
-        })
-        return
+    if (event.event === "history_invalidated") {
+      this.ready = false
+      this.beginTurn(null)
+      this.awaitingEditRun = []
+      return
+    }
+    if (this.awaitingEditRun) {
+      // Invalidation precedes the regenerated run. Peers learn its identity
+      // from the run itself; a steering input's turn_id is not the run owner.
+      this.awaitingEditRun.push(event)
+      switch (event.event) {
+        case "user_message": case "message_accepted":
+          if (event.active_turn_id) this.restoreEditedChat(this.currentChatId, event.active_turn_id)
+          break
+        case "goal_status": case "delta": case "reasoning_delta": case "stream_end": case "file_edit": case "turn_end":
+          if (event.turn_id) this.restoreEditedChat(this.currentChatId, event.turn_id)
+          break
+        case "message":
+          if (event.turn_id && !event.side_channel && event.render_as !== "text") this.restoreEditedChat(this.currentChatId, event.turn_id)
+          break
       }
+      return
+    }
+
+    switch (event.event) {
       case "context_compaction":
         this.transcript.compaction({ id: event.compaction_id, phase: event.phase })
         if (event.phase === "succeeded" && this.usagePanel.visible) void this.refreshUsage()
@@ -958,6 +980,17 @@ export class NanobotTui {
         this.setActive(false)
         return
     }
+  }
+
+  private restoreEditedChat(chatId: string, turnId: string): void {
+    if (!this.awaitingEditRun || this.quitting) return
+    this.pendingEvents = this.awaitingEditRun
+    this.awaitingEditRun = null
+    this.activeTurnId = turnId
+    const generation = ++this.hydrationId
+    void this.prepareChat(chatId, true, generation, turnId).then(() => {
+      if (this.hydrationId === generation) this.flushPendingEvents()
+    })
   }
 
   private async prepareChat(chatId: string, restoring: boolean, hydrationId: number, replacementTurn?: string): Promise<void> {
@@ -1199,6 +1232,10 @@ export class NanobotTui {
       return
     }
     this.activeTurn = active
+    if (active) {
+      this.historyEditor.disarm()
+      if (this.historyEditor.phase === "select") this.historyEditor.close()
+    }
     this.updateMeta()
     this.syncComposerPlaceholder()
     if (active) {

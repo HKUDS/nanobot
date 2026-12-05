@@ -520,7 +520,7 @@ describe("gateway protocol", () => {
     const frames: InboundEvent[] = [
       { event: "ready", chat_id: "", client_id: "client" },
       { event: "attached", chat_id: "one" },
-      { event: "history_invalidated", chat_id: "one", turn_id: "turn-one" },
+      { event: "history_invalidated", chat_id: "one" },
       {
         event: "user_message",
         chat_id: "one",
@@ -825,13 +825,11 @@ describe("gateway protocol", () => {
           goal_state: { active: false, status: "blocked", ui_summary: "Approval required" },
         }),
       })
-      for (const invalid of [{ turn_id: "turn" }, { chat_id: "one" }, { chat_id: "one", turn_id: 42 }]) {
-        socket.emit("message", { data: JSON.stringify({ event: "history_invalidated", ...invalid }) })
-      }
+      socket.emit("message", { data: JSON.stringify({ event: "history_invalidated" }) })
       socket.emit("message", { data: JSON.stringify({ event: "future_gateway_event" }) })
       socket.emit("message", { data: JSON.stringify({ event: "error", detail: "global failure" }) })
       expect(statuses).toContain("error:gateway sent an invalid event")
-      expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(12)
+      expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(10)
       expect(events).toContainEqual({
         event: "session_updated",
         chat_id: "one",

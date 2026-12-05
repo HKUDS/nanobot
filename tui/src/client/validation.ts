@@ -172,7 +172,6 @@ export function decodeInboundEvent(value: unknown): InboundEvent | null | undefi
   }
   if (!CHAT_EVENTS.has(name)) return undefined // Forward-compatible additive event.
   if (typeof record.chat_id !== "string") return null
-  if (name === "history_invalidated" && (typeof record.turn_id !== "string" || !record.turn_id)) return null
   if (
     name === "attached"
     && ((record.model_preset !== undefined

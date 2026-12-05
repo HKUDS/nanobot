@@ -115,7 +115,7 @@ export type InboundEvent =
       active_turn_id?: string
       started_at?: number
     }
-  | { event: "history_invalidated"; chat_id: string; turn_id: string }
+  | { event: "history_invalidated"; chat_id: string }
   | (Omit<UserEditInput, "media_urls"> & {
       event: "user_message"
       chat_id: string
