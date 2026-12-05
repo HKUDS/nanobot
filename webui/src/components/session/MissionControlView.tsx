@@ -126,7 +126,7 @@ export function MissionControlView({
   const groupFeedbackTimersRef = useRef<number[]>([]);
   const [doneFilter, setDoneFilter] = useState("");
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
-  const [scrolled, setScrolled] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const captureArchiveRows = useArchiveRowMotion(containerRef);
   const archiveRows = useCallback((keys: string[]) => {
@@ -525,17 +525,14 @@ export function MissionControlView({
       ref={containerRef}
       data-testid="mission-control-view"
       data-theme-surface
-      onScroll={(event) => {
-        const nextScrolled = event.currentTarget.scrollTop > 4;
-        setScrolled((current) => (current === nextScrolled ? current : nextScrolled));
-      }}
+      onScroll={(event) => headerRef.current?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4)}
       className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background [scrollbar-gutter:stable] sm:[scrollbar-gutter:stable_both-edges]"
     >
       <div className="mx-auto flex w-full max-w-[780px] flex-col gap-8 px-5 pb-16 sm:gap-9 sm:px-10">
         {/* Single Quiet Navigation Row: Full-width Projects + compact overflow menu */}
         <header
+          ref={headerRef}
           data-mission-header=""
-          data-scrolled={scrolled ? "true" : undefined}
           className="sticky top-0 z-20 flex items-end justify-between gap-2 border-b border-border/40 bg-background pt-6 sm:pt-8"
         >
           <div
