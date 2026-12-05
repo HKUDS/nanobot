@@ -32,6 +32,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
@@ -354,7 +355,7 @@ export function AppsCatalogSettings({
           <div className="grid grid-cols-1 gap-x-10 gap-y-1 py-3 xl:grid-cols-2">
             {items.map((item, index) =>
               item.kind === "cli" ? (
-                <CliAppsCatalogRow searchQuery={normalizedQuery}
+                <CliAppsCatalogRow t={t} searchQuery={normalizedQuery}
                   key={item.id}
                   app={item.app}
                   deferLogo={index >= INITIAL_CATALOG_LOGOS}
@@ -366,7 +367,7 @@ export function AppsCatalogSettings({
                   onPluginAction={onMcpAction}
                 />
               ) : (
-                <McpAppsCatalogRow searchQuery={normalizedQuery}
+                <McpAppsCatalogRow t={t} searchQuery={normalizedQuery}
                   key={item.id}
                   preset={item.preset}
                   deferLogo={index >= INITIAL_CATALOG_LOGOS}
@@ -432,6 +433,7 @@ export function AppsCatalogSettings({
 }
 
 function CliAppsCatalogRow({
+  t,
   searchQuery,
   deferLogo,
   app,
@@ -442,6 +444,7 @@ function CliAppsCatalogRow({
   onAction,
   onPluginAction,
 }: {
+  t: TFunction;
   searchQuery: string;
   app: CliAppInfo;
   plugin?: McpPresetInfo;
@@ -452,7 +455,6 @@ function CliAppsCatalogRow({
   onAction: (action: "install" | "update" | "uninstall" | "test", name: string) => void;
   onPluginAction: (action: "enable" | "disable", name: string) => void;
 }) {
-  const { t } = useTranslation();
   const [pluginOpen, setPluginOpen] = useState(false);
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const installBusy = actionKey === `install:${app.name}`;
@@ -554,6 +556,7 @@ function CliAppsCatalogRow({
 }
 
 const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
+  t,
   searchQuery,
   deferLogo,
   managementOpen,
@@ -580,6 +583,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   onOAuthComplete,
   onToolsChange,
 }: {
+  t: TFunction;
   searchQuery: string;
   managementOpen: boolean;
   deferLogo: boolean;
@@ -606,7 +610,6 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   onOAuthComplete: () => void;
   onToolsChange: (name: string, enabledTools: string[]) => void;
 }) {
-  const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const setManagementOpen = (open: boolean) => onManage(open ? preset.name : null);
   const [managementTab, setManagementTab] = useState<McpManagementTab>("overview");
