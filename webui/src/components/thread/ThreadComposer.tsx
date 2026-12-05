@@ -664,14 +664,15 @@ export function ThreadComposer({
   const mentionOverlayRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [compactControls, setCompactControls] = useState(false);
+  const nativeDraftSizing = globalThis.CSS?.supports?.("field-sizing", "content") ?? false;
 
   const measureDraft = useCallback(() => {
     const input = textareaRef.current;
     if (!input) return;
-    autosizeTextarea(input);
+    if (!nativeDraftSizing) autosizeTextarea(input);
     if (expandable) setDraftOverflows(input.scrollHeight > input.clientHeight);
     if (mentionOverlayRef.current) mentionOverlayRef.current.scrollTop = input.scrollTop;
-  }, [expandable]);
+  }, [expandable, nativeDraftSizing]);
 
   useLayoutEffect(() => {
     const form = formRef.current;
@@ -2107,8 +2108,16 @@ export function ThreadComposer({
               if (compactWhenIdle) setComposerFocused(true);
             }}
             onChange={mentionInput.onChange}
-            onCompositionStart={mentionInput.onCompositionStart}
-            onCompositionEnd={mentionInput.onCompositionEnd}
+            onCompositionStart={event => {
+              // Provisional IME text must not move the transcript before the user commits it.
+              const input = event.currentTarget;
+              if (nativeDraftSizing) input.style.height = `${input.offsetHeight}px`;
+              mentionInput.onCompositionStart();
+            }}
+            onCompositionEnd={event => {
+              if (nativeDraftSizing) event.currentTarget.style.removeProperty("height");
+              mentionInput.onCompositionEnd();
+            }}
             onKeyDown={onKeyDown}
             onKeyUp={() => setCursorPosition(rawSelection().start)}
             onSelect={() => setCursorPosition(rawSelection().start)}
