@@ -21,6 +21,7 @@ import {
 } from "@/icons";
 import {
   forwardRef,
+  memo,
   useEffect, useRef,
   useId,
   useMemo,
@@ -80,6 +81,7 @@ type AppsCatalogItem =
   | { id: string; kind: "mcp"; preset: McpPresetInfo };
 type CustomMcpTransport = "stdio" | "streamableHttp" | "sse";
 type CustomMcpAuth = "none" | "oauth" | "headers";
+const EMPTY_MCP_FIELDS: Record<string, string> = {};
 export const CLI_APPS_REFRESH_RETRY_MS = 2_000;
 export const CLI_APPS_REFRESH_MAX_RETRIES = 30;
 
@@ -368,7 +370,7 @@ export function AppsCatalogSettings({
                   openConnection={setupName === item.preset.name}
                   onConnectionOpened={onSetupOpened}
                   onConfigureProxy={onConfigureProxy}
-                  values={mcpFieldValues[item.preset.name] ?? {}}
+                  values={mcpFieldValues[item.preset.name] ?? EMPTY_MCP_FIELDS}
                   actionKey={mcpActionKey}
                   oauthFlow={mcpOAuthFlow?.name === item.preset.name ? mcpOAuthFlow : null}
                   oauthPopupBlocked={mcpOAuthPopupBlocked}
@@ -544,7 +546,7 @@ function CliAppsCatalogRow({
   );
 }
 
-function McpAppsCatalogRow({
+const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   searchQuery,
   managementOpen,
   onManage,
@@ -956,7 +958,7 @@ function McpAppsCatalogRow({
       ) : null}
     </article>
   );
-}
+});
 
 function AppsTypeBadge({ children }: { children: ReactNode }) {
   return (
