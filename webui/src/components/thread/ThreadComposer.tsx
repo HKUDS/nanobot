@@ -95,6 +95,7 @@ import { useComposerMentionInput, type ComposerInputEdit } from "@/hooks/useComp
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { useComposerVoiceInput } from "@/hooks/useComposerVoiceInput";
+import { type VoiceRecording, useVoiceRecordingMeter } from "@/hooks/useVoiceRecorder";
 import type {
   CliAppInfo,
   ChatSummary,
@@ -226,27 +227,22 @@ const SLASH_RECENTS_LIMIT = 5;
 const SESSION_MENTIONS_LIMIT = 8;
 
 function VoiceRecordingMeter({
-  ariaLabel,
-  className,
-  elapsedLabel,
   isHero,
-  levels,
+  recording,
 }: {
-  ariaLabel: string;
-  className?: string;
-  elapsedLabel: string;
   isHero: boolean;
-  levels: number[];
+  recording: VoiceRecording;
 }) {
+  const { t } = useTranslation();
+  const { levels, elapsedLabel } = useVoiceRecordingMeter(recording);
   return (
     <div
       className={cn(
-        "flex min-w-0 items-center gap-2 text-neutral-700 dark:text-white",
+        "mx-1 flex min-w-0 flex-1 items-center gap-2 text-neutral-700 dark:text-white",
         isHero ? "h-8" : "h-9",
-        className,
       )}
       aria-live="polite"
-      aria-label={ariaLabel}
+      aria-label={t("thread.composer.voice.recordingStatus", { time: elapsedLabel, defaultValue: `Recording ${elapsedLabel}` })}
     >
       <span className="flex h-5 min-w-0 flex-1 items-center justify-between overflow-hidden" aria-hidden>
         {levels.map((height, index) => (
@@ -1774,10 +1770,6 @@ export function ThreadComposer({
     voiceRecorder.state !== "idle"
     || (!hasComposerContent && images.length === 0 && !isStreaming && !modelNeedsSetup)
   );
-  const voiceRecordingStatusLabel = t("thread.composer.voice.recordingStatus", {
-    time: voiceRecorder.elapsedLabel,
-    defaultValue: `Recording ${voiceRecorder.elapsedLabel}`,
-  });
   const voiceButtonLabel =
     voiceRecorder.state === "recording"
       ? t("thread.composer.voice.stop")
@@ -2193,14 +2185,8 @@ export function ThreadComposer({
               <AttachIcon className="h-3.5 w-3.5" />
             </Button>
             {!mobileWorkspaceControls ? accessControl : null}
-            {voiceRecorder.isRecording ? (
-              <VoiceRecordingMeter
-                ariaLabel={voiceRecordingStatusLabel}
-                className="mx-1 flex-1"
-                elapsedLabel={voiceRecorder.elapsedLabel}
-                isHero={isHero}
-                levels={voiceRecorder.levels}
-              />
+            {voiceRecorder.recording ? (
+              <VoiceRecordingMeter isHero={isHero} recording={voiceRecorder.recording} />
             ) : null}
           </div>
           <div
