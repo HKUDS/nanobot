@@ -845,7 +845,7 @@ export function PaneWorkbench({
             />
           </header>
         ) : null}
-        <div className={cn("workbench-body relative min-h-0 flex-1", displayedPanes.length > 1 && "workbench-split-clear")}>
+        <div className={cn("workbench-body relative z-0 min-h-0 flex-1", displayedPanes.length > 1 && "workbench-split-clear")}>
           <div
             ref={gridRef}
             data-theme-surface
