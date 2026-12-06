@@ -50,7 +50,7 @@ html[data-custom-background] [data-mission-header] {
   transition: background-color 160ms ease-out;
 }
 
-html[data-custom-background] [data-mission-header][data-scrolled="true"] {
+html[data-custom-background] [data-mission-header][data-scrolled] {
   background-color: hsl(var(--background) / 0.72);
   backdrop-filter: blur(12px);
 }

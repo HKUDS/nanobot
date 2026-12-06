@@ -103,12 +103,16 @@ export function AssistantSelectionAction({
     element.style.translate = `${shiftX}px ${shiftY}px`;
     const ink = action.ink;
     if (!ink) return;
+    ink.block.dataset.selectionInkHost = "";
     const observer = new ResizeObserver(() => {
       const { width, height } = ink.block.getBoundingClientRect();
       if (width !== ink.bounds.width || height !== ink.bounds.height) setAction(null);
     });
     observer.observe(ink.block);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      delete ink.block.dataset.selectionInkHost;
+    };
   }, [action]);
 
   useEffect(() => {

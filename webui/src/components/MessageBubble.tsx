@@ -515,7 +515,6 @@ const DEFAULT_COLLAPSIBLE_PADDING_BOTTOM_PX = 40;
 const COLLAPSE_SCROLL_TOP_INSET_PX = 48;
 
 interface UserTextCollapseLayout {
-  collapsible: boolean;
   fullTextHeight: number;
   collapsedTextHeight: number;
 }
@@ -554,7 +553,7 @@ function UserTextBubble({
   const [expandedForId, setExpandedForId] = useState<string | null>(null);
   const expanded = expandedForId === messageId;
   const editing = textEditor != null;
-  const isCollapsible = !editing && (layout?.collapsible ?? false);
+  const isCollapsible = !editing && layout !== null;
   const isCollapsed = isCollapsible && !expanded;
 
   useLayoutEffect(() => {
@@ -601,7 +600,10 @@ function UserTextBubble({
         MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX,
         Math.round(referenceHeight * USER_MESSAGE_COLLAPSE_THRESHOLD_RATIO),
       );
-      const collapsible = naturalBubbleHeight > collapseThreshold;
+      if (naturalBubbleHeight <= collapseThreshold) {
+        setLayout(null);
+        return;
+      }
       const collapsedPaddingY = content
         ? paddingTop + paddingBottom
         : paddingTop + DEFAULT_COLLAPSIBLE_PADDING_BOTTOM_PX;
@@ -615,11 +617,10 @@ function UserTextBubble({
       );
 
       setLayout((current) => (
-        current?.collapsible === collapsible
-        && current.fullTextHeight === fullTextHeight
+        current?.fullTextHeight === fullTextHeight
         && current.collapsedTextHeight === collapsedTextHeight
           ? current
-          : { collapsible, fullTextHeight, collapsedTextHeight }
+          : { fullTextHeight, collapsedTextHeight }
       ));
     };
 

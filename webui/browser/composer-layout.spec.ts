@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { canonicalThreadPayload } from "../src/tests/thread-test-payload";
 
+const draftStart = process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Home";
+const draftEnd = process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End";
+
 const history = canonicalThreadPayload({
   schemaVersion: 3,
   messages: [
@@ -26,7 +29,14 @@ async function openThread(page: Page) {
   await input.fill("Next steps:\n1. Check layout\n2. ");
   await input.focus();
   const scroller = page.getByTestId("thread-message-region");
-  await expect.poll(() => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+  // The multiline setup draft resizes the dock. Sample typing only after that
+  // resize and its follow-to-tail have reached the same rendered geometry.
+  await expect.poll(() => scroller.evaluate(async node => {
+    const bottom = () => node.scrollHeight - node.clientHeight;
+    const previous = bottom();
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return bottom() === previous && Math.abs(bottom() - node.scrollTop) <= 1;
+  })).toBe(true);
   return { input, scroller };
 }
 
@@ -81,7 +91,8 @@ test("autosizing still grows, caps and shrinks the real input", async ({ page })
   await input.fill(Array.from({ length: 20 }, (_, index) => `Line ${index + 1}`).join("\n"));
   await expect(input).toHaveCSS("height", "260px");
   expect(await input.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
-  await input.press("Control+End");
+  await input.press(draftStart);
+  await input.press(draftEnd);
   await expect.poll(() => input.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await input.fill("Short draft");
   await expect.poll(() => input.evaluate(node => node.clientHeight)).toBeLessThan(initialHeight);
@@ -106,7 +117,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 500 
     await expect(expand).toBeVisible();
     const smallHeight = await input.evaluate(node => node.clientHeight);
     const footerBounds = await footer.boundingBox();
-    await input.press("Control+End");
+    await input.press(draftStart);
+    await input.press(draftEnd);
     await expect.poll(() => input.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
     expect(await footer.boundingBox()).toEqual(footerBounds);
 
@@ -123,8 +135,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 500 
     await expect.poll(() => input.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
 
     await expand.click();
-    await input.press("Control+Home");
-    await input.press("Shift+End");
+    await input.press(draftStart);
+    await input.press(process.platform === "darwin" ? "Meta+Shift+ArrowRight" : "Shift+End");
     const firstLine = [0, draft.indexOf("\n")];
     expect(await selection()).toEqual(firstLine);
     await collapse.press("Enter");
@@ -140,7 +152,7 @@ test("Chromium IME composition and commit keep the transcript stationary", async
   const original = await input.inputValue();
   const cdp = await page.context().newCDPSession(page);
   const sampling = sampleWhileTyping(page);
-  for (const text of ["z", "zhong", "zhongwen"]) {
+  for (const text of ["z", "zhong", "拼音候选".repeat(60), "zhongwen"]) {
     await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
     await page.evaluate(() => new Promise(requestAnimationFrame));
   }

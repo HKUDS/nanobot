@@ -102,9 +102,9 @@
 
 /* The browser still owns the range, clipboard and selection handles. */
 @media (forced-colors: none) {
-  :has(> .selection-ink) { position: relative; }
-  :has(> .selection-ink)::selection,
-  :has(> .selection-ink) *::selection { background-color: transparent; }
+  [data-selection-ink-host] { position: relative; }
+  [data-selection-ink-host]::selection,
+  [data-selection-ink-host] *::selection { background-color: transparent; }
 }
 
 @media (forced-colors: active) {

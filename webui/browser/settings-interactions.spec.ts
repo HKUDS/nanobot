@@ -2,6 +2,85 @@ import { expect, test } from "@playwright/test";
 
 const fixture = "/browser/fixture.html?case=settings-interactions";
 
+for (const policy of ["normal browser policy", "workers blocked", "optional list code offline"]) {
+  test(`manual timezone search works with ${policy}`, async ({ page }) => {
+    let offlineListRequested = false;
+    if (policy === "optional list code offline") await page.route("**/WindowedTimezoneRows*", route => {
+      offlineListRequested = true;
+      return route.abort();
+    });
+    if (policy === "workers blocked") {
+      await page.route("**/browser/fixture.html*", async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": "worker-src 'none'" } });
+      });
+    }
+    // This fixture shows the real System form already set to a manual timezone.
+    await page.addInitScript(() => localStorage.setItem("nanobot.locale", "zh-CN"));
+    await page.goto("/browser/fixture.html?case=idle-compaction");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    const picker = page.locator('button[id="runtime-agents.defaults.timezone"]');
+    await picker.click();
+    const input = page.getByRole("combobox", { name: "搜索", exact: true });
+    const zone = "Asia/Shanghai";
+    const name = await page.evaluate(zone => new Intl.DateTimeFormat("zh-CN", { timeZone: zone, timeZoneName: "longGeneric" })
+      .formatToParts().find(part => part.type === "timeZoneName")!.value, zone);
+    for (const term of [name, "UTC+08:00"]) {
+      await input.fill(term);
+      await expect(page.getByRole("option").filter({ hasText: zone })).toBeVisible();
+      await expect(page.getByRole("option").filter({ hasText: "America/Chicago" })).toHaveCount(0);
+    }
+    await input.fill(zone);
+    await input.press("Enter");
+    await expect(picker).toHaveText(zone);
+    await expect(picker).toBeFocused();
+    if (policy === "optional list code offline") expect(offlineListRequested).toBe(true);
+  });
+}
+
+test("the full timezone list remains reachable by keyboard and wheel", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=idle-compaction");
+  const picker = page.locator('button[id="runtime-agents.defaults.timezone"]');
+  const names = await page.evaluate(() => [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])].sort());
+  const first = names[0], last = names[names.length - 1];
+  const input = page.getByRole("combobox", { name: "Search", exact: true });
+  const list = page.getByRole("listbox", { name: "Timezone" });
+  await picker.click();
+  const penultimate = names[names.length - 2];
+  await input.fill(penultimate);
+  await input.press("Enter");
+  await expect(picker).toHaveText(penultimate);
+  await picker.click();
+  const active = list.locator('[aria-selected="true"]');
+  for (const [key, name, position] of [["ArrowDown", last, names.length], ["ArrowDown", first, 1], ["ArrowUp", last, names.length]] as const) {
+    await input.press(key);
+    await expect(active.locator("span").first()).toHaveText(name);
+    await expect(active).toHaveAttribute("aria-posinset", String(position));
+    await expect(active).toHaveAttribute("aria-setsize", String(names.length));
+    await expect(active).toBeInViewport();
+    await expect(input).toHaveAttribute("aria-activedescendant", (await active.getAttribute("id"))!);
+  }
+  const bottom = await list.evaluate(node => node.scrollTop);
+  expect(bottom).toBeGreaterThan(0);
+  await list.hover();
+  await page.mouse.wheel(0, -1000);
+  await expect.poll(() => list.evaluate(node => node.scrollTop)).toBeLessThan(bottom - 50);
+  // Pick the row actually under the pointer, not an offscreen node scrolled into view by the test.
+  const hits = await list.evaluate(async node => {
+    const result = [];
+    for (let frame = 0; frame < 4; frame++) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const r = node.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      result.push({ zone: hit?.closest('[role="option"]')?.firstElementChild?.textContent, hit: hit?.tagName, role: hit?.getAttribute("role"), position: node.scrollTop });
+    }
+    return result;
+  });
+  expect(hits.every(hit => !!hit.zone), JSON.stringify(hits)).toBe(true);
+  const visibleZone = hits[hits.length - 1].zone;
+  await list.getByText(visibleZone!, { exact: true }).first().click();
+  await expect(picker).toHaveText(visibleZone!);
+});
+
 test.describe("coarse pointer settings controls", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test("the outer 23px still belongs to each action and not its neighbor", async ({ page }) => {

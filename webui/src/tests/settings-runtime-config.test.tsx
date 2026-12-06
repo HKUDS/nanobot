@@ -33,6 +33,33 @@ function runtimeSettings() {
 describe("Runtime configuration settings", () => {
   installSettingsViewTestHooks();
 
+  it("keeps editing a number while its last autosave is in flight", async () => {
+    const payload = runtimeSettings(), path = "agents.defaults.max_tool_iterations";
+    const persisted = (rounds: number) => ({ ...payload, runtime_config: { ...payload.runtime_config, [path]: rounds } });
+    let acknowledge!: (snapshot: SettingsPayload) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { acknowledge = resolve; }))
+      .mockResolvedValueOnce(persisted(200));
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+
+    const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    const user = userEvent.setup();
+    await user.click(field);
+    await user.keyboard("{Control>}a{/Control}201");
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { [path]: 201 } }, 20_000,
+    ));
+    expect(field).toHaveFocus();
+    expect(field).toBeEnabled();
+    await user.keyboard("{Control>}a{/Control}200");
+    acknowledge(persisted(201));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.runtime_config.update", { values: { [path]: 200 } }, 20_000,
+    ));
+    expect(field).toHaveValue(200);
+    expect(field).toHaveFocus();
+    expect(requestMutationMock).toHaveBeenCalledTimes(2);
+  });
+
   it("covers the shared runtime wire-key catalogue without duplicate editors", () => {
     const paths = RUNTIME_CONFIG_FIELDS.map((field) => field.path);
     expect(new Set(paths).size).toBe(paths.length);
@@ -366,19 +393,28 @@ describe("Runtime configuration settings", () => {
     const payload = runtimeSettings();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
       jsonResponse(String(input) === "/api/settings" ? payload : {})));
-    requestMutationMock.mockResolvedValue(payload);
+    let acknowledge!: (snapshot: SettingsPayload) => void;
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { acknowledge = resolve; }));
     renderSettingsView({ initialSection: "runtime", initialSettings: payload });
     fireEvent.click(screen.getByRole("switch", { name: "System timezone" }));
     const field = screen.getByRole("button", { name: "Timezone", expanded: false });
     expect(field).toBeEnabled();
     fireEvent.click(field);
-    fireEvent.change(screen.getByRole("combobox", { name: "Search" }), { target: { value: "Shanghai" } });
+    const search = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(search, { target: { value: "Shanghai" } });
+    fireEvent.keyDown(search, { key: "Tab" });
+    expect(screen.getByText("Results: 1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /Asia\/Shanghai/ }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: {
         "agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Asia/Shanghai",
       } }, 20_000,
     ));
+    expect(field).toBeDisabled();
+    acknowledge({ ...payload, runtime_config: { ...payload.runtime_config,
+      "agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Asia/Shanghai" } });
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveTextContent("Asia/Shanghai");
   });
 
   it("flushes debounced auto-save edits immediately on unmount instead of discarding them", async () => {
@@ -400,22 +436,40 @@ describe("Runtime configuration settings", () => {
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
   });
 
-  it("flushes debounced auto-save edits before leaving settings via Back to chat", async () => {
+  it.each(["saved", "rejected"])("waits for edits made during the exit save (%s)", async (outcome) => {
     const payload = runtimeSettings();
     const leave = vi.fn();
-    requestMutationMock.mockResolvedValue({
-      ...payload,
-      runtime_config: { ...payload.runtime_config, "agents.defaults.max_tool_iterations": 150 },
-    });
+    const path = "agents.defaults.max_tool_iterations";
+    let acknowledge!: (ok?: boolean) => void;
+    requestMutationMock.mockImplementation((_method, { values }) => new Promise<SettingsPayload>((resolve, reject) => {
+      acknowledge = (ok = true) => ok
+        ? resolve({ ...payload, runtime_config: { ...payload.runtime_config, ...values } })
+        : reject(new Error("Could not save tool rounds"));
+    }));
     renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
     const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
     fireEvent.change(field, { target: { value: "150" } });
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.runtime_config.update", { values: { "agents.defaults.max_tool_iterations": 150 } }, 20_000,
+    await waitFor(() => expect(requestMutationMock).toHaveBeenNthCalledWith(1,
+      "settings.runtime_config.update", { values: { [path]: 150 } }, 20_000,
     ));
-    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    expect(field).toBeEnabled();
+    fireEvent.change(field, { target: { value: "151" } });
+    acknowledge();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenNthCalledWith(2,
+      "settings.runtime_config.update", { values: { [path]: 151 } }, 20_000,
+    ));
+    expect(leave).not.toHaveBeenCalled();
+    acknowledge(outcome === "saved");
+    if (outcome === "saved") {
+      await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    } else {
+      expect(await screen.findByText("Could not save tool rounds")).toBeVisible();
+      expect(leave).not.toHaveBeenCalled();
+      expect(field).toHaveValue(151);
+    }
+    expect(requestMutationMock).toHaveBeenCalledTimes(2);
   });
 
   it("prompts before leaving with unsaved manual runtime config edits and supports cancel, discard, and save", async () => {

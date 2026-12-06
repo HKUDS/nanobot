@@ -268,6 +268,7 @@
     margin-block: 0.375rem;
   }
   .thread-composer-input > textarea {
+    field-sizing: content;
     max-height: var(--composer-input-limit, 260px);
     overflow-y: auto;
   }

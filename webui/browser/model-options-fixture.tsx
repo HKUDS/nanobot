@@ -74,7 +74,8 @@ const base = loadCodexCatalog
   ? preset("Review", "openai_codex", "openai-codex/gpt-6.2-sol", "xhigh", ["low", "medium", "high"], { default: false, ultrafast_supported: true })
   : group.id === "oauth" ? (params.has("ultrafast") ? ultrafastCodex : standardCodex) : group.presets[0]!;
 const extraPresets = params.has("many-presets")
-  ? Array.from({ length: 12 }, (_, index) => preset(`Example ${index + 1}`, "openai_codex", "gpt-6.2-sol"))
+  ? [preset("Multilingual document analysis with a large context window", "openai_codex", "gpt-6.2-sol"),
+    ...Array.from({ length: 12 }, (_, index) => preset(`Example ${index + 1}`, "openai_codex", "gpt-6.2-sol"))]
   : [];
 const settings: SettingsPayload = {
   ...baseSettings,

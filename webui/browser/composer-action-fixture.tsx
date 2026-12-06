@@ -8,8 +8,9 @@ import type { UIMessage } from "@/lib/types";
 import { ToastProvider } from "@/components/ui/toast";
 
 export function installMissingMicrophonePreview() {
-  Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
-    value: async () => { throw new DOMException("No microphone", "NotFoundError"); },
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: async () => { throw new DOMException("No microphone", "NotFoundError"); } },
   });
 }
 

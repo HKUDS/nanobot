@@ -33,6 +33,46 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+// Track the settings column only while an anchored dialog is actually present.
+function useDialogPosition(layoutAnchor: HTMLElement | null, centerInLayoutAnchor: boolean) {
+  const [layout, setLayout] = React.useState<React.CSSProperties>();
+  React.useLayoutEffect(() => {
+    if (!layoutAnchor) {
+      setLayout(undefined);
+      return;
+    }
+    const update = () => {
+      const rect = layoutAnchor.getBoundingClientRect();
+      const style = getComputedStyle(layoutAnchor);
+      const start = parseFloat(style.paddingLeft) || 0;
+      const end = parseFloat(style.paddingRight) || 0;
+      if (rect.width > 0) {
+        const viewport = window.visualViewport;
+        const top = Math.max(rect.top, viewport?.offsetTop ?? 0);
+        const bottom = Math.min(rect.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight));
+        setLayout({
+          left: rect.left + start, right: "auto", width: rect.width - start - end,
+          paddingInline: centerInLayoutAnchor ? 16 : 0,
+          ...(centerInLayoutAnchor ? { top, height: Math.max(0, bottom - top) } : {}),
+        });
+      }
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(layoutAnchor);
+    window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("scroll", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("scroll", update);
+    };
+  }, [layoutAnchor, centerInLayoutAnchor]);
+  return layout;
+}
+
 // The portal's presence ref must reach the animated content, not the plain
 // positioning wrapper; otherwise the wrapper unmounts before the exit finishes.
 // Auto margins center/bottom-align surfaces when they fit, but collapse to zero
@@ -43,11 +83,14 @@ const DialogPositionedContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     contained?: boolean;
-    positionerStyle?: React.CSSProperties;
+    layoutAnchor?: HTMLElement | null;
+    centerInLayoutAnchor: boolean;
     placement?: "center" | "top" | "bottom";
     overlayClassName?: string;
   }
->(({ contained, positionerStyle, placement, overlayClassName, ...props }, ref) => {
+>(({ contained, layoutAnchor, centerInLayoutAnchor, placement, overlayClassName, ...props }, ref) => {
+  const inheritedAnchor = React.useContext(DialogLayoutContext);
+  const positionerStyle = useDialogPosition(contained || placement === "bottom" ? null : layoutAnchor ?? inheritedAnchor, centerInLayoutAnchor);
   const surfaceRef = useOverlaySurfaceRef("dialog", ref);
   const Overlay = contained ? "div" : DialogOverlay;
   return <Overlay data-dialog-backdrop {...(contained ? {} : { forceMount: true })} className={cn(contained && "absolute inset-0 z-50", overlayClassName)}>
@@ -143,43 +186,6 @@ const DialogContent = React.forwardRef<
     };
   };
 
-  const inheritedLayoutAnchor = React.useContext(DialogLayoutContext);
-  const layoutAnchor = explicitLayoutAnchor ?? inheritedLayoutAnchor;
-  const [layout, setLayout] = React.useState<React.CSSProperties>();
-  React.useLayoutEffect(() => {
-    if (!layoutAnchor || placement === "bottom") {
-      setLayout(undefined);
-      return;
-    }
-    const update = () => {
-      const rect = layoutAnchor.getBoundingClientRect();
-      const style = getComputedStyle(layoutAnchor);
-      const start = parseFloat(style.paddingLeft) || 0;
-      const end = parseFloat(style.paddingRight) || 0;
-      if (rect.width > 0) {
-        const viewport = window.visualViewport;
-        const top = Math.max(rect.top, viewport?.offsetTop ?? 0);
-        const bottom = Math.min(rect.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight));
-        setLayout({
-          left: rect.left + start, right: "auto", width: rect.width - start - end,
-          paddingInline: centerInLayoutAnchor ? 16 : 0,
-          ...(centerInLayoutAnchor ? { top, height: Math.max(0, bottom - top) } : {}),
-        });
-      }
-    };
-    update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(layoutAnchor);
-    window.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("scroll", update);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("scroll", update);
-    };
-  }, [layoutAnchor, placement, centerInLayoutAnchor]);
   const contentRef = React.useCallback((node: HTMLDivElement | null) => {
     contentNode.current = node;
     if (!node) {
@@ -198,7 +204,8 @@ const DialogContent = React.forwardRef<
     <DialogPortal container={portalContainer}>
         <DialogPositionedContent
           contained={!!portalContainer}
-          positionerStyle={layout}
+          layoutAnchor={explicitLayoutAnchor}
+          centerInLayoutAnchor={centerInLayoutAnchor}
           placement={placement}
           overlayClassName={overlayClassName}
           ref={contentRef}
@@ -211,7 +218,8 @@ const DialogContent = React.forwardRef<
           }}
           className={cn(
             modalSurfaceClassName,
-            "relative grid w-full max-w-lg gap-4 p-6 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
+            // Keep portaled menus relative to the dialog even after its entrance transform clears.
+            "relative grid w-full max-w-lg contain-layout gap-4 p-6 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
             placement === "bottom"
               ? "mt-auto max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-modal pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:slide-in-from-bottom-full data-[state=closed]:slide-out-to-bottom-full [animation-timing-function:cubic-bezier(0.2,0,0,1)] duration-300"
               : placement === "top"

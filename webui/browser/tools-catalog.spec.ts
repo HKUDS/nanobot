@@ -18,6 +18,38 @@ async function showAllTools(page: Page) {
   await expect(readyOnly).not.toBeChecked();
 }
 
+test("loads visible brand icons and keeps a distant app reachable by scrolling and searching", async ({ page }) => {
+  const presets = Array.from({ length: 96 }, (_, i) => {
+    const name = `brand-${String(i).padStart(2, "0")}`;
+    return { name, display_name: name, source: "builtin", category: "tools", transport: "stdio",
+      description: name, note: "", requires: "", required_fields: [], installed: false, status: "available",
+      logo_url: `/brand/nanobot_favicon_32.png?catalog-icon=${name}` };
+  });
+  await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [], installed_count: 0 } }));
+  await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets, installed_count: 0 } }));
+  const requested = new Set<string>();
+  page.on("request", request => { const id = new URL(request.url()).searchParams.get("catalog-icon"); if (id) requested.add(id); });
+  await page.goto("/browser/fixture.html?case=tools-catalog&layout");
+  const first = page.getByRole("button", { name: "brand-00", exact: true });
+  const last = page.getByRole("button", { name: "brand-95", exact: true });
+  const loaded = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
+  await expect.poll(() => first.locator("img").evaluate(loaded)).toBe(true);
+  await expect(last).toBeAttached();
+  expect(requested.has("brand-95")).toBe(false);
+  await first.hover();
+  await page.mouse.wheel(0, 800);
+  await expect(first).not.toBeInViewport();
+  // A wheel gesture must move the list; its distance is up to the browser.
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect.poll(() => last.locator("img").evaluate(loaded)).toBe(true);
+  await page.getByRole("textbox", { name: "Search tools" }).fill("brand-95");
+  await expect(first).toHaveCount(0);
+  await last.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("settings reentry reuses tools immediately and refreshes expired catalogs without hiding rows", async ({ page }) => {
   const clockStart = Date.now();
   await page.clock.setFixedTime(clockStart);

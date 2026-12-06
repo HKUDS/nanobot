@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { attachLiquidGlass, supportsBackdropRefraction, useLiquidGlass } from "@/lib/liquid-glass";
 
-function stubCanvas2d() {
+function stubCanvas2d(onPaint: (image: ImageData) => void) {
   const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
     this: HTMLCanvasElement,
     type: string,
@@ -24,7 +24,7 @@ function stubCanvas2d() {
         height: h,
         data: new Uint8ClampedArray(w * h * 4),
       }),
-      putImageData: () => {},
+      putImageData: onPaint,
     } as unknown as CanvasRenderingContext2D;
   });
   const toDataUrlSpy = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AA==");
@@ -46,15 +46,26 @@ function makeSizedBox(width: number, height: number, radius = "16px", cornerShap
   return el;
 }
 
+function deliverBorderBox(target: HTMLElement, callback: ResizeObserverCallback, observer: ResizeObserver) {
+  const borderBoxSize = [{ inlineSize: target.offsetWidth, blockSize: target.offsetHeight }];
+  callback([{ target, borderBoxSize } as unknown as ResizeObserverEntry], observer);
+}
+
 describe("liquid-glass optical attachment", () => {
   let restoreCanvas: () => void;
+  let painted: ImageData;
   const originalUA = navigator.userAgent;
   const originalMatchMedia = window.matchMedia;
   const originalRO = globalThis.ResizeObserver;
 
   beforeEach(() => {
-    restoreCanvas = stubCanvas2d();
+    restoreCanvas = stubCanvas2d(image => { painted = image; });
     vi.useFakeTimers();
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: HTMLElement) { deliverBorderBox(target, this.callback, this as unknown as ResizeObserver); }
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
   });
 
   afterEach(() => {
@@ -91,6 +102,10 @@ describe("liquid-glass optical attachment", () => {
     const detachPanel = attachLiquidGlass(panel, { rim: "diagonal", refract: false });
     expect(panel.hasAttribute("data-lg-rim")).toBe(true);
     expect(panel.hasAttribute("data-lg-refract")).toBe(false);
+    const alpha = (x: number, y: number) => painted.data[(y * painted.width + x) * 4 + 3];
+    // The diagonal light reaches opposite corners; the other pair only gets the dim edge.
+    expect(alpha(4, 4)).toBeGreaterThan(alpha(painted.width - 5, 4)!);
+    expect(alpha(painted.width - 5, painted.height - 5)).toBe(alpha(4, 4));
 
     detachCapsule();
     expect(capsule.hasAttribute("data-lg-rim")).toBe(false);
@@ -111,6 +126,7 @@ describe("liquid-glass optical attachment", () => {
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver;
+    const resize = (target: HTMLElement) => deliverBorderBox(target, resizeCallback!, {} as ResizeObserver);
 
     Object.defineProperty(navigator, "userAgent", {
       configurable: true,
@@ -120,16 +136,16 @@ describe("liquid-glass optical attachment", () => {
 
     const safariBox = makeSizedBox(220, 44, "22px", "squircle");
     const detachSafari = attachLiquidGlass(safariBox, { rim: "along", refract: true });
+    resize(safariBox);
     expect(safariBox.hasAttribute("data-lg-rim")).toBe(true);
     expect(safariBox.hasAttribute("data-lg-refract")).toBe(false);
     expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
 
-    // An initial ResizeObserver callback with unchanged bounds must not churn --lg-rim to 9-slice SVG.
-    resizeCallback?.([], {} as ResizeObserver);
+    resize(safariBox);
     expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/png");
 
     Object.defineProperty(safariBox, "offsetWidth", { configurable: true, value: 320 });
-    resizeCallback?.([], {} as ResizeObserver);
+    resize(safariBox);
     expect(safariBox.style.getPropertyValue("--lg-rim")).toContain("data:image/svg+xml,");
 
     vi.advanceTimersByTime(150);
@@ -142,6 +158,7 @@ describe("liquid-glass optical attachment", () => {
     });
     const hugePanel = makeSizedBox(500, 300, "20px", "square");
     const detachHuge = attachLiquidGlass(hugePanel, { rim: "diagonal", refract: true });
+    resize(hugePanel);
     expect(hugePanel.hasAttribute("data-lg-rim")).toBe(true);
     expect(hugePanel.hasAttribute("data-lg-refract")).toBe(false);
     detachHuge();

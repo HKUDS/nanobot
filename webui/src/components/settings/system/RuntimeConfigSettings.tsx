@@ -74,9 +74,10 @@ export function useRuntimeConfigSettings(
   const dirty = (field: RuntimeConfigField) =>
     live.current.drafts[field.path] !== undefined
     && live.current.drafts[field.path] !== displayValue(live.current.settings?.runtime_config?.[field.path]);
-  const discard = (group: string) => {
-    const strip = (prev: Record<string, Draft>) => Object.fromEntries(Object.entries(prev).filter(([path]) =>
-      !RUNTIME_CONFIG_FIELDS.some((field) => field.group === group && field.path === path),
+  const discard = (group: string, submitted?: Record<string, Draft>) => {
+    const strip = (prev: Record<string, Draft>) => Object.fromEntries(Object.entries(prev).filter(([path, draft]) =>
+      submitted ? draft !== submitted[path]
+        : !RUNTIME_CONFIG_FIELDS.some((field) => field.group === group && field.path === path),
     ));
     live.current.drafts = strip(live.current.drafts);
     setDrafts(strip);
@@ -104,8 +105,10 @@ export function useRuntimeConfigSettings(
       && editedValue(field) !== displayValue(current.runtime_config?.[field.path]));
     if (!changed.length) return true;
     const values: Record<string, RuntimeConfigValue> = {};
+    const submitted: Record<string, Draft> = {};
     for (const field of changed) {
       const raw = editedValue(field);
+      submitted[field.path] = raw;
       if (field.kind === "idle-compaction") {
         if (!/^\d+$/.test(String(raw)) || !Number.isSafeInteger(Number(raw))) {
           reject(field, t("settings.runtimeConfig.idleCompaction.numberError"));
@@ -141,7 +144,7 @@ export function useRuntimeConfigSettings(
       }
       live.current.settings = payload;
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
-      discard(group);
+      discard(group, submitted);
       setSaved((prev) => ({ ...prev, [group]: true }));
       return true;
     } catch (error) {
@@ -178,7 +181,10 @@ export function useRuntimeConfigSettings(
   };
   const saveGroups = async (groups: () => string[]): Promise<string | null> => {
     if (queue.current.inFlight.length > 0 && !(await queue.current.tail)) return "";
-    for (const group of groups()) {
+    // A field can change again while its previous value is being saved.
+    while (live.current.settings?.runtime_config) {
+      const [group] = groups();
+      if (!group) break;
       if (!(await save(group))) return group;
     }
     return null;
@@ -278,6 +284,7 @@ export function RuntimeConfigSettings({
         if (group.id === "chat") return <div key={group.id}>{children}</div>;
         const fields = RUNTIME_CONFIG_FIELDS.filter((field) => field.group === group.id
           && field.path !== "tools.exec.sandbox_launcher" && (!sandbox || field.path !== "tools.exec.sandbox"));
+        const saving = state.saving === group.id;
         const dirty = fields.filter(state.visible).some(state.dirty);
         const title = tr(`groups.${group.id}.title`);
         const errorId = `runtime-error-${group.id}`;
@@ -294,7 +301,7 @@ export function RuntimeConfigSettings({
                   void state.save(group.id);
                 }
               }}>
-              <fieldset disabled={state.saving === group.id || isRestarting} className="min-w-0">
+              <fieldset disabled={isRestarting} aria-busy={saving || undefined} className="min-w-0">
                 <legend className="sr-only">{title}</legend>
                 <button type="submit" hidden />
                 <SettingsGroup>
@@ -304,7 +311,7 @@ export function RuntimeConfigSettings({
                     if (field.kind === "idle-compaction") return (
                       <IdleCompactionControl key={field.path} id={id} value={String(current)}
                         savedMinutes={Number(settings.runtime_config?.[field.path])}
-                        disabled={state.saving === group.id || isRestarting}
+                        disabled={saving || isRestarting}
                         errorId={state.invalidField === field.path ? errorId : undefined}
                         onChange={(next) => state.change(field, next)}
                         onCommit={(next) => state.commit(field, next)} />
@@ -312,10 +319,9 @@ export function RuntimeConfigSettings({
                     const key = field.path.replaceAll(".", "_");
                     const text = tr(`fields.${key}.label`);
                     const help = tr(`fields.${key}.help`);
-                    const disabled = (field.path === "agents.defaults.timezone" && state.value("agents.defaults.timezone_mode") === "auto")
-                      || (field.path === "tools.webui_allow_remote_package_install" && remoteBrowserAccess);
+                    const locked = isRestarting || (field.path === "tools.webui_allow_remote_package_install" && remoteBrowserAccess);
                     const common = {
-                      id, disabled, "aria-label": text, "aria-describedby": `${id}-help${state.invalidField === field.path ? ` ${errorId}` : ""}`,
+                      id, disabled: locked || saving, "aria-label": text, "aria-describedby": `${id}-help${state.invalidField === field.path ? ` ${errorId}` : ""}`,
                       "aria-invalid": state.invalidField === field.path || undefined,
                     };
                     const options = field.kind === "preset"
@@ -327,7 +333,7 @@ export function RuntimeConfigSettings({
                       <div key={field.path} className="px-4 py-4 sm:px-5">
                         <span id={`${id}-help`} className="sr-only">{help}</span>
                         <SharedProxyEditor value={String(current)} addressProps={common}
-                          disabled={disabled || state.saving !== null || isRestarting}
+                          disabled={locked || state.saving !== null}
                           onChange={(next) => state.change(field, next)} />
                       </div>
                     );
@@ -339,7 +345,7 @@ export function RuntimeConfigSettings({
                             onChange={(next) => state.change(field, field.kind === "toggle" ? field.options![next ? 1 : 0] : next)} />
                         ) : field.kind === "list" ? (
                           <SettingsTextEditor id={id} title={text} description={help} value={String(current)}
-                            disabled={disabled || state.saving !== null || isRestarting}
+                            disabled={locked || state.saving !== null}
                             onSave={(next) => state.saveList(field, next)} />
                         ) : (
                           <div className="w-full">
@@ -347,13 +353,13 @@ export function RuntimeConfigSettings({
                               <TimezonePicker {...common} value={String(current)} onChange={(next) => state.change(field, next)} />
                             ) : field.kind === "duration" ? (
                               <ShellRuntimeControl value={String(current)} maximum={settings.advanced.exec_max_runtime_limit}
-                                controlProps={{ ...common, disabled: disabled || state.saving === group.id || isRestarting }}
+                                controlProps={common}
                                 onChange={(next) => state.change(field, next)}
                                 error={state.invalidField === field.path && state.errors[group.id]
                                   ? { id: errorId, message: state.errors[group.id] } : undefined}
                                 onReject={(message) => state.reject(field, message)} />
                             ) : field.kind === "select" || field.kind === "preset" ? (
-                              <ProviderPicker triggerProps={{ ...common, disabled: disabled || state.saving === group.id || isRestarting }}
+                              <ProviderPicker triggerProps={common}
                                 value={String(current) || "__none__"} emptyLabel={tr("none")}
                                 providers={options.map((option) => ({ name: option || "__none__", label:
                                   !option ? tr(field.kind === "preset" ? "activeModel" : "none")
@@ -361,7 +367,7 @@ export function RuntimeConfigSettings({
                                 }))}
                                 onChange={(next) => state.change(field, next === "__none__" ? "" : next)} />
                             ) : (
-                              <Input {...common} type={field.kind === "number" ? "number" : "text"}
+                              <Input {...common} disabled={locked || (saving && field.manual)} type={field.kind === "number" ? "number" : "text"}
                                 min={field.min} max={field.max} step={1}
                                 value={String(current)} className="h-9 rounded-full text-[13px]" autoComplete="off"
                                 onChange={(event) => state.change(field, event.target.value)} />
@@ -371,9 +377,9 @@ export function RuntimeConfigSettings({
                       </SettingsRow>
                     );
                   })}
-                  <RestartSettingsFooter autoSave={!fields.some((field) => field.manual && state.dirty(field))} dirty={dirty} saving={state.saving === group.id}
+                  <RestartSettingsFooter autoSave={!fields.some((field) => field.manual && state.dirty(field))} dirty={dirty} saving={saving}
                     error={Boolean(state.errors[group.id])}
-                    disabled={state.saving === group.id || isRestarting}
+                    disabled={saving || isRestarting}
                     pendingRestart={false}
                     message={state.saved[group.id] && !dirty ? tr("saved") : undefined}
                     onSave={() => void state.save(group.id)} onReset={() => state.discard(group.id)}
