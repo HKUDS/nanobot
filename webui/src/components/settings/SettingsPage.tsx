@@ -163,8 +163,21 @@ export function SettingsPage({
   const restartInProgress = isRestarting || hostEngineApplying;
   const restartReasonKey = settings?.requires_restart ? settings.restart_required_reasons.join("|") : null;
   useEffect(() => { if (!settings?.requires_restart) setDismissedRestartKey(null); }, [settings?.requires_restart]);
+  const hasPendingChannelRestart = Boolean(
+    settings?.restart_required_reasons.length
+    && featureCatalog.some((feature) => (
+      feature.type === "channel"
+      && feature.settings_visible !== false
+      && (
+        settings.restart_required_reasons.includes(`feature:${feature.name}`)
+        || settings.restart_required_reasons.includes(`channel:${feature.name}`)
+      )
+    )),
+  );
   const showDesktopRestartToast =
-    showSidebar && !mobile && pendingExit === null && Boolean(settings?.requires_restart) && dismissedRestartKey !== restartReasonKey;
+    showSidebar && !mobile && pendingExit === null && Boolean(settings?.requires_restart)
+    && dismissedRestartKey !== restartReasonKey
+    && !(activeSection === "channels" && hasPendingChannelRestart);
   const hasManualDrafts = useRef(controller.runtimeConfigState.hasManualDrafts);
   hasManualDrafts.current = controller.runtimeConfigState.hasManualDrafts;
   const channelCompletion = useRef<(() => Promise<boolean>) | null>(null);

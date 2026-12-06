@@ -420,7 +420,10 @@
       "matched": "已找到 {{channel}} 的配對請求，正在連線",
       "expiresInline": "配對碼將於 {{expires}} 到期。",
       "queueCount": "{{count}} 個待處理",
-      "noMatch": "沒有待處理請求符合此配對碼。"
+      "noMatch": "沒有待處理請求符合此配對碼。",
+      "deny": "拒絕",
+      "snooze": "稍後處理",
+      "pendingBadge": "待配對 ({{count}})"
     }
   },
   "temporaryChat": {
@@ -1576,7 +1579,12 @@
       "install": "安裝",
       "installChannel": "安裝 {{name}}",
       "noInstallNeeded": "無需安裝",
-      "installNeeded": "需要額外相依套件"
+      "installNeeded": "需要額外相依套件",
+      "installDependencies": "安裝相依套件",
+      "requiredPackages": "將安裝的相依套件",
+      "installDependenciesHint": "安裝所需相依套件後即可設定並連線 {{name}}。",
+      "restartAfterInstall": "相依套件已安裝，重新啟動 nanobot 後即可繼續設定。",
+      "restartShort": "重新啟動"
     },
     "nanobotFeatures": {
       "enabled": "已啟用",
@@ -2763,7 +2771,8 @@
     "retry": "重試",
     "dismiss": "關閉",
     "close": "關閉",
-    "cancel": "取消"
+    "cancel": "取消",
+    "refresh": "重新整理"
   },
   "errors": {
     "messageTooBig": {

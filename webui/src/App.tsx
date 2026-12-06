@@ -10,7 +10,7 @@ import {
 import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Trans, useTranslation } from "react-i18next";
-import { ChannelPairing } from "@/components/pairing/ChannelPairing";
+import { ChannelPairingProvider } from "@/components/pairing/ChannelPairing";
 import { GatewayOfflineBanner } from "@/components/GatewayOfflineBanner";
 import { StarPrompt } from "@/components/StarPrompt";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
@@ -1974,6 +1974,7 @@ function Shell({
 
   return (
     <ThemeProvider theme={theme}>
+      <ChannelPairingProvider>
       <StarPrompt ready={localActive && !managingConnections && !loading && !sidebarStateLoading} />
       <div
         className={cn(
@@ -2322,8 +2323,8 @@ function Shell({
             />
           </Suspense>
         ) : null}
-        <ChannelPairing />
       </div>
+      </ChannelPairingProvider>
     </ThemeProvider>
   );
 }

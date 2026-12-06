@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "Mã QR đăng nhập WeChat",
     "scanTitle": "Quét bằng WeChat",
+    "scanDescription": "Quét bằng WeChat để kết nối.",
     "waiting": "Đang chờ bạn quét mã bằng WeChat…",
     "connected": "WeChat đã kết nối.",
     "stopped": "Đăng nhập WeChat đã dừng.",

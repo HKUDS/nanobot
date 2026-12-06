@@ -145,7 +145,7 @@ export function ChannelQrConnectFlowView({
             <div className="text-ui-heading text-foreground">
               {labels.scanTitle}
             </div>
-            {labels.scanDescription && (!showQrCode || qrDataUrl) ? (
+            {labels.scanDescription ? (
               <p className="mt-1 text-caption text-muted-foreground">{labels.scanDescription}</p>
             ) : null}
             {renderPending?.({ connect, busy, poll: onPoll }) ?? (
@@ -155,6 +155,18 @@ export function ChannelQrConnectFlowView({
               </div>
             )}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
+              {showQrCode ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onStart()}
+                  disabled={busy}
+                >
+                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {tx("common.refresh", "Refresh")}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="sm"

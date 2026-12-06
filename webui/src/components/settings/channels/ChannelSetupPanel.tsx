@@ -10,7 +10,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Plus } from "@/icons";
+import { Download } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiContribution } from "@/channel-plugins/registry";
@@ -112,38 +112,92 @@ export function ChannelSetupPanel({
   }
   const enableBusy = actionKey === `enable:${feature.name}` || actionKey === `install:${feature.name}`;
   const anyActionBusy = Boolean(actionKey);
-  const installSupportLabel = tx("settings.channels.install", "Install");
+  const allSetupFields = [...(setup.fields ?? []), ...(setup.manualFields ?? [])];
+  const requirementKeys = new Set(
+    (setup.requirements ?? []).flatMap((requirement) => requirement.alternatives.flat()),
+  );
+  const previewFields = allSetupFields.filter(
+    (field) => !field.optional || requirementKeys.has(field.key),
+  );
 
   const header = (
     <div className="flex min-w-0 items-center gap-3">
       <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
       <h3 className="text-ui-heading">{displayName}</h3>
-      {missingSupport && feature.install_supported ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={anyActionBusy}
-          onClick={() => onAction("enable", feature.name, { installOnly: true, confirmed: true })}
-          className="h-8 rounded-full px-3 text-[12px] font-semibold"
-        >
-          {enableBusy ? (
-            <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
-          ) : (
-            <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          )}
-          {installSupportLabel}
-        </Button>
-      ) : null}
     </div>
   );
 
   return (
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
-      {missingSupport ? <>
-        <div className="pe-20">{header}</div>
-        <ChannelRuntimeError message={feature.runtime_error} className="mt-4" />
-      </> : <ChannelSetupSurface
+      {missingSupport ? (
+        <div className="flex flex-col gap-4">
+          <div className="pe-20">{header}</div>
+          <ChannelRuntimeError message={feature.runtime_error} className="mt-0" />
+          <p className="text-pretty text-[13px] leading-5 text-muted-foreground">
+            {t("settings.channels.installDependenciesHint", {
+              name: displayName,
+              defaultValue: "Install required dependencies to configure and connect {{name}}.",
+            })}
+          </p>
+          {setup.privacyNotice ? (
+            <p className="text-pretty text-[13px] leading-5 text-muted-foreground">
+              {setup.privacyNotice}
+            </p>
+          ) : null}
+          {previewFields.length > 0 ? (
+            <section className="space-y-2">
+              <h4 className="text-[12px] font-medium text-muted-foreground">
+                {tx("settings.channels.requiredSetup", "Required setup")}
+              </h4>
+              <ul className="space-y-1.5 rounded-control border border-border/50 bg-background/60 p-3">
+                {previewFields.map((field) => (
+                  <li key={field.key} className="flex items-baseline justify-between gap-3 text-[13px]">
+                    <span className="font-medium text-foreground">{field.label}</span>
+                    {field.placeholder ? (
+                      <span className="truncate text-[12px] text-muted-foreground">{field.placeholder}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {feature.dependencies?.length ? (
+            <section className="space-y-2">
+              <h4 className="text-[12px] font-medium text-muted-foreground">
+                {tx("settings.channels.requiredPackages", "Packages to install")}
+              </h4>
+              <div className="flex flex-wrap gap-1.5">
+                {feature.dependencies.map((pkg) => (
+                  <code
+                    key={pkg}
+                    className="select-text rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-[12px] text-foreground"
+                  >
+                    {pkg}
+                  </code>
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {feature.install_supported ? (
+            <div className="flex justify-end pt-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={anyActionBusy}
+                onClick={() => onAction("enable", feature.name, { installOnly: true, confirmed: true })}
+                className="h-9 rounded-full px-4 text-[13px] font-semibold"
+              >
+                {enableBusy ? (
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                )}
+                {tx("settings.channels.installDependencies", "Install dependencies")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : <ChannelSetupSurface
         key={feature.name}
         header={header}
         token={token}

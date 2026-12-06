@@ -420,7 +420,10 @@
       "matched": "{{channel}} と一致しました。接続中",
       "expiresInline": "コードの有効期限: {{expires}}。",
       "queueCount": "{{count}} 件待機中",
-      "noMatch": "このコードに一致する保留中のリクエストはありません。"
+      "noMatch": "このコードに一致する保留中のリクエストはありません。",
+      "deny": "拒否",
+      "snooze": "後で対応",
+      "pendingBadge": "ペアリング待ち ({{count}})"
     }
   },
   "temporaryChat": {
@@ -1576,7 +1579,12 @@
       "install": "インストール",
       "installChannel": "{{name}} をインストール",
       "noInstallNeeded": "インストール不要",
-      "installNeeded": "依存関係が必要"
+      "installNeeded": "依存関係が必要",
+      "installDependencies": "依存関係をインストール",
+      "requiredPackages": "インストールするパッケージ",
+      "installDependenciesHint": "{{name}} を設定して接続するには、必要な依存関係をインストールしてください。",
+      "restartAfterInstall": "チャンネルの依存関係をインストールしました。設定を続けるには nanobot を再起動してください。",
+      "restartShort": "再起動"
     },
     "nanobotFeatures": {
       "enabled": "有効",
@@ -2763,7 +2771,8 @@
     "retry": "再試行",
     "dismiss": "閉じる",
     "close": "閉じる",
-    "cancel": "キャンセル"
+    "cancel": "キャンセル",
+    "refresh": "更新"
   },
   "errors": {
     "messageTooBig": {

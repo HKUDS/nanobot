@@ -420,7 +420,10 @@
       "matched": "{{channel}} 일치. 연결 중",
       "expiresInline": "코드 만료: {{expires}}.",
       "queueCount": "{{count}}개 대기 중",
-      "noMatch": "이 코드와 일치하는 대기 중인 요청이 없습니다."
+      "noMatch": "이 코드와 일치하는 대기 중인 요청이 없습니다.",
+      "deny": "거부",
+      "snooze": "나중에 처리",
+      "pendingBadge": "페어링 대기 ({{count}})"
     }
   },
   "temporaryChat": {
@@ -1576,7 +1579,12 @@
       "install": "설치",
       "installChannel": "{{name}} 설치",
       "noInstallNeeded": "설치 필요 없음",
-      "installNeeded": "종속 항목 필요"
+      "installNeeded": "종속 항목 필요",
+      "installDependencies": "종속 항목 설치",
+      "requiredPackages": "설치할 패키지",
+      "installDependenciesHint": "{{name}}을(를) 구성하고 연결하려면 필요한 종속 항목을 설치하세요.",
+      "restartAfterInstall": "채널 종속 항목이 설치되었습니다. 설정을 계속하려면 nanobot을 다시 시작하세요.",
+      "restartShort": "다시 시작"
     },
     "nanobotFeatures": {
       "enabled": "활성화됨",
@@ -2763,7 +2771,8 @@
     "retry": "다시 시도",
     "dismiss": "닫기",
     "close": "닫기",
-    "cancel": "취소"
+    "cancel": "취소",
+    "refresh": "새로고침"
   },
   "errors": {
     "messageTooBig": {

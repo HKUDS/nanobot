@@ -86,6 +86,18 @@ export function NanobotFeatureInstallDialog({
                 { name },
               )}
           </DialogDescription>
+          {feature?.dependencies?.length ? (
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {feature.dependencies.map((pkg) => (
+                <code
+                  key={pkg}
+                  className="select-text rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-[11.5px] text-foreground"
+                >
+                  {pkg}
+                </code>
+              ))}
+            </div>
+          ) : null}
         </DialogHeader>
         <DialogFooter className="mt-7 !grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Button
