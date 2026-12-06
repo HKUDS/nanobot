@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ActiveDialoguesPanel, type ActiveDialoguesPanelProps } from "@/components/session/ActiveDialoguesPanel";
-import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import i18n from "@/i18n";
 
 const label = (key: string) => i18n.t(`chat.activePanel.${key}`);
@@ -11,10 +10,6 @@ const button = (name: string) => screen.getByRole("button", { name });
 const trigger = () => screen.getByTestId("live-pulse-trigger");
 const panel = () => screen.getByRole("region", { name: label("title") });
 const queryPanel = () => screen.queryByRole("region", { name: label("title") });
-function setViewport(width: number, height = 800) {
-  vi.stubGlobal("innerWidth", width);
-  vi.stubGlobal("innerHeight", height);
-}
 function props(): ActiveDialoguesPanelProps {
   return { items: [{ key: "a", title: "Report", reason: "running" }, { key: "b", title: "Review", reason: "queued" }],
     mobile: false, onSelectSession: vi.fn(), onOpenOverview: vi.fn() };
@@ -29,7 +24,6 @@ afterEach(() => { cleanup(); localStorage.removeItem("nanobot-webui.active-dialo
 it("starts unpinned on desktop, offers keyboard navigation without trapping focus, and dismisses after selection or Escape", async () => {
   const user = userEvent.setup();
   const p = props();
-  setViewport(1440);
   render(<><ActiveDialoguesPanel {...p} /><button onClick={p.onOpenOverview}>Outside</button></>);
   expect(queryPanel()).toBeNull();
   await user.tab();
@@ -52,7 +46,6 @@ it("starts unpinned on desktop, offers keyboard navigation without trapping focu
 it("keeps pinned rows and scroll position stable as activity changes, and survives an empty list", async () => {
   const user = userEvent.setup();
   const p = props();
-  setViewport(1440);
   const view = render(<ActiveDialoguesPanel {...p} />);
   await pin(user);
   const list = within(panel()).getByRole("list");
@@ -86,42 +79,45 @@ it("keeps pinned rows and scroll position stable as activity changes, and surviv
 it("moves with captured pointer or arrow keys, clamps to panel dimensions, and restores preferences", async () => {
   const user = userEvent.setup();
   const p = props();
-  setViewport(1500, 600);
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("innerHeight", 600);
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
-    if (this.getAttribute("role") === "dialog") return new DOMRect(1180, 60, 272, 200);
+    if (this.getAttribute("role") === "dialog") return new DOMRect(305, 60, 272, 200);
     return this.tagName === "SECTION" ? new DOMRect(0, 0, 272, 200) : originalRect.call(this);
   });
   const view = render(<ActiveDialoguesPanel {...p} />);
   await pin(user);
-  expect(panel()).toHaveStyle({ left: "1180px", top: "60px" });
+  expect(panel()).toHaveStyle({ left: "305px", top: "60px" });
   const grip = button(label("move"));
   const x = parseFloat(panel().style.left), y = parseFloat(panel().style.top);
   fireEvent.pointerDown(grip, { pointerId: 1, button: 0, clientX: x + 10, clientY: y + 10 });
-  fireEvent.pointerMove(grip, { pointerId: 1, clientX: 1120, clientY: 188 });
-  expect(panel()).toHaveStyle({ left: "1110px", top: "178px" });
-  fireEvent.pointerUp(grip, { pointerId: 1, clientX: 1120, clientY: 188 });
+  fireEvent.pointerMove(grip, { pointerId: 1, clientX: 177, clientY: 188 });
+  expect(panel()).toHaveStyle({ left: "167px", top: "178px" });
+  fireEvent.pointerUp(grip, { pointerId: 1, clientX: 177, clientY: 188 });
   await user.keyboard("{ArrowRight}{ArrowDown}");
-  expect(panel()).toHaveStyle({ left: "1118px", top: "186px" });
-  setViewport(1360, 360);
+  expect(panel()).toHaveStyle({ left: "175px", top: "186px" });
+  vi.stubGlobal("innerWidth", 400);
+  vi.stubGlobal("innerHeight", 360);
   fireEvent(window, new Event("resize"));
-  expect(panel()).toHaveStyle({ left: "1080px", top: "152px" });
+  expect(panel()).toHaveStyle({ left: "120px", top: "152px" });
   view.unmount();
   const restored = render(<ActiveDialoguesPanel {...p} />);
-  expect(panel()).toHaveStyle({ left: "1080px", top: "152px" });
-  setViewport(1500, 600);
+  expect(panel()).toHaveStyle({ left: "120px", top: "152px" });
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("innerHeight", 600);
   fireEvent(window, new Event("resize"));
-  expect(panel()).toHaveStyle({ left: "1118px", top: "186px" });
+  expect(panel()).toHaveStyle({ left: "175px", top: "186px" });
   await user.click(button(label("unpin")));
   expect(trigger()).toHaveFocus();
   await user.click(trigger());
   await user.click(button(label("pin")));
-  expect(panel()).toHaveStyle({ left: "1118px", top: "186px" });
+  expect(panel()).toHaveStyle({ left: "175px", top: "186px" });
   const titleBar = within(panel()).getByText(label("title"));
-  fireEvent.pointerDown(titleBar, { pointerId: 2, button: 0, clientX: 1120, clientY: 200 });
-  fireEvent.pointerMove(titleBar, { pointerId: 2, clientX: 1140, clientY: 210 });
-  fireEvent.pointerUp(titleBar, { pointerId: 2, clientX: 1140, clientY: 210 });
-  expect(panel()).toHaveStyle({ left: "1138px", top: "196px" });
+  fireEvent.pointerDown(titleBar, { pointerId: 2, button: 0, clientX: 200, clientY: 200 });
+  fireEvent.pointerMove(titleBar, { pointerId: 2, clientX: 220, clientY: 210 });
+  fireEvent.pointerUp(titleBar, { pointerId: 2, clientX: 220, clientY: 210 });
+  expect(panel()).toHaveStyle({ left: "195px", top: "196px" });
   await user.click(button(label("unpin")));
   restored.unmount();
   const unpinned = render(<ActiveDialoguesPanel {...p} items={[]} />);
@@ -130,10 +126,9 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
   expect(button(label("pin"))).toBeVisible();
 });
 
-it("distinguishes the active pane from other visible panes and omits View all when onOpenOverview is omitted", async () => {
+it("highlights only the focused pane in split view and omits View all when onOpenOverview is omitted", async () => {
   const user = userEvent.setup();
   const p = props();
-  setViewport(1440);
   render(
     <ActiveDialoguesPanel
       {...p}
@@ -159,45 +154,13 @@ it("distinguishes the active pane from other visible panes and omits View all wh
   expect(within(dialog).queryByRole("button", { name: i18n.t("common.viewAll") })).toBeNull();
 });
 
-it("retreats a pinned panel on non-chat views, narrow viewports, open right drawers, and mobile without erasing the desktop pin", async () => {
+it("uses only a transient popover on mobile without erasing an explicit desktop pin", async () => {
   const user = userEvent.setup();
   const p = props();
-  setViewport(1440);
-  const view = render(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
+  const view = render(<ActiveDialoguesPanel {...p} />);
   await pin(user);
   expect(panel()).toBeVisible();
-
-  // Non-chat surface (Overview / Settings / Apps / Automations / Remote) retreats to top-bar capsule.
-  view.rerender(<><ActiveDialoguesPanel {...p} allowPin={false} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
-  expect(queryPanel()).toBeNull();
-  await user.click(trigger());
-  expect(within(screen.getByRole("dialog", { name: label("title") })).queryByRole("button", { name: label("pin") })).toBeNull();
-  await user.keyboard("{Escape}");
-
-  // Returning to chat restores the saved pin.
-  view.rerender(<><ActiveDialoguesPanel {...p} allowPin /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
-  expect(panel()).toBeVisible();
-
-  // Narrow desktop (<1360px) retreats to top-bar capsule without erasing the saved pin.
-  setViewport(1200);
-  fireEvent(window, new Event("resize"));
-  expect(queryPanel()).toBeNull();
-  await user.click(trigger());
-  expect(within(screen.getByRole("dialog", { name: label("title") })).queryByRole("button", { name: label("pin") })).toBeNull();
-  await user.keyboard("{Escape}");
-  setViewport(1440);
-  fireEvent(window, new Event("resize"));
-  expect(panel()).toBeVisible();
-
-  // Opening a right drawer (ContextInspector / PreviewPane) retreats the pinned panel and restores on close.
-  view.rerender(<><ActiveDialoguesPanel {...p} allowPin /><SidebarPanel open width={420} aria-label="Context" /></>);
-  expect(queryPanel()).toBeNull();
-  expect(trigger()).toBeVisible();
-  view.rerender(<><ActiveDialoguesPanel {...p} allowPin /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
-  expect(panel()).toBeVisible();
-
-  // Mobile uses a transient bottom sheet without erasing the desktop pin.
-  view.rerender(<><ActiveDialoguesPanel {...p} mobile /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
+  view.rerender(<ActiveDialoguesPanel {...p} mobile />);
   await user.click(trigger());
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).queryByRole("button", { name: label("pin") })).toBeNull();
@@ -205,6 +168,6 @@ it("retreats a pinned panel on non-chat views, narrow viewports, open right draw
   await user.click(button(i18n.t("common.viewAll")));
   expect(p.onOpenOverview).toHaveBeenCalledOnce();
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
-  view.rerender(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
+  view.rerender(<ActiveDialoguesPanel {...p} />);
   expect(within(panel()).getByRole("button", { name: label("move") })).toBeVisible();
 });

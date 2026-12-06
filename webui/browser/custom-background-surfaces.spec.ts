@@ -15,7 +15,7 @@ const THREAD_HISTORY = canonicalThreadPayload({
 });
 
 test("custom background clears the top bar, reveals overview, and frosts the overview header on scroll", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 720 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.addInitScript(() => {
     localStorage.setItem("nanobot.locale", "en");
     localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
@@ -92,11 +92,10 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   expect(await activePanel.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgba\(/);
   expect(await activePanel.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
 
-  // Settings view also keeps the top bar transparent, masks the scrollport edge, and retreats the pinned panel.
+  // Settings view also keeps the top bar transparent and masks the scrollport edge.
   await page.getByRole("button", { name: "Settings" }).click();
   const settingsScrollport = page.locator("[data-settings-scrollport]");
   await expect(settingsScrollport).toBeVisible();
-  await expect(activePanel).toHaveCount(0);
   await expect(topBar).toHaveCSS("background-image", "none");
   expect(await settingsScrollport.evaluate((element) => getComputedStyle(element).maskImage)).not.toBe("none");
 

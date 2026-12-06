@@ -446,9 +446,8 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
   });
 
-  it("retreats a pinned Chats panel on overview and management views and restores it in chat", () => {
-    localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
-    vi.stubGlobal("innerWidth", 1440);
+  it("starts unpinned across views and stays pinned across views once explicitly pinned", async () => {
+    const user = userEvent.setup();
     const intelligence = buildFixture();
     const activeDialogues = intelligence.attention.map(item => ({
       key: item.session.key,
@@ -457,17 +456,19 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     }));
     try {
       const mounted = render(topBar({ intelligence, view: "chat", activeDialogues }));
-      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
-      for (const view of ["overview", "settings", "apps", "automations", "remote"] as const) {
+      for (const view of ["chat", "overview", "settings", "apps", "automations", "remote"] as const) {
         mounted.rerender(topBar({ intelligence, view, activeDialogues }));
         expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
         expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
       }
-      mounted.rerender(topBar({ intelligence, view: "chat", activeDialogues }));
-      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+      await user.click(screen.getByTestId("live-pulse-trigger"));
+      await user.click(screen.getByRole("button", { name: "Pin panel" }));
+      for (const view of ["overview", "settings", "apps", "automations", "remote", "chat"] as const) {
+        mounted.rerender(topBar({ intelligence, view, activeDialogues }));
+        expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+      }
     } finally {
       localStorage.removeItem("nanobot-webui.active-dialogues-panel");
-      vi.unstubAllGlobals();
     }
   });
 

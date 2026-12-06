@@ -3488,9 +3488,7 @@ describe("App layout", () => {
     expect(within(activeRow).queryByRole("img")).toBeNull();
   });
 
-  it("retreats a pinned Chats panel on Overview and Settings and restores it when returning to chat", async () => {
-    localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
-    vi.stubGlobal("innerWidth", 1440);
+  it("stays unpinned by default across Overview and Settings, and keeps an explicit pin available across views", async () => {
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -3520,23 +3518,24 @@ describe("App layout", () => {
         key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
         running: true, queued: false, recovery: false, unread: false,
       }])));
-      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
-
-      await openOverview();
       expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
       fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-      await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
       expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
       fireEvent.click(screen.getByTestId("live-pulse-trigger"));
-      fireEvent.click(within(screen.getByRole("dialog", { name: "Chats" })).getByRole("button", { name: /Background chat/ }));
-      await waitFor(() => expect(screen.getByRole("region", { name: "Chats" })).toBeVisible());
+      fireEvent.click(screen.getByRole("button", { name: "Pin panel" }));
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+
+      await openOverview();
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+      fireEvent.click(within(screen.getByRole("region", { name: "Chats" })).getByRole("button", { name: /Background chat/ }));
+      await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
     } finally {
       localStorage.removeItem("nanobot-webui.active-dialogues-panel");
-      vi.unstubAllGlobals();
     }
   });
 

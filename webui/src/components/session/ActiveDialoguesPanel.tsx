@@ -16,17 +16,15 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
-import { readPanelPreferences, useCanFloatPanel, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
+import { readPanelPreferences, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
 
 export interface ActiveDialoguesPanelProps {
   items: readonly ActiveDialogue[];
   activeKey?: string | null;
   visibleKeys?: ReadonlySet<string>;
-  allowPin?: boolean;
   onSelectSession(key: string): void;
   onOpenOverview?: () => void;
   mobile: boolean;
@@ -160,14 +158,11 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
   );
 }
 
-export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowPin = true, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
+export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
-  const fitsViewport = useCanFloatPanel();
-  const hasRightDrawer = useHasOpenSidebarPanel();
-  const canPin = !mobile && allowPin && fitsViewport && !hasRightDrawer;
-  const pinned = canPin && prefs.pinned === true;
+  const pinned = !mobile && prefs.pinned === true;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -183,7 +178,6 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowPin =
   }
   function save(value: PanelPreferences) { setPrefs(value); writePanelPreferences(value); }
   function togglePin() {
-    if (!pinned && !canPin) return;
     changingMode.current = true;
     setOpen(false);
     const rect = popoverRef.current?.getBoundingClientRect();
@@ -266,13 +260,11 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowPin =
           "before:absolute before:inset-x-0 before:h-[8px] data-[side=bottom]:before:bottom-full data-[side=top]:before:top-full")}>
         <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
           <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
-          {canPin && (
-            <HoverHint content={t("chat.activePanel.pin")}>
-              <button type="button" tabIndex={0} className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
-                <Pin size={13.5} aria-hidden />
-              </button>
-            </HoverHint>
-          )}
+          <HoverHint content={t("chat.activePanel.pin")}>
+            <button type="button" tabIndex={0} className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
+              <Pin size={13.5} aria-hidden />
+            </button>
+          </HoverHint>
         </header>
         {list}
       </PopoverContent>

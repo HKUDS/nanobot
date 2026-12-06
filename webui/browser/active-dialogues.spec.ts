@@ -7,12 +7,9 @@ test.use({ serviceWorkers: "block" });
 const titles = ["Review release notes", "Check browser layout", "Update the guide"];
 
 // Use the application shell, not a panel fixture: a visible running topic must count too.
-async function openChats(page: Page, options?: { width?: number; pinned?: boolean }) {
-  await page.setViewportSize({ width: options?.width ?? 1440, height: 800 });
-  await page.addInitScript((pinned) => {
-    localStorage.setItem("nanobot.locale", "en");
-    if (pinned) localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
-  }, options?.pinned ?? false);
+async function openChats(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   const sessions = titles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
     handle: i < 2 ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: ["notes", "layout"][i] } : null,
     created_at: "2025-01-02T10:00:00Z", updated_at: "2025-01-02T10:05:00Z", preview: title }));
@@ -27,11 +24,8 @@ async function openChats(page: Page, options?: { width?: number; pinned?: boolea
       ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
     if (url.pathname.endsWith("/webui-thread")) {
       const key = decodeURIComponent(url.pathname.split("/")[3]);
-      const chatId = key.slice("websocket:".length);
       return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [
-        { event: "message", chat_id: chatId, projection_id: "reply", turn_id: "turn-1", text: `Saved reply for ${key}` },
-        { event: "turn_end", chat_id: chatId, projection_id: "reply:complete", turn_id: "turn-1",
-          usage: { context_tokens: 12_000, prompt_tokens: 12_000 }, context_window_tokens: 128_000 },
+        { event: "message", chat_id: key.slice("websocket:".length), projection_id: "reply", text: `Saved reply for ${key}` },
       ] } });
     }
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
@@ -58,7 +52,7 @@ async function openChats(page: Page, options?: { width?: number; pinned?: boolea
   return start;
 }
 
-test("starts unpinned on desktop, supports explicit pinning with cross-view and narrow-viewport retreat, and uses a mobile bottom sheet", async ({ page }) => {
+test("starts unpinned on desktop, keeps an explicitly pinned movable list across views, and uses a mobile bottom sheet", async ({ page }) => {
   const start = await openChats(page);
   const trigger = (count: number) => page.getByRole("button", { name: `Chats: ${count}` });
   const floatingPanel = page.getByRole("region", { name: "Chats" });
@@ -85,6 +79,7 @@ test("starts unpinned on desktop, supports explicit pinning with cross-view and 
   await page.keyboard.press("Enter");
   await expect(popover).toBeVisible();
   await expect(popover).toBeFocused();
+  await popover.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
   await page.keyboard.press("Escape");
   await expect(popover).toBeHidden();
   await expect(trigger(2)).toBeFocused();
@@ -108,32 +103,19 @@ test("starts unpinned on desktop, supports explicit pinning with cross-view and 
   const panelRows = floatingPanel.getByRole("listitem");
   await expect(panelRows.last()).toContainText(titles[2]);
   await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
-
-  // Navigating to Remote management retreats the pinned panel to the top-bar capsule.
+  const row = page.getByRole("button", { name: /^Check browser layout @layout Running$/ });
   const logo = page.getByTestId("topbar-overview-button");
   const chatLogo = (await logo.boundingBox())!;
   await page.getByRole("button", { name: "Switch host" }).click();
   await page.getByRole("menuitem", { name: "Manage connections" }).click();
   await expect(page.getByRole("region", { name: "Remote connections" })).toBeVisible();
   expect(await logo.boundingBox()).toEqual(chatLogo);
-  await expect(floatingPanel).toHaveCount(0);
-  await trigger(3).click();
-  await expect(popover.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
-  await popover.getByRole("button", { name: /^Check browser layout @layout Running$/ }).click();
+  await expect(grip).toBeVisible();
+  expect(await grip.boundingBox()).toEqual(moved);
+  await row.click();
   await expect(page.getByRole("textbox", { name: "Message Check browser layout" })).toBeVisible();
   await expect(page).toHaveURL(/topic-1$/);
   await expect(grip).toBeVisible();
-  expect((await grip.boundingBox())!.x).toBeCloseTo(moved.x, 0);
-
-  // Narrow desktop (<1360px) retreats the pinned panel to the capsule without erasing the saved pin.
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await expect(floatingPanel).toHaveCount(0);
-  await expect(trigger(3)).toBeVisible();
-  await trigger(3).click();
-  await expect(popover.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
-  // Mobile uses a bottom sheet without erasing the desktop pin.
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(grip).toHaveCount(0);
   await trigger(3).click();
@@ -143,61 +125,20 @@ test("starts unpinned on desktop, supports explicit pinning with cross-view and 
     const bounds = await mobileSheet.boundingBox();
     return bounds ? bounds.y + bounds.height : 0;
   }).toBeCloseTo(800, 0);
-  await expect(mobileSheet.getByRole("button", { name: /^Check browser layout @layout Running$/ })).toBeVisible();
+  await expect(row).toBeVisible();
   await expect(page.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-
-  // Returning to wide desktop restores the pinned panel at its moved position across reloads.
-  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(grip).toBeVisible();
   expect((await grip.boundingBox())!.x).toBeCloseTo(moved.x, 0);
   await page.reload();
   await expect(grip).toBeVisible();
   expect((await grip.boundingBox())!.y).toBeCloseTo(moved.y, 0);
-
-  // Explicit unpin restores focus to the top-bar capsule.
   const unpin = page.getByRole("button", { name: "Unpin panel" });
   await unpin.hover();
   await expect(page.getByRole("tooltip", { name: "Unpin panel" })).toBeVisible();
   await unpin.click();
   await expect(trigger(3)).toBeFocused();
-});
-
-test("retreats a pinned Chats panel on Overview, Settings, and open Context Inspector", async ({ page }) => {
-  await openChats(page, { width: 1440, pinned: true });
-  const floatingPanel = page.getByRole("region", { name: "Chats" });
-  const trigger = page.getByTestId("live-pulse-trigger");
-  await expect(floatingPanel).toBeVisible();
-
-  // Opening Context Inspector retreats the pinned panel so its close/expand controls stay unobstructed.
-  await page.getByTestId("composer-context-usage").click();
-  const contextSidebar = page.getByTestId("context-sidebar");
-  await expect(contextSidebar).toBeVisible();
-  await expect(floatingPanel).toHaveCount(0);
-  await expect(trigger).toBeVisible();
-  await contextSidebar.getByRole("button", { name: "Close" }).click();
-  await expect(contextSidebar).toHaveCount(0);
-  await expect(floatingPanel).toBeVisible();
-
-  // Overview retreats the pinned panel to avoid duplicating the session list.
-  await page.getByTestId("topbar-overview-button").click();
-  await expect(page.getByTestId("mission-control-view")).toBeVisible();
-  await expect(floatingPanel).toHaveCount(0);
-  await expect(trigger).toBeVisible();
-
-  // Settings retreats the pinned panel so right-hand header controls remain unobstructed.
-  await page.getByRole("button", { name: "Settings" }).click();
-  await expect(page.locator("[data-settings-scrollport]")).toBeVisible();
-  await expect(floatingPanel).toHaveCount(0);
-  await expect(trigger).toBeVisible();
-
-  // Narrow half-screen desktop (900px) keeps it retreated even back in Chat.
-  await trigger.click();
-  await page.getByRole("dialog", { name: "Chats" }).getByRole("button", { name: /^Review release notes/ }).click();
-  await expect(floatingPanel).toBeVisible();
-  await page.setViewportSize({ width: 900, height: 800 });
-  await expect(floatingPanel).toHaveCount(0);
-  await expect(trigger).toBeVisible();
 });
 
 test("only an explicitly opened chat list takes keyboard focus", async ({ page }) => {
@@ -216,7 +157,7 @@ test("only an explicitly opened chat list takes keyboard focus", async ({ page }
   await expect(composer).toHaveValue("Unsent draft");
 
   await page.mouse.move(20, 400);
-  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(list).toBeHidden();
   await trigger.hover();
   await expect(list).toBeVisible();
