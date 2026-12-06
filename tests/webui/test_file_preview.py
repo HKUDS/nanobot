@@ -185,7 +185,7 @@ def test_binary_and_non_text_content_is_rejected_by_signature(
 
 def test_utf8_and_ansi_log_text_is_not_mistaken_for_binary(tmp_path: Path) -> None:
     content = "中文说明\t\r\n\x1b[32mPASS\x1b[0m\n"
-    (tmp_path / "run.log").write_text(content, encoding="utf-8")
+    (tmp_path / "run.log").write_bytes(content.encode("utf-8"))
     scope = default_workspace_scope(tmp_path, restrict_to_workspace=True)
     assert file_preview_availability_payload("run.log", scope=scope) == {"available": True}
     assert file_preview_payload("run.log", scope=scope)["content"] == content
