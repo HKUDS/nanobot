@@ -971,7 +971,6 @@ async def test_typing_keepalive_refreshes_periodically(monkeypatch) -> None:
         return response
 
     monkeypatch.setattr(client, "room_typing", record_typing)
-    task = None
     try:
         await channel._start_typing_keepalive("!room:matrix.org")
         task = channel._typing_tasks["!room:matrix.org"]
@@ -983,7 +982,7 @@ async def test_typing_keepalive_refreshes_periodically(monkeypatch) -> None:
     true_updates = [call for call in client.typing_calls if call[1] is True]
     assert len(true_updates) >= 2
     assert client.typing_calls[-1] == ("!room:matrix.org", False, TYPING_NOTICE_TIMEOUT_MS)
-    assert task is not None and task.done()
+    assert task.done()
     assert not channel._typing_tasks
 
 

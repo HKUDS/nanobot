@@ -354,7 +354,6 @@ async def _close_gateway_runtime(
     for task in tasks:
         if not task.done():
             task.cancel()
-    pending: set[asyncio.Task[Any]] = set()
     if tasks:
         # Bounded: a coroutine that swallows cancellation (e.g. an SDK reconnect
         # loop) must not hold the stop open until systemd's timeout kills the

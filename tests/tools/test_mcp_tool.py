@@ -1229,7 +1229,6 @@ async def test_connection_failure_redacts_resolved_proxy_in_exception_chain_and_
                     f"authentication rejected {authority} / {unquote(authority)} / {unquote(proxy)}"
                 ),
             ]) from cause
-        yield  # pragma: no cover
 
     monkeypatch.setattr(sys.modules["mcp.client.sse"], "sse_client", failing_sse)
     monkeypatch.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))

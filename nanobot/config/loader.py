@@ -57,7 +57,6 @@ def load_config_for_setup(config_path: Path | None = None) -> tuple[Config, bool
 
 
 def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, bool]:
-    cache_key: tuple[str, int, int, int, tuple[tuple[str, str], ...]] | None = None
     try:
         stat = path.stat()
         cache_key = (

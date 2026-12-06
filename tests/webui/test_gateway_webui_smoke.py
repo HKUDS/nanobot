@@ -672,7 +672,6 @@ def test_gateway_restart_restores_a_completed_answer_without_replaying_model(
     try:
         bootstrap = _wait_for_bootstrap(base_url, second, second_log)
         deadline = time.monotonic() + 20
-        restored = None
         while time.monotonic() < deadline:
             restored = SessionManager(
                 workspace,
@@ -688,7 +687,6 @@ def test_gateway_restart_restores_a_completed_answer_without_replaying_model(
             logs = second_log.read_text(encoding="utf-8", errors="replace")
             raise AssertionError(f"answer was not recovered after restart\n{logs}")
 
-        assert restored is not None
         assert PENDING_USER_TURN_KEY not in restored.metadata
         assert RUNTIME_CHECKPOINT_KEY not in restored.metadata
         assert restored.metadata["webui_recovery"]["reason"] == "answer_restored"

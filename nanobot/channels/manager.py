@@ -1210,10 +1210,7 @@ class ChannelManager:
                     "Send to {} failed (attempt {}): {}, retrying in {}s",
                     msg.channel, attempt_label, type(e).__name__, delay,
                 )
-                try:
-                    await asyncio.sleep(delay)
-                except asyncio.CancelledError:
-                    raise
+                await asyncio.sleep(delay)
 
     def get_channel(self, name: str) -> BaseChannel | None:
         """Get a channel by name."""

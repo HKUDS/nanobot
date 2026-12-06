@@ -2758,7 +2758,6 @@ class FeishuChannel(BaseChannel):
 
     def _on_bot_p2p_chat_entered(self, data: Any) -> None:
         self.logger.debug("Bot entered p2p chat (user opened chat window)")
-        pass
 
     @staticmethod
     def _format_tool_hint_lines(tool_hint: str) -> str:

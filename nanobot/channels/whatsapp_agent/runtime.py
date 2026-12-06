@@ -358,8 +358,6 @@ class WhatsAppAgentChannel(BaseChannel):
                     self.logger.warning("WhatsApp Agent poll transport error: {}", exc)
                     await asyncio.sleep(backoff)
                     backoff = min(backoff * 2, _BACKOFF_MAX_SECONDS)
-        except asyncio.CancelledError:
-            raise
         finally:
             self._running = False
             await self._stop_typing()
