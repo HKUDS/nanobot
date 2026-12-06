@@ -764,7 +764,7 @@
       "unavailable": "更新网关后可编辑这些设置。",
       "advancedOptions": "高级选项"
     },
-    "backToChat": "返回聊天",
+    "backToChat": "返回对话",
     "sidebar": {
       "title": "设置",
       "ariaLabel": "设置分区"
@@ -1807,7 +1807,7 @@
     "doubleClickRename": "双击标题可改名",
     "renamePlaceholder": "话题名称",
     "renameProjectTitle": "项目改名",
-    "renameProjectDescription": "仅修改 WebUI 侧栏中的项目名称",
+    "renameProjectDescription": "仅修改 WebUI 中的项目名称",
     "renameProjectPlaceholder": "项目名称",
     "renameSave": "保存",
     "renameFailed": "名称保存失败，请重试。",
@@ -2442,26 +2442,34 @@
     "resizePaneBoundary": "调整窗格边界 {{index}}",
     "paneActions": "{{title}} 窗格操作",
     "detachPane": "移出",
+    "detachPaneHint": "移出分屏（保留话题）",
+    "detachPaneNamed": "将 {{title}} 移出分屏",
+    "openInSplit": "在分屏中打开",
+    "newBlankPane": "新建空白窗格",
+    "attachExisting": "拉入已有话题",
+    "sendingTo": "发往",
+    "switchSendTarget": "切换发送目标：{{title}}",
+    "switchPane": "切换分屏窗格（{{current}}/{{total}}）",
     "composerAria": "向 {{title}} 发送消息",
     "layouts": {
       "columns": "左右排列",
       "rows": "上下排列",
       "grid": "网格",
-      "bsp": "BSP",
+      "bsp": "二分平铺",
       "main-stack": "主次排列"
     }
   },
   "toast": {
     "undo": "撤销",
-    "pendingDeleteSingle": "即将删除会话",
-    "archivedSingle": "已归档会话",
+    "pendingDeleteSingle": "即将删除话题",
+    "archivedSingle": "已归档话题",
     "archiveFailed": "无法更改归档状态。",
     "unarchivedSingle": "已取消归档",
-    "deleteFailedSingle": "删除会话失败",
-    "pendingDelete": "即将删除 {{count}} 个会话",
-    "archived": "已归档 {{count}} 个会话",
-    "unarchived": "已取消归档 {{count}} 个会话",
-    "confirmDeleteAutomationsSingle": "删除会话及关联自动任务？",
+    "deleteFailedSingle": "删除话题失败",
+    "pendingDelete": "即将删除 {{count}} 个话题",
+    "archived": "已归档 {{count}} 个话题",
+    "unarchived": "已取消归档 {{count}} 个话题",
+    "confirmDeleteAutomationsSingle": "删除话题及关联自动任务？",
     "automationCountSingle": "1 个任务",
     "automationCount": "{{count}} 个任务",
     "excludeSession": "保留",
@@ -2533,8 +2541,8 @@
       "breadcrumb": "导航路径",
       "switchView": "切换页面",
       "switchProject": "切换项目",
-      "switchSession": "切换会话",
-      "archiveSession": "归档会话"
+      "switchSession": "切换话题",
+      "archiveSession": "归档话题"
     },
     "dialog": {
       "manual": "粘贴路径",

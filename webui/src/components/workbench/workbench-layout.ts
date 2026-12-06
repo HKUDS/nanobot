@@ -100,7 +100,9 @@ function cellStyle(
   rowEnd: number,
   bottomEdge = true,
 ): CSSProperties {
+  const topEdge = rowStart === 1;
   return {
+    ...(!topEdge && { "--pane-topbar-inset": "0px" }),
     ...(!bottomEdge && { "--pane-composer-overlap": "0px" }),
     gridColumn: `${columnStart} / ${columnEnd}`,
     gridRow: `${rowStart} / ${rowEnd}`,

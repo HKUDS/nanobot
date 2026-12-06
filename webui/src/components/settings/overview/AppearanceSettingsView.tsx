@@ -39,7 +39,10 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
               checked={themePreference === value} onChange={() => onChangeTheme(value)} />
             <span className="appearance-theme-card">
               <span className="appearance-theme-miniature" data-mode={value} aria-hidden>
-                <span className="appearance-mini-sidebar"><span /><span /><span /></span>
+                <span className="appearance-mini-topbar">
+                  <span className="appearance-mini-brand" />
+                  <span className="appearance-mini-pill" />
+                </span>
                 <span className="appearance-mini-main"><span /><span /><span /><span /></span>
                 <span className="appearance-mini-sky"><Sun /><Moon /></span>
               </span>

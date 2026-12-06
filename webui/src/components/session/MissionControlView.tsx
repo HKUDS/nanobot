@@ -244,7 +244,7 @@ export function MissionControlView({
     [selectedKeys],
   );
   const selectedCanCreateGroup = Boolean(
-    onCreateGroup && selectedKeysList.length > 0 && selectedKeysList.length <= MAX_WORKBENCH_PANES,
+    onCreateGroup && selectedKeysList.length >= 2 && selectedKeysList.length <= MAX_WORKBENCH_PANES,
   );
   const selectedJoinableGroups = useMemo(
     () => (onAttachPanesToTab
@@ -1379,7 +1379,7 @@ function SessionRows({
                             </HoverHint>
                             <DropdownMenuContent align="end" className="w-48">
                               <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
-                                {t("workbench.createGroup")}
+                                {t("workbench.openInSplit", { defaultValue: "Open in split" })}
                               </DropdownMenuItem>
                               {joinableGroups.length > 0 && onAttachPaneToTab ? (
                                 <>
@@ -1417,7 +1417,7 @@ function SessionRows({
                           </DropdownMenuItem>
                           {onCreateTab && !item.workbenchTabKey ? (
                             <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
-                              {t("workbench.createGroup")}
+                              {t("workbench.openInSplit", { defaultValue: "Open in split" })}
                             </DropdownMenuItem>
                           ) : null}
                           {canArchive ? (

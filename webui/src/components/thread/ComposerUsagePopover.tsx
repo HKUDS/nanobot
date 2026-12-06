@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
-import { UsageBarsIcon } from "@/icons";
 import { ContextInspector } from "./ContextInspector";
 import type { ContextSnapshot } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -27,6 +26,8 @@ export function ComposerUsagePopover({
   context,
   rounds,
   snapshots = [],
+  hasHistory = false,
+  forceDrawer = false,
   onOpenFile,
   showLabel = false,
   compactLabel = false,
@@ -39,6 +40,8 @@ export function ComposerUsagePopover({
   context: ComposerContextUsage | null;
   rounds: readonly ComposerRoundUsage[];
   snapshots?: readonly ContextSnapshot[];
+  hasHistory?: boolean;
+  forceDrawer?: boolean;
   onOpenFile?: (path: string) => void;
   showLabel?: boolean;
   compactLabel?: boolean;
@@ -71,7 +74,7 @@ export function ComposerUsagePopover({
     && context.contextTokens >= 0
     && Number.isFinite(context.contextWindowTokens)
     && (context.contextWindowTokens ?? 0) > 0;
-  const available = open || hasContext || hasRounds || snapshots.length > 0;
+  const available = open || hasContext || hasRounds || snapshots.length > 0 || hasHistory;
 
   const contextPercentage = hasContext
     ? Math.min(
@@ -117,28 +120,26 @@ export function ComposerUsagePopover({
           showTextLabel && "w-auto gap-1.5 px-2 text-xs",
         )}
       >
-        {contextPercentage === null ? (
-          <UsageBarsIcon className="size-4" />
-        ) : (
-          <svg
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-            className={cn(
-              "size-[15px] shrink-0 -rotate-90",
-              status === "critical" && "text-destructive",
-              status === "caution" && "text-amber-600 dark:text-amber-400",
-              status === "normal" && "text-muted-foreground",
-            )}
-          >
-            <circle
-              cx="8"
-              cy="8"
-              r="6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              className="opacity-20"
-            />
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+          className={cn(
+            "size-[15px] shrink-0 -rotate-90",
+            status === "critical" && "text-destructive",
+            status === "caution" && "text-amber-600 dark:text-amber-400",
+            status === "normal" && "text-muted-foreground",
+          )}
+        >
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            className="opacity-25"
+          />
+          {contextPercentage !== null ? (
             <circle
               cx="8"
               cy="8"
@@ -150,8 +151,8 @@ export function ComposerUsagePopover({
               strokeDasharray={`${ringLength} ${ringCircumference}`}
               data-testid="composer-context-meter"
             />
-          </svg>
-        )}
+          ) : null}
+        </svg>
         {showTextLabel ? (
           <span aria-hidden className="whitespace-nowrap tabular-nums">
             {compactLabel && contextPercentage !== null ? `${context?.estimated ? "≈" : ""}${contextPercentage}%` : contextDescription}
@@ -168,19 +169,25 @@ export function ComposerUsagePopover({
     </TooltipProvider>;
   };
 
-  const inspector = <ContextInspector key={sessionKey} sidebar expandable={!narrow} context={context} rounds={rounds} snapshots={snapshots}
-    onClose={narrow ? undefined : close} onOpenFile={onOpenFile ? (path) => { setOpen(false); onOpenFile(path); } : undefined} />;
+  const useDrawer = forceDrawer || narrow;
+  const inspector = <ContextInspector key={sessionKey} sidebar expandable={!useDrawer} context={context} rounds={rounds} snapshots={snapshots}
+    onClose={useDrawer ? undefined : close} onOpenFile={onOpenFile ? (path) => { setOpen(false); onOpenFile(path); } : undefined} />;
   const onPanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };
 
   return <>
     {children ? children(available ? renderControl : undefined) : available && renderControl({ showLabel, compactLabel })}
-    {available && (narrow ? <Dialog open={open} onOpenChange={setOpen} modal={!sidebarHost}>
+    {available && (useDrawer ? <Dialog open={open} onOpenChange={setOpen} modal={!sidebarHost}>
       <DialogContent portalContainer={sidebarHost} placement="bottom" id={panelId} aria-describedby={undefined}
         data-testid="context-sidebar"
         overlayClassName={cn("context-drawer-backdrop", sidebarHost && "absolute bg-black/25 backdrop-blur-[8px] sm:bg-transparent sm:backdrop-blur-none")}
-        className="context-drawer-panel flex h-[85%] min-h-0 max-w-none flex-col gap-2 p-4 pt-5 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        className={cn(
+          "context-drawer-panel flex h-[85%] min-h-0 max-w-none flex-col gap-2 p-4 pt-5",
+          forceDrawer
+            ? "pb-[calc(var(--pane-composer-overlap,0px)+max(1rem,env(safe-area-inset-bottom)))]"
+            : "pb-[max(1rem,env(safe-area-inset-bottom))]",
+        )}
         onCloseAutoFocus={(event) => { event.preventDefault(); if (!interactedOutside.current) triggerRef.current?.focus({ preventScroll: true }); }}
         onInteractOutside={(event) => {
           if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault();

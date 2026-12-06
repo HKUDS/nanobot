@@ -202,4 +202,11 @@ class ContextGraphObserver:
         turn_id = metadata.get(WEBUI_TURN_METADATA_KEY)
         if isinstance(turn_id, str) and turn_id and state.system_turn_id == turn_id:
             return state.request_parts(turn_id)
+        if state.system_graph["nodes"]:
+            return {
+                "kind": "context_graph_parts",
+                "stage": state.graph,
+                "system": state.system_graph,
+                "reads": state.reads,
+            }
         return None

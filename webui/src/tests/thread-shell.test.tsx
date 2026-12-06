@@ -1347,8 +1347,11 @@ describe("ThreadShell", () => {
     }));
     expect(screen.getByTestId("composer-context-usage")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("progressbar", { name: "Context" })).not.toHaveAttribute("aria-valuenow");
+    expect(screen.queryByTestId("composer-context-meter")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("composer-context-usage"));
-    await waitFor(() => expect(screen.queryByTestId("composer-context-usage")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("composer-context-usage")).toHaveAttribute("aria-expanded", "false"));
+    expect(screen.getByTestId("composer-context-usage")).toHaveAccessibleName("Open context usage");
+    expect(screen.queryByTestId("composer-context-meter")).not.toBeInTheDocument();
   });
 
   it("closes the context sidebar when starting a new conversation", async () => {
@@ -1422,7 +1425,11 @@ describe("ThreadShell", () => {
     fireEvent(window, new Event("resize"));
     fireEvent.click(trigger);
     expect(await screen.findByRole("button", { name: "first.md" })).toBeInTheDocument();
-    expect((host as HTMLElement).style.getPropertyValue("--sidebar-bottom-inset")).toBe("20px");
+    if (!multiplePanes) {
+      expect((host as HTMLElement).style.getPropertyValue("--sidebar-bottom-inset")).toBe("20px");
+    } else {
+      expect(footer).toContainElement(input);
+    }
     const sidebar = screen.getByTestId("context-sidebar");
     await act(async () => view.rerender(wrap(client, <ThreadShell
       composerPortalTarget={footer} multiplePanes={multiplePanes}
@@ -1453,9 +1460,13 @@ describe("ThreadShell", () => {
       expect(screen.getByTestId("context-sidebar")).toBe(sidebar);
     }
     expect(await screen.findByRole("button", { name: "other.md" })).toBeInTheDocument();
-    expect((host as HTMLElement).style.getPropertyValue("--sidebar-bottom-inset")).toBe("20px");
     expect(screen.getByRole("progressbar", { name: "Context" })).toHaveAttribute("aria-valuenow", "20");
-    expect(host.querySelector(".thread-conversation")).toContainElement(newInput);
+    if (multiplePanes) {
+      expect(footer).toContainElement(newInput);
+    } else {
+      expect((host as HTMLElement).style.getPropertyValue("--sidebar-bottom-inset")).toBe("20px");
+      expect(host.querySelector(".thread-conversation")).toContainElement(newInput);
+    }
     fireEvent.click(screen.getByTestId("composer-context-usage"));
     await waitFor(() => expect(screen.queryByTestId("context-sidebar")).not.toBeInTheDocument());
     await act(async () => view.rerender(wrap(client, <ThreadShell
@@ -1561,11 +1572,13 @@ describe("ThreadShell", () => {
       settingsSnapshot={modelSettings("test-model", "deepseek")}
     />));
     await screen.findByText("Before compact");
+    const trigger = await screen.findByTestId("composer-context-usage");
     if (newReply) {
-      const trigger = await screen.findByTestId("composer-context-usage");
       expect(trigger).toHaveAccessibleName("Context 2%. Open context usage");
+      expect(screen.getByTestId("composer-context-meter")).toBeInTheDocument();
     } else {
-      expect(screen.queryByTestId("composer-context-usage")).not.toBeInTheDocument();
+      expect(trigger).toHaveAccessibleName("Open context usage");
+      expect(screen.queryByTestId("composer-context-meter")).not.toBeInTheDocument();
     }
   });
 

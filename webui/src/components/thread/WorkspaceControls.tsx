@@ -864,12 +864,14 @@ export function WorkspaceAccessMenu({
                 onPointerDown={() => { restoreTriggerFocus.current = false; }}
                 onKeyDown={() => { restoreTriggerFocus.current = true; }}
                 className={cn(
-                  "thread-composer-access touch-target inline-flex h-7 min-w-0 max-w-full shrink items-center gap-1.5 rounded-md px-2 text-[12px] font-medium outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55 sm:h-8",
-                  isFull ? "text-orange-600 hover:text-orange-700 dark:text-orange-300 dark:hover:text-orange-200" : "text-muted-foreground hover:text-foreground",
+                  "thread-composer-access touch-target inline-flex h-7 min-w-0 max-w-full shrink items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55 sm:h-8",
+                  isFull
+                    ? cn("text-orange-600 hover:text-orange-700 dark:text-orange-300 dark:hover:text-orange-200", open && "text-orange-700 dark:text-orange-200")
+                    : cn("text-muted-foreground hover:text-foreground", open && "text-foreground"),
                 )}>
                 <AccessIcon className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 truncate">{label}</span>
-                <ChevronDown className="h-3 w-3 shrink-0" aria-hidden />
+                <ChevronRight className={cn("h-3 w-3 shrink-0 opacity-75 transition-transform duration-150 ease-out motion-reduce:transition-none", open && "-rotate-90")} aria-hidden />
                 <span id={descriptionId} className="sr-only">{description}</span>
               </button>
             </DropdownMenuTrigger>

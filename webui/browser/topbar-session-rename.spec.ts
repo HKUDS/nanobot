@@ -40,18 +40,18 @@ async function openReview(page: Page, split = false) {
 test("switches split panes with a click and renames directly from the current title", async ({ page }) => {
   const startReview = await openReview(page, true);
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
-  const review = breadcrumb.getByRole("button", { name: new RegExp(title) });
-  const notes = breadcrumb.getByRole("button", { name: /Release notes/ });
+  const review = breadcrumb.getByRole("button", { name: new RegExp(`^(?:Rename: )?${title}$`) });
+  const notes = breadcrumb.getByRole("button", { name: /^(?:Rename: )?Release notes$/ });
   await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();
   startReview();
   await expect(page.getByText("Check the release", { exact: true }).first()).toBeVisible();
 
-  // The two panes share a visible divider, but no line runs below the floating top bar.
+  // Split panes bleed to the top viewport edge with a visible divider between them.
   const pane = (await page.getByTestId(`workbench-pane-${key}`).boundingBox())!;
   const x = Math.round(pane.x + pane.width);
   const y = Math.round(pane.y);
+  expect(y).toBe(0);
   const pixel = (x: number, y: number) => page.screenshot({ clip: { x, y, width: 1, height: 1 } });
-  expect(await pixel(x - 12, y - 1)).toEqual(await pixel(x - 12, y - 2));
   expect(await pixel(x, y + 24)).not.toEqual(await pixel(x - 1, y + 24));
 
   await review.hover();
@@ -67,7 +67,7 @@ test("switches split panes with a click and renames directly from the current ti
   await notes.press("F2");
   await input.fill("Published notes");
   await input.press("Enter");
-  await expect(breadcrumb.getByRole("button", { name: /Published notes/ })).toHaveAttribute("aria-current", "page");
+  await expect(breadcrumb.getByRole("button", { name: /^(?:Rename: )?Published notes$/ })).toHaveAttribute("aria-current", "page");
   await expect(review).toBeVisible();
 });
 
@@ -115,7 +115,7 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   });
   await page.reload();
   await page.setViewportSize({ width: 390, height: 844 });
-  const more = page.getByTestId("topbar-mobile-menu");
+  const more = page.getByTestId("topbar-global-menu");
   await more.click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await expect(input).toBeFocused();
@@ -163,7 +163,7 @@ test.describe("mobile overflow menu", () => {
     await expect(page.locator("[data-prompt-navigator-trigger]")).toBeHidden();
     await expect(page.locator("[data-session-info-trigger]")).toBeHidden();
 
-    const more = page.getByTestId("topbar-mobile-menu");
+    const more = page.getByTestId("topbar-global-menu");
     await more.click();
     await expect(page.getByRole("menuitem", { name: "Message navigation" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Automations" }).first()).toBeVisible();
