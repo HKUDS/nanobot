@@ -61,6 +61,29 @@ def test_catalog_queries_do_not_materialize_unrelated_metadata(tmp_path):
         assert {h["key"] for h in store.list_handle_metadata()} == {key, "cli:foreign"}
 
 
+def test_catalog_matches_exact_metadata_keys(tmp_path: Path) -> None:
+    manager = SessionManager(tmp_path)
+    store = manager._store
+    session = manager.get_or_create("websocket:extension")
+    session.metadata = {
+        SESSION_MODEL_PRESET_METADATA_KEY + "\0extension": "not-a-preset",
+        SESSION_TYPE_KEY + "\0extension": "custom-extension",
+        "session_handle\0extension": "other",
+        "session_handle": "luma",
+    }
+    manager.save(session)
+
+    row, = session_list_index.list_webui_sessions(manager, store.list_webui_metadata())
+    assert row["model_preset"] is None
+    assert store.list_webui_key_types() == [(session.key, {SESSION_TYPE_KEY: "conversation"})]
+    header, = store.list_handle_metadata()
+    assert header["metadata"] == {"session_handle": "luma", SESSION_TYPE_KEY: "conversation"}
+
+    manager.update_session_metadata(session.key, {SESSION_MODEL_PRESET_METADATA_KEY: "real"})
+    row, = session_list_index.list_webui_sessions(manager, store.list_webui_metadata(keys=[session.key]))
+    assert row["model_preset"] == "real"
+
+
 def test_webui_session_list_refreshes_after_model_preset_rename(tmp_path: Path) -> None:
     manager = SessionManager(tmp_path)
     session = manager.get_or_create("websocket:renamed-preset")
