@@ -3488,7 +3488,8 @@ describe("App layout", () => {
     expect(within(activeRow).queryByRole("img")).toBeNull();
   });
 
-  it("stays unpinned by default across Overview and Settings, and keeps an explicit pin available across views", async () => {
+  it("yields automatic Chats pinning on Overview and Settings, while keeping an explicit pin across views", async () => {
+    vi.stubGlobal("innerWidth", 1440);
     mockSessions = [
       {
         key: "websocket:chat-a",
@@ -3518,6 +3519,11 @@ describe("App layout", () => {
         key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
         running: true, queued: false, recovery: false, unread: false,
       }])));
+      // Wide single-pane chat auto-pins by default.
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+
+      // Untouched default yields on Overview and Settings so page content/controls are never blocked.
+      await openOverview();
       expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
@@ -3525,6 +3531,7 @@ describe("App layout", () => {
       expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
+      // Explicitly pinning keeps the panel available across Overview, Settings, and Chat.
       fireEvent.click(screen.getByTestId("live-pulse-trigger"));
       fireEvent.click(screen.getByRole("button", { name: "Pin panel" }));
       expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
@@ -3536,6 +3543,7 @@ describe("App layout", () => {
       expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
     } finally {
       localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+      vi.unstubAllGlobals();
     }
   });
 

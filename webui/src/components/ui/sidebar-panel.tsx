@@ -1,5 +1,25 @@
-import { createContext, forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { createContext, forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+
+const openSidebarPanels = new Set<symbol>();
+const sidebarPanelListeners = new Set<() => void>();
+
+function notifySidebarPanels() {
+  for (const listener of sidebarPanelListeners) listener();
+}
+
+function subscribeSidebarPanels(listener: () => void) {
+  sidebarPanelListeners.add(listener);
+  return () => { sidebarPanelListeners.delete(listener); };
+}
+
+function hasOpenSidebarPanel() {
+  return openSidebarPanels.size > 0;
+}
+
+export function useHasOpenSidebarPanel(): boolean {
+  return useSyncExternalStore(subscribeSidebarPanels, hasOpenSidebarPanel, () => false);
+}
 
 interface SidebarPanelProps extends HTMLAttributes<HTMLElement> {
   header?: ReactNode;
@@ -18,6 +38,17 @@ export const SidebarPanel = forwardRef<HTMLElement, SidebarPanelProps>(function 
 }, ref) {
   const [present, setPresent] = useState(open);
   const panel = useRef<HTMLElement | null>(null);
+  const active = Boolean(open && !isClosing);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const token = Symbol();
+    openSidebarPanels.add(token);
+    notifySidebarPanels();
+    return () => {
+      openSidebarPanels.delete(token);
+      notifySidebarPanels();
+    };
+  }, [active]);
   const setPanel = useCallback((node: HTMLElement | null) => {
     panel.current = node;
     if (typeof ref === "function") ref(node);

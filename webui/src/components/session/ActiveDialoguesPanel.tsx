@@ -16,15 +16,17 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
-import { readPanelPreferences, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
+import { readPanelPreferences, useCanFloatPanel, usePanelPosition, writePanelPreferences, type PanelPoint, type PanelPreferences } from "./active-panel-position";
 
 export interface ActiveDialoguesPanelProps {
   items: readonly ActiveDialogue[];
   activeKey?: string | null;
   visibleKeys?: ReadonlySet<string>;
+  allowAutoPin?: boolean;
   onSelectSession(key: string): void;
   onOpenOverview?: () => void;
   mobile: boolean;
@@ -158,11 +160,14 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
   );
 }
 
-export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
+export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
-  const pinned = !mobile && prefs.pinned === true;
+  const fitsViewport = useCanFloatPanel();
+  const hasRightDrawer = useHasOpenSidebarPanel();
+  const canAutoPin = allowAutoPin && fitsViewport && !hasRightDrawer;
+  const pinned = !mobile && (prefs.pinned ?? (canAutoPin && items.length > 0));
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gripRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
