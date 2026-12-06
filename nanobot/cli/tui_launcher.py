@@ -187,7 +187,7 @@ def resolve_tui_command(*, data_dir: Path | None = None) -> list[str]:
     source_dir = _source_checkout_tui_dir()
     if source_dir is not None:
         try:
-            bun = ensure_bun()
+            bun = ensure_bun(source_tui=True)
         except BunUnavailableError as exc:
             available = shutil.which("bun")
             hint = f" (Bun found at {available!r} but could not be used)" if available else ""
