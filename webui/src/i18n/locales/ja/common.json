@@ -148,13 +148,9 @@
       "otherWays": "ほかの方法",
       "helpTitle": "利用条件とヘルプ",
       "validityHint": "コマンドは10分間有効です。承認前にアクセス権限を確認してください。",
-      "linkDescription": "サーバーでコマンドを実行し、戻るリンクを開きます。",
       "preparing": "接続を準備しています",
-      "linkRunHint": "クラウド端末にコマンドを貼り付け、このコンピューターを承認してください。有効期限は10分です。",
       "showCommand": "コマンドを表示",
       "checkingLink": "接続リンクを確認しています",
-      "returnTitle": "2. nanobot に戻る",
-      "returnHint": "承認後、このコンピューターで端末のリンクを開くと、接続情報が自動入力されます。",
       "pasteInstead": "接続コード",
       "confirmLinkDescription": "リンクやコードが信頼できる自分のサーバー端末から届いたか確認します。",
       "route": "ネットワーク経路",
@@ -162,17 +158,8 @@
       "savedRoute": "保存済み経路",
       "routeDescription": "VPN や独自の SSH 経路用です。",
       "routeHint": "保存済みの SSH ネットワーク経路を使います。\n\n同じサーバーへの保存済み SSH 接続の経路だけを利用します。認証鍵や認証情報はコピーしません。",
-      "title": "サーバーを連携",
-      "description": "サーバーでコマンドを実行し、接続コードをここに貼り付けます。",
-      "steps": {
-        "run": "ペアリングコマンドをサーバーの端末で実行します。",
-        "paste": "サーバーが返したコードを貼り付けます。",
-        "connect": "サーバーを確認し、nanobot を開きます。"
-      },
       "requirements": "Linux と nanobot が必要です。\n\nnanobot をインストールした Linux サーバー向けです。SSH 接続は必要ですが、中継サービスや WebUI の公開は不要です。",
       "useSSH": "SSH 接続",
-      "start": "コマンドを取得",
-      "runTitle": "1. サーバーで実行",
       "runHint": "クラウド端末にコマンドを貼り付け、案内に従ってください。管理者権限を求められたら確認して続行します。サーバーにもこのバージョンの nanobot が必要です。",
       "command": "ペアリングコマンド",
       "copy": "コマンドをコピー",
@@ -184,7 +171,6 @@
       "restart": "新しいコマンドを取得",
       "review": "接続情報を確認",
       "confirmTitle": "この nanobot を開きますか？",
-      "confirmDescription": "ご自身の信頼できるサーバー端末からコピーしたコードでのみ続行してください。",
       "access": "このコンピューターは、この nanobot のチャット、設定、有効なツールへ完全にアクセスできます。",
       "expiry": "認可の有効期限は {{date}} です。SSH と nanobot の既存のポート公開設定は変更しません。",
       "security": "アクセス管理",
@@ -221,7 +207,6 @@
     "commandImported": "SSH 設定を入力しました。「接続オプション」で確認できます。",
     "hostPlaceholder": "Host alias or user@server",
     "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "manualAddress": "No matching alias. You can connect with the address above.",
     "connectionOptions": "Connection options",
     "editDescription": "接続設定を保存し、準備ができたら接続します。",
     "save": "Save changes",
@@ -230,10 +215,8 @@
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
     "disconnectDescription": "共有接続を切断します。nanobot は動作を続けます。\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "hostBar": "Current connection",
     "switchHost": "Switch host",
     "manageConnections": "接続を管理",
-    "ready": "Ready",
     "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
@@ -252,10 +235,8 @@
     "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
     "verifyConnect": "Connect to verified host",
     "title": "Remote connections",
-    "description": "リモートの nanobot に接続します。チャットと設定はサーバーに残ります。",
     "local": "Local nanobot",
     "current": "Currently using",
-    "remote": "Remote",
     "returnLocal": "ローカルに戻る",
     "add": "リモートの nanobot に接続",
     "addTitle": "接続を追加",
@@ -364,7 +345,6 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "nanobot に接続中",
       "boot": "nanobot を読み込み中",
       "failed": "このページを読み込めませんでした。",
       "reloadPage": "ページを再読み込み"
@@ -387,13 +367,9 @@
       "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください："
     },
     "account": {
-      "section": "アカウント",
-      "logoutHint": "このブラウザーとゲートウェイの接続を切ります。",
       "logout": "ログアウト"
     },
     "system": {
-      "section": "システム",
-      "restartHint": "実行時の変更を適用するには nanobot を再起動します。",
       "restartAction": "再起動",
       "restart": "nanobot を再起動",
       "restarting": "再起動中",
@@ -431,7 +407,6 @@
     "retention": "履歴やメモリーには保存されません。",
     "expiration": "再読み込み、ページを閉じる、接続が切れると終了します。",
     "externalEffects": "リクエストはプロバイダーに送られ、ツールの操作による変更が残る場合があります。",
-    "clear": "チャットを消去",
     "sectionTitle": "一時チャット",
     "closeAction": "一時チャット「{{title}}」を閉じる"
   },
@@ -443,7 +418,6 @@
     "noSearchResults": "一致するトピックはありません",
     "settings": "設定",
     "language": {
-      "label": "言語",
       "ariaLabel": "言語を変更"
     },
     "apps": "アプリ",
@@ -453,9 +427,6 @@
     "timezoneNoMatches": "一致するタイムゾーンがありません",
     "configure": "設定",
     "exit": {
-      "title": "設定を閉じる前に nanobot を再起動しますか？",
-      "description": "変更は保存されています。反映するには再起動してください。",
-      "later": "後で再起動",
       "unsavedTitle": "未保存の変更があります",
       "unsavedDescription": "設定を閉じる前に、未保存の変更を保存するか破棄してください。"
     },
@@ -824,18 +795,12 @@
       "ai": "AI",
       "system": "システム",
       "about": "nanobot について",
-      "status": "状態",
       "localPreferences": "表示の設定",
-      "presets": "プリセット",
       "imageGeneration": "画像生成",
-      "imageDefaults": "画像の既定値",
       "webSearch": "ウェブ検索",
       "webBehavior": "ウェブアクセス",
-      "regional": "地域と時間帯",
       "webuiSafety": "WebUI の安全性",
       "capabilities": "機能",
-      "cliApps": "CLI アプリ",
-      "mcp": "MCP サービス",
       "apps": "アプリ",
       "nativeHost": "デスクトップアプリ",
       "hostSafety": "アプリの安全性",
@@ -886,9 +851,6 @@
       "customSize": "文字サイズを指定",
       "customRange": "{{min}}～{{max}} px の整数を入力してください。\nコードは本文に合わせて拡大縮小され、入力欄は最低 16px を保ちます。",
       "customInvalid": "{{min}}～{{max}} px の整数を指定してください。\n現在の文字サイズは {{size}} px のままです。",
-      "small": "小",
-      "standard": "標準",
-      "large": "大",
       "previewText": "明快な言葉と、心地よい読みやすさ。この空間を、あなたらしく。",
       "previewPlaceholder": "何から始めましょうか？",
       "process": "処理状況の表示",
@@ -911,12 +873,7 @@
       "model": "モデル",
       "restart": "nanobot を再起動",
       "configPath": "設定のパス",
-      "activePreset": "アクティブなプリセット",
       "gateway": "ゲートウェイ",
-      "restartState": "再起動状態",
-      "pendingChanges": "適用待ちの変更",
-      "selectedPreset": "選択中のプリセット",
-      "presetModel": "プリセットモデル",
       "readingTextSize": "本文の文字サイズ",
       "activityMode": "処理の詳細",
       "fileEditDisplay": "変更のプレビュー",
@@ -942,8 +899,6 @@
       "browserNotifications": "ブラウザー通知",
       "notificationReplyPreview": "返信のプレビューを表示",
       "notificationSound": "完了時の音",
-      "cliAppsCatalog": "カタログ",
-      "cliAppsFilter": "フィルター",
       "engine": "エンジン",
       "logs": "ログ",
       "diagnostics": "診断",
@@ -954,17 +909,14 @@
       "transcriptionModel": "モデル",
       "transcriptionLanguage": "言語",
       "voiceDuration": "最大時間（秒）",
-      "voiceUpload": "最大アップロードサイズ（MB）",
-      "voiceLimits": "制限"
+      "voiceUpload": "最大アップロードサイズ（MB）"
     },
     "help": {
       "theme": "ライトとダークの表示を切り替えます。",
       "language": "画面の言語を選びます。",
       "provider": "新しい要求に使うプロバイダーを選びます。",
-      "model": "このプリセットのモデルを選びます。",
       "configPath": "現在のゲートウェイが使う設定ファイルです。",
       "selectedPreset": "「モデル」で保存済みプリセットを編集します。",
-      "presetModel": "「モデル」でモデルとプロバイダーを変更します。",
       "activityMode": "処理の詳細の既定の表示方法を選びます。",
       "fileEditDisplay": "変更の行数または展開した内容を既定で表示します。",
       "codeWrap": "長いコードを折り返して読みやすくします。",
@@ -976,8 +928,6 @@
       "imageProviderStatus": "「プロバイダー」に保存した認証情報を使います。",
       "imageModel": "プロバイダーが対応する画像モデルを選びます。",
       "defaultAspectRatio": "縦横比の指定がないとき使います。",
-      "defaultImageSize": "対応する場合に使う既定の画像サイズです。\n\n対応しているプロバイダーへ送信するサイズ指定です。",
-      "maxImagesPerTurn": "要求ごとの画像数の上限です。",
       "timezone": "予定と日時に関する返信に使います。",
       "localServiceAccess": "フルアクセスの Shell コマンドで本機のサービスに接続できます。\n\nフルアクセスの shell コマンドが localhost サービスにアクセスできるようにします。",
       "webuiDefaultAccess": "プロジェクトに個別の権限設定がないとき使います。\n\nプロジェクト固有の権限がない Web チャットで使用します。",
@@ -995,9 +945,7 @@
       "diagnostics": "問題の診断に使うレポートを出力します。",
       "localServiceAccessNative": "フルアクセスの Shell コマンドでこの Mac のサービスに接続できます。\n\nフルアクセスの shell コマンドがこの Mac 上のサービスにアクセスできるようにします。",
       "webuiDefaultAccessNative": "プロジェクト権限がないデスクトップチャットの既定値です。\n\nプロジェクト固有の権限がないネイティブチャットで使用します。",
-      "contextWindow": "このモデルのコンテキスト Token 数です。",
       "transcription": "先に音声を文字起こしします。チャットプラットフォームも同じ設定を使います。\n\nマイク入力を送信前に文字起こしします。チャンネルの音声メッセージにも同じ設定を使います。",
-      "transcriptionProvider": "「プロバイダー」に保存した認証情報を使います。",
       "transcriptionProviderStatus": "API キーは「プロバイダー」に保存されます。\n\nAPIキーは文字起こし設定ではなくプロバイダー側に保存されます。",
       "transcriptionModel": "通常は既定値を使い、必要ならモデル ID を入力します。\n\n通常は既定のモデルを使用します。プロバイダーから別のモデル ID を指定されている場合は変更してください。",
       "transcriptionLanguage": "zh や en などの言語コードです。\n\nen、zh、ja、ko などの ISO-639 言語コードを指定できます。空欄の場合は自動判定します。"
@@ -1008,11 +956,7 @@
       "notAvailable": "利用不可",
       "enabled": "有効",
       "disabled": "無効",
-      "restartPending": "再起動待ち",
       "ready": "準備完了",
-      "privateEngine": "プライベートエンジン",
-      "unixSocket": "Unix ソケット",
-      "defaultWorkspace": "既定のワークスペース",
       "auto": "自動",
       "collapsed": "折りたたむ",
       "expanded": "展開",
@@ -1028,8 +972,6 @@
       "notConfigured": "未設定",
       "pending": "保留中",
       "restartingEngine": "再起動中",
-      "checking": "確認中",
-      "running": "実行中",
       "needsSetup": "設定が必要"
     },
     "status": {
@@ -1053,26 +995,20 @@
     "actions": {
       "save": "保存",
       "saving": "保存中",
-      "saveOrder": "順序を保存",
       "savePreset": "保存",
       "delete": "削除",
       "deleting": "削除中",
       "edit": "編集",
       "cancel": "キャンセル",
-      "dismiss": "閉じる",
       "open": "開く",
       "export": "書き出す",
       "opening": "開いています",
       "exporting": "書き出しています"
     },
     "byok": {
-      "description": "モデルのプリセット用にプロバイダーの認証情報を追加します。",
       "configured": "設定済み",
-      "notConfigured": "未設定",
       "configuredSection": "設定済み",
-      "notConfiguredSection": "未設定",
       "showMore": "さらに {{count}} 件表示",
-      "showLess": "折りたたむ",
       "apiKey": "API キー",
       "apiBase": "API URL",
       "apiKeyPlaceholder": "API キーを入力",
@@ -1083,35 +1019,24 @@
       "showApiKey": "API キーを表示",
       "hideApiKey": "API キーを隠す",
       "noConfiguredProviders": "設定済みプロバイダーがありません",
-      "configureFirst": "先に「プロバイダー」で接続先を設定してください。",
-      "openByok": "プロバイダーを設定",
       "tabs": {
-        "ariaLabel": "BYOK 認証情報タイプ",
-        "llm": "LLM",
         "webSearch": "ウェブ検索"
       },
       "webSearch": {
         "provider": "検索プロバイダー",
-        "providerHelp": "ウェブ検索のサービスを選びます。",
         "selectProvider": "プロバイダーを選択",
         "credentials": "認証情報",
         "noCredentialRequired": "API キーは不要",
-        "noCredentialHelp": "DuckDuckGo は API キーを保存せずに使えます。",
         "apiKeyHelp": "設定に保存され、保存後は伏せ字で表示されます。",
         "baseUrl": "ベース URL",
         "baseUrlHelp": "自分の SearXNG インスタンスの URL を入力します。",
         "baseUrlPlaceholder": "https://search.example.com",
-        "apiKeyRequired": "この検索プロバイダーには API キーが必要です。",
-        "baseUrlRequired": "SearXNG にはベース URL が必要です。",
         "missingCredential": "保存する前に必要な認証情報を入力してください。",
         "saveHint": "変更は新しい Web 検索リクエストに適用されます。"
       }
     },
     "overview": {
       "model": "現在のモデル",
-      "providers": "プロバイダー",
-      "configuredCount": "{{count}} 個設定済み",
-      "totalProviders": "{{count}} 個利用可能",
       "webSearch": "Web 検索",
       "imageGeneration": "画像生成",
       "voiceInput": "音声の文字起こし",
@@ -1153,7 +1078,6 @@
     "providers": {
       "manageProviders": "プロバイダーを管理",
       "configureProvider": "{{provider}} を設定",
-      "sharedProviderHelp": "変更はこのプロバイダーを使用するすべてのプリセットに適用されます。",
       "parameterCount": "{{count}} 項目",
       "useProviderSettings": "プロバイダー設定を使用",
       "applyToDraft": "プリセットに追加",
@@ -1164,10 +1088,8 @@
       "providerGroupOAuth": "OAuth",
       "providerGroupApiKey": "API Key",
       "providerGroupLocal": "ローカル",
-      "title": "プロバイダー",
       "searchPlaceholder": "プロバイダーを検索",
       "noMatches": "一致するプロバイダーはありません",
-      "addOwnProvider": "プロバイダーを追加",
       "addProvider": "プロバイダーを追加",
       "backToProviders": "プロバイダー一覧に戻る",
       "customProvider": "カスタム",
@@ -1183,7 +1105,6 @@
       "supportedAPIsDescription": "サービスが対応している API を選択します。プリセットはこの一覧の API のみ使用できます。不明な場合はサービスのドキュメントを確認してください。",
       "defaultAPI": "デフォルトの API",
       "defaultAPIDescription": "自動に設定したプリセットはこの API を使用します。各プリセットでは対応 API の一覧から別の API を選択できます。",
-      "declareAPIs": "対応する API を設定",
       "openaiDefaultAPIDescription": "自動を使うプリセットのデフォルト API を設定します。ここで自動を選ぶと既知のモデルルールに従います。各プリセットでこの設定を変更できます。",
       "thinkingStyle": "推論の形式",
       "region": "リージョン",
@@ -1266,7 +1187,6 @@
       "dragToReorder": "ドラッグして並べ替え",
       "removeFromOrder": "プリセットを無効化",
       "disabled": "無効",
-      "noPresets": "モデルプリセットはまだありません",
       "removeBeforeDelete": "メインモデルは削除できません",
       "checkPresetFields": "プリセット名、プロバイダー、モデル、トークン上限、温度を確認してください。",
       "providerSetupRequired": "プロバイダーの設定が必要です",
@@ -1285,9 +1205,7 @@
       "presetCreated": "プリセットを保存しました"
     },
     "timezone": {
-      "select": "タイムゾーンを選択",
-      "search": "タイムゾーンを検索",
-      "empty": "一致するタイムゾーンはありません"
+      "select": "タイムゾーンを選択"
     },
     "cliApps": {
       "statusInstalled": "インストール済み",
@@ -1319,16 +1237,8 @@
       "updateAvailable": "アップデートがあります v{{version}}"
     },
     "mcp": {
-      "allCategories": "すべてのカテゴリ",
-      "summary": "{{total}} 個中 {{installed}} 個のプリセットが有効",
-      "filterAll": "すべて",
-      "filterInstalled": "有効",
-      "filterNotInstalled": "無効",
-      "searchPlaceholder": "MCP プリセットを検索",
       "moreOptions": "MCP を追加",
       "moreOptionsSubtitle": "独自の MCP を接続するか設定を取り込みます。",
-      "customTitle": "カスタム MCP",
-      "customSubtitle": "stdio、HTTP、SSE に対応します。",
       "customAction": "カスタム",
       "importAction": "インポート",
       "serverName": "サーバー名",
@@ -1352,26 +1262,16 @@
       "saveCustom": "サーバーを保存",
       "configImport": "mcp.json をインポート",
       "importConfig": "インポート",
-      "restartRequired": "更新された MCP ツールに接続するには nanobot を再起動してください。",
       "toolsFound_one": "ツール {{count}} 件",
       "toolsFound_other": "ツール {{count}} 件",
-      "toolsFound": "{{count}} 個のツール",
-      "loading": "MCP プリセットを読み込み中",
-      "empty": "この条件に一致する MCP プリセットはありません",
       "openDocs": "ドキュメントを開く",
       "test": "テスト",
       "remove": "削除",
       "enable": "有効化",
-      "enabled": "有効",
       "setup": "接続",
       "configure": "接続",
       "reconnect": "再接続",
       "connectTitle": "{{name}} に接続",
-      "reconnectTitle": "{{name}} に再接続",
-      "actionsTitle": "{{name}} の操作",
-      "connectHint": "サービスのキーを入力し、保存して有効にします。",
-      "saveAndEnable": "サービスを有効化",
-      "updateSetup": "設定を更新",
       "configured": "設定済み",
       "keepExisting": "既存の値を維持するには空欄のままにします",
       "statusConfigured": "設定済み",
@@ -1458,13 +1358,10 @@
       "description": "CLI Apps、Agent Plugins、MCP ツールを管理します。",
       "cliLabel": "CLI App",
       "mcpLabel": "MCP",
-      "channelLabel": "チャンネル",
-      "featureLabel": "機能",
       "readyOnly": "使用可能のみ",
       "filterPlugins": "Agent プラグイン",
       "filterCli": "CLI Apps",
       "filterMcp": "MCP",
-      "enabledSummary": "{{count}} 件使用可能",
       "searchPlaceholder": "アプリを検索",
       "featured": "ツール",
       "mcpTools": "MCP ツール",
@@ -1473,7 +1370,6 @@
       "emptyApps": "利用できるツールはありません",
       "emptyIntegrations": "利用できる MCP ツールはありません",
       "emptyReady": "使用可能なツールはまだありません",
-      "clearSearch": "検索をクリア",
       "emptyIntegrationsHint": "下からカスタム MCP サーバーを追加できます",
       "restartRequired": "更新したアプリと MCP ツールを反映するには nanobot を再起動してください。",
       "emptyPlugins": "Agent プラグインはインストールされていません",
@@ -1485,24 +1381,14 @@
       "pluginDisabled": "Agent プラグインは無効です"
     },
     "channels": {
-      "description": "チャットアプリ、メール、WebUI を接続します。",
-      "searchPlaceholder": "チャンネルを検索",
-      "backToChannels": "すべてのチャンネル",
-      "catalog": "チャンネル",
       "help": "ヘルプ",
       "loading": "チャンネルを読み込み中",
       "empty": "一致するチャンネルはありません",
       "restartRequired": "更新したチャンネルサポートを反映するには nanobot を再起動してください。",
       "restartBeforeInstall": "別のチャンネルをインストールするには、nanobot を再起動してください。",
-      "requires": "必要: {{requirements}}",
-      "setUp": "設定",
-      "setupGuide": "設定ガイド",
-      "configKeys": "設定キー",
       "enable": "チャンネルを有効化",
-      "disable": "チャンネルを無効化",
       "needsConfig": "設定が必要",
       "connect": "接続",
-      "reconnect": "再接続",
       "advanced": "詳細設定",
       "checkAndEnable": "チャンネルを有効化",
       "checkConnection": "接続を確認",
@@ -1541,7 +1427,6 @@
       "toggleChannel": "{{name}} を有効にする",
       "toggleInstance": "インスタンス {{name}} を有効にする",
       "validationFailed": "有効化する前に必要な設定を確認してください。",
-      "completeSetupToEnable": "以下の必須設定を完了すると、このチャンネルを有効にできます。",
       "chooseCredentialMethod": "認証方法",
       "or": "または",
       "fieldRequired": "設定を完了するために必要です。",
@@ -1598,7 +1483,6 @@
       "installOnlyConfirmDescription": "必要なパッケージをインストールしてから接続します。\n\nnanobot が {{name}} に必要なサポートをインストールします。インストール後に接続できます。",
       "installConfirmAction": "インストールして有効化",
       "installOnlyConfirmAction": "サポートをインストール",
-      "websocketRequired": "WebUI に必須",
       "channelDisabled": "チャンネルは無効",
       "notEnabled": "無効"
     },
@@ -1653,11 +1537,8 @@
         "planned": "予定",
         "recorded": "実績",
         "more": "ほか{{count}}件",
-        "less": "折りたたむ",
         "noEntries": "今月の実行はありません。"
       },
-      "yourTasks": "マイタスク",
-      "systemTasks": "システムタスク",
       "views": {
         "label": "タスクの表示",
         "tasks": "タスク",
@@ -1666,9 +1547,6 @@
       "filter": "絞り込み",
       "filteredBy": "絞り込み：{{status}}",
       "commandCondition": "コマンドで起動",
-      "instructions": "タスクの指示",
-      "done": "完了",
-      "moreDetails": "詳細情報",
       "moreActions": "その他の操作",
       "neverRun": "未実行",
       "skipped": "スキップ済み",
@@ -1682,23 +1560,17 @@
       },
       "sort": {
         "next": "次回実行",
-        "last": "前回実行",
-        "updated": "更新日時",
-        "name": "名前"
+        "last": "前回実行"
       },
       "queue": "キュー",
       "loading": "自動タスクを読み込み中",
       "noMatches": "この表示に一致する自動タスクはありません。",
       "empty": "自動タスクはまだありません。",
-      "emptyHint": "nanobot に定期的にしたいことを伝えます。",
       "emptyAction": "チャットを開く",
-      "clearFilters": "フィルターをクリア",
       "oneShot": "一回限り",
       "systemTask": "システム管理の自動タスク",
-      "localTrigger": "CLI トリガー",
       "labels": {
         "schedule": "スケジュール",
-        "next": "次回",
         "origin": "関連チャット",
         "created": "作成",
         "updated": "更新"
@@ -1708,7 +1580,6 @@
       "resume": "有効にする",
       "edit": "編集",
       "delete": "削除",
-      "protected": "保護済み",
       "editTitle": "タスクを編集",
       "save": "保存",
       "commandCopied": "コピーしました",
@@ -1717,17 +1588,11 @@
       "deleteDescription": "タスクを削除し、チャット履歴は残します。\n\n自動タスク「{{name}}」を削除します。これまでのメッセージはチャットに残ります。",
       "cancel": "キャンセル",
       "status": {
-        "system": "システム",
         "running": "実行中",
         "paused": "無効",
         "failed": "失敗",
         "completed": "完了",
-        "noSchedule": "スケジュールなし",
         "active": "有効"
-      },
-      "origin": {
-        "system": "システム",
-        "unknown": "関連チャットなし"
       },
       "channels": {
         "api": "API",
@@ -1737,15 +1602,11 @@
         "weeklyAt": "毎週{{day}} {{time}}",
         "at": "{{time}}",
         "every": "{{duration}} ごと",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}}（{{tz}}）",
-        "withTz": "{{summary}}（{{tz}}）",
         "dailyAt": "毎日 {{time}}",
         "monthlyAt": "毎月{{day}}日 {{time}}",
         "weekdaysAt": "月曜日〜金曜日 {{time}}",
         "hourlyAt": "毎時 {{minute}} 分",
         "hourlyWindow": "{{start}}〜{{end}} の毎時 {{minute}} 分",
-        "local": "ローカルトリガー",
         "custom": "カスタムスケジュール"
       },
       "next": {
@@ -1806,14 +1667,12 @@
       "signingIn": "サインイン中",
       "signInAgain": "再度サインイン",
       "signOut": "サインアウト",
-      "signedInAs": "{{account}} としてサインイン済み",
       "signInHelp": "このデバイスからサインインします。API キーは設定に保存されません。",
       "remoteSignInHelp": "「サインイン」を選択して自分のコンピューターで xAI を開き、サインイン後に表示される認証コードを貼り付けてください。",
       "codexRemoteSignInHelp": "このブラウザーでサインインし、localhost の完全なコールバック URL を nanobot に貼り付けてください。",
       "signInRequired": "サインインが必要です",
       "signInBeforeSaving": "プリセットを保存する前に、このプロバイダーへサインインしてください。",
       "signedIn": "サインイン済み",
-      "notSignedIn": "未サインイン",
       "localCodeHelp": "ブラウザーでサインインを完了してください。通常は nanobot が自動で完了します。完了しない場合は、認証コードを下に貼り付けてください。",
       "remoteCodeHelp": "「サインイン」を選択して自分のコンピューターで xAI を開いてください。サインイン後、xAI に表示された認証コードを下に貼り付けてください。",
       "localCallbackHelp": "ブラウザーでサインインを完了してください。nanobot が自動で接続されない場合は、localhost ページが開かなくても、アドレスバーの完全な URL をコピーして下に貼り付け、「サインインを完了」を選択してください。",
@@ -1827,7 +1686,6 @@
       "finishSignIn": "サインインを完了"
     },
     "skills": {
-      "description": "チャットで使えるスキルを選びます。",
       "views": "スキル表示",
       "installedTab": "インストール済み",
       "discoverTab": "スキルマーケット",
@@ -1897,23 +1755,11 @@
       "empty": "利用可能なスキルはありません",
       "sourceWorkspace": "カスタム",
       "sourceBuiltin": "組み込み",
-      "statusAvailable": "利用可能",
-      "statusUnavailable": "利用不可",
-      "unavailableReason": "不足: {{reason}}",
       "openDetails": "{{name}} の詳細を開く",
       "loadingDetail": "スキル詳細を読み込み中",
       "loadFailed": "スキル詳細を読み込めませんでした。",
-      "descriptionTitle": "詳しい説明",
-      "source": "ソース",
-      "status": "状態",
-      "requirements": "要件",
-      "noRequirements": "明示的な要件はありません。",
-      "commands": "コマンド",
-      "environment": "環境変数",
       "missingCommands": "不足するツール",
       "missingEnvironment": "未設定の環境変数",
-      "unavailableReasonLabel": "不足しているもの",
-      "rawInstructions": "SKILL.md の内容",
       "rawInstructionsEmpty": "指示はありません。",
       "detailDescription": "{{name}} の詳細。"
     },
@@ -1929,8 +1775,6 @@
     "loading": "読み込み中",
     "noSessions": "まだセッションがありません",
     "showMore": "さらに {{count}} 件表示",
-    "collapsed": "{{count}} 件のトピックを折りたたみ中",
-    "showLess": "折りたたむ",
     "actions": "「{{title}}」のトピック操作",
     "newInProject": "「{{project}}」で新しいトピックを開始",
     "activePanel": {
@@ -1967,7 +1811,6 @@
     "renameFailed": "名前を保存できませんでした。再試行してください。",
     "archive": "アーカイブ",
     "unarchive": "アーカイブを解除",
-    "select": "選択",
     "selectedCount": "{{count}} 件を選択中",
     "delete": "削除",
     "newChat": "新しいトピック",
@@ -1999,14 +1842,6 @@
     "removeFromGroupNamed": "グループから外す：{{title}}",
     "group": "グループ化",
     "groupNamed": "グループ化：{{title}}"
-  },
-  "archiveConfirm": {
-    "title": "このトピックをアーカイブしますか？",
-    "titleMany": "{{count}} 件のトピックをアーカイブしますか？",
-    "unarchiveTitle": "このトピックのアーカイブを解除しますか？",
-    "unarchiveTitleMany": "{{count}} 件のトピックのアーカイブを解除しますか？",
-    "description": "会話履歴は保持され、いつでもアーカイブを解除できます。",
-    "unarchiveDescription": "これらのトピックがサイドバーに再表示されます。"
   },
   "connection": {
     "idle": "待機中",
@@ -2074,65 +1909,9 @@
       "succeeded": "コンテキストを圧縮しました"
     },
     "loadingConversation": "会話を読み込み中",
-    "empty": {
-      "quickActions": {
-        "plan": {
-          "title": "計画を立てる",
-          "prompt": "次に作るものについて、簡潔なプロジェクト計画を作成してください。"
-        },
-        "analyze": {
-          "title": "データを分析",
-          "prompt": "このデータを分析し、最も重要なパターンを指摘してください。"
-        },
-        "brainstorm": {
-          "title": "アイデアを考える",
-          "prompt": "この問題について、実用的なアイデアとトレードオフをいくつか出してください。"
-        },
-        "code": {
-          "title": "コードを書く",
-          "prompt": "このタスクのコードを書くのを手伝ってください。まず最小限の有用な変更から始めてください。"
-        },
-        "summarize": {
-          "title": "文書を要約",
-          "prompt": "この文書を要約し、重要なポイントを列挙してください。"
-        },
-        "more": {
-          "title": "その他",
-          "prompt": "このワークスペースであなたが手伝える便利な方法をいくつか見せてください。"
-        }
-      },
-      "imageQuickActions": {
-        "icon": {
-          "title": "アイコンを作る",
-          "prompt": "nanobot のクリーンな 1:1 アプリアイコンを生成してください。親しみやすいロボット、シンプルなベクター風、柔らかい青と白の配色、文字なし。"
-        },
-        "sticker": {
-          "title": "ステッカーを作る",
-          "prompt": "小さなロボットアシスタントのかわいいステッカー風画像を生成してください。透明風の背景で、表情豊かで遊び心のある雰囲気。"
-        },
-        "poster": {
-          "title": "ポスターを作る",
-          "prompt": "個人向け AI アシスタントの洗練されたポスター案を生成してください。モダンな構図、強い視覚階層、ランディングページ向け。"
-        },
-        "product": {
-          "title": "製品モックアップ",
-          "prompt": "会話型 AI Web アプリのクリーンな製品モックアップ画像を生成してください。ミニマルな UI、上質なライティング、リアルなデバイスフレーム。"
-        },
-        "portrait": {
-          "title": "アバターを作る",
-          "prompt": "親しみやすい AI コンパニオンのスタイル付きポートレートを生成してください。柔らかい光、細部は豊かで近づきやすい、モダンなイラスト風。"
-        },
-        "edit": {
-          "title": "画像を編集",
-          "prompt": "画像編集を手伝ってください。まず編集する画像のアップロードまたは指定を求め、その後に編集後の結果を生成してください。"
-        }
-      }
-    },
     "header": {
       "toggleSidebar": "サイドバーを切り替える",
-      "newChat": "新しいトピックを開始",
       "toggleTheme": "ヘッダーからテーマを切り替える",
-      "settings": "設定を開く",
       "sessionInfo": "このチャットの自動タスク"
     },
     "sessionInfo": {
@@ -2142,15 +1921,6 @@
       "loadFailed": "自動タスクを読み込めませんでした。",
       "empty": "このセッションにはまだ自動タスクがありません。",
       "openCalendar": "カレンダーですべて表示",
-      "disabled": "オフ",
-      "schedule": {
-        "at": "{{time}}",
-        "every": "{{duration}}ごと",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}}（{{tz}}）",
-        "local": "ローカルトリガー",
-        "unknown": "カスタムスケジュール"
-      },
       "next": {
         "label": "次回 {{time}}",
         "pending": "まもなく実行",
@@ -2178,7 +1948,6 @@
       "stop": "応答を停止",
       "quotedContext": "引用したコンテキスト",
       "removeQuotedContext": "引用を削除",
-      "modelNotConfigured": "モデルが未設定です",
       "configureModel": "モデルを設定",
       "setupBeforeSending": "送信する前にモデルを設定してください。",
       "shell": {
@@ -2186,9 +1955,6 @@
         "removeContext": "コマンドを実行する前に、添付ファイルと引用テキストを削除してください。"
       },
       "modelOptions": {
-        "title": "このチャット",
-        "on": "オン",
-        "off": "オフ",
         "codexFast": "Fast",
         "ultrafast": "超高速"
       },
@@ -2225,25 +1991,7 @@
         "tooManyMentions": "1つのメッセージでメンションできる会話は{{max}}件までです"
       },
       "attachImage": "ファイルを添付",
-      "imageMode": {
-        "label": "画像生成",
-        "toggle": "画像モード",
-        "placeholder": "画像を説明または編集",
-        "aspectAria": "画像のアスペクト比",
-        "aspectLabel": "画像の比率",
-        "aspect": {
-          "auto": "自動",
-          "1_1": "正方形 1:1",
-          "3_4": "縦長 3:4",
-          "9_16": "ストーリー 9:16",
-          "4_3": "横長 4:3",
-          "16_9": "ワイド 16:9"
-        }
-      },
       "tools": {
-        "search": "検索",
-        "reason": "思考",
-        "deepResearch": "詳細調査",
         "voice": "音声入力"
       },
       "voice": {
@@ -2265,7 +2013,6 @@
       },
       "slash": {
         "ariaLabel": "スラッシュコマンド",
-        "label": "コマンド",
         "navigateHint": "↑↓ 選択",
         "selectHint": "Enter/Tab 入力",
         "closeHint": "Esc 閉じる",
@@ -2314,9 +2061,7 @@
         "accessAria": "ワークスペースのアクセスモード",
         "projectAria": "プロジェクトを選択",
         "default": "このディレクトリのみ",
-        "defaultShort": "既定",
         "full": "フルアクセス",
-        "fullShort": "フル",
         "defaultDescription": "このディレクトリのみ読み書きし、スキルとメモリは読み取り専用です。",
         "fullDescription": "この端末の任意のディレクトリとコマンドにアクセスできます。"
       },
@@ -2324,7 +2069,6 @@
       "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…"
     },
     "scrollToBottom": "一番下へスクロール",
-    "loadEarlier": "以前のメッセージを読み込む",
     "history": {
       "loading": "以前のメッセージを読み込み中",
       "exhausted": "これより前のメッセージはありません",
@@ -2342,7 +2086,6 @@
   },
   "message": {
     "actions": "メッセージ操作",
-    "streaming": "生成中",
     "delivery": {
       "waiting": "処理待ち",
       "sending": "送信中",
@@ -2351,12 +2094,8 @@
     "assistantTyping": "アシスタントが入力中",
     "toolSingle": "ツールを使用中",
     "toolMany": "{{count}} 個のツールを使用",
-    "toolSummary": "{{count}} 個のツール",
-    "toolSummaryMany": "{{count}} 個のツール",
     "reasoning": "思考",
     "reasoningStreaming": "思考中",
-    "reasoningSummary": "思考",
-    "agentActivityToolsOnly": "ツール呼び出し {{tools}} 回",
     "imageAttachment": "画像の添付",
     "videoAttachment": "動画の添付",
     "fileAttachment": "ファイルの添付",
@@ -2392,7 +2131,6 @@
     "copiedReply": "コピー済み",
     "expandUserMessage": "さらに表示",
     "collapseUserMessage": "折りたたむ",
-    "turnLatencyTitle": "応答時間（全行程）",
     "fileEditDiffUnavailable": "全体の差分を表示できません",
     "fileEditNoNetChanges": "最終的な変更なし",
     "fileEditViewDiff": "変更を表示",
@@ -2402,13 +2140,6 @@
     "fileEditShowFewerLines": "表示行数を減らす",
     "fileEditOpenFile": "ファイルを開く",
     "fileEditDiffTruncated": "差分は切り詰められました。完全な変更はファイルを開いて確認してください。",
-    "usage": {
-      "context": "最新のコンテキスト: {{tokens}}{{capacity}} トークン",
-      "requests": "モデルリクエスト {{count}} 回"
-    },
-    "activityThinkingFor": "{{duration}}考えています",
-    "activityThought": "思考しました",
-    "activityThoughtFor": "{{duration}}考えました",
     "activityWorkingFor": "{{duration}}作業中",
     "activityWorked": "作業しました",
     "activityWorkedFor": "{{duration}}作業しました",
@@ -2588,7 +2319,6 @@
       "editedFileShort": "編集"
     },
     "collapseActivity": "アクティビティの詳細を折りたたむ",
-    "activityShow": "処理過程を表示",
     "activityShowFor": "処理過程を表示 {{duration}}",
     "activityHide": "処理過程を非表示",
     "traceDetailsLoadFailed": "アクティビティの詳細を読み込めませんでした。",
@@ -2604,12 +2334,6 @@
     "cliActivityRunningOne": "{{name}} を使用中",
     "cliActivityRanOne": "{{name}} を使用しました",
     "cliActivityFailedOne": "{{name}} を使用できませんでした",
-    "cliActivityRunningMany": "{{count}} 個の CLI アプリを使用中",
-    "cliActivityRanMany": "{{count}} 個の CLI アプリを使用しました",
-    "cliActivityFailedMany": "{{count}} 個の CLI アプリが失敗しました",
-    "cliRunRunning": "使用中",
-    "cliRunRan": "使用済み",
-    "cliRunFailed": "失敗",
     "automationSourceFallback": "自動化",
     "automationTriggered": "自動実行"
   },
@@ -2666,23 +2390,18 @@
   "fileActions": {
     "menu": "{{name}} のファイル操作",
     "title": "ファイル操作",
-    "preview": "プレビュー",
     "copyAbsolute": "絶対パスをコピー",
     "copyRelative": "相対パスをコピー",
     "copyReference": "参照をコピー",
     "copied": "コピーしました",
     "failed": "コピーできませんでした。再試行してください。",
     "unavailable": "ファイルを解決できません。元の参照をコピーできます。",
-    "loading": "ファイルを確認中",
-    "gatewayPath": "パスはゲートウェイのマシンを指します。"
+    "loading": "ファイルを確認中"
   },
   "filePreview": {
-    "displayMode": "表示モード",
     "preview": "プレビュー",
     "source": "ソース",
     "aria": "ファイルプレビュー",
-    "breadcrumb": "ファイルパス",
-    "close": "ファイルプレビューを閉じる",
     "loading": "プレビューを読み込み中",
     "failed": "このファイルをプレビューできませんでした。",
     "routeMissing": "ファイルプレビューには最新の gateway が必要です。nanobot gateway を再起動してから再試行してください。",
@@ -2700,7 +2419,6 @@
     "paneCount_other": "{{count}} ペイン",
     "splitNamed": "分割表示：{{title}}",
     "aria": "ワークベンチ",
-    "panes": "ペイン",
     "tabAria": "グループ：{{title}}",
     "panesInTab": "{{title}} のペイン",
     "collapseTabGroup": "{{title}} のペインを折りたたむ",
@@ -2719,7 +2437,6 @@
     "movePane": "{{title}} ペインを移動",
     "movePaneHint": "ドラッグで移動. 矢印キーでも移動できます",
     "resizePaneBoundary": "ペイン境界 {{index}} のサイズを変更",
-    "promotePane": "{{title}} をメインペインにする",
     "paneActions": "{{title}} ペインの操作",
     "detachPane": "外す",
     "composerAria": "{{title}} へのメッセージ",
@@ -2741,9 +2458,7 @@
     "pendingDelete": "{{count}} 件の会話を削除します",
     "archived": "{{count}} 件の会話をアーカイブしました",
     "unarchived": "{{count}} 件の会話のアーカイブを解除しました",
-    "deleteFailed": "{{count}} 件の会話を削除できませんでした",
     "confirmDeleteAutomationsSingle": "会話と関連する自動タスクを削除しますか？",
-    "confirmDeleteAutomations": "{{count}} 件の会話と関連する自動タスクを削除しますか？",
     "automationCountSingle": "タスク 1 件",
     "automationCount": "タスク {{count}} 件",
     "excludeSession": "残す",

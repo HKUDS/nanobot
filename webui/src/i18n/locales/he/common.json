@@ -148,13 +148,9 @@
       "otherWays": "דרכים אחרות",
       "helpTitle": "דרישות ועזרה",
       "validityHint": "הפקודות תקפות למשך 10 דקות. לפני האישור יש לבדוק אילו הרשאות גישה יינתנו.",
-      "linkDescription": "יש להריץ את הפקודה בשרת ולפתוח את הקישור שיופיע במסוף.",
       "preparing": "החיבור בהכנה",
-      "linkRunHint": "יש להדביק את הפקודה במסוף הענן ולאשר גישה למחשב הזה. הפקודה תקפה למשך 10 דקות.",
       "showCommand": "הצגת הפקודה",
       "checkingLink": "בודק את קישור החיבור",
-      "returnTitle": "2. חזרה ל־nanobot",
-      "returnHint": "לאחר מתן ההרשאה יש לפתוח במחשב הזה את הקישור שהוצג במסוף. פרטי החיבור ימולאו אוטומטית.",
       "pasteInstead": "קוד חיבור",
       "confirmLinkDescription": "יש לוודא שמקור הקישור או הקוד הוא מסוף של שרת מהימן שבשליטתך.",
       "route": "נתיב רשת",
@@ -162,17 +158,8 @@
       "savedRoute": "נתיב שמור",
       "routeDescription": "לחיבור דרך VPN או נתיב SSH מותאם אישית.",
       "routeHint": "שימוש בנתיב רשת שמור של SSH.\n\nאפשר להשתמש בנתיב הרשת של חיבור SSH שמור לאותו שרת. מפתח ההתחברות ופרטי הגישה לא יועתקו.",
-      "title": "שיוך שרת",
-      "description": "יש להריץ את הפקודה בשרת ולהדביק כאן את קוד החיבור.",
-      "steps": {
-        "run": "יש להעתיק את פקודת השיוך למסוף השרת.",
-        "paste": "יש להדביק את הקוד שהתקבל מהשרת.",
-        "connect": "יש לאשר את השרת ולפתוח את nanobot."
-      },
       "requirements": "נדרשים Linux ו־nanobot.\n\nהשיוך מיועד לשרתי Linux שבהם מותקן nanobot. עדיין נדרשת גישה דרך SSH, אך אין צורך בשרת ממסר או ב־WebUI חשוף לציבור.",
       "useSSH": "חיבור SSH",
-      "start": "קבלת פקודה",
-      "runTitle": "1. הרצת הפקודה בשרת",
       "runHint": "יש להדביק את הפקודה במסוף הענן ולפעול לפי ההנחיות. אם תופיע בקשה להרשאת מנהל מערכת, נדרש אישור כדי להמשיך. נדרשת בשרת גרסה זו של nanobot.",
       "command": "פקודת שיוך",
       "copy": "העתקת הפקודה",
@@ -184,7 +171,6 @@
       "restart": "קבלת פקודה חדשה",
       "review": "בדיקת פרטי החיבור",
       "confirmTitle": "לפתוח את nanobot בשרת הזה?",
-      "confirmDescription": "יש להמשיך רק אם הקוד הועתק ישירות ממסוף של שרת מהימן שבשליטתך.",
       "access": "למחשב הזה תהיה גישה מלאה לשיחות, להגדרות ולכלים הפעילים של nanobot בשרת הזה.",
       "expiry": "תוקף הרשאת המכשיר יפוג בתאריך {{date}}. יציאות SSH ו־nanobot של השרת שלך נשארות פרטיות כפי שהוגדרו.",
       "security": "ניהול גישה",
@@ -221,7 +207,6 @@
     "commandImported": "הגדרות ה־SSH מולאו. אפשר לבדוק אותן באפשרויות החיבור.",
     "hostPlaceholder": "כינוי מארח או user@server",
     "addressHint": "החיבור משתמש אוטומטית בשם המשתמש, במפתח וביציאה שבהגדרות ה־SSH הקיימות.",
-    "manualAddress": "לא נמצא כינוי מתאים. אפשר להתחבר לכתובת שלמעלה.",
     "connectionOptions": "אפשרויות חיבור",
     "editDescription": "אפשר לשמור את הגדרות החיבור עכשיו ולהתחבר בהמשך.",
     "save": "שמירת השינויים",
@@ -230,10 +215,8 @@
     "localShort": "מקומי",
     "disconnectTitle": "להתנתק מ־{{name}}?",
     "disconnectDescription": "החיבור המשותף ינותק. nanobot ימשיך לפעול.\n\nתצוגת השרת וחיבור ה־SSH המשותף ייסגרו. עבודה שלא נשמרה עלולה ללכת לאיבוד. גם כרטיסיות אחרות שמשתמשות בחיבור הזה ינותקו. nanobot ימשיך לפעול בשרת.",
-    "hostBar": "חיבור נוכחי",
     "switchHost": "מעבר למארח אחר",
     "manageConnections": "ניהול חיבורים",
-    "ready": "מוכן",
     "preparing": "מתבצעת התחברות ל־{{name}}",
     "cancelSwitch": "ביטול המעבר",
     "sshHosts": "מתצורת SSH שלך",
@@ -252,10 +235,8 @@
     "verifyHint": "יש להמשיך רק אם טביעות האצבע זהות. רק המפתח הציבורי של השרת הזה יישמר. הגדרות ה־SSH של המערכת לא ישתנו.",
     "verifyConnect": "התחברות למארח שאומת",
     "title": "חיבורים מרחוק",
-    "description": "חיבור ל־nanobot מרוחק. השיחות וההגדרות נשארות בשרת.",
     "local": "nanobot מקומי",
     "current": "החיבור שבשימוש כעת",
-    "remote": "מרוחק",
     "returnLocal": "חזרה ל־nanobot המקומי",
     "add": "התחברות ל־nanobot מרוחק",
     "addTitle": "הוספת חיבור",
@@ -364,7 +345,6 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "מתחבר ל־nanobot",
       "boot": "טוען את nanobot",
       "failed": "לא ניתן לטעון את הדף הזה.",
       "reloadPage": "רענון הדף"
@@ -387,13 +367,9 @@
       "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:"
     },
     "account": {
-      "section": "חשבון",
-      "logoutHint": "ניתוק הדפדפן הזה משער החיבור.",
       "logout": "התנתקות"
     },
     "system": {
-      "section": "מערכת",
-      "restartHint": "הפעילו את nanobot מחדש כדי להחיל את השינויים בסביבת הריצה.",
       "restartAction": "הפעלה מחדש",
       "restart": "הפעלה מחדש של nanobot",
       "restarting": "מתבצעת הפעלה מחדש",
@@ -431,7 +407,6 @@
     "retention": "השיחה אינה נשמרת בהיסטוריה או בזיכרון.",
     "expiration": "השיחה מסתיימת ברענון, בסגירה או בניתוק.",
     "externalEffects": "בקשות נשלחות לספק. פעולות של כלים עשויות להשאיר שינויים.",
-    "clear": "ניקוי השיחה",
     "sectionTitle": "שיחות זמניות",
     "closeAction": "סגירת שיחה זמנית: {{title}}"
   },
@@ -443,7 +418,6 @@
     "noSearchResults": "לא נמצאו נושאים תואמים",
     "settings": "הגדרות",
     "language": {
-      "label": "שפה",
       "ariaLabel": "שינוי שפה"
     },
     "apps": "יישומים",
@@ -453,9 +427,6 @@
     "timezoneNoMatches": "לא נמצאו אזורי זמן תואמים",
     "configure": "הגדרה",
     "exit": {
-      "title": "להפעיל מחדש לפני היציאה?",
-      "description": "השינויים נשמרו. כדי להחיל אותם נדרשת הפעלה מחדש.",
-      "later": "הפעלה מחדש בהמשך",
       "unsavedTitle": "שינויים שלא נשמרו",
       "unsavedDescription": "יש לשמור או לבטל את השינויים שלא נשמרו לפני היציאה."
     },
@@ -824,16 +795,10 @@
       "ai": "בינה מלאכותית",
       "system": "מערכת",
       "about": "אודות",
-      "status": "מצב",
       "localPreferences": "העדפות ממשק",
-      "presets": "תצורות שמורות",
       "imageGeneration": "יצירת תמונות",
-      "imageDefaults": "ברירות מחדל לתמונות",
       "webSearch": "חיפוש באינטרנט",
       "webBehavior": "גישה לאינטרנט",
-      "cliApps": "יישומי CLI",
-      "mcp": "שירותי MCP",
-      "regional": "אזור ואזור זמן",
       "webuiSafety": "בטיחות באינטרנט",
       "capabilities": "יכולות",
       "apps": "יישומים",
@@ -884,7 +849,6 @@
       "dragToReorder": "גררו כדי לשנות את הסדר",
       "removeFromOrder": "כיבוי התצורה",
       "disabled": "כבוי",
-      "noPresets": "אין עדיין תצורות מודלים",
       "removeBeforeDelete": "אי אפשר למחוק את המודל הראשי",
       "checkPresetFields": "בדקו את שם התצורה, הספק, המודל, מגבלות האסימונים והטמפרטורה.",
       "providerSetupRequired": "יש להגדיר ספק",
@@ -947,9 +911,6 @@
       "customSize": "גודל טקסט מותאם אישית",
       "customRange": "הזינו מספר שלם בין {{min}} ל־{{max}} פיקסלים.\nגודל הקוד משתנה עם הטקסט. גודל הטקסט בעורך נשאר לפחות 16 פיקסלים.",
       "customInvalid": "הזינו מספר שלם בין {{min}} ל־{{max}} פיקסלים.\nגודל הטקסט נשאר {{size}} פיקסלים.",
-      "small": "קטן",
-      "standard": "רגיל",
-      "large": "גדול",
       "previewText": "טקסט ברור לקריאה נוחה. כאן אפשר להתאים את המראה להעדפות שלך.",
       "previewPlaceholder": "במה נתחיל?",
       "process": "תצוגת פעילות",
@@ -972,13 +933,8 @@
       "model": "מודל",
       "restart": "הפעלה מחדש של nanobot",
       "configPath": "נתיב קובץ ההגדרות",
-      "activePreset": "תצורה פעילה",
       "gateway": "שער חיבור",
-      "restartState": "מצב הפעלה מחדש",
-      "pendingChanges": "שינויים בהמתנה",
       "currentModel": "תצורה נוכחית",
-      "selectedPreset": "תצורה נבחרת",
-      "presetModel": "מודל בתצורה",
       "readingTextSize": "גודל טקסט לקריאה",
       "activityMode": "פרטי פעילות",
       "fileEditDisplay": "תצוגה מקדימה של עריכות",
@@ -1003,8 +959,6 @@
       "workspacePath": "תיקיית עבודה",
       "localServiceAccess": "שירותים מקומיים",
       "webuiDefaultAccess": "ברירת מחדל לגישה",
-      "cliAppsCatalog": "קטלוג",
-      "cliAppsFilter": "סינון",
       "engine": "מנוע",
       "logs": "יומנים",
       "diagnostics": "אבחון",
@@ -1015,20 +969,17 @@
       "transcriptionModel": "מודל",
       "transcriptionLanguage": "שפה",
       "voiceDuration": "משך מרבי (בשניות)",
-      "voiceUpload": "גודל העלאה מרבי (MB)",
-      "voiceLimits": "מגבלות"
+      "voiceUpload": "גודל העלאה מרבי (MB)"
     },
     "help": {
       "theme": "מעבר בין מראה בהיר לכהה.",
       "language": "בחירת שפת הממשק.",
       "provider": "בחירת הספק לבקשות חדשות.",
-      "model": "בחירת המודל לתצורה הזו.",
       "configPath": "קובץ ההגדרות של שער החיבור הנוכחי.",
       "currentModel": "משמש לתשובות חדשות.",
       "selectedModelProvider": "נקבע לפי המודל שנבחר.",
       "selectedModelValue": "נקבע לפי המודל שנבחר.",
       "selectedPreset": "אפשר לערוך תצורות שמורות בהגדרות המודלים.",
-      "presetModel": "אפשר להחליף מודל וספק בהגדרות המודלים.",
       "activityMode": "בחירת תצוגת ברירת המחדל של פרטי הפעילות.",
       "fileEditDisplay": "הצגת מספר השורות שהשתנו או פירוט השינויים כברירת מחדל.",
       "codeWrap": "גלישת שורות קוד ארוכות לקריאה נוחה.",
@@ -1044,8 +995,6 @@
       "imageProviderStatus": "פרטי הגישה שנשמרו בהגדרות הספקים ישמשו לחיבור.",
       "imageModel": "בחירת מודל תמונה שנתמך אצל הספק.",
       "defaultAspectRatio": "משמש כאשר לא צוין יחס רוחב-גובה.",
-      "defaultImageSize": "גודל תמונה ברירת מחדל, כאשר נתמך.\n\nגודל התמונה המבוקש. חל רק על ספקים שתומכים באפשרות זו.",
-      "maxImagesPerTurn": "מקסימום תמונות לכל בקשה.",
       "timezone": "משמש לתזמון ולתשובות הקשורות לזמן.",
       "cliAppsCatalog": "התקן כלי CLI עבור nanobot; יישומי שולחן העבודה נשארים ללא שינוי.\n\nהתקן כלי שורת פקודה לשימוש nanobot. זה לא מתקין או משנה את אפליקציות שולחן העבודה המתאימות.",
       "cliAppsFilter": "חיפוש לפי שם, קטגוריה או יכולת.",
@@ -1056,17 +1005,13 @@
       "diagnostics": "ייצוא דוח לצורך אבחון בעיות.",
       "localServiceAccessNative": "פקודות מעטפת גישה מלאה יכולות להגיע לשירותים ב־Mac זה.\n\nAאפשר לפקודות מעטפת גישה מלאה להגיע לשירותים ב־Mac זה.",
       "webuiDefaultAccessNative": "ברירת מחדל עבור שיחות שולחניים ללא הרשאות פרויקט.\n\nבשימוש על ידי שיחות מקוריים ללא הרשאה ספציפית לפרויקט.",
-      "contextWindow": "מכסת אסימוני ההקשר של המודל.",
       "transcription": "תמלל אודיו תחילה; פלטפורמות שיחה חולקות את ההגדרות האלה.\n\nתמלל קלט מיקרופון לפני שליחתו. הודעות קוליות של ערוץ השיחה משתמשות באותן הגדרות.",
-      "transcriptionProvider": "פרטי הגישה שנשמרו בהגדרות הספקים ישמשו לחיבור.",
       "transcriptionProviderStatus": "מפתחות API נשמרים ב־Providers.\n\nAPI מפתחות נשארים תחת הספקים, לא בהגדרות התמלול.",
       "transcriptionModel": "השתמש בברירת המחדל, או הזן את מזהה המודל הנדרש.\n\nשמור את מודל ברירת המחדל אלא אם הספק שלך דורש מזהה מודל ספציפי.",
       "transcriptionLanguage": "קוד שפה, כגון zh או en.\n\nקוד שפה אופציונלי, כגון en עבור אנגלית, zh עבור סינית, ja עבור יפנית, או ko עבור קוריאנית."
     },
     "timezone": {
-      "select": "בחירת אזור זמן",
-      "search": "חיפוש אזור זמן",
-      "empty": "לא נמצאו אזורי זמן תואמים"
+      "select": "בחירת אזור זמן"
     },
     "cliApps": {
       "statusInstalled": "היישום מוכן",
@@ -1098,16 +1043,8 @@
       "updateAvailable": "גרסה v{{version}} זמינה לעדכון"
     },
     "mcp": {
-      "allCategories": "כל הקטגוריות",
-      "summary": "{{installed}} מתוך {{total}} תצורות פעילות",
-      "filterAll": "הכול",
-      "filterInstalled": "פעיל",
-      "filterNotInstalled": "לא מופעל",
-      "searchPlaceholder": "חיפוש בתצורות MCP",
       "moreOptions": "הוספת שרת MCP",
       "moreOptionsSubtitle": "אפשר לחבר שרת MCP מותאם אישית או לייבא את ההגדרות שלו.",
-      "customTitle": "MCP מותאם אישית",
-      "customSubtitle": "נתמכים stdio, HTTP ו־SSE.",
       "customAction": "מותאם אישית",
       "importAction": "ייבוא",
       "serverName": "שם השרת",
@@ -1131,24 +1068,14 @@
       "saveCustom": "שמירת שרת MCP",
       "configImport": "ייבוא mcp.json",
       "importConfig": "ייבוא",
-      "restartRequired": "כדי לחבר את כלי ה־MCP שעודכנו יש להפעיל מחדש את nanobot.",
-      "toolsFound": "{{count}} כלים",
-      "loading": "תצורות MCP בטעינה",
-      "empty": "לא נמצאו תצורות MCP שתואמות לסינון",
       "openDocs": "פתיחת התיעוד",
       "test": "בדיקה",
       "remove": "הסרה",
       "enable": "הפעלה",
-      "enabled": "פעיל",
       "setup": "התחברות",
       "configure": "התחברות",
       "reconnect": "חיבור מחדש",
       "connectTitle": "התחברות ל־{{name}}",
-      "reconnectTitle": "חיבור מחדש ל־{{name}}",
-      "actionsTitle": "פעולות עבור {{name}}",
-      "connectHint": "כדי להפעיל את השירות יש להזין את המפתח שלו ולשמור.",
-      "saveAndEnable": "הפעלת השירות",
-      "updateSetup": "עדכון ההגדרות",
       "configured": "מוגדר",
       "keepExisting": "אפשר להשאיר ריק כדי לשמור על הערך הקיים",
       "statusConfigured": "מוגדר",
@@ -1227,11 +1154,7 @@
       "notAvailable": "לא זמין",
       "enabled": "פעיל",
       "disabled": "כבוי",
-      "restartPending": "ממתין להפעלה מחדש",
       "ready": "מוכן",
-      "privateEngine": "מנוע פרטי",
-      "unixSocket": "שקע Unix",
-      "defaultWorkspace": "סביבת עבודה כברירת מחדל",
       "auto": "אוטומטי",
       "default": "ברירת מחדל",
       "collapsed": "מכווץ",
@@ -1247,8 +1170,6 @@
       "notConfigured": "לא מוגדר",
       "pending": "בהמתנה",
       "restartingEngine": "מופעל מחדש",
-      "checking": "נבדק",
-      "running": "פועל",
       "needsSetup": "נדרשת הגדרה"
     },
     "status": {
@@ -1272,26 +1193,20 @@
     "actions": {
       "save": "שמירה",
       "saving": "שומר…",
-      "saveOrder": "שמירת הסדר",
       "savePreset": "שמירה",
       "edit": "עריכה",
       "delete": "מחיקה",
       "deleting": "מוחק",
       "cancel": "ביטול",
-      "dismiss": "סגירה",
       "open": "פתיחה",
       "export": "ייצוא",
       "opening": "פותח",
       "exporting": "מייצא"
     },
     "byok": {
-      "description": "הוספת פרטי גישה לספקים עבור תצורות מודלים.",
       "configured": "מוגדר",
-      "notConfigured": "לא מוגדר",
       "configuredSection": "מוגדרים",
-      "notConfiguredSection": "לא מוגדרים",
       "showMore": "הצגת {{count}} נוספים",
-      "showLess": "הצגה מצומצמת",
       "apiKey": "מפתח API",
       "apiBase": "כתובת API",
       "apiKeyPlaceholder": "הזינו מפתח API",
@@ -1302,35 +1217,24 @@
       "showApiKey": "הצגת מפתח API",
       "hideApiKey": "הסתרת מפתח API",
       "noConfiguredProviders": "אין ספקים מוגדרים",
-      "configureFirst": "תחילה הגדירו ספק במסך הספקים.",
-      "openByok": "הגדרת ספקים",
       "tabs": {
-        "ariaLabel": "סוג פרטי הגישה",
-        "llm": "LLM",
         "webSearch": "חיפוש באינטרנט"
       },
       "webSearch": {
         "provider": "ספק חיפוש",
-        "providerHelp": "בחירת שירות לחיפוש באינטרנט.",
         "selectProvider": "בחירת ספק",
         "credentials": "פרטי גישה",
         "noCredentialRequired": "אין צורך במפתח",
-        "noCredentialHelp": "אפשר להשתמש ב־DuckDuckGo בלי לשמור מפתח API.",
         "apiKeyHelp": "המפתח מוסתר לאחר השמירה.",
         "baseUrl": "כתובת בסיס (Base URL)",
         "baseUrlHelp": "הזינו את כתובת שרת ה־SearXNG שלכם.",
         "baseUrlPlaceholder": "https://search.example.com",
-        "apiKeyRequired": "ספק החיפוש הזה דורש מפתח API.",
-        "baseUrlRequired": "כדי להשתמש ב־SearXNG נדרשת כתובת בסיס.",
         "missingCredential": "הוסיפו את פרטי הגישה הנדרשים לפני השמירה.",
         "saveHint": "השינויים יחולו על בקשות חיפוש חדשות."
       }
     },
     "overview": {
       "model": "מודל נוכחי",
-      "providers": "ספקים",
-      "configuredCount": "{{count}} מוגדרים",
-      "totalProviders": "{{count}} זמינים",
       "webSearch": "חיפוש באינטרנט",
       "imageGeneration": "יצירת תמונות",
       "voiceInput": "תמלול",
@@ -1372,7 +1276,6 @@
     "providers": {
       "manageProviders": "ניהול ספקים",
       "configureProvider": "הגדרת {{provider}}",
-      "sharedProviderHelp": "השינויים יחולו על כל התצורות שמשתמשות בספק הזה.",
       "parameterCount": "ערכים: {{count}}",
       "useProviderSettings": "שימוש בהגדרות הספק",
       "applyToDraft": "שימוש בתצורת המודל",
@@ -1383,10 +1286,8 @@
       "providerGroupOAuth": "OAuth",
       "providerGroupApiKey": "מפתח API",
       "providerGroupLocal": "מקומי",
-      "title": "ספקים",
       "searchPlaceholder": "חיפוש ספקים",
       "noMatches": "אין ספקים שתואמים לחיפוש זה",
-      "addOwnProvider": "הוספת ספק",
       "addProvider": "הוספת ספק",
       "backToProviders": "חזרה לספקים",
       "customProvider": "מותאם אישית",
@@ -1402,7 +1303,6 @@
       "supportedAPIsDescription": "יש לבחור את ממשקי ה־API שבהם השירות תומך. התצורות יוכלו להשתמש רק בממשקים האלה. במקרה של ספק אפשר לעיין בתיעוד השירות.",
       "defaultAPI": "ממשק API כברירת מחדל",
       "defaultAPIDescription": "תצורות שבהן נבחר מצב אוטומטי ישתמשו בממשק ה־API הזה. בכל תצורה אפשר לבחור ממשק אחר מהרשימה הנתמכת.",
-      "declareAPIs": "הגדרת ממשקי API נתמכים",
       "openaiDefaultAPIDescription": "הבחירה כאן קובעת את ממשק ה־API לתצורות במצב אוטומטי. בחירה ב״אוטומטי״ גם כאן תקבע את הממשק לפי הכללים הידועים למודל. אפשר לבחור אחרת בכל תצורה בנפרד.",
       "thinkingStyle": "פורמט הנמקה",
       "region": "אזור",
@@ -1459,13 +1359,10 @@
       "description": "ניהול יישומי CLI, תוספים לסוכן וכלי MCP.",
       "cliLabel": "יישום CLI",
       "mcpLabel": "MCP",
-      "channelLabel": "ערוץ",
-      "featureLabel": "תכונה",
       "readyOnly": "מוכנים בלבד",
       "filterPlugins": "תוספים לסוכן",
       "filterCli": "יישומי CLI",
       "filterMcp": "MCP",
-      "enabledSummary": "מוכנים: {{count}}",
       "searchPlaceholder": "חיפוש כלים",
       "featured": "כלים",
       "mcpTools": "כלי MCP",
@@ -1474,7 +1371,6 @@
       "emptyApps": "אין כלים זמינים",
       "emptyIntegrations": "אין כלים זמינים של MCP",
       "emptyReady": "עדיין אין כלים מוכנים",
-      "clearSearch": "ניקוי החיפוש",
       "emptyIntegrationsHint": "אפשר להוסיף למטה שרת MCP מותאם אישית",
       "restartRequired": "הפעל מחדש את nanobot כדי להחיל אפליקציות מעודכנות וכלי MCP.",
       "emptyPlugins": "אין תוספים מותקנים לסוכן",
@@ -1486,23 +1382,13 @@
       "pluginDisabled": "תוסף הסוכן מושבת"
     },
     "channels": {
-      "description": "חיבור יישומי שיחה, דואר אלקטרוני ו־WebUI.",
-      "searchPlaceholder": "חיפוש ערוצים",
-      "backToChannels": "כל הערוצים",
-      "catalog": "ערוצים",
       "loading": "טוען ערוצים",
       "empty": "אין ערוצים שתואמים למסנן זה",
       "restartRequired": "כדי להחיל את העדכון לרכיבי התמיכה בערוצים יש להפעיל מחדש את nanobot.",
       "restartBeforeInstall": "יש להפעיל מחדש את nanobot לפני התקנת ערוץ נוסף.",
-      "requires": "דורש: {{requirements}}",
-      "setUp": "הגדרה",
-      "setupGuide": "מדריך הגדרה",
-      "configKeys": "מפתחות הגדרה",
       "enable": "הפעלת הערוץ",
-      "disable": "השבתת הערוץ",
       "needsConfig": "נדרשת הגדרה",
       "connect": "התחברות",
-      "reconnect": "חיבור מחדש",
       "advanced": "מתקדם",
       "checkAndEnable": "הפעלת הערוץ",
       "checkConnection": "בדיקת חיבור",
@@ -1540,7 +1426,6 @@
       "toggleChannel": "ערוץ {{name}}",
       "toggleInstance": "מופע {{name}}",
       "validationFailed": "לפני ההפעלה יש לבדוק את ההגדרות הנדרשות.",
-      "completeSetupToEnable": "לאחר השלמת ההגדרות הנדרשות למטה, nanobot יוכל להפעיל את הערוץ.",
       "chooseCredentialMethod": "אופן הזנת פרטי הגישה",
       "or": "או",
       "fieldRequired": "נדרש להשלמת ההגדרה.",
@@ -1600,7 +1485,6 @@
       "installOnlyConfirmDescription": "התקן חבילות תמיכה, ואז התחבר.\n\nnanobot יתקין את מה ש־{{name}} צריך. אתה יכול לחבר אותו לאחר ההתקנה.",
       "installConfirmAction": "התקנה והפעלה",
       "installOnlyConfirmAction": "התקנת רכיבי תמיכה",
-      "websocketRequired": "נדרש עבור WebUI",
       "channelDisabled": "הערוץ מושבת",
       "notEnabled": "לא מופעל"
     },
@@ -1655,11 +1539,8 @@
         "planned": "מתוכנן",
         "recorded": "מתועד",
         "more": "+{{count}} עוד",
-        "less": "הצגה מצומצמת",
         "noEntries": "אין הפעלות בחודש הזה."
       },
-      "yourTasks": "המשימות שלי",
-      "systemTasks": "משימות מערכת",
       "views": {
         "label": "תצוגת משימות",
         "tasks": "משימות",
@@ -1668,9 +1549,6 @@
       "filter": "סינון",
       "filteredBy": "מסנן: {{status}}",
       "commandCondition": "הפעלה באמצעות פקודה",
-      "instructions": "הוראות משימה",
-      "done": "סיום",
-      "moreDetails": "פרטים נוספים",
       "moreActions": "עוד פעולות",
       "neverRun": "טרם הופעלה",
       "skipped": "ההפעלה דולגה",
@@ -1684,23 +1562,17 @@
       },
       "sort": {
         "next": "ההפעלה הבאה",
-        "last": "ההפעלה האחרונה",
-        "updated": "מעודכן",
-        "name": "שם"
+        "last": "ההפעלה האחרונה"
       },
       "queue": "תור",
       "loading": "טוען אוטומציות",
       "noMatches": "אין אוטומציות תואמות לתצוגה זו.",
       "empty": "עדיין אין אוטומציות.",
-      "emptyHint": "אפשר לתאר ל־nanobot מה לבצע ובאיזו תדירות.",
       "emptyAction": "פתיחת שיחה",
-      "clearFilters": "ניקוי המסננים",
       "oneShot": "חד־פעמי",
       "systemTask": "אוטומציה בניהול המערכת",
-      "localTrigger": "הפעלה דרך CLI",
       "labels": {
         "schedule": "לוח זמנים",
-        "next": "הבא",
         "origin": "שיחה מקושרת",
         "created": "נוצר",
         "updated": "מעודכן"
@@ -1710,7 +1582,6 @@
       "resume": "הפעלה",
       "edit": "עריכה",
       "delete": "מחיקה",
-      "protected": "מוגן",
       "editTitle": "עריכת המשימה",
       "save": "שמירה",
       "commandCopied": "הועתק",
@@ -1719,17 +1590,11 @@
       "deleteDescription": "המשימה תימחק. היסטוריית השיחה תישמר.\n\nהאוטומציה ״{{name}}״ תימחק. הודעות קיימות בשיחה לא יימחקו.",
       "cancel": "ביטול",
       "status": {
-        "system": "מערכת",
         "running": "מתבצע כעת",
         "paused": "כבוי",
         "failed": "נכשל",
         "completed": "הושלם",
-        "noSchedule": "אין לוח זמנים",
         "active": "פעיל"
-      },
-      "origin": {
-        "system": "מערכת",
-        "unknown": "אין שיחה מקושרת"
       },
       "channels": {
         "api": "API",
@@ -1739,15 +1604,11 @@
         "weeklyAt": "כל {{day}} ב־{{time}}",
         "at": "ב־{{time}}",
         "every": "כל {{duration}}",
-        "cron": "תזמון Cron‏ {{expr}}",
-        "cronWithTz": "תזמון Cron‏ {{expr}} ({{tz}})",
-        "withTz": "{{summary}} ({{tz}})",
         "dailyAt": "מדי יום ב־{{time}}",
         "monthlyAt": "מדי חודש ביום {{day}} ב־{{time}}",
         "weekdaysAt": "ימי חול ב־{{time}}",
         "hourlyAt": "בכל שעה, בדקה {{minute}}",
         "hourlyWindow": "בכל שעה בטווח {{start}}–{{end}}, בדקה {{minute}}",
-        "local": "טריגר מקומי",
         "custom": "לוח זמנים מותאם אישית"
       },
       "next": {
@@ -1808,14 +1669,12 @@
       "signingIn": "נכנס",
       "signInAgain": "כניסה מחדש",
       "signOut": "התנתקות",
-      "signedInAs": "מחובר בתור {{account}}",
       "signInHelp": "הכניסה מתבצעת מהמכשיר הזה. מפתח API לא יישמר בהגדרות.",
       "remoteSignInHelp": "בחירה ב״כניסה לחשבון״ תפתח את xAI במחשב הזה. לאחר הכניסה יש להדביק את קוד ההרשאה שיוצג שם.",
       "codexRemoteSignInHelp": "יש להיכנס דרך הדפדפן הזה ולהדביק ב־nanobot את כתובת החזרה המלאה של localhost.",
       "signInRequired": "נדרשת כניסה",
       "signInBeforeSaving": "לפני שמירת הספק בתצורת המודל יש להיכנס לחשבון.",
       "signedIn": "מחובר",
-      "notSignedIn": "לא מחובר",
       "localCodeHelp": "יש להשלים את הכניסה בדפדפן. אם nanobot לא מתחבר אוטומטית, יש להדביק למטה את קוד ההרשאה.",
       "remoteCodeHelp": "בחירה ב״כניסה לחשבון״ תפתח את xAI במחשב הזה. לאחר הכניסה יש להדביק למטה את קוד ההרשאה שיוצג ב־xAI.",
       "localCallbackHelp": "יש להשלים את הכניסה בדפדפן. אם nanobot לא מתחבר אוטומטית, יש להעתיק את הכתובת המלאה משורת הכתובת בדף localhost, גם אם הדף לא נטען. לאחר ההדבקה למטה יש לבחור ב״השלמת הכניסה״.",
@@ -1829,7 +1688,6 @@
       "finishSignIn": "השלמת הכניסה"
     },
     "skills": {
-      "description": "בחירת המיומנויות הזמינות בשיחה.",
       "views": "תצוגות מיומנויות",
       "installedTab": "מיומנויות מותקנות",
       "discoverTab": "קטלוג מיומנויות",
@@ -1899,23 +1757,11 @@
       "empty": "אין מיומנויות זמינות",
       "sourceWorkspace": "מותאם אישית",
       "sourceBuiltin": "מובנה",
-      "statusAvailable": "זמין",
-      "statusUnavailable": "לא זמין",
-      "unavailableReason": "חסר: {{reason}}",
       "openDetails": "הצגת הפרטים של {{name}}",
       "loadingDetail": "טוען פרטי מיומנות",
       "loadFailed": "לא ניתן היה לטעון את פרטי המיומנות.",
-      "descriptionTitle": "פרטים",
-      "source": "מקור",
-      "status": "מצב",
-      "requirements": "דרישות",
-      "noRequirements": "לא הוגדרו דרישות נוספות.",
-      "commands": "פקודות",
-      "environment": "משתני סביבה",
       "missingCommands": "חסרים כלים",
       "missingEnvironment": "חסרים משתני סביבה",
-      "unavailableReasonLabel": "מה חסר",
-      "rawInstructions": "קובץ SKILL.md גולמי",
       "rawInstructionsEmpty": "תוכן קובץ המיומנות אינו זמין.",
       "detailDescription": "פרטים עבור {{name}}."
     },
@@ -1931,8 +1777,6 @@
     "loading": "בטעינה",
     "noSessions": "אין עדיין שיחות",
     "showMore": "הצגת {{count}} נוספים",
-    "collapsed": "{{count}} נושאים מוסתרים",
-    "showLess": "הצגה מצומצמת",
     "actions": "פעולות עבור הנושא {{title}}",
     "newInProject": "פתיחת נושא חדש בפרויקט {{project}}",
     "activePanel": {
@@ -1970,7 +1814,6 @@
     "renameFailed": "שמירת השם נכשלה. נסו שוב.",
     "archive": "העברה לארכיון",
     "unarchive": "הוצאה מהארכיון",
-    "select": "בחירה",
     "selectedCount": "נבחרו {{count}}",
     "delete": "מחיקה",
     "newChat": "נושא חדש",
@@ -2002,14 +1845,6 @@
     "removeFromGroupNamed": "הסרה מהקבוצה: {{title}}",
     "group": "קיבוץ",
     "groupNamed": "קיבוץ: {{title}}"
-  },
-  "archiveConfirm": {
-    "title": "להעביר את הנושא לארכיון?",
-    "titleMany": "להעביר {{count}} נושאים לארכיון?",
-    "unarchiveTitle": "להוציא את הנושא מהארכיון?",
-    "unarchiveTitleMany": "להוציא {{count}} נושאים מהארכיון?",
-    "description": "השיחות יישמרו. אפשר להוציא אותן מהארכיון בכל עת.",
-    "unarchiveDescription": "הנושאים יופיעו שוב בסרגל הצד."
   },
   "connection": {
     "idle": "לא פעיל",
@@ -2077,65 +1912,9 @@
       "succeeded": "ההקשר נדחס"
     },
     "loadingConversation": "טוען את השיחה",
-    "empty": {
-      "quickActions": {
-        "plan": {
-          "title": "הכנת תוכנית",
-          "prompt": "Create a concise project plan for what I should build next."
-        },
-        "analyze": {
-          "title": "ניתוח נתונים",
-          "prompt": "Help me analyze this data and call out the most important patterns."
-        },
-        "brainstorm": {
-          "title": "חשיבה על רעיונות",
-          "prompt": "Brainstorm a few practical ideas and tradeoffs for this problem."
-        },
-        "code": {
-          "title": "כתיבת קוד",
-          "prompt": "Help me write the code for this task, starting with the smallest useful change."
-        },
-        "summarize": {
-          "title": "סיכום מסמך",
-          "prompt": "Summarize this document and list the key takeaways."
-        },
-        "more": {
-          "title": "עוד",
-          "prompt": "Show me a few useful ways you can help in this workspace."
-        }
-      },
-      "imageQuickActions": {
-        "icon": {
-          "title": "עיצוב סמל",
-          "prompt": "Generate a clean 1:1 app icon for nanobot: friendly robot, simple vector style, soft blue and white palette, no text."
-        },
-        "sticker": {
-          "title": "יצירת מדבקה",
-          "prompt": "Generate a cute sticker-style image of a tiny robot assistant, transparent-looking background, expressive and playful."
-        },
-        "poster": {
-          "title": "יצירת כרזה",
-          "prompt": "Generate a polished poster concept for a personal AI assistant, modern composition, strong visual hierarchy, suitable for a landing page."
-        },
-        "product": {
-          "title": "הדמיית מוצר",
-          "prompt": "Generate a clean product mockup image for a conversational AI web app, minimal interface, premium lighting, realistic device frame."
-        },
-        "portrait": {
-          "title": "יצירת דיוקן",
-          "prompt": "Generate a stylized portrait of a friendly AI companion, soft lighting, detailed but approachable, modern illustration style."
-        },
-        "edit": {
-          "title": "עריכת תמונה",
-          "prompt": "Help me edit an image. Ask me to upload or reference the image first, then generate the edited result."
-        }
-      }
-    },
     "header": {
       "toggleSidebar": "פתיחה או סגירה של סרגל הצד",
-      "newChat": "פתיחת נושא חדש",
       "toggleTheme": "החלפת ערכת נושא מסרגל הכותרת",
-      "settings": "פתיחת ההגדרות",
       "sessionInfo": "אוטומציות לשיחה הזו"
     },
     "sessionInfo": {
@@ -2145,15 +1924,6 @@
       "loadFailed": "לא ניתן לטעון אוטומציות.",
       "empty": "עדיין אין אוטומציות בשיחה הזו.",
       "openCalendar": "הצגת כל האוטומציות בלוח השנה",
-      "disabled": "כבוי",
-      "schedule": {
-        "at": "{{time}}",
-        "every": "כל {{duration}}",
-        "cron": "תזמון Cron‏ {{expr}}",
-        "cronWithTz": "תזמון Cron‏ {{expr}} ({{tz}})",
-        "local": "טריגר מקומי",
-        "unknown": "לוח זמנים מותאם אישית"
-      },
       "next": {
         "label": "{{time}}",
         "pending": "ההפעלה תתחיל בקרוב",
@@ -2181,7 +1951,6 @@
       "stop": "עצירת התשובה",
       "quotedContext": "הקשר מצוטט",
       "removeQuotedContext": "הסרת הציטוט",
-      "modelNotConfigured": "לא הוגדר מודל",
       "configureModel": "הגדרת מודל",
       "setupBeforeSending": "יש להגדיר מודל לפני שליחת ההודעה.",
       "shell": {
@@ -2189,9 +1958,6 @@
         "removeContext": "לפני הרצת פקודה יש להסיר קבצים מצורפים וטקסט מצוטט."
       },
       "modelOptions": {
-        "title": "לשיחה הזו",
-        "on": "פעיל",
-        "off": "כבוי",
         "codexFast": "מהיר",
         "ultrafast": "מהיר במיוחד"
       },
@@ -2228,25 +1994,7 @@
         "tooManyMentions": "אפשר להזכיר עד {{max}} שיחות בהודעה"
       },
       "attachImage": "צירוף קבצים",
-      "imageMode": {
-        "label": "יצירת תמונה",
-        "toggle": "מצב תמונה",
-        "placeholder": "תיאור תמונה או בקשה לעריכה",
-        "aspectAria": "יחס רוחב־גובה של התמונה",
-        "aspectLabel": "יחס רוחב־גובה",
-        "aspect": {
-          "auto": "אוטומטי",
-          "1_1": "ריבוע 1:1",
-          "3_4": "לגובה 3:4",
-          "9_16": "סטורי 9:16",
-          "4_3": "לרוחב 4:3",
-          "16_9": "רחב 16:9"
-        }
-      },
       "tools": {
-        "search": "חיפוש",
-        "reason": "חשיבה",
-        "deepResearch": "מחקר מעמיק",
         "voice": "קלט קולי"
       },
       "voice": {
@@ -2268,7 +2016,6 @@
       },
       "slash": {
         "ariaLabel": "פקודות לוכסן",
-        "label": "פקודות",
         "navigateHint": "↑↓ ניווט",
         "selectHint": "Enter או Tab לבחירה",
         "closeHint": "Esc לסגירה",
@@ -2317,9 +2064,7 @@
         "accessAria": "מצב גישה לסביבת עבודה",
         "projectAria": "בחירת פרויקט",
         "default": "תיקייה זו בלבד",
-        "defaultShort": "ברירת מחדל",
         "full": "גישה מלאה",
-        "fullShort": "מלא",
         "defaultDescription": "קריאה ועריכה בתיקייה זו בלבד; כישורים וזיכרון נשארים לקריאה בלבד.",
         "fullDescription": "גישה לכל תיקייה והרצת פקודות במחשב זה."
       },
@@ -2327,7 +2072,6 @@
       "offlineBeforeSending": "השער התנתק. ממתין לחיבור מחדש…"
     },
     "scrollToBottom": "גלילה לתחתית",
-    "loadEarlier": "טעינת הודעות קודמות",
     "history": {
       "loading": "טוען הודעות קודמות",
       "exhausted": "אין הודעות קודמות",
@@ -2345,7 +2089,6 @@
   },
   "message": {
     "actions": "פעולות להודעה",
-    "streaming": "התשובה מתקבלת בהדרגה",
     "delivery": {
       "waiting": "בהמתנה לעיבוד",
       "sending": "שליחה",
@@ -2354,15 +2097,8 @@
     "assistantTyping": "הסוכן מקליד",
     "toolSingle": "שימוש בכלי",
     "toolMany": "נעשה שימוש ב־{{count}} כלים",
-    "toolSummary": "מספר הכלים: {{count}}",
-    "toolSummaryMany": "{{count}} כלים",
     "reasoning": "חשיבה",
     "reasoningStreaming": "חושב",
-    "reasoningSummary": "חשיבה",
-    "agentActivityToolsOnly": "{{tools}} קריאות לכלים",
-    "activityThinkingFor": "חושב כבר {{duration}}",
-    "activityThought": "החשיבה הסתיימה",
-    "activityThoughtFor": "חשב במשך {{duration}}",
     "activityWorkingFor": "עובד כבר {{duration}}",
     "activityWorked": "עבד",
     "activityWorkedFor": "עבד במשך {{duration}}",
@@ -2546,7 +2282,6 @@
       "editedFileShort": "נערך"
     },
     "collapseActivity": "כיווץ פרטי הפעילות",
-    "activityShow": "הצגת פעילות",
     "activityShowFor": "הצגת הפעילות ({{duration}})",
     "activityHide": "הסתרת פעילות",
     "traceDetailsLoadFailed": "לא ניתן היה לטעון את פרטי הפעילות המלאים.",
@@ -2562,12 +2297,6 @@
     "cliActivityRunningOne": "שימוש ב־{{name}}",
     "cliActivityRanOne": "נעשה שימוש ב־{{name}}",
     "cliActivityFailedOne": "לא ניתן להשתמש ב־{{name}}",
-    "cliActivityRunningMany": "שימוש ב־{{count}} יישומי CLI",
-    "cliActivityRanMany": "נעשה שימוש ב־{{count}} יישומי CLI",
-    "cliActivityFailedMany": "הפעלתם של {{count}} יישומי CLI נכשלה",
-    "cliRunRunning": "בשימוש",
-    "cliRunRan": "הופעל",
-    "cliRunFailed": "נכשל",
     "imageAttachment": "תמונה מצורפת",
     "videoAttachment": "סרטון מצורף",
     "fileAttachment": "קובץ מצורף",
@@ -2605,7 +2334,6 @@
     "copiedReply": "התשובה הועתקה",
     "expandUserMessage": "הרחבת הודעה",
     "collapseUserMessage": "כיווץ הודעה",
-    "turnLatencyTitle": "זמן תגובה (מקצה לקצה)",
     "fileEditDiffUnavailable": "השוואה משולבת לא זמינה",
     "fileEditNoNetChanges": "אין שינוי כולל",
     "fileEditViewDiff": "הצגת השינויים",
@@ -2614,11 +2342,7 @@
     "fileEditShowMoreLines": "הצגת {{count}} שורות נוספות",
     "fileEditShowFewerLines": "הצגת פחות שורות",
     "fileEditOpenFile": "פתיחת הקובץ",
-    "fileEditDiffTruncated": "רק חלק מהשינויים מוצגים. אפשר לפתוח את הקובץ כדי לראות את השינוי המלא.",
-    "usage": {
-      "context": "ההקשר הנוכחי: {{tokens}}{{capacity}}",
-      "requests": "{{count}} קריאות בסבב הזה"
-    }
+    "fileEditDiffTruncated": "רק חלק מהשינויים מוצגים. אפשר לפתוח את הקובץ כדי לראות את השינוי המלא."
   },
   "recovery": {
     "details": "פרטים",
@@ -2673,23 +2397,18 @@
   "fileActions": {
     "menu": "פעולות עבור הקובץ {{name}}",
     "title": "פעולות קובץ",
-    "preview": "תצוגה מקדימה",
     "copyAbsolute": "העתקת נתיב מוחלט",
     "copyRelative": "העתקת נתיב יחסי",
     "copyReference": "העתקת הפניה",
     "copied": "הועתק",
     "failed": "ההעתקה נכשלה. נסו שוב.",
     "unavailable": "לא נמצא מיקום הקובץ. אפשר להעתיק את ההפניה המקורית.",
-    "loading": "מאתר את הקובץ",
-    "gatewayPath": "הנתיבים מתייחסים למחשב שבו פועל שער החיבור."
+    "loading": "מאתר את הקובץ"
   },
   "filePreview": {
-    "displayMode": "מצב תצוגה",
     "preview": "תצוגה מקדימה",
     "source": "מקור",
     "aria": "תצוגה מקדימה של קובץ",
-    "breadcrumb": "נתיב הקובץ",
-    "close": "סגירת תצוגת הקובץ",
     "loading": "טוען תצוגה מקדימה",
     "failed": "לא ניתן להציג תצוגה מקדימה לקובץ הזה.",
     "routeMissing": "תצוגה מקדימה דורשת גרסה עדכנית של שער החיבור. יש להפעיל מחדש את שער החיבור של nanobot ולנסות שוב.",
@@ -2708,7 +2427,6 @@
     "paneCount_other": "{{count}} חלוניות",
     "splitNamed": "תצוגה מפוצלת: {{title}}",
     "aria": "סביבת עבודה",
-    "panes": "חלוניות",
     "tabAria": "קבוצה: {{title}}",
     "panesInTab": "חלוניות ב־{{title}}",
     "collapseTabGroup": "כיווץ החלוניות ב־{{title}}",
@@ -2727,7 +2445,6 @@
     "movePane": "הזזת החלונית {{title}}",
     "movePaneHint": "אפשר להזיז בגרירה או בעזרת מקשי החצים.",
     "resizePaneBoundary": "הזזת הגבול של חלונית {{index}}",
-    "promotePane": "הגדרת {{title}} כחלונית הראשית",
     "paneActions": "פעולות בחלונית {{title}}",
     "detachPane": "הסרה",
     "composerAria": "שליחת הודעה אל {{title}}",
@@ -2749,9 +2466,7 @@
     "pendingDelete": "{{count}} נושאים יימחקו",
     "archived": "{{count}} נושאים הועברו לארכיון",
     "unarchived": "{{count}} נושאים הוצאו מהארכיון",
-    "deleteFailed": "מחיקת {{count}} נושאים נכשלה",
     "confirmDeleteAutomationsSingle": "למחוק את הנושא ואת האוטומציות המקושרות?",
-    "confirmDeleteAutomations": "למחוק {{count}} נושאים ואת האוטומציות המקושרות?",
     "automationCountSingle": "אוטומציה אחת",
     "automationCount": "{{count}} אוטומציות",
     "excludeSession": "השארה",

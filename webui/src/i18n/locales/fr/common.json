@@ -148,13 +148,9 @@
       "otherWays": "Autres options",
       "helpTitle": "Prérequis et aide",
       "validityHint": "Les commandes expirent après 10 minutes. Vérifiez les accès avant d’autoriser.",
-      "linkDescription": "Exécutez la commande sur votre serveur, puis ouvrez le lien de retour.",
       "preparing": "Préparation de la connexion",
-      "linkRunHint": "Collez la commande dans le terminal cloud et autorisez cet ordinateur. Elle est valable 10 minutes.",
       "showCommand": "Voir la commande",
       "checkingLink": "Vérification du lien",
-      "returnTitle": "2. Revenir à nanobot",
-      "returnHint": "Après autorisation, ouvrez le lien du terminal sur cet ordinateur. Les informations de connexion seront remplies automatiquement.",
       "pasteInstead": "Code de connexion",
       "confirmLinkDescription": "Vérifiez que le lien ou le code vient du terminal de votre serveur de confiance.",
       "route": "Route réseau",
@@ -162,17 +158,8 @@
       "savedRoute": "Route enregistrée",
       "routeDescription": "Pour un VPN ou une route SSH personnalisée.",
       "routeHint": "Réutilisez une route réseau SSH enregistrée.\n\nRéutilisez le chemin réseau d’une connexion SSH enregistrée vers le même serveur, sans copier ses clés ni ses identifiants.",
-      "title": "Associer un serveur",
-      "description": "Exécutez la commande sur votre serveur, puis collez le code de connexion ici.",
-      "steps": {
-        "run": "Copiez la commande d’association dans le terminal du serveur.",
-        "paste": "Collez le code fourni par le serveur.",
-        "connect": "Confirmez le serveur et ouvrez nanobot."
-      },
       "requirements": "Nécessite Linux et nanobot.\n\nPour les serveurs Linux où nanobot est installé. SSH doit rester accessible ; aucun relais ni WebUI publique requis.",
       "useSSH": "Connexion SSH",
-      "start": "Obtenir la commande",
-      "runTitle": "1. Exécuter sur le serveur",
       "runHint": "Collez la commande dans le terminal cloud et suivez les instructions. Si nécessaire, confirmez l’accès administrateur pour continuer. Le serveur doit utiliser cette version de nanobot.",
       "command": "Commande d’association",
       "copy": "Copier la commande",
@@ -184,7 +171,6 @@
       "restart": "Nouvelle commande",
       "review": "Vérifier la connexion",
       "confirmTitle": "Ouvrir ce nanobot ?",
-      "confirmDescription": "Continuez uniquement avec un code copié depuis votre propre terminal de serveur de confiance.",
       "access": "Cet ordinateur aura un accès complet aux conversations, réglages et outils activés de ce nanobot.",
       "expiry": "L’autorisation expire le {{date}}. L’exposition configurée des ports SSH et nanobot reste inchangée.",
       "security": "Gérer l’accès",
@@ -221,7 +207,6 @@
     "commandImported": "Options SSH renseignées. Vous pouvez les vérifier dans les options de connexion.",
     "hostPlaceholder": "Host alias or user@server",
     "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "manualAddress": "No matching alias. You can connect with the address above.",
     "connectionOptions": "Connection options",
     "editDescription": "Enregistrez la connexion, puis connectez-vous quand vous le souhaitez.",
     "save": "Save changes",
@@ -230,10 +215,8 @@
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
     "disconnectDescription": "Fermez la connexion partagée ; nanobot continue de fonctionner.\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "hostBar": "Current connection",
     "switchHost": "Switch host",
     "manageConnections": "Gérer les connexions",
-    "ready": "Ready",
     "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
@@ -252,10 +235,8 @@
     "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
     "verifyConnect": "Connect to verified host",
     "title": "Remote connections",
-    "description": "Connectez-vous à nanobot distant ; discussions et réglages restent sur le serveur.",
     "local": "Local nanobot",
     "current": "Currently using",
-    "remote": "Remote",
     "returnLocal": "Retour au local",
     "add": "Se connecter à nanobot distant",
     "addTitle": "Ajouter une connexion",
@@ -364,7 +345,6 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "Connexion à nanobot",
       "boot": "Chargement de nanobot",
       "failed": "Impossible de charger cette page.",
       "reloadPage": "Recharger la page"
@@ -387,13 +367,9 @@
       "helpLoginLink": "Exécutez ceci dans votre terminal pour obtenir un lien de connexion, puis collez-le dans cet onglet :"
     },
     "account": {
-      "section": "Compte",
-      "logoutHint": "Déconnectez ce navigateur de la passerelle.",
       "logout": "Se déconnecter"
     },
     "system": {
-      "section": "Système",
-      "restartHint": "Redémarrez nanobot pour appliquer les changements d’exécution.",
       "restartAction": "Redémarrer",
       "restart": "Redémarrer nanobot",
       "restarting": "Redémarrage",
@@ -431,7 +407,6 @@
     "retention": "Non enregistré dans l’historique ni en mémoire.",
     "expiration": "Se termine au rechargement, à la fermeture ou à la déconnexion.",
     "externalEffects": "Les requêtes sont envoyées au fournisseur ; les outils peuvent laisser des modifications.",
-    "clear": "Effacer la discussion",
     "sectionTitle": "Discussions temporaires",
     "closeAction": "Fermer la discussion temporaire : {{title}}"
   },
@@ -443,7 +418,6 @@
     "noSearchResults": "Aucun sujet correspondant",
     "settings": "Paramètres",
     "language": {
-      "label": "Langue",
       "ariaLabel": "Changer de langue"
     },
     "apps": "Applications",
@@ -453,9 +427,6 @@
     "timezoneNoMatches": "Aucun fuseau horaire correspondant",
     "configure": "Configurer",
     "exit": {
-      "title": "Redémarrer nanobot avant de quitter les réglages ?",
-      "description": "Vos modifications sont enregistrées. Redémarrez pour les appliquer.",
-      "later": "Redémarrer plus tard",
       "unsavedTitle": "Modifications non enregistrées",
       "unsavedDescription": "Enregistrez ou ignorez vos modifications avant de quitter les réglages."
     },
@@ -824,18 +795,12 @@
       "ai": "IA",
       "system": "Système",
       "about": "À propos",
-      "status": "État",
       "localPreferences": "Préférences d’interface",
-      "presets": "Préréglages",
       "imageGeneration": "Génération d’images",
-      "imageDefaults": "Images par défaut",
       "webSearch": "Recherche web",
       "webBehavior": "Accès web",
-      "regional": "Région et fuseau horaire",
       "webuiSafety": "Sécurité WebUI",
       "capabilities": "Fonctionnalités",
-      "cliApps": "Applications CLI",
-      "mcp": "Services MCP",
       "apps": "Applications",
       "nativeHost": "Application de bureau",
       "hostSafety": "Sécurité de l’app",
@@ -886,9 +851,6 @@
       "customSize": "Taille du texte personnalisée",
       "customRange": "Saisissez un nombre entier entre {{min}} et {{max}} px.\nLe code suit la taille du texte ; le champ de saisie reste à 16px minimum.",
       "customInvalid": "Utilisez un nombre entier entre {{min}} et {{max}} px.\nLe texte reste à {{size}} px.",
-      "small": "Petit",
-      "standard": "Standard",
-      "large": "Grand",
       "previewText": "Des mots clairs, une lecture agréable. Faites de cet espace le vôtre.",
       "previewPlaceholder": "Par où commencer ?",
       "process": "Affichage de l’activité",
@@ -911,12 +873,7 @@
       "model": "Modèle",
       "restart": "Redémarrer nanobot",
       "configPath": "Chemin de configuration",
-      "activePreset": "Préréglage actif",
       "gateway": "Passerelle",
-      "restartState": "État du redémarrage",
-      "pendingChanges": "Modifications en attente",
-      "selectedPreset": "Préréglage sélectionné",
-      "presetModel": "Modèle du préréglage",
       "readingTextSize": "Taille du texte de lecture",
       "activityMode": "Détails de l’activité",
       "fileEditDisplay": "Aperçu des modifications",
@@ -942,8 +899,6 @@
       "browserNotifications": "Notifications du navigateur",
       "notificationReplyPreview": "Afficher un aperçu des réponses",
       "notificationSound": "Son de fin",
-      "cliAppsCatalog": "Catalogue",
-      "cliAppsFilter": "Filtre",
       "engine": "Moteur",
       "logs": "Journaux",
       "diagnostics": "Diagnostic",
@@ -954,17 +909,14 @@
       "transcriptionModel": "Modèle",
       "transcriptionLanguage": "Langue",
       "voiceDuration": "Durée maximale (secondes)",
-      "voiceUpload": "Taille maximale d’envoi (Mo)",
-      "voiceLimits": "Limites"
+      "voiceUpload": "Taille maximale d’envoi (Mo)"
     },
     "help": {
       "theme": "Passez du thème clair au thème sombre.",
       "language": "Choisissez la langue de l’interface.",
       "provider": "Choisissez le fournisseur des nouvelles requêtes.",
-      "model": "Choisissez le modèle de ce préréglage.",
       "configPath": "Le fichier de configuration de la passerelle actuelle.",
       "selectedPreset": "Modifiez les préréglages enregistrés dans Modèles.",
-      "presetModel": "Changez le modèle et le fournisseur dans Modèles.",
       "activityMode": "Choisissez l’affichage par défaut des détails d’activité.",
       "fileEditDisplay": "Affichez par défaut le nombre de lignes ou les modifications complètes.",
       "codeWrap": "Renvoyez les longues lignes de code à la ligne pour faciliter la lecture.",
@@ -976,8 +928,6 @@
       "imageProviderStatus": "Utilise les identifiants enregistrés dans Fournisseurs.",
       "imageModel": "Choisissez un modèle d’image pris en charge par le fournisseur.",
       "defaultAspectRatio": "Utilisé si aucun format n’est précisé.",
-      "defaultImageSize": "Taille d’image par défaut, si prise en charge.\n\nIndication de taille envoyée aux fournisseurs compatibles.",
-      "maxImagesPerTurn": "Nombre maximal d’images par requête.",
       "timezone": "Utilisé pour les plannings et les réponses liées aux dates et heures.",
       "localServiceAccess": "Les commandes Shell avec accès complet peuvent joindre les services locaux.\n\nAutorise les commandes shell avec accès complet à atteindre les services localhost.",
       "webuiDefaultAccess": "Utilisé si le projet n’a pas de permission spécifique.\n\nUtilisé par les chats web sans permission propre au projet.",
@@ -995,9 +945,7 @@
       "diagnostics": "Exportez un rapport pour diagnostiquer les problèmes.",
       "localServiceAccessNative": "Les commandes Shell avec accès complet peuvent joindre les services de ce Mac.\n\nAutorise les commandes shell avec accès complet à atteindre les services sur ce Mac.",
       "webuiDefaultAccessNative": "Valeur par défaut des discussions de bureau sans permissions de projet.\n\nUtilisé par les chats natifs sans permission propre au projet.",
-      "contextWindow": "Budget de tokens de contexte pour ce modèle.",
       "transcription": "Transcrivez d’abord l’audio ; les plateformes de discussion partagent ces réglages.\n\nTranscrit l’entrée du micro avant l’envoi. Les messages vocaux des canaux utilisent les mêmes réglages.",
-      "transcriptionProvider": "Utilise les identifiants enregistrés dans Fournisseurs.",
       "transcriptionProviderStatus": "Les clés API sont enregistrées dans Fournisseurs.\n\nLes clés API restent dans les fournisseurs, pas dans les réglages de transcription.",
       "transcriptionModel": "Utilisez la valeur par défaut ou saisissez l’ID de modèle requis.\n\nLaissez le modèle résolu par défaut, sauf si votre fournisseur exige un identifiant personnalisé.",
       "transcriptionLanguage": "Code de langue, comme zh ou en.\n\nIndice ISO-639 facultatif, comme en, zh, ja ou ko."
@@ -1008,11 +956,7 @@
       "notAvailable": "Indisponible",
       "enabled": "Activé",
       "disabled": "Désactivé",
-      "restartPending": "Redémarrage en attente",
       "ready": "Prêt",
-      "privateEngine": "Moteur privé",
-      "unixSocket": "Socket Unix",
-      "defaultWorkspace": "Espace par défaut",
       "auto": "Automatique",
       "collapsed": "Replié",
       "expanded": "Développé",
@@ -1028,8 +972,6 @@
       "notConfigured": "Non configuré",
       "pending": "En attente",
       "restartingEngine": "Redémarrage",
-      "checking": "Vérification",
-      "running": "En cours",
       "needsSetup": "Configuration requise"
     },
     "status": {
@@ -1053,26 +995,20 @@
     "actions": {
       "save": "Enregistrer",
       "saving": "Enregistrement",
-      "saveOrder": "Enregistrer l’ordre",
       "savePreset": "Enregistrer",
       "delete": "Supprimer",
       "deleting": "Suppression",
       "edit": "Modifier",
       "cancel": "Annuler",
-      "dismiss": "Ignorer",
       "open": "Ouvrir",
       "export": "Exporter",
       "opening": "Ouverture",
       "exporting": "Exportation"
     },
     "byok": {
-      "description": "Ajoutez les identifiants du fournisseur pour les préréglages.",
       "configured": "Configuré",
-      "notConfigured": "Non configuré",
       "configuredSection": "Configurés",
-      "notConfiguredSection": "Non configurés",
       "showMore": "Afficher {{count}} de plus",
-      "showLess": "Afficher moins",
       "apiKey": "Clé API",
       "apiBase": "URL API",
       "apiKeyPlaceholder": "Saisir la clé API",
@@ -1083,35 +1019,24 @@
       "showApiKey": "Afficher la clé API",
       "hideApiKey": "Masquer la clé API",
       "noConfiguredProviders": "Aucun fournisseur configuré",
-      "configureFirst": "Configurez d’abord un fournisseur dans la section Fournisseurs.",
-      "openByok": "Configurer un fournisseur",
       "tabs": {
-        "ariaLabel": "Type d'identifiants BYOK",
-        "llm": "LLM",
         "webSearch": "Recherche web"
       },
       "webSearch": {
         "provider": "Fournisseur de recherche",
-        "providerHelp": "Choisissez un service de recherche web.",
         "selectProvider": "Choisir un fournisseur",
         "credentials": "Identifiants",
         "noCredentialRequired": "Aucune clé requise",
-        "noCredentialHelp": "DuckDuckGo fonctionne sans clé API enregistrée.",
         "apiKeyHelp": "Enregistrée dans la config et masquée après l'enregistrement.",
         "baseUrl": "URL de base",
         "baseUrlHelp": "Saisissez l’URL de votre instance SearXNG.",
         "baseUrlPlaceholder": "https://search.example.com",
-        "apiKeyRequired": "Ce fournisseur de recherche nécessite une clé API.",
-        "baseUrlRequired": "SearXNG nécessite une URL de base.",
         "missingCredential": "Ajoutez l'identifiant requis avant d'enregistrer.",
         "saveHint": "Les changements s’appliquent aux nouvelles requêtes de recherche web."
       }
     },
     "overview": {
       "model": "Modèle actuel",
-      "providers": "Fournisseurs",
-      "configuredCount": "{{count}} configurés",
-      "totalProviders": "{{count}} disponibles",
       "webSearch": "Recherche web",
       "imageGeneration": "Génération d’images",
       "voiceInput": "Transcription",
@@ -1153,7 +1078,6 @@
     "providers": {
       "manageProviders": "Gérer les fournisseurs",
       "configureProvider": "Configurer {{provider}}",
-      "sharedProviderHelp": "Les modifications s’appliquent à tous les préréglages qui utilisent ce fournisseur.",
       "parameterCount": "{{count}} entrées",
       "useProviderSettings": "Utiliser les réglages du fournisseur",
       "applyToDraft": "Ajouter au préréglage",
@@ -1164,10 +1088,8 @@
       "providerGroupOAuth": "OAuth",
       "providerGroupApiKey": "API Key",
       "providerGroupLocal": "Local",
-      "title": "Fournisseurs",
       "searchPlaceholder": "Rechercher des fournisseurs",
       "noMatches": "Aucun fournisseur ne correspond",
-      "addOwnProvider": "Ajouter un fournisseur",
       "addProvider": "Ajouter un fournisseur",
       "backToProviders": "Retour aux fournisseurs",
       "customProvider": "Personnalisé",
@@ -1183,7 +1105,6 @@
       "supportedAPIsDescription": "Sélectionnez les API prises en charge par le service. Les préréglages ne peuvent utiliser que ces API ; consultez la documentation du service en cas de doute.",
       "defaultAPI": "API par défaut",
       "defaultAPIDescription": "Les préréglages définis sur Auto utilisent cette API. Chaque préréglage peut choisir une autre API de la liste des API prises en charge.",
-      "declareAPIs": "Définir les API prises en charge",
       "openaiDefaultAPIDescription": "Définit l’API par défaut des préréglages utilisant Auto. Ici, Auto suit les règles connues du modèle. Chaque préréglage peut modifier ce choix.",
       "thinkingStyle": "Format du raisonnement",
       "region": "Région",
@@ -1266,7 +1187,6 @@
       "dragToReorder": "Faire glisser pour réorganiser",
       "removeFromOrder": "Désactiver le préréglage",
       "disabled": "Désactivé",
-      "noPresets": "Aucun préréglage de modèle",
       "removeBeforeDelete": "Impossible de supprimer le modèle principal",
       "checkPresetFields": "Vérifiez le nom du préréglage, le fournisseur, le modèle, les limites de tokens et la température.",
       "providerSetupRequired": "Configuration du fournisseur requise",
@@ -1285,9 +1205,7 @@
       "presetCreated": "Préréglage enregistré"
     },
     "timezone": {
-      "select": "Choisir un fuseau horaire",
-      "search": "Rechercher un fuseau horaire",
-      "empty": "Aucun fuseau horaire correspondant"
+      "select": "Choisir un fuseau horaire"
     },
     "cliApps": {
       "statusInstalled": "Installée",
@@ -1319,16 +1237,8 @@
       "updateAvailable": "Mise à jour disponible v{{version}}"
     },
     "mcp": {
-      "allCategories": "Toutes les catégories",
-      "summary": "{{installed}} préréglages activés sur {{total}}",
-      "filterAll": "Tout",
-      "filterInstalled": "Activés",
-      "filterNotInstalled": "Non activés",
-      "searchPlaceholder": "Rechercher des préréglages MCP",
       "moreOptions": "Ajouter MCP",
       "moreOptionsSubtitle": "Connectez un MCP personnalisé ou importez sa configuration.",
-      "customTitle": "MCP personnalisé",
-      "customSubtitle": "Prend en charge stdio, HTTP et SSE.",
       "customAction": "Personnalisé",
       "importAction": "Importer",
       "serverName": "Nom du serveur",
@@ -1352,26 +1262,16 @@
       "saveCustom": "Enregistrer le serveur",
       "configImport": "Importer mcp.json",
       "importConfig": "Importer",
-      "restartRequired": "Redémarrez nanobot pour connecter les outils MCP mis à jour.",
       "toolsFound_one": "{{count}} outil",
       "toolsFound_other": "{{count}} outils",
-      "toolsFound": "{{count}} outils",
-      "loading": "Chargement des préréglages MCP",
-      "empty": "Aucun préréglage MCP ne correspond à ce filtre",
       "openDocs": "Ouvrir la documentation",
       "test": "Tester",
       "remove": "Supprimer",
       "enable": "Activer",
-      "enabled": "Activé",
       "setup": "Connecter",
       "configure": "Connecter",
       "reconnect": "Reconnecter",
       "connectTitle": "Connecter {{name}}",
-      "reconnectTitle": "Reconnecter {{name}}",
-      "actionsTitle": "Actions pour {{name}}",
-      "connectHint": "Saisissez la clé du service, puis enregistrez pour l’activer.",
-      "saveAndEnable": "Activer le service",
-      "updateSetup": "Mettre à jour la configuration",
       "configured": "configuré",
       "keepExisting": "Laissez vide pour conserver la valeur actuelle",
       "statusConfigured": "Configuré",
@@ -1458,13 +1358,10 @@
       "description": "Gérez les applications CLI, les Agent Plugins et les outils MCP.",
       "cliLabel": "CLI App",
       "mcpLabel": "MCP",
-      "channelLabel": "Canal",
-      "featureLabel": "Fonction",
       "readyOnly": "Prêts uniquement",
       "filterPlugins": "Agent Plugins",
       "filterCli": "CLI Apps",
       "filterMcp": "MCP",
-      "enabledSummary": "{{count}} prêts",
       "searchPlaceholder": "Rechercher des applications",
       "featured": "Outils",
       "mcpTools": "Outils MCP",
@@ -1473,7 +1370,6 @@
       "emptyApps": "Aucun outil disponible",
       "emptyIntegrations": "Aucun outil MCP disponible",
       "emptyReady": "Aucun outil n’est encore prêt",
-      "clearSearch": "Effacer la recherche",
       "emptyIntegrationsHint": "Ajoutez un serveur MCP personnalisé ci-dessous",
       "restartRequired": "Redémarrez nanobot pour appliquer les applications et outils MCP mis à jour.",
       "emptyPlugins": "Aucun Agent Plugin installé",
@@ -1485,24 +1381,14 @@
       "pluginDisabled": "Agent Plugin désactivé"
     },
     "channels": {
-      "description": "Connectez les applications de discussion, l’e-mail et WebUI.",
-      "searchPlaceholder": "Rechercher des canaux",
-      "backToChannels": "Tous les canaux",
-      "catalog": "Canaux",
       "help": "Aide",
       "loading": "Chargement des canaux",
       "empty": "Aucun canal ne correspond à ce filtre",
       "restartRequired": "Redémarrez nanobot pour appliquer le support de canal mis à jour.",
       "restartBeforeInstall": "Redémarrez nanobot avant d’installer un autre canal.",
-      "requires": "Requiert : {{requirements}}",
-      "setUp": "Configurer",
-      "setupGuide": "Guide de configuration",
-      "configKeys": "Clés de configuration",
       "enable": "Activer le canal",
-      "disable": "Désactiver le canal",
       "needsConfig": "Configuration requise",
       "connect": "Connecter",
-      "reconnect": "Reconnecter",
       "advanced": "Avancé",
       "checkAndEnable": "Activer le canal",
       "checkConnection": "Vérifier la connexion",
@@ -1541,7 +1427,6 @@
       "toggleChannel": "Activer {{name}}",
       "toggleInstance": "Activer l’instance {{name}}",
       "validationFailed": "Vérifiez la configuration requise avant l'activation.",
-      "completeSetupToEnable": "Terminez la configuration requise ci-dessous pour activer ce canal.",
       "chooseCredentialMethod": "Méthode d’identification",
       "or": "ou",
       "fieldRequired": "Requis pour terminer la configuration.",
@@ -1598,7 +1483,6 @@
       "installOnlyConfirmDescription": "Installez les paquets requis, puis connectez-vous.\n\nnanobot installera les composants requis par {{name}}. Vous pourrez vous connecter après l’installation.",
       "installConfirmAction": "Installer et activer",
       "installOnlyConfirmAction": "Installer le support",
-      "websocketRequired": "Requis pour la WebUI",
       "channelDisabled": "Canal désactivé",
       "notEnabled": "Non activé"
     },
@@ -1653,11 +1537,8 @@
         "planned": "Planifié",
         "recorded": "Enregistré",
         "more": "+{{count}} de plus",
-        "less": "Afficher moins",
         "noEntries": "Aucune exécution ce mois-ci."
       },
-      "yourTasks": "Mes tâches",
-      "systemTasks": "Tâches système",
       "views": {
         "label": "Vue des tâches",
         "tasks": "Tâches",
@@ -1666,9 +1547,6 @@
       "filter": "Filtrer",
       "filteredBy": "Filtre : {{status}}",
       "commandCondition": "Déclenchement par commande",
-      "instructions": "Consignes de la tâche",
-      "done": "Terminé",
-      "moreDetails": "Plus de détails",
       "moreActions": "Plus d’actions",
       "neverRun": "Pas encore exécuté",
       "skipped": "Ignoré",
@@ -1682,23 +1560,17 @@
       },
       "sort": {
         "next": "Prochaine exécution",
-        "last": "Dernière exécution",
-        "updated": "Mise à jour",
-        "name": "Nom"
+        "last": "Dernière exécution"
       },
       "queue": "File",
       "loading": "Chargement des automatisations",
       "noMatches": "Aucune automatisation ne correspond à cette vue.",
       "empty": "Aucune automatisation pour le moment.",
-      "emptyHint": "Dites à nanobot quoi faire à intervalles réguliers.",
       "emptyAction": "Ouvrir un chat",
-      "clearFilters": "Effacer les filtres",
       "oneShot": "Ponctuelle",
       "systemTask": "Automatisation gérée par le système",
-      "localTrigger": "Déclencheur CLI",
       "labels": {
         "schedule": "Planning",
-        "next": "Prochaine",
         "origin": "Discussion liée",
         "created": "Créée",
         "updated": "Modifiée"
@@ -1708,7 +1580,6 @@
       "resume": "Activer",
       "edit": "Modifier",
       "delete": "Supprimer",
-      "protected": "Protégée",
       "editTitle": "Modifier la tâche",
       "save": "Enregistrer",
       "commandCopied": "Copié",
@@ -1717,17 +1588,11 @@
       "deleteDescription": "Supprimez la tâche ; conservez l’historique de discussion.\n\nL’automatisation {{name}} sera supprimée. Les messages déjà envoyés resteront dans la conversation.",
       "cancel": "Annuler",
       "status": {
-        "system": "Système",
         "running": "En cours d’exécution",
         "paused": "Désactivée",
         "failed": "Échouée",
         "completed": "Terminée",
-        "noSchedule": "Aucun planning",
         "active": "Activée"
-      },
-      "origin": {
-        "system": "Système",
-        "unknown": "Aucune discussion liée"
       },
       "channels": {
         "api": "API",
@@ -1737,15 +1602,11 @@
         "weeklyAt": "Chaque {{day}} à {{time}}",
         "at": "À {{time}}",
         "every": "Toutes les {{duration}}",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}} ({{tz}})",
-        "withTz": "{{summary}} ({{tz}})",
         "dailyAt": "Chaque jour à {{time}}",
         "monthlyAt": "Le {{day}} de chaque mois à {{time}}",
         "weekdaysAt": "Du lundi au vendredi à {{time}}",
         "hourlyAt": "Toutes les heures à :{{minute}}",
         "hourlyWindow": "Toutes les heures {{start}}-{{end}} à :{{minute}}",
-        "local": "Déclencheur local",
         "custom": "Planning personnalisé"
       },
       "next": {
@@ -1806,14 +1667,12 @@
       "signingIn": "Connexion",
       "signInAgain": "Se reconnecter",
       "signOut": "Se déconnecter",
-      "signedInAs": "Connecté en tant que {{account}}",
       "signInHelp": "Connectez-vous depuis cet appareil ; aucune clé API n’est enregistrée dans la configuration.",
       "remoteSignInHelp": "Sélectionnez Se connecter pour ouvrir xAI sur votre ordinateur, puis collez le code d’autorisation affiché après la connexion.",
       "codexRemoteSignInHelp": "Connectez-vous dans ce navigateur, puis recollez dans nanobot l’URL complète de rappel localhost.",
       "signInRequired": "Connexion requise",
       "signInBeforeSaving": "Connectez-vous à ce fournisseur avant d’enregistrer le préréglage.",
       "signedIn": "Connecté",
-      "notSignedIn": "Non connecté",
       "localCodeHelp": "Terminez la connexion dans votre navigateur. nanobot termine généralement automatiquement ; sinon, collez le code d’autorisation ci-dessous.",
       "remoteCodeHelp": "Sélectionnez Se connecter pour ouvrir xAI sur votre ordinateur. Après la connexion, collez ci-dessous le code d’autorisation affiché par xAI.",
       "localCallbackHelp": "Terminez la connexion dans votre navigateur. Si nanobot ne se connecte pas automatiquement, copiez l’URL complète dans la barre d’adresse de la page localhost, même si elle ne se charge pas, collez-la ci-dessous, puis sélectionnez « Terminer la connexion ».",
@@ -1827,7 +1686,6 @@
       "finishSignIn": "Terminer la connexion"
     },
     "skills": {
-      "description": "Choisissez les compétences disponibles dans les discussions.",
       "views": "Vues des compétences",
       "installedTab": "Installées",
       "discoverTab": "Catalogue de compétences",
@@ -1897,23 +1755,11 @@
       "empty": "Aucune compétence disponible",
       "sourceWorkspace": "Personnalisée",
       "sourceBuiltin": "Intégrée",
-      "statusAvailable": "Disponible",
-      "statusUnavailable": "Indisponible",
-      "unavailableReason": "Manquant : {{reason}}",
       "openDetails": "Ouvrir les détails de {{name}}",
       "loadingDetail": "Chargement des détails",
       "loadFailed": "Impossible de charger les détails.",
-      "descriptionTitle": "Détails",
-      "source": "Source",
-      "status": "Statut",
-      "requirements": "Prérequis",
-      "noRequirements": "Aucun prérequis explicite.",
-      "commands": "Commandes",
-      "environment": "Variables d’environnement",
       "missingCommands": "Outils manquants",
       "missingEnvironment": "Variables d’environnement manquantes",
-      "unavailableReasonLabel": "Ce qui manque",
-      "rawInstructions": "Contenu du fichier SKILL.md",
       "rawInstructionsEmpty": "Aucune instruction disponible.",
       "detailDescription": "Détails de {{name}}."
     },
@@ -1929,8 +1775,6 @@
     "loading": "Chargement",
     "noSessions": "Aucune session pour le moment",
     "showMore": "Afficher {{count}} de plus",
-    "collapsed": "{{count}} sujets masqués",
-    "showLess": "Afficher moins",
     "actions": "Actions du sujet {{title}}",
     "newInProject": "Démarrer un nouveau sujet dans {{project}}",
     "activePanel": {
@@ -1967,7 +1811,6 @@
     "renameFailed": "Impossible d’enregistrer le nom. Réessayez.",
     "archive": "Archiver",
     "unarchive": "Désarchiver",
-    "select": "Sélectionner",
     "selectedCount": "{{count}} sélectionnés",
     "delete": "Supprimer",
     "newChat": "Nouveau sujet",
@@ -1999,14 +1842,6 @@
     "removeFromGroupNamed": "Retirer du groupe : {{title}}",
     "group": "Grouper",
     "groupNamed": "Grouper : {{title}}"
-  },
-  "archiveConfirm": {
-    "title": "Archiver ce sujet ?",
-    "titleMany": "Archiver {{count}} sujets ?",
-    "unarchiveTitle": "Désarchiver ce sujet ?",
-    "unarchiveTitleMany": "Désarchiver {{count}} sujets ?",
-    "description": "Les conversations sont conservées. Vous pouvez les désarchiver à tout moment.",
-    "unarchiveDescription": "Ces sujets réapparaîtront dans la barre latérale."
   },
   "connection": {
     "idle": "Inactif",
@@ -2074,65 +1909,9 @@
       "succeeded": "Contexte compressé"
     },
     "loadingConversation": "Chargement de la conversation",
-    "empty": {
-      "quickActions": {
-        "plan": {
-          "title": "Créer un plan",
-          "prompt": "Créez un plan de projet concis pour ce que je devrais construire ensuite."
-        },
-        "analyze": {
-          "title": "Analyser des données",
-          "prompt": "Aidez-moi à analyser ces données et à faire ressortir les tendances les plus importantes."
-        },
-        "brainstorm": {
-          "title": "Explorer des idées",
-          "prompt": "Proposez quelques idées pratiques et leurs compromis pour ce problème."
-        },
-        "code": {
-          "title": "Écrire du code",
-          "prompt": "Aidez-moi à écrire le code pour cette tâche, en commençant par le plus petit changement utile."
-        },
-        "summarize": {
-          "title": "Résumer un document",
-          "prompt": "Résumez ce document et listez les points clés à retenir."
-        },
-        "more": {
-          "title": "Plus",
-          "prompt": "Montrez-moi quelques façons utiles dont vous pouvez m’aider dans cet espace de travail."
-        }
-      },
-      "imageQuickActions": {
-        "icon": {
-          "title": "Créer une icône",
-          "prompt": "Générez une icône d’application 1:1 propre pour nanobot : robot sympathique, style vectoriel simple, palette douce bleu et blanc, sans texte."
-        },
-        "sticker": {
-          "title": "Créer un sticker",
-          "prompt": "Générez une image façon autocollant d’un petit assistant robot, avec un fond d’apparence transparente, expressive et ludique."
-        },
-        "poster": {
-          "title": "Créer une affiche",
-          "prompt": "Générez un concept d’affiche soigné pour un assistant IA personnel, composition moderne, hiérarchie visuelle forte, adapté à une page de destination."
-        },
-        "product": {
-          "title": "Maquette produit",
-          "prompt": "Générez une maquette produit propre pour une application web d’IA conversationnelle, interface minimale, éclairage premium, cadre d’appareil réaliste."
-        },
-        "portrait": {
-          "title": "Créer un portrait",
-          "prompt": "Générez un portrait stylisé d’un compagnon IA sympathique, lumière douce, détaillé mais accessible, style illustration moderne."
-        },
-        "edit": {
-          "title": "Modifier une image",
-          "prompt": "Aidez-moi à modifier une image. Demandez-moi d’abord de téléverser ou d’indiquer l’image, puis générez le résultat modifié."
-        }
-      }
-    },
     "header": {
       "toggleSidebar": "Afficher ou masquer la barre latérale",
-      "newChat": "Démarrer un nouveau sujet",
       "toggleTheme": "Changer le thème depuis l’en-tête",
-      "settings": "Ouvrir les paramètres",
       "sessionInfo": "Automatisations de cette conversation"
     },
     "sessionInfo": {
@@ -2142,15 +1921,6 @@
       "loadFailed": "Impossible de charger les automatisations.",
       "empty": "Aucune automatisation dans cette session pour le moment.",
       "openCalendar": "Tout voir dans le calendrier",
-      "disabled": "Désactivé",
-      "schedule": {
-        "at": "À {{time}}",
-        "every": "Toutes les {{duration}}",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}} ({{tz}})",
-        "local": "Déclencheur local",
-        "unknown": "Planification personnalisée"
-      },
       "next": {
         "label": "Prochaine {{time}}",
         "pending": "Exécution imminente",
@@ -2178,7 +1948,6 @@
       "stop": "Arrêter la réponse",
       "quotedContext": "Contexte cité",
       "removeQuotedContext": "Retirer la citation",
-      "modelNotConfigured": "Modèle non configuré",
       "configureModel": "Configurer le modèle",
       "setupBeforeSending": "Configurez un modèle avant d’envoyer le message.",
       "shell": {
@@ -2186,9 +1955,6 @@
         "removeContext": "Retirez les pièces jointes et le texte cité avant d’exécuter une commande."
       },
       "modelOptions": {
-        "title": "Pour cette discussion",
-        "on": "Activé",
-        "off": "Désactivé",
         "codexFast": "Fast",
         "ultrafast": "Ultrarapide"
       },
@@ -2225,25 +1991,7 @@
         "tooManyMentions": "Un message peut mentionner jusqu’à {{max}} conversations"
       },
       "attachImage": "Joindre des fichiers",
-      "imageMode": {
-        "label": "Génération d’image",
-        "toggle": "Mode image",
-        "placeholder": "Décrire ou modifier une image",
-        "aspectAria": "Format de l’image",
-        "aspectLabel": "Format de l’image",
-        "aspect": {
-          "auto": "Automatique",
-          "1_1": "Carré 1:1",
-          "3_4": "Portrait 3:4",
-          "9_16": "Story 9:16",
-          "4_3": "Paysage 4:3",
-          "16_9": "Large 16:9"
-        }
-      },
       "tools": {
-        "search": "Rechercher",
-        "reason": "Réflexion",
-        "deepResearch": "Recherche approfondie",
         "voice": "Entrée vocale"
       },
       "voice": {
@@ -2265,7 +2013,6 @@
       },
       "slash": {
         "ariaLabel": "Commandes slash",
-        "label": "commandes",
         "navigateHint": "↑↓ Naviguer",
         "selectHint": "Entrée/Tab Insérer",
         "closeHint": "Échap Fermer",
@@ -2314,9 +2061,7 @@
         "accessAria": "Mode d’accès à l’espace de travail",
         "projectAria": "Choisir un projet",
         "default": "Dossier uniquement",
-        "defaultShort": "Par défaut",
         "full": "Accès complet",
-        "fullShort": "Complet",
         "defaultDescription": "Lecture et écriture dans ce dossier ; compétences et mémoire en lecture seule.",
         "fullDescription": "Accès à tout dossier et aux commandes de cette machine."
       },
@@ -2324,7 +2069,6 @@
       "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…"
     },
     "scrollToBottom": "Faire défiler vers le bas",
-    "loadEarlier": "Charger les messages précédents",
     "history": {
       "loading": "Chargement des messages précédents",
       "exhausted": "Aucun message plus ancien",
@@ -2342,7 +2086,6 @@
   },
   "message": {
     "actions": "Actions du message",
-    "streaming": "en cours de génération",
     "delivery": {
       "waiting": "En attente de traitement",
       "sending": "Envoi",
@@ -2351,12 +2094,8 @@
     "assistantTyping": "L’assistant est en train d’écrire",
     "toolSingle": "Utilisation d’un outil",
     "toolMany": "{{count}} outils utilisés",
-    "toolSummary": "{{count}} outil",
-    "toolSummaryMany": "{{count}} outils",
     "reasoning": "Raisonnement",
     "reasoningStreaming": "En réflexion",
-    "reasoningSummary": "Réflexion",
-    "agentActivityToolsOnly": "{{tools}} appels d’outils",
     "imageAttachment": "Pièce jointe image",
     "videoAttachment": "Pièce jointe vidéo",
     "fileAttachment": "Pièce jointe",
@@ -2392,7 +2131,6 @@
     "copiedReply": "Copié",
     "expandUserMessage": "Afficher plus",
     "collapseUserMessage": "Afficher moins",
-    "turnLatencyTitle": "Temps de réponse (de bout en bout)",
     "fileEditDiffUnavailable": "Différence cumulée indisponible",
     "fileEditNoNetChanges": "Aucun changement net",
     "fileEditViewDiff": "Voir les modifications",
@@ -2402,13 +2140,6 @@
     "fileEditShowFewerLines": "Afficher moins de lignes",
     "fileEditOpenFile": "Ouvrir le fichier",
     "fileEditDiffTruncated": "Différences tronquées. Ouvrez le fichier pour voir la modification complète.",
-    "usage": {
-      "context": "Dernier contexte : {{tokens}}{{capacity}} tokens",
-      "requests": "{{count}} requêtes au modèle"
-    },
-    "activityThinkingFor": "Réflexion pendant {{duration}}",
-    "activityThought": "Réflexion terminée",
-    "activityThoughtFor": "Réflexion terminée en {{duration}}",
     "activityWorkingFor": "Travail en cours depuis {{duration}}",
     "activityWorked": "Travail terminé",
     "activityWorkedFor": "Travail terminé en {{duration}}",
@@ -2588,7 +2319,6 @@
       "editedFileShort": "Modifié"
     },
     "collapseActivity": "Réduire les détails de l’activité",
-    "activityShow": "Voir l’activité",
     "activityShowFor": "Voir l’activité {{duration}}",
     "activityHide": "Masquer l’activité",
     "traceDetailsLoadFailed": "Impossible de charger les détails complets de l’activité.",
@@ -2604,12 +2334,6 @@
     "cliActivityRunningOne": "Utilisation de {{name}}",
     "cliActivityRanOne": "{{name}} utilisé",
     "cliActivityFailedOne": "Impossible d’utiliser {{name}}",
-    "cliActivityRunningMany": "Utilisation de {{count}} applications CLI",
-    "cliActivityRanMany": "{{count}} applications CLI utilisées",
-    "cliActivityFailedMany": "Échec de {{count}} applications CLI",
-    "cliRunRunning": "Utilisation",
-    "cliRunRan": "Utilisé",
-    "cliRunFailed": "Échec",
     "automationSourceFallback": "Automatisation",
     "automationTriggered": "Déclenché automatiquement"
   },
@@ -2666,23 +2390,18 @@
   "fileActions": {
     "menu": "Actions du fichier {{name}}",
     "title": "Actions du fichier",
-    "preview": "Aperçu",
     "copyAbsolute": "Copier le chemin absolu",
     "copyRelative": "Copier le chemin relatif",
     "copyReference": "Copier la référence",
     "copied": "Copié",
     "failed": "Impossible de copier. Réessayez.",
     "unavailable": "Impossible de résoudre ce fichier. Vous pouvez copier la référence d’origine.",
-    "loading": "Résolution du fichier",
-    "gatewayPath": "Les chemins désignent la machine de la passerelle."
+    "loading": "Résolution du fichier"
   },
   "filePreview": {
-    "displayMode": "Mode d’affichage",
     "preview": "Aperçu",
     "source": "Source",
     "aria": "Aperçu du fichier",
-    "breadcrumb": "Chemin du fichier",
-    "close": "Fermer l’aperçu du fichier",
     "loading": "Chargement de l’aperçu",
     "failed": "Impossible de prévisualiser ce fichier.",
     "routeMissing": "L’aperçu du fichier nécessite le dernier gateway. Redémarrez nanobot gateway puis réessayez.",
@@ -2700,7 +2419,6 @@
     "paneCount_other": "{{count}} volets",
     "splitNamed": "Vue fractionnée : {{title}}",
     "aria": "Espace de travail",
-    "panes": "Volets",
     "tabAria": "Groupe : {{title}}",
     "panesInTab": "Volets dans {{title}}",
     "collapseTabGroup": "Réduire les volets de {{title}}",
@@ -2719,7 +2437,6 @@
     "movePane": "Déplacer le volet {{title}}",
     "movePaneHint": "Faites glisser pour déplacer. Les flèches fonctionnent aussi",
     "resizePaneBoundary": "Redimensionner la séparation {{index}}",
-    "promotePane": "Définir {{title}} comme volet principal",
     "paneActions": "Actions du volet {{title}}",
     "detachPane": "Retirer",
     "composerAria": "Message à {{title}}",
@@ -2741,9 +2458,7 @@
     "pendingDelete": "{{count}} conversations vont être supprimées",
     "archived": "{{count}} conversations archivées",
     "unarchived": "{{count}} conversations désarchivées",
-    "deleteFailed": "Impossible de supprimer {{count}} conversations",
     "confirmDeleteAutomationsSingle": "Supprimer la conversation et ses automatisations ?",
-    "confirmDeleteAutomations": "Supprimer {{count}} conversations et leurs automatisations ?",
     "automationCountSingle": "1 automatisation",
     "automationCount": "{{count}} automatisations",
     "excludeSession": "Conserver",
