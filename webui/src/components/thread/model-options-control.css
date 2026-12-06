@@ -7,8 +7,8 @@
 }
 
 .reasoning-effort-slider {
-  --effort-track-size: 22px;
-  --effort-thumb-size: 18px;
+  --effort-track-size: 20px;
+  --effort-thumb-size: 16px;
   --effort-axis-inset: calc(var(--effort-track-size) / 2);
   position: relative;
   display: grid;

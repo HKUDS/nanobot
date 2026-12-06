@@ -1215,7 +1215,7 @@ async def test_out_of_turn_compaction_retains_bootstrap_system_graph_and_clears_
     ))
     await channel.send(OutboundMessage(
         "websocket", chat, "", metadata=turn_meta,
-        event=ModelRequestEvent("req-1", "run-1", 1, "completed"),
+        event=ModelRequestEvent("req-1", "run-1", 1, "completed", context_window_tokens=128000),
     ))
     await channel.send(OutboundMessage("websocket", chat, "", metadata=turn_meta, event=TurnEndEvent()))
 
@@ -1229,7 +1229,15 @@ async def test_out_of_turn_compaction_retains_bootstrap_system_graph_and_clears_
     names = {node["name"] for node in boundary["context_graph"]["nodes"]}
     assert {"SOUL.md", "guide.md"} <= names
     assert "notes.py" not in names
+    expected_tokens = sum(node["tokens"] for node in boundary["context_graph"]["nodes"] if node["state"] == "loaded")
+    assert expected_tokens > 0
+    assert boundary["context_snapshot"] == {
+        "graph": boundary["context_graph"],
+        "estimated_tokens": expected_tokens,
+        "context_window_tokens": 128000,
+    }
 
     replay = history.build(f"websocket:{chat}", include_model_requests=True)
     replay_boundary = next(row for row in replay["events"] if row.get("event") == "context_compaction")
     assert replay_boundary["context_graph"] == boundary["context_graph"]
+    assert replay_boundary["context_snapshot"] == boundary["context_snapshot"]

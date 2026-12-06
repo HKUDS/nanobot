@@ -143,13 +143,15 @@ test("keeps the welcome marks proportional and inside split panes as the window 
 
   for (const width of [1100, 946]) {
     await page.setViewportSize({ width, height: 936 });
-    for (const pane of await panes.all()) {
-      const region = await box(pane.getByTestId("thread-empty-region"));
-      const mark = await box(pane.getByTestId("thread-welcome-mark"));
-      expect(mark.x).toBeGreaterThanOrEqual(region.x - 0.1);
-      expect(mark.x + mark.width).toBeLessThanOrEqual(region.x + region.width + 0.1);
-      expect(mark.width / mark.height).toBeCloseTo(783 / 742, 2);
-    }
+    await expect(async () => {
+      for (const pane of await panes.all()) {
+        const region = await box(pane.getByTestId("thread-empty-region"));
+        const mark = await box(pane.getByTestId("thread-welcome-mark"));
+        expect(mark.x).toBeGreaterThanOrEqual(region.x - 0.1);
+        expect(mark.x + mark.width).toBeLessThanOrEqual(region.x + region.width + 0.1);
+        expect(mark.width / mark.height).toBeCloseTo(783 / 742, 2);
+      }
+    }).toPass({ timeout: 2000 });
   }
 });
 

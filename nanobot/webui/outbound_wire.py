@@ -278,7 +278,7 @@ class NotificationProjection:
 
 def project_notification(
     chat_id: str, event: AgentEvent | None, metadata: Mapping[str, object] | None = None,
-    *, context_graph: ContextGraph | None = None,
+    *, context_graph: ContextGraph | None = None, context_snapshot: ContextSnapshot | None = None,
 ) -> NotificationProjection | None:
     """Keep notification serialization and persistence decisions at one boundary."""
     if isinstance(event, ModelRequestEvent):
@@ -304,6 +304,8 @@ def project_notification(
         compaction_payload = encode_context_compaction(chat_id, event)
         if context_graph is not None:
             compaction_payload["context_graph"] = context_graph
+        if context_snapshot is not None:
+            compaction_payload["context_snapshot"] = context_snapshot
         return NotificationProjection(
             compaction_payload,
             persistence="transient" if event.phase == "started" else "turn_activity",

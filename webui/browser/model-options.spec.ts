@@ -39,14 +39,14 @@ for (const width of [390, 1280]) {
     const track = (await dialog.locator(".reasoning-effort-track").boundingBox())!;
     const thumb = (await dialog.locator(".reasoning-effort-thumb").boundingBox())!;
     expect(track.height).toBe(20);
-    expect(thumb.height).toBe(24);
+    expect(thumb.height).toBe(16);
     await expectSpeedCircle(fast, track);
     const stops = await dialog.locator(".reasoning-effort-tick").evaluateAll((elements) =>
       elements.map((element) => element.getBoundingClientRect().x),
     );
     expect(stops).toHaveLength(5);
     for (let i = 1; i < stops.length; i++) {
-      expect(stops[i] - stops[i - 1]).toBeCloseTo(thumb.width);
+      expect(stops[i] - stops[i - 1]).toBeCloseTo(track.height);
     }
     const label = (await dialog.getByText("Reasoning effort", { exact: true }).boundingBox())!;
     const icon = (await fast.boundingBox())!;
@@ -233,7 +233,7 @@ test("provider examples switch from Codex to direct API and gateway capabilities
   const track = (await dialog.locator(".reasoning-effort-track").boundingBox())!;
   const fill = (await dialog.locator(".reasoning-effort-fill").boundingBox())!;
   const thumb = (await dialog.locator(".reasoning-effort-thumb").boundingBox())!;
-  expect(thumb.x + thumb.width).toBeGreaterThan(track.x + track.width);
+  expect(thumb.x + thumb.width).toBeLessThanOrEqual(track.x + track.width);
   expect(Math.abs(fill.x + fill.width - thumb.x - thumb.width / 2)).toBeLessThan(1);
   await dialog.press("Escape");
   await page.getByLabel("Message input").fill("Review direct API reasoning options");
