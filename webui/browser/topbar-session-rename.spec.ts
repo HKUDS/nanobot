@@ -37,6 +37,29 @@ async function openReview(page: Page, split = false) {
     active_turn_id: "check", starts_turn: true, text: "Check the release" }));
 }
 
+test("centers the breadcrumb label and chevron with the home mark", async ({ page }) => {
+  await openReview(page);
+  const capsule = page.getByTestId("topbar-left-capsule");
+  const centerY = ({ y, height }: { y: number; height: number }) => y + height / 2;
+  for (const chat of [true, false]) {
+    if (!chat) await page.goto("/#/settings");
+    const label = capsule.getByText(chat ? "Topics" : "Settings", { exact: true });
+    const chevron = capsule.getByRole("button", { name: chat ? "Switch project" : "Switch view" }).locator("svg path");
+    await expect(label).toBeVisible();
+    const [pill, mark, text, arrow] = await Promise.all(
+      [capsule, capsule.locator("img"), label, chevron].map(async el => (await el.boundingBox())!),
+    );
+    for (const part of [mark, text, arrow]) {
+      expect(Math.abs(centerY(part) - centerY(pill))).toBeLessThanOrEqual(0.5);
+    }
+    if (chat) {
+      const left = mark.x - pill.x;
+      const right = (pill.x + pill.width) - (arrow.x + arrow.width);
+      expect(Math.abs(left - right)).toBeLessThanOrEqual(2);
+    }
+  }
+});
+
 test("switches split panes with a click and renames directly from the current title", async ({ page }) => {
   const startReview = await openReview(page, true);
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
