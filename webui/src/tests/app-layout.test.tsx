@@ -1407,13 +1407,13 @@ describe("App layout", () => {
     act(() => statusHandlers.forEach(handler => handler("open")));
     const input = await screen.findByRole("textbox");
     fireEvent.change(input, { target: { value: "keep this draft" } });
-    await user.click(screen.getByRole("button", { name: "Workspace access mode: Default Permission" }));
-    await user.click(await screen.findByRole("menuitemradio", { name: "Full Access" }));
+    await user.click(screen.getByRole("button", { name: "Workspace access mode: Workspace only" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Full access" }));
     expect(setWorkspaceScopeSpy).toHaveBeenCalledWith("scoped", expect.objectContaining({ access_mode: "full" }));
-    expect(screen.getByRole("button", { name: "Workspace access mode: Full Access" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Workspace access mode: Full access" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
     act(() => errorHandlers.forEach(handler => handler({ kind: "workspace_scope_rejected", chatId: "scoped" })));
-    expect(await screen.findByRole("button", { name: "Workspace access mode: Default Permission" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Workspace access mode: Workspace only" })).toBeEnabled();
     expect(input).toHaveValue("keep this draft");
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(sendMessageSpy.mock.calls.at(-1)?.[3]?.workspaceScope).toEqual(confirmed));
@@ -1448,7 +1448,7 @@ describe("App layout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Temporary chat" }));
 
     expect(screen.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Full Access")).not.toBeInTheDocument();
+    expect(screen.queryByText("Full access")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Message input"), {
       target: { value: "temporary project check" },
     });

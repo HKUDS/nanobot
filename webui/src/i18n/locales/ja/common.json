@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "ワークスペースのアクセスモード",
         "projectAria": "プロジェクトを選択",
-        "default": "既定の権限",
+        "default": "このディレクトリのみ",
         "defaultShort": "既定",
         "full": "フルアクセス",
         "fullShort": "フル",
-        "defaultDescription": "作業ディレクトリ内でのみファイルの読み書きとコマンド実行を行います。",
-        "fullDescription": "作業ディレクトリ外でのファイルアクセスとコマンド実行を許可します。"
+        "defaultDescription": "このディレクトリのみ読み書きし、スキルとメモリは読み取り専用です。",
+        "fullDescription": "この端末の任意のディレクトリとコマンドにアクセスできます。"
       },
       "waitingForConnection": "接続の回復を待っています…",
       "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…"

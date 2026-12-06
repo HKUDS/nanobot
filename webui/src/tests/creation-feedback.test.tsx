@@ -129,7 +129,7 @@ describe("creation feedback before the gateway assigns a topic", () => {
       expect(socket.frames).toContainEqual({ type: "new_chat", request_id, workspace_scope: projectScope });
       expect(screen.getByTestId("pane-grid").children).toHaveLength(2);
       const composer = within(screen.getByTestId("active-pane-composer"));
-      expect(await composer.findByRole("button", { name: "Workspace access mode: Default Permission" })).toBeVisible();
+      expect(await composer.findByRole("button", { name: "Workspace access mode: Workspace only" })).toBeVisible();
       expect(composer.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
     }
   });

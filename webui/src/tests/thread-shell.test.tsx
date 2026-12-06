@@ -6499,7 +6499,7 @@ describe("ThreadShell", () => {
     rerender(wrap(client, <ThreadShell {...props} session={{ ...session("project-chat"), projectLocked }} />));
     expect(screen.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
     expect(screen.getByTestId("thread-header")).not.toHaveTextContent("alpha");
-    expect(screen.getByRole("button", { name: "Workspace access mode: Default Permission" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Workspace access mode: Workspace only" })).toBeEnabled();
   });
 
   it("keeps normal running controls when attaching to a resumed task", async () => {

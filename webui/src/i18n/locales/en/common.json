@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "Workspace access mode",
         "projectAria": "Choose project",
-        "default": "Default Permission",
+        "default": "Workspace only",
         "defaultShort": "Default",
-        "full": "Full Access",
+        "full": "Full access",
         "fullShort": "Full",
-        "defaultDescription": "Read files, edit files, and run commands only inside the working directory.",
-        "fullDescription": "Allow file access and commands outside the working directory."
+        "defaultDescription": "Read and edit only this directory; skills and memory stay read-only.",
+        "fullDescription": "Access any directory and run commands on this machine."
       },
       "waitingForConnection": "Waiting for connection to restore…",
       "offlineBeforeSending": "Gateway disconnected. Waiting to reconnect…"

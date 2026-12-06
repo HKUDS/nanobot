@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "Modo de acceso al espacio de trabajo",
         "projectAria": "Elegir proyecto",
-        "default": "Permiso predeterminado",
+        "default": "Solo este directorio",
         "defaultShort": "Predeterm.",
         "full": "Acceso completo",
         "fullShort": "Completo",
-        "defaultDescription": "Lee y edita archivos y ejecuta comandos solo en el directorio de trabajo.",
-        "fullDescription": "Permite acceder a archivos y ejecutar comandos fuera del directorio de trabajo."
+        "defaultDescription": "Lee y edita solo este directorio; habilidades y memoria quedan en solo lectura.",
+        "fullDescription": "Accede a cualquier directorio y ejecuta comandos en este equipo."
       },
       "waitingForConnection": "Esperando a que se restablezca la conexión…",
       "offlineBeforeSending": "Gateway desconectado. Esperando reconexión…"

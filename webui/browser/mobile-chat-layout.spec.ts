@@ -36,7 +36,7 @@ for (const { width, dark } of [{ width: 360, dark: false }, { width: 314, dark: 
       await page.goto(`/browser/fixture.html?case=mobile-chat-layout&project&long-project${dark ? "&dark" : ""}`);
       const workspace = page.getByRole("button", { name: "Switch directory" });
       const usage = page.getByRole("button", { name: "Context 22%. Open context usage" });
-      const access = page.getByRole("button", { name: "Workspace access mode: Full Access" });
+      const access = page.getByRole("button", { name: "Workspace access mode: Full access" });
       await expect(usage).toHaveText("22%");
       const boxes = await Promise.all([workspace, usage, access].map(control => control.boundingBox()));
       const [directoryBox, usageBox, accessBox] = boxes.map(box => box!);
@@ -96,7 +96,7 @@ test.describe("desktop transcript spacing", () => {
     await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
     await page.route("**/api/**", route => route.fulfill({ json: {} }));
     await page.goto("/browser/fixture.html?case=mobile-chat-layout&project");
-    const access = page.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const access = page.getByRole("button", { name: "Workspace access mode: Full access" });
     await expect(access).toBeVisible();
     expect(await access.evaluate(node => !!node.closest(".thread-composer-footer-primary"))).toBe(true);
     const meta = (await page.locator(".thread-composer-meta").boundingBox())!;

@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "Mode akses ruang kerja",
         "projectAria": "Pilih proyek",
-        "default": "Izin bawaan",
+        "default": "Hanya direktori ini",
         "defaultShort": "Bawaan",
         "full": "Akses penuh",
         "fullShort": "Penuh",
-        "defaultDescription": "Baca, edit berkas, dan jalankan perintah hanya di direktori kerja.",
-        "fullDescription": "Izinkan akses berkas dan perintah di luar direktori kerja."
+        "defaultDescription": "Baca dan edit hanya di direktori ini; skill dan memori tetap baca-saja.",
+        "fullDescription": "Akses direktori mana pun dan jalankan perintah di mesin ini."
       },
       "waitingForConnection": "Menunggu koneksi pulih…",
       "offlineBeforeSending": "Gateway terputus. Menunggu sambung ulang…"
