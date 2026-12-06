@@ -302,6 +302,38 @@ async def test_display_metadata_reads_committed_snapshot_during_write(tmp_path, 
     await state.aclose()
 
 
+async def test_webui_catalog_does_not_mix_display_rows_and_handles_across_commits(tmp_path, monkeypatch):
+    manager = SessionManager(tmp_path)
+    store, state = manager._store, manager.state
+    key = "websocket:editing"
+    before_headers, writer_done = threading.Event(), threading.Event()
+    list_headers = store.list_handle_metadata
+
+    def paused_headers():
+        before_headers.set()
+        assert writer_done.wait(5)
+        return list_headers()
+
+    def title_and_name(rows, headers):
+        return rows[0]["title"], next(h["metadata"]["session_handle"] for h in headers if h["key"] == key)
+
+    try:
+        await state.import_messages(key, [], metadata={"title": "Before", "session_handle": "luma"})
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "list_handle_metadata", paused_headers)
+            read = asyncio.create_task(state.query_webui_catalog(title_and_name))
+            try:
+                assert await asyncio.to_thread(before_headers.wait, 5)
+                assert await asyncio.to_thread(store.update_metadata, key, {"title": "After", "session_handle": "sora"})
+            finally:
+                writer_done.set()
+                first_snapshot = await read
+        assert first_snapshot == ("Before", "luma")
+        assert await state.query_webui_catalog(title_and_name) == ("After", "sora")
+    finally:
+        await state.aclose()
+
+
 async def test_cached_header_preserves_policy_and_offsets_without_history(tmp_path):
     state = SessionManager(tmp_path).state
     await state.import_messages("chat:header", [

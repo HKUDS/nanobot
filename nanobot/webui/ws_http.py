@@ -992,11 +992,7 @@ class GatewayHTTPHandler:
         if query_params.get("view") == ["workbench-keys"]:
             # Capture drafts first: accepting their first message moves them into the store.
             keys = self.workspaces.staged_chat_keys()
-            manager = self.session_manager
-            keys.update(await manager.state.query_metadata(lambda rows: [
-                row["key"] for row in rows
-                if is_webui_session_key(row["key"]) and manager.types.public_history(row["metadata"])
-            ]))
+            keys.update(await self.session_manager.state.webui_history_keys())
             return _http_json_response({"keys": sorted(keys)}, extra_headers=_NO_STORE_HEADERS)
         values = query_params.get("archived")
         if values is not None and values not in (["true"], ["false"]):
@@ -1010,16 +1006,16 @@ class GatewayHTTPHandler:
         def render(handles: dict[str, SessionHandle], stored: list[dict[str, Any]]) -> Response:
             return _http_json_response(self._sessions_list_payload(handles, stored), accept_encoding=accept_encoding)
 
-        def snapshot(stored: list[dict[str, Any]]) -> Response | None:
-            handles = resolver.handles_from_metadata(stored, filtered=archived is not None)
+        def snapshot(stored: list[dict[str, Any]], headers: list[dict[str, Any]]) -> Response | None:
+            handles = resolver.handles_from_metadata(stored, headers=headers)
             return render(handles, stored) if handles is not None else None
 
-        query = self.session_manager.state.query_metadata
-        response = await query(snapshot, archived=archived)
+        state = self.session_manager.state
+        response = await state.query_webui_catalog(snapshot, archived=archived)
         if response is not None:
             return response
         handles = await resolver.alist_all_by_key()
-        return await query(lambda stored: render(handles, stored), archived=archived)
+        return await state.query_metadata(lambda stored: render(handles, stored), archived=archived, webui_only=True)
 
     def _sessions_list_payload(
         self,

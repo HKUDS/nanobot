@@ -958,7 +958,7 @@ class SessionState:
 
     async def query_metadata(
         self, project: Callable[[list[dict[str, Any]]], _T], *, archived: bool | None = None,
-        keys: Sequence[str] | None = None,
+        keys: Sequence[str] | None = None, webui_only: bool = False,
     ) -> _T:
         """Read one committed display snapshot without waiting for active turns.
 
@@ -969,14 +969,31 @@ class SessionState:
         context = copy_context()
 
         def read() -> _T:
-            return context.run(project, self._store.list_metadata(archived=archived, keys=keys))
+            listing = self._store.list_webui_metadata if webui_only else self._store.list_metadata
+            return context.run(project, listing(archived=archived, keys=keys))
 
-        async def query() -> _T:
-            return await self._run_operation(read, write=False)
+        return await self._execute(None, read, operation_name="query_metadata", write=False, barrier=False)
 
-        return await self._submit(
-            None, query, operation_name="query_metadata", barrier=False,
+    async def webui_history_keys(self) -> list[str]:
+        return await self._execute(
+            None, lambda: [key for key, metadata in self._store.list_webui_key_types()
+                           if self._types.public_history(metadata)],
+            operation_name="webui_history_keys", write=False, barrier=False,
         )
+
+    async def query_webui_catalog(
+        self, project: Callable[[list[dict[str, Any]], list[dict[str, Any]]], _T], *, archived: bool | None = None,
+    ) -> _T:
+        """Validate global handles and display rows from the same committed snapshot."""
+        context = copy_context()
+
+        def read() -> _T:
+            with self._store.transaction(write=False):
+                rows = self._store.list_webui_metadata(archived=archived)
+                headers = self._store.list_handle_metadata() if rows else []
+            return context.run(project, rows, headers)
+
+        return await self._execute(None, read, operation_name="query_webui_catalog", write=False, barrier=False)
 
     async def rename_model_preset(self, old_name: str, new_name: str) -> int:
         """Rename persisted preset references in one owner-serialized transaction."""

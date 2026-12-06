@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,51 @@ def test_webui_session_list_reads_previews_without_loading_history(tmp_path, mon
     assert rows[0]["key"] == "websocket:indexed"
     assert rows[0]["preview"] == "indexed preview"
     assert rows[0]["model_preset"] == "fast"
+
+
+def test_catalog_queries_do_not_materialize_unrelated_metadata(tmp_path):
+    manager = SessionManager(tmp_path)
+    key = "websocket:projected"
+    public_fields = {WORKSPACE_SCOPE_METADATA_KEY: None, SESSION_MODEL_PRESET_METADATA_KEY: "fast"}
+    for session_key in (key, "cli:foreign"):
+        session = manager.get_or_create(session_key)
+        session.metadata.update(public_fields, extension_state="x" * 65_536)
+        manager.save(session)
+
+    # A complete metadata blob cannot cross SQLite's result boundary. This
+    # catches selecting it then trimming in Python, without timing queries or
+    # coupling the test to a specific query plan or index name.
+    store = manager._store
+    with store.transaction(write=False) as db:
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16_384)
+        row, = store.list_webui_metadata()
+        assert row["key"] == key
+        assert row["metadata"] == public_fields
+        assert [k for k, _ in store.list_webui_key_types()] == [key]
+        assert {h["key"] for h in store.list_handle_metadata()} == {key, "cli:foreign"}
+
+
+def test_catalog_matches_exact_metadata_keys(tmp_path: Path) -> None:
+    manager = SessionManager(tmp_path)
+    store = manager._store
+    session = manager.get_or_create("websocket:extension")
+    session.metadata = {
+        SESSION_MODEL_PRESET_METADATA_KEY + "\0extension": "not-a-preset",
+        SESSION_TYPE_KEY + "\0extension": "custom-extension",
+        "session_handle\0extension": "other",
+        "session_handle": "luma",
+    }
+    manager.save(session)
+
+    row, = session_list_index.list_webui_sessions(manager, store.list_webui_metadata())
+    assert row["model_preset"] is None
+    assert store.list_webui_key_types() == [(session.key, {SESSION_TYPE_KEY: "conversation"})]
+    header, = store.list_handle_metadata()
+    assert header["metadata"] == {"session_handle": "luma", SESSION_TYPE_KEY: "conversation"}
+
+    manager.update_session_metadata(session.key, {SESSION_MODEL_PRESET_METADATA_KEY: "real"})
+    row, = session_list_index.list_webui_sessions(manager, store.list_webui_metadata(keys=[session.key]))
+    assert row["model_preset"] == "real"
 
 
 def test_webui_session_list_refreshes_after_model_preset_rename(tmp_path: Path) -> None:
@@ -314,8 +360,13 @@ async def session_list_api(tmp_path, monkeypatch):
     connection = SimpleNamespace(remote_address=("127.0.0.1", 12345))
     headers = Headers({"Authorization": f"Bearer {token}"})
 
+    def prohibit_wide_read(*args, **kwargs):
+        pytest.fail("/api/sessions must not read the generic session metadata catalog")
+
     async def get(query=""):
-        return await gateway.http.dispatch(connection, Request("/api/sessions" + query, headers))
+        with monkeypatch.context() as patch:
+            patch.setattr(manager._store, "list_metadata", prohibit_wide_read)
+            return await gateway.http.dispatch(connection, Request("/api/sessions" + query, headers))
 
     try:
         yield manager, get
@@ -403,6 +454,93 @@ async def test_archive_filter_selects_rows_before_rendering_and_preserves_handle
     assert {r["key"]: r["archived"] for r in rows} == {active: False, archived: True}
     for query in ("?archived=yes", "?archived=", "?archived=true&archived=false"):
         assert (await get(query)).status_code == 400
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("", {"websocket:active", "websocket:archived"}),
+    ("?archived=false", {"websocket:active"}),
+    ("?archived=true", {"websocket:archived"}),
+], ids=["all", "active", "archive"])
+async def test_catalog_repairs_handles_owned_outside_visible_rows(session_list_api, query, expected):
+    manager, get = session_list_api
+    state = manager.state
+    private, other = "websocket:private", "cli:other"
+    active, archived = "websocket:active", "websocket:archived"
+    manager.types.register(SessionType("private", needs_handle=True, public_history=False))
+    # The first two (older) sessions own these names, but neither is visible.
+    for key, metadata in (
+        (private, {SESSION_TYPE_KEY: "private", "session_handle": "luma"}),
+        (other, {"session_handle": "sora"}),
+        (active, {"session_handle": "@LUMA"}),
+        (archived, {"session_handle": "@SORA"}),
+    ):
+        await state.import_messages(key, [], metadata=metadata)
+    await state.set_archived([archived], True)
+
+    response = await get(query)
+    assert response.status_code == 200
+    rows = {row["key"]: row for row in json.loads(response.body)["sessions"]}
+    assert rows.keys() == expected
+    names = {}
+    for key in (private, other, active, archived):
+        names[key] = (await state.read_metadata(key))["metadata"]["session_handle"]
+    assert names[private] == "luma" and names[other] == "sora"
+    assert len({name.removeprefix("@").casefold() for name in names.values()}) == 4
+    for key, row in rows.items():
+        assert row["handle"]["name"] == names[key]
+
+
+async def test_catalog_refreshes_membership_and_workbench_reads_only_keys(session_list_api, monkeypatch):
+    from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
+
+    manager, get = session_list_api
+    state = manager.state
+    chat, draft, private = "websocket:chat", "websocket:draft", "websocket:private"
+    for key, metadata in (
+        (chat, {"title": "Original"}),
+        (draft, {WEBUI_PRESET_DRAFT_KEY: True}),
+        (private, {SESSION_TYPE_KEY: "extension", "title": "Now visible"}),
+        ("websocket:null-type", {SESSION_TYPE_KEY: None}),  # Unlike a missing type, this is private.
+        ("websocket:unknown-type", {SESSION_TYPE_KEY: "conversation\0private"}),
+        ("WebSocket:case-sensitive", {}),
+    ):
+        await state.import_messages(key, [], metadata=metadata)
+
+    async def list_titles(query):
+        response = await get(query)
+        assert response.status_code == 200
+        return {row["key"]: row["title"] for row in json.loads(response.body)["sessions"]}
+
+    def prohibit_sidebar_read(*args, **kwargs):
+        pytest.fail("workbench key discovery must not fetch sidebar rows or handle headers")
+
+    async def workbench_keys():
+        with monkeypatch.context() as patch:
+            patch.setattr(manager._store, "list_webui_metadata", prohibit_sidebar_read)
+            patch.setattr(manager._store, "list_handle_metadata", prohibit_sidebar_read)
+            response = await get("?view=workbench-keys")
+        assert response.status_code == 200
+        return json.loads(response.body)["keys"]
+
+    # A preset-only draft is valid for an open pane, but not sidebar history.
+    assert await workbench_keys() == [chat, draft]
+    assert await list_titles("?archived=false") == {chat: "Original"}
+    await state.set_archived([chat], True)
+    await state.update_metadata(chat, {"title": "Renamed"})
+    assert await list_titles("?archived=false") == {}
+    assert await list_titles("?archived=true") == {chat: "Renamed"}
+    assert await workbench_keys() == [chat, draft]
+
+    await state.set_archived([chat], False)
+    await state.update_metadata(draft, {WEBUI_PRESET_DRAFT_KEY: False, "title": "Published"})
+    manager.types.register(SessionType("extension", needs_handle=True, public_history=True))
+    assert await list_titles("?archived=false") == {
+        chat: "Renamed", draft: "Published", private: "Now visible",
+    }
+    assert await list_titles("?archived=true") == {}
+    assert await state.delete(chat)
+    assert await workbench_keys() == [draft, private]
+    assert await list_titles("") == {draft: "Published", private: "Now visible"}
 
 
 def test_webui_session_list_fallback_time_when_missing(tmp_path: Path) -> None:
