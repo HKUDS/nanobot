@@ -213,6 +213,7 @@ interface ThreadShellProps {
   titleOverrides?: Record<string, string>;
   title: string;
   temporary?: boolean;
+  temporaryReadOnly?: boolean;
   temporaryChatIds?: readonly string[];
   messageCache?: ThreadMessageCache;
   filePreviewStore?: FilePreviewStore;
@@ -367,6 +368,7 @@ function ThreadShellContent({
   titleOverrides = EMPTY_TITLE_OVERRIDES,
   title,
   temporary = false,
+  temporaryReadOnly = false,
   temporaryChatIds = [],
   messageCache,
   filePreviewStore,
@@ -1312,8 +1314,12 @@ function ThreadShellContent({
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
-        disabled={session ? !chatId || !!pendingWorkspaceScope : booting}
-        placeholder={!session && booting ? t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening") : undefined}
+        disabled={session ? !chatId || !!pendingWorkspaceScope || temporaryReadOnly : booting}
+        placeholder={temporaryReadOnly
+          ? t("temporaryChat.disconnectedPlaceholder")
+          : !session && booting
+            ? t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening")
+            : undefined}
         inputAriaLabel={composerInputAriaLabel}
         isStreaming={turnActive}
         modelLabel={modelBadgeLabel}
@@ -1499,7 +1505,7 @@ function ThreadShellContent({
       windowReady={messagesReady && visibleWindow?.key === historyKey && (!initialHistoryLoading || visibleWindow.hasMessages)}
       active={composerActive}
       enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}>
-    <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
+    <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={setConversationElement} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",

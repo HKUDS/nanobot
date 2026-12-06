@@ -60,7 +60,10 @@ describe("delivered file type cards", () => {
         { kind: "file", name: "another-config.json", url: "/api/media/signed/second" },
       ] }} />);
     const cards = container.querySelectorAll("[data-file-attachment]");
-    expect(Array.from(cards).map((card) => card.textContent)).toEqual(["json", "json"]);
+    expect(Array.from(cards).map((card) => card.textContent)).toEqual([
+      "render-config.jsonjson",
+      "another-config.jsonjson",
+    ]);
     const first = within(cards[0] as HTMLElement);
     const download = first.getByRole("link", { name: "Download render-config.json" });
     expect(download).toHaveAttribute("href", "/api/media/signed/first");
@@ -70,6 +73,23 @@ describe("delivered file type cards", () => {
     await user.keyboard("{Escape}");
     expect(first.getByRole("button", { name: "render-config.json" })).toHaveFocus();
     expect(within(cards[1] as HTMLElement).getByRole("link", { name: "Download another-config.json" })).toHaveAttribute("href", "/api/media/signed/second");
+  });
+
+  it("distinguishes multiple PDF documents by real filename in compact horizontal cards while keeping video fallback square", () => {
+    const { container } = render(<>
+      <AttachmentTile attachment={{ kind: "file", name: "PRD_Spec.pdf", url: "/api/media/signed/prd" }} />
+      <AttachmentTile attachment={{ kind: "file", name: "Budget_2026.pdf", url: "/api/media/signed/budget" }} />
+      <AttachmentTile attachment={{ kind: "video", name: "demo.mp4" }} />
+    </>);
+
+    const cards = Array.from(container.querySelectorAll<HTMLElement>("[data-file-attachment]"));
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toHaveClass("w-44");
+    expect(cards[0]).toHaveTextContent("PRD_Spec.pdf");
+    expect(cards[0]).toHaveTextContent("pdf");
+    expect(cards[1]).toHaveClass("w-44");
+    expect(cards[1]).toHaveTextContent("Budget_2026.pdf");
+    expect(cards[2]).toHaveClass("w-24");
   });
 
   it("keeps a file link inside its paragraph instead of extracting it into an attachment card", async () => {

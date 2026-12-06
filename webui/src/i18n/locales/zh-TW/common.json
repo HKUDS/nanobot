@@ -433,7 +433,9 @@
     "externalEffects": "請求仍送至模型提供商，工具更改可能保留",
     "clear": "清空聊天",
     "sectionTitle": "臨時聊天",
-    "closeAction": "關閉臨時聊天：{{title}}"
+    "closeAction": "關閉臨時聊天：{{title}}",
+    "disconnectedToast": "連線已中斷，目前臨時對話已保留為唯讀狀態，方便複製內容。",
+    "disconnectedPlaceholder": "連線已中斷 — 可複製所需內容，或關閉此臨時對話。"
   },
   "sidebar": {
     "resize": "調整側欄寬度",
@@ -2321,7 +2323,8 @@
         "fullDescription": "可存取本機任意目錄與命令"
       },
       "waitingForConnection": "正在等待連線恢復…",
-      "offlineBeforeSending": "閘道已中斷連線，正在等待重新連線…"
+      "offlineBeforeSending": "閘道已中斷連線，正在等待重新連線…",
+      "pasteOutsideWorkspace": "路徑不在目前工作目錄內，已保留為純文字。"
     },
     "scrollToBottom": "捲動到底部",
     "loadEarlier": "載入更早訊息",

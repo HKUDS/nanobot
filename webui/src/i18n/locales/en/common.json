@@ -433,7 +433,9 @@
     "externalEffects": "Requests reach your provider; tool actions may leave changes.",
     "clear": "Clear chat",
     "sectionTitle": "Temporary chats",
-    "closeAction": "Close temporary chat: {{title}}"
+    "closeAction": "Close temporary chat: {{title}}",
+    "disconnectedToast": "Connection interrupted. Temporary chat kept read-only so you can copy content.",
+    "disconnectedPlaceholder": "Connection interrupted — copy any content you need or close this temporary chat."
   },
   "sidebar": {
     "resize": "Resize sidebar",
@@ -2321,7 +2323,8 @@
         "fullDescription": "Access any directory and run commands on this machine."
       },
       "waitingForConnection": "Waiting for connection to restore…",
-      "offlineBeforeSending": "Gateway disconnected. Waiting to reconnect…"
+      "offlineBeforeSending": "Gateway disconnected. Waiting to reconnect…",
+      "pasteOutsideWorkspace": "Path is outside the current workspace; kept as plain text."
     },
     "scrollToBottom": "Scroll to bottom",
     "loadEarlier": "Load earlier messages",

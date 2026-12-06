@@ -433,7 +433,9 @@
     "externalEffects": "Les requêtes sont envoyées au fournisseur ; les outils peuvent laisser des modifications.",
     "clear": "Effacer la discussion",
     "sectionTitle": "Discussions temporaires",
-    "closeAction": "Fermer la discussion temporaire : {{title}}"
+    "closeAction": "Fermer la discussion temporaire : {{title}}",
+    "disconnectedToast": "Connexion interrompue. La discussion temporaire reste en lecture seule afin que vous puissiez copier son contenu.",
+    "disconnectedPlaceholder": "Connexion interrompue — copiez le contenu souhaité ou fermez cette discussion temporaire."
   },
   "sidebar": {
     "resize": "Redimensionner la barre latérale",
@@ -2321,7 +2323,8 @@
         "fullDescription": "Accès à tout dossier et aux commandes de cette machine."
       },
       "waitingForConnection": "En attente du rétablissement de la connexion…",
-      "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…"
+      "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…",
+      "pasteOutsideWorkspace": "Le chemin se trouve hors du répertoire de travail actuel ; conservé en texte brut."
     },
     "scrollToBottom": "Faire défiler vers le bas",
     "loadEarlier": "Charger les messages précédents",

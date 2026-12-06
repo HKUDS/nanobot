@@ -501,6 +501,8 @@ function Shell({
     }
   }, []);
   const [temporarySessions, setTemporarySessions] = useState<Record<string, ChatSummary>>({});
+  const [disconnectedTemporaryKeys, setDisconnectedTemporaryKeys] = useState<Set<string>>(() => new Set());
+  const disconnectedTemporaryToastRef = useRef<ToastController | null>(null);
   const [temporaryChatEnabled, setTemporaryChatEnabled] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsSectionKey>(initialRouteRef.current.settingsSection);
@@ -747,6 +749,22 @@ function Shell({
     if (view === "chat" && !activeKey) return;
     setTemporaryChatEnabled(false);
   }, [activeKey, view]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      const hasActiveTemporary = Object.keys(temporarySessionsRef.current).length > 0;
+      const tempDraft = draftStore.get("new:temporary");
+      const hasTemporaryDraft = Boolean(
+        tempDraft
+        && (tempDraft.text.trim().length > 0 || tempDraft.attachments.length > 0 || tempDraft.quotedContext),
+      );
+      if (!hasActiveTemporary && !hasTemporaryDraft) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [draftStore]);
 
   useEffect(() => () => {
     for (const session of Object.values(temporarySessionsRef.current)) {
@@ -1222,7 +1240,6 @@ function Shell({
   const onTemporaryChatEnabledChange = useCallback((enabled: boolean) => {
     if (view !== "chat" || activeKey) return;
     setTemporaryChatEnabled(enabled);
-    setDraftWorkspaceScope(null);
     setWorkspaceError(null);
   }, [activeKey, view]);
 
@@ -1258,9 +1275,18 @@ function Shell({
     const nextSessions = Object.fromEntries(remaining.map((item) => [item.key, item]));
     temporarySessionsRef.current = nextSessions;
     setTemporarySessions(nextSessions);
+    setDisconnectedTemporaryKeys((current) => {
+      if (!current.has(key)) return current;
+      const next = new Set(current);
+      next.delete(key);
+      if (next.size === 0) {
+        disconnectedTemporaryToastRef.current?.dismiss();
+        disconnectedTemporaryToastRef.current = null;
+      }
+      return next;
+    });
     client.discardTemporaryChat(session.chatId);
     if (activeKey === key) {
-      if (remaining.length === 0) setDraftWorkspaceScope(null);
       setWorkspaceError(null);
       // Closing invalidates the source session immediately. Commit its replacement
       // in the same batch rather than leaving cleanup an invalid active route
@@ -1597,14 +1623,36 @@ function Shell({
       if (!wasOpen) return;
       wasOpen = false;
       filePreviewStore.clear();
-      if (Object.keys(temporarySessionsRef.current).length === 0) return;
+      const currentTemps = temporarySessionsRef.current;
+      if (Object.keys(currentTemps).length === 0) return;
+      const route = readShellRoute();
+      const viewedKey = route.temporary && route.activeKey && currentTemps[route.activeKey]
+        ? route.activeKey
+        : null;
+      if (viewedKey) {
+        const preserved = { [viewedKey]: currentTemps[viewedKey] };
+        temporarySessionsRef.current = preserved;
+        setTemporarySessions(preserved);
+        setDisconnectedTemporaryKeys((current) => {
+          const next = new Set(current);
+          next.add(viewedKey);
+          return next;
+        });
+        disconnectedTemporaryToastRef.current?.dismiss();
+        disconnectedTemporaryToastRef.current = showToast({
+          message: t("temporaryChat.disconnectedToast"),
+          tone: "info",
+          persistent: true,
+          dedupeKey: "temporary-chat-disconnected",
+          secondaryAction: { label: t("common.dismiss") },
+        });
+        return;
+      }
       temporarySessionsRef.current = {};
       setTemporarySessions({});
-      if (readShellRoute().temporary) {
-        navigate(defaultShellRoute(), { replace: true });
-      }
+      setDisconnectedTemporaryKeys((current) => current.size > 0 ? new Set() : current);
     });
-  }, [client, navigate, filePreviewStore]);
+  }, [client, filePreviewStore, showToast, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2140,6 +2188,7 @@ function Shell({
                               titleOverrides={sidebarState.title_overrides}
                               title={headerTitle}
                               temporary={temporaryChatRequested}
+                              temporaryReadOnly={Boolean(activeTemporarySession && disconnectedTemporaryKeys.has(activeTemporarySession.key))}
                               temporaryChatIds={temporaryChatIds}
                               messageCache={threadMessageCache}
                               filePreviewStore={filePreviewStore}

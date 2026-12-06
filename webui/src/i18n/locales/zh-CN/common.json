@@ -433,7 +433,9 @@
     "externalEffects": "请求仍发给模型提供商，工具更改可能保留",
     "clear": "清空聊天",
     "sectionTitle": "临时聊天",
-    "closeAction": "关闭临时聊天：{{title}}"
+    "closeAction": "关闭临时聊天：{{title}}",
+    "disconnectedToast": "连接已中断，当前临时聊天已保留为只读态，便于复制内容。",
+    "disconnectedPlaceholder": "连接已中断 — 可复制所需内容，或关闭此临时聊天。"
   },
   "sidebar": {
     "resize": "调整侧栏宽度",
@@ -2321,7 +2323,8 @@
         "fullDescription": "可访问本机任意目录与命令"
       },
       "waitingForConnection": "正在等待连接恢复…",
-      "offlineBeforeSending": "网关已断开，正在等待重新连接…"
+      "offlineBeforeSending": "网关已断开，正在等待重新连接…",
+      "pasteOutsideWorkspace": "路径不在当前工作目录内，保留为纯文本。"
     },
     "scrollToBottom": "滚动到底部",
     "loadEarlier": "加载更早消息",

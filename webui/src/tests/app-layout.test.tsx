@@ -1195,7 +1195,7 @@ describe("App layout", () => {
     }
   });
 
-  it("shows the temporary-chat control only on the new-topic hero", async () => {
+  it("shows the temporary-chat control only on the new-topic hero and restores draft workspace scope on toggle", async () => {
     mockSessions = [{
       key: "websocket:existing-chat",
       channel: "websocket",
@@ -1204,6 +1204,21 @@ describe("App layout", () => {
       updatedAt: "2026-08-06T10:00:00Z",
       preview: "Existing topic",
     }];
+    mockFetchRoutes({
+      "/api/workspaces": {
+        schema_version: 1,
+        default_access_mode: "default",
+        default_scope: { project_path: "/srv/workspace", project_name: "workspace", access_mode: "restricted" },
+        recent_projects: [{ name: "docs", path: "/srv/docs" }],
+        controls: { can_change_project: true, can_browse_directories: true },
+      },
+      "/api/workspaces/directories?path=%2Fsrv%2Fworkspace&q=&hidden=0&partial=1": {
+        path: "/srv/workspace", parent: "/srv", entries: [], truncated: false, host: "test-host", platform: "Linux",
+      },
+      "/api/workspaces/directories?path=%2Fsrv%2Fdocs&q=&hidden=0&partial=1": {
+        path: "/srv/docs", parent: "/srv", entries: [], truncated: false, host: "test-host", platform: "Linux",
+      },
+    });
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
@@ -1232,6 +1247,12 @@ describe("App layout", () => {
     expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
 
     fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+    const switchDir = await screen.findByRole("button", { name: "Switch directory" });
+    fireEvent.click(switchDir);
+    fireEvent.click(await screen.findByRole("button", { name: "/srv/docs" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("docs"));
+
     const temporaryToggle = screen.getByRole("button", { name: "Temporary chat" });
     expect(within(temporaryToggle).queryByText("Temporary chat")).not.toBeInTheDocument();
     fireEvent.click(temporaryToggle);
@@ -1248,6 +1269,8 @@ describe("App layout", () => {
       "motion-safe:duration-75",
       "text-current",
     );
+    expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("docs");
+
     fireEvent.click(temporaryToggle);
     expect(window.location.hash).toBe("#/new");
     expect(temporaryToggle).toHaveAttribute("aria-pressed", "true");
@@ -1263,23 +1286,35 @@ describe("App layout", () => {
     expect(screen.queryByRole("button", { name: "Temporary chat" })).not.toBeInTheDocument();
   });
 
-  it("allows leaving a page with temporary chats without blocking", async () => {
+  it("guards page reload with beforeunload when a temporary chat has content or an unsent draft, but not when empty", async () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: "Temporary chat" }));
+
+    // Empty temporary chat does not block reload.
+    const emptyUnload = new Event("beforeunload", { cancelable: true });
+    act(() => window.dispatchEvent(emptyUnload));
+    expect(emptyUnload.defaultPrevented).toBe(false);
+
+    // Typing an unsent draft in temporary mode enables beforeunload protection.
     fireEvent.change(screen.getByLabelText("Message input"), {
       target: { value: "do not lose this" },
     });
+    const draftUnload = new Event("beforeunload", { cancelable: true });
+    act(() => window.dispatchEvent(draftUnload));
+    expect(draftUnload.defaultPrevented).toBe(true);
+
+    // Sending creates an active temporary chat which also blocks accidental reload.
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/temporary\/[0-9a-f-]+$/));
 
-    const beforeUnload = new Event("beforeunload", { cancelable: true });
-    act(() => window.dispatchEvent(beforeUnload));
-    expect(beforeUnload.defaultPrevented).toBe(false);
+    const activeUnload = new Event("beforeunload", { cancelable: true });
+    act(() => window.dispatchEvent(activeUnload));
+    expect(activeUnload.defaultPrevented).toBe(true);
   });
 
-  it("ends temporary chats quietly after a connection interruption", async () => {
+  it("preserves viewed temporary chat content as read-only and notifies via shared Toast on reconnecting", async () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
@@ -1287,19 +1322,25 @@ describe("App layout", () => {
       statusHandlers.forEach((handler) => handler("open"));
     });
     fireEvent.click(screen.getByRole("button", { name: "Temporary chat" }));
-    fireEvent.change(screen.getByLabelText("Message input"), {
+    fireEvent.change(await screen.findByLabelText("Message input"), {
       target: { value: "connection-sensitive message" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/temporary\/[0-9a-f-]+$/));
+    const tempHash = window.location.hash;
 
     act(() => {
       statusHandlers.forEach((handler) => handler("reconnecting"));
     });
 
-    await waitFor(() => expect(window.location.hash).toBe("#/new"));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText("connection-sensitive message")).not.toBeInTheDocument();
+    // Does not silently redirect to #/new or wipe the user's messages.
+    expect(window.location.hash).toBe(tempHash);
+    expect(within(screen.getByTestId("thread-message-region")).getByText("connection-sensitive message")).toBeVisible();
+    expect(screen.getByLabelText("Message input")).toBeDisabled();
+    const notice = await screen.findByText(
+      "Connection interrupted. Temporary chat kept read-only so you can copy content.",
+    );
+    expect(notice.closest('[role="status"]')).not.toBeNull();
   });
 
   async function archiveComposer(expire: boolean) {

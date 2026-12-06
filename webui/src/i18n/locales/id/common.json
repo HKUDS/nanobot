@@ -433,7 +433,9 @@
     "externalEffects": "Permintaan dikirim ke penyedia; tindakan alat dapat meninggalkan perubahan.",
     "clear": "Kosongkan chat",
     "sectionTitle": "Obrolan sementara",
-    "closeAction": "Tutup obrolan sementara: {{title}}"
+    "closeAction": "Tutup obrolan sementara: {{title}}",
+    "disconnectedToast": "Koneksi terputus. Obrolan sementara dipertahankan dalam mode baca-saja agar Anda dapat menyalin isinya.",
+    "disconnectedPlaceholder": "Koneksi terputus — salin konten yang dibutuhkan atau tutup obrolan sementara ini."
   },
   "sidebar": {
     "resize": "Ubah lebar bilah samping",
@@ -2321,7 +2323,8 @@
         "fullDescription": "Akses direktori mana pun dan jalankan perintah di mesin ini."
       },
       "waitingForConnection": "Menunggu koneksi pulih…",
-      "offlineBeforeSending": "Gateway terputus. Menunggu sambung ulang…"
+      "offlineBeforeSending": "Gateway terputus. Menunggu sambung ulang…",
+      "pasteOutsideWorkspace": "Jalur berada di luar direktori kerja saat ini; dipertahankan sebagai teks biasa."
     },
     "scrollToBottom": "Gulir ke bawah",
     "loadEarlier": "Muat pesan sebelumnya",
