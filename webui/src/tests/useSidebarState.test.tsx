@@ -215,20 +215,6 @@ describe("useSidebarState", () => {
     expect(writes).toHaveLength(2);
   });
 
-  it("retains a newer gateway layout pushed while a preference save is awaiting acknowledgement", async () => {
-    const { result, writes, receive } = await renderLoadedSidebarState();
-    act(() => result.current.update(current => ({ ...current, pinned_keys: ["websocket:a"] })));
-    const sent = writes[0].state;
-    const updated = { ...sent, updated_at: "2026-01-01T00:00:00.000002Z", workbench: {
-      version: 1 as const, tabs: { g: { explicit: false, title: null, layout: "columns" as const,
-        paneKeys: ["a", "b"], layoutPaneKeys: ["a", "b"], splitRatios: [] } },
-    } };
-    act(() => receive(updated));
-    await act(async () => { writes[0].resolve({ ...sent, updated_at: "2026-01-01T00:00:00.000001Z" }); });
-    expect(result.current.state.workbench).toEqual(updated.workbench);
-    expect(result.current.state.updated_at).toBe(updated.updated_at);
-  });
-
   it("shows queued rename titles immediately without leaking them into earlier writes", async () => {
     const { result, writes, setSidebarState, receive } = await renderLoadedSidebarState();
     let first!: Promise<void>;

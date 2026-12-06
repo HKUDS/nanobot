@@ -68,7 +68,8 @@ async def test_registered_schema_matches_mcp_server_definition(gateway):
     server = create_nanobot_op_server(sessions, MessageBus())
     async with create_connected_server_and_client_session(server) as client:
         tools = (await client.list_tools()).tools
-    assert {tool.name for tool in tools} == {"rename_session", "start_session", "manage_pane"}
+    assert {tool.name for tool in tools} == {"rename_session", "start_session", "archive_session"}
+    assert set(next(t for t in tools if t.name == "start_session").inputSchema["properties"]) == {"title", "task"}
     for tool in tools:
         registered = registry.get(f"mcp_{server.name}_{tool.name}")
         assert registered is not None
@@ -114,13 +115,13 @@ async def test_workbench_tools_only_accept_requests_from_the_saved_origin(gatewa
     registry, sessions = gateway
     parent = await saved_chat(sessions, "origin")
     start = "mcp_nanobot_op_start_session"
-    pane = "mcp_nanobot_op_manage_pane"
+    archive = "mcp_nanobot_op_archive_session"
     view = tool_view(registry)
     with request_context(parent):
         await view.execute("tool_search", {"query": start})
-        await view.execute("tool_search", {"query": pane})
+        await view.execute("tool_search", {"query": archive})
         for tool, args in [(start, {"title": "parallel", "task": "describe this project"}),
-                           (pane, {"handle": "@abcd", "action": "archive"})]:
+                           (archive, {"handle": "@abcd"})]:
             assert is_tool_error_result(await view.execute("call_tool", {
                 "name": tool, "arguments": {**args, "session_key": "websocket:other"},
             }))

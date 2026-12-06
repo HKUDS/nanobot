@@ -125,11 +125,6 @@ function pruneMissingSessions(
   };
 }
 
-function isNewer(a: SidebarStatePayload, b: SidebarStatePayload): boolean {
-  // UTC from the gateway; Date.parse truncates distinct writes within a millisecond.
-  return (a.updated_at ?? "").replace(/Z$/, "") > (b.updated_at ?? "").replace(/Z$/, "");
-}
-
 function sameState(a: SidebarStatePayload, b: SidebarStatePayload): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -163,7 +158,6 @@ export function useSidebarState(
   const renames = useRef<PendingRename[]>([]);
   const activeRename = useRef<PendingRename | undefined>(undefined);
   const saving = useRef(false);
-  const latestPush = useRef<SidebarStatePayload | null>(null);
   const [state, setState] = useState<SidebarStatePayload>(DEFAULT_SIDEBAR_STATE);
   const [loading, setLoading] = useState(true);
   tokenRef.current = token;
@@ -223,21 +217,10 @@ export function useSidebarState(
       try {
         const current = stateRef.current;
         const next = rename ? normalizeSidebarState(withTitleOverride(current, rename.key, rename.title)) : current;
-        const ack = normalizeSidebarState(await client.setSidebarState(next));
-        const saved = latestPush.current && isNewer(latestPush.current, ack) ? latestPush.current : ack;
+        const saved = normalizeSidebarState(await client.setSidebarState(next));
         activeRename.current = undefined;
         if (!dirty.current) publish(saved);
-        else {
-          // Carry the acknowledged layout into a queued preference edit. If
-          // both sides edited the layout, leave the original compare timestamp.
-          let pending = stateRef.current;
-          if (JSON.stringify(pending.workbench) === JSON.stringify(next.workbench)) {
-            pending = { ...pending, workbench: saved.workbench, updated_at: saved.updated_at };
-          } else if (JSON.stringify(saved.workbench) === JSON.stringify(next.workbench)) {
-            pending = { ...pending, updated_at: saved.updated_at };
-          }
-          publish(rename ? withTitleOverride(pending, rename.key, saved.title_overrides[rename.key]) : pending);
-        }
+        else if (rename) publish(withTitleOverride(stateRef.current, rename.key, saved.title_overrides[rename.key]));
         for (const confirmation of batch) {
           if (confirmations.current.delete(confirmation)) confirmation.resolve();
         }
@@ -257,29 +240,18 @@ export function useSidebarState(
     saving.current = false;
   }, [client, publish, rejectPending]);
 
-  const receiveState = useCallback((incoming: SidebarStatePayload) => {
-    const next = normalizeSidebarState(incoming);
-    if (isNewer(stateRef.current, next) || (latestPush.current && isNewer(latestPush.current, next))) return;
-    latestPush.current = next;
+  useEffect(() => client.onStatus((status) => {
+    connectionOpenRef.current = status === "open";
+    if (connectionOpenRef.current) void flush();
+    else rejectPending(new Error("WebUI connection is not open"));
+  }), [client, flush, rejectPending]);
+
+  useEffect(() => client.onSidebarStateUpdate((incoming) => {
     if (saving.current || dirty.current) return;
     loadedRef.current = true;
-    publish(next);
+    publish(normalizeSidebarState(incoming));
     setLoading(false);
-  }, [publish]);
-
-  useEffect(() => client.onStatus((status) => {
-    const wasOpen = connectionOpenRef.current;
-    connectionOpenRef.current = status === "open";
-    if (connectionOpenRef.current) {
-      if (!wasOpen && loadedRef.current && !dirty.current && !saving.current) {
-        // Layout changes while disconnected do not replay as chat events.
-        void fetchSidebarState(tokenRef.current).then(receiveState).catch(() => {});
-      }
-      void flush();
-    } else rejectPending(new Error("WebUI connection is not open"));
-  }), [client, flush, receiveState, rejectPending]);
-
-  useEffect(() => client.onSidebarStateUpdate(receiveState), [client, receiveState]);
+  }), [client, publish]);
 
   const enqueueUpdate = useCallback(
     (updater: SidebarUpdater, confirmation?: Confirmation) => {

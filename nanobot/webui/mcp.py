@@ -26,11 +26,10 @@ from nanobot.webui.title_context import (
 if TYPE_CHECKING:
     from mcp.server import Server
 
-    from nanobot.webui.workbench_panes import ArchiveIfIdle
+    from nanobot.webui.workbench_sessions import ArchiveIfIdle
 
 _SERVER_INFO = MCPServerInfo(NANOBOT_OP_SERVER, instructions=(
-    "Manage the current saved WebUI chat. Start parallel, user-accessible sessions in workbench panes; "
-    "show, hide, archive or restore the sessions you started."
+    "Start independent saved WebUI chats, rename the current chat, or archive a named idle chat in its project."
 ))
 
 
@@ -50,19 +49,17 @@ _TITLE = {"type": "string", "minLength": 1, "maxLength": WEBUI_TITLE_MAX_CHARS}
 _RENAME = _Operation("rename_session", "Set a short sidebar title for the current saved WebUI chat.",
                      {"title": _TITLE}, ("title",))
 _START = _Operation(
-    "start_session", "Start an independent saved chat on a task, optionally in a new pane. Returns its @handle "
+    "start_session", "Start an independent saved chat on a task in the same project. Returns its @handle "
     "without waiting. Use once per assignment; use send_session_message to follow up, not another start.",
-    {"title": _TITLE, "task": {"type": "string", "minLength": 1, "maxLength": 16000},
-     "show_pane": {"type": "boolean", "description": "Open beside the originating chat (default true)."}},
+    {"title": _TITLE, "task": {"type": "string", "minLength": 1, "maxLength": 16000}},
     ("title", "task"),
 )
-_PANE = _Operation(
-    "manage_pane", "Show or hide an existing assigned session without restarting it. Archive reclaims its pane "
-    "without deleting history; restore reopens it. Use only the exact @handle from start_session.",
-    {"handle": {"type": "string", "minLength": 2},
-     "action": {"type": "string", "enum": ["show", "hide", "archive", "restore"]}}, ("handle", "action"),
+_ARCHIVE = _Operation(
+    "archive_session", "Archive one other idle saved chat in the same project by its exact @handle. "
+    "History is preserved. Use search_sessions to identify the requested chat if needed.",
+    {"handle": {"type": "string", "minLength": 2}}, ("handle",),
 )
-_OPERATIONS = (_RENAME, _START, _PANE)
+_OPERATIONS = (_RENAME, _START, _ARCHIVE)
 
 
 def create_nanobot_op_server(
@@ -79,11 +76,7 @@ def create_nanobot_op_server(
 
     @server.call_tool()
     async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextContent]:
-        from nanobot.webui.workbench_panes import update_workbench_pane
-        from nanobot.webui.workbench_sessions import (
-            resolve_workbench_child,
-            start_workbench_session,
-        )
+        from nanobot.webui.workbench_sessions import archive_saved_session, start_workbench_session
 
         request = current_request_context()
         if request is None or not webui_session_ops_allowed(request):
@@ -96,17 +89,11 @@ def create_nanobot_op_server(
                 changed = await set_webui_title(sessions=sessions, bus=bus, context=request, title=title)
                 text = "Title updated." if changed else "Title unchanged."
             else:
-                key, handle = await start_workbench_session(sessions, bus, request, title, arguments["task"])
+                _, handle = await start_workbench_session(sessions, bus, request, title, arguments["task"])
                 text = f"Started {handle}."
-                if arguments.get("show_pane", True):
-                    # The session has already been dispatched. Never invite a retry of the launch.
-                    try:
-                        text += " " + await update_workbench_pane(sessions, bus, request, key, "show")
-                    except (OSError, ValueError, RuntimeError) as exc:
-                        text += f" Pane not opened: {exc}. Use manage_pane to retry."
-        elif name == _PANE.name:
-            key = await resolve_workbench_child(sessions, request, arguments["handle"])
-            text = await update_workbench_pane(sessions, bus, request, key, arguments["action"], archive_if_idle=archive_if_idle)
+        elif name == _ARCHIVE.name:
+            await archive_saved_session(sessions, bus, request, arguments["handle"], archive_if_idle)
+            text = f"Archived {arguments['handle']}. Its history is preserved."
         else:
             raise ValueError("Unknown operation.")
         return [types.TextContent(type="text", text=text)]

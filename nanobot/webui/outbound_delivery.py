@@ -26,6 +26,7 @@ from nanobot.bus.outbound_events import (
     RetryStatusEvent,
     RetryWaitEvent,
     RuntimeModelUpdatedEvent,
+    SavedChatCatalogChanged,
     SessionUpdatedEvent,
     SideChannelReplyEvent,
     StreamDeltaEvent,
@@ -77,13 +78,11 @@ from nanobot.webui.outbound_wire import (
 )
 from nanobot.webui.session_identity import webui_session_key
 from nanobot.webui.session_projection import WebUISessionProjection
-from nanobot.webui.sidebar_state import read_webui_sidebar_state
 from nanobot.webui.temporary_chats import WebUITemporaryChats
 from nanobot.webui.transcript import (
     WEBUI_TRANSCRIPT_INCOMPLETE_KEY,
     WebUITranscriptRecorder,
 )
-from nanobot.webui.workbench_panes import WorkbenchChanged
 
 if TYPE_CHECKING:
     from websockets.asyncio.server import ServerConnection
@@ -401,16 +400,11 @@ class WebUIOutboundDelivery:
                 persistent=self._temporary_chats.should_persist_transcript(msg.chat_id),
             )
             return
-        if isinstance(event, WorkbenchChanged):
-            recipients = self._transport.webui_recipients("authenticated_webui")
-            if recipients:
-                # Read at delivery: backlogged launch notifications must never
-                # replay an older pane snapshot over a later layout mutation.
-                state = await asyncio.to_thread(read_webui_sidebar_state)
-                await self._fanout(recipients, {"event": "sidebar_state_updated", "state": state}, label=" sidebar_state_updated ")
-                await self._fanout(recipients, {"event": "sessions_changed"}, label=" sessions_changed ")
+        if isinstance(event, SavedChatCatalogChanged):
+            await self._fanout(self._transport.webui_recipients("authenticated_webui"),
+                               {"event": "sessions_changed"}, label=" sessions_changed ")
             if self._dialogues is not None:
-                await self._dialogues.changed([event.child_key], confirmed_removal=event.archived)
+                await self._dialogues.changed([event.session_key], confirmed_removal=event.archived)
             return
         if isinstance(event, PairingChanged):
             await self._fanout(
