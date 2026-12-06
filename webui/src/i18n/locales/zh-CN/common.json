@@ -2447,7 +2447,6 @@
     "openInSplit": "在分屏中打开",
     "newBlankPane": "新建空白窗格",
     "attachExisting": "拉入已有话题",
-    "sendingTo": "发往",
     "switchSendTarget": "切换发送目标：{{title}}",
     "switchPane": "切换分屏窗格（{{current}}/{{total}}）",
     "composerAria": "向 {{title}} 发送消息",

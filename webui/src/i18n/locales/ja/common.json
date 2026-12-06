@@ -2447,7 +2447,6 @@
     "openInSplit": "分割表示で開く",
     "newBlankPane": "新しい空白ペイン",
     "attachExisting": "既存のトピックを追加",
-    "sendingTo": "送信先",
     "switchSendTarget": "送信先ペインを切り替え：{{title}}",
     "switchPane": "分割ペインを切り替え（{{current}}/{{total}}）",
     "composerAria": "{{title}} へのメッセージ",

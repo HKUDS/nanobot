@@ -2447,7 +2447,6 @@
     "openInSplit": "Abrir em tela dividida",
     "newBlankPane": "Novo painel vazio",
     "attachExisting": "Adicionar tópico existente",
-    "sendingTo": "Enviando para",
     "switchSendTarget": "Alterar painel de destino: {{title}}",
     "switchPane": "Alternar painel dividido ({{current}} de {{total}})",
     "composerAria": "Mensagem para {{title}}",

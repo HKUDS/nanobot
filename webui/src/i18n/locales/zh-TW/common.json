@@ -2447,7 +2447,6 @@
     "openInSplit": "在分割檢視中開啟",
     "newBlankPane": "新增空白窗格",
     "attachExisting": "加入已有話題",
-    "sendingTo": "發送至",
     "switchSendTarget": "切換發送目標：{{title}}",
     "switchPane": "切換分割窗格（{{current}}/{{total}}）",
     "composerAria": "傳送訊息給 {{title}}",

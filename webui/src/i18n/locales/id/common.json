@@ -2447,7 +2447,6 @@
     "openInSplit": "Buka di layar terpisah",
     "newBlankPane": "Panel kosong baru",
     "attachExisting": "Tambahkan topik yang ada",
-    "sendingTo": "Mengirim ke",
     "switchSendTarget": "Ganti panel tujuan: {{title}}",
     "switchPane": "Ganti panel terpisah ({{current}} dari {{total}})",
     "composerAria": "Pesan untuk {{title}}",

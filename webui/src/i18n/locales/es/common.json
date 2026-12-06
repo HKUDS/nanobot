@@ -2447,7 +2447,6 @@
     "openInSplit": "Abrir en panel dividido",
     "newBlankPane": "Nuevo panel vacío",
     "attachExisting": "Añadir tema existente",
-    "sendingTo": "Enviando a",
     "switchSendTarget": "Cambiar panel de destino: {{title}}",
     "switchPane": "Cambiar panel dividido ({{current}} de {{total}})",
     "composerAria": "Mensaje para {{title}}",

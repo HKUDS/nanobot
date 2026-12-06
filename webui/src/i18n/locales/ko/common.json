@@ -2447,7 +2447,6 @@
     "openInSplit": "분할 화면으로 열기",
     "newBlankPane": "새 빈 창",
     "attachExisting": "기존 토픽 추가",
-    "sendingTo": "전송 대상",
     "switchSendTarget": "전송 대상 창 전환: {{title}}",
     "switchPane": "분할 창 전환 ({{current}}/{{total}})",
     "composerAria": "{{title}}에 메시지 보내기",

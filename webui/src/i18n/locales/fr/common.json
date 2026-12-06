@@ -2447,7 +2447,6 @@
     "openInSplit": "Ouvrir en vue partagée",
     "newBlankPane": "Nouveau volet vide",
     "attachExisting": "Ajouter un sujet existant",
-    "sendingTo": "Envoi vers",
     "switchSendTarget": "Changer le volet cible : {{title}}",
     "switchPane": "Changer de volet ({{current}} sur {{total}})",
     "composerAria": "Message à {{title}}",

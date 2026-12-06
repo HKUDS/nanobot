@@ -2447,7 +2447,6 @@
     "openInSplit": "Mở trong khung chia đôi",
     "newBlankPane": "Khung trống mới",
     "attachExisting": "Thêm chủ đề có sẵn",
-    "sendingTo": "Đang gửi tới",
     "switchSendTarget": "Đổi khung đích: {{title}}",
     "switchPane": "Chuyển khung chia đôi ({{current}}/{{total}})",
     "composerAria": "Nhắn tin cho {{title}}",

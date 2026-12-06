@@ -2447,7 +2447,6 @@
     "openInSplit": "Open in split",
     "newBlankPane": "New blank pane",
     "attachExisting": "Add existing topic",
-    "sendingTo": "Sending to",
     "switchSendTarget": "Switch target pane: {{title}}",
     "switchPane": "Switch split pane ({{current}} of {{total}})",
     "composerAria": "Message {{title}}",

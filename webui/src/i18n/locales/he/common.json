@@ -2455,7 +2455,6 @@
     "openInSplit": "פתח בתצוגה מפוצלת",
     "newBlankPane": "חלונית ריקה חדשה",
     "attachExisting": "הוסף נושא קיים",
-    "sendingTo": "שליחה אל",
     "switchSendTarget": "החלף חלונית יעד: {{title}}",
     "switchPane": "החלף חלונית מפוצלת ({{current}} מתוך {{total}})",
     "composerAria": "שליחת הודעה אל {{title}}",
