@@ -57,12 +57,12 @@ async def webui_title_context(sessions: SessionManager, request: RequestContext)
         # Older sessions may contain arbitrary text; keep it bounded and inside a JSON string.
         label = json.dumps(title[:WEBUI_TITLE_MAX_CHARS], ensure_ascii=False).replace("[", "\\u005b").replace("]", "\\u005d")
         guidance = (
-            f"Current automatic title (JSON): {label}\n"
-            "Keep it for follow-ups; rename only if the main task changes or the title is too vague."
+            f"Current title: {label}\n"
+            "If it doesn't describe the main task, rename this chat before your final reply."
         )
     else:
-        guidance = "No automatic title yet. Once the task is clear, you can name this chat."
+        guidance = "Once the main task is clear, name this untitled chat before your final reply."
     return RuntimeContextBlock(source="webui_title", content=wrap_runtime_context_lines([
         guidance,
-        "To rename, find mcp_nanobot_op_rename_session with tool_search. Use a short title in the user's language.",
+        "Use mcp_nanobot_op_rename_session with a short title in the user's language.",
     ]))
