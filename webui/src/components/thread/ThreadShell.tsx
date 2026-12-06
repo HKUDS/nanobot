@@ -1408,7 +1408,7 @@ function ThreadShellContent({
           variant="ghost"
           size="sm"
           onClick={cancelOpeningMessage}
-          className="h-6 rounded-full px-2 text-xs text-muted-foreground hover:text-foreground"
+          className="h-6 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
         >
           {t("common.cancel")}
         </Button>

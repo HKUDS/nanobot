@@ -202,6 +202,36 @@ describe("liquid-glass optical attachment", () => {
     expect(probe.hasAttribute("data-lg-rim")).toBe(false);
   });
 
+  it("reattaches useLiquidGlass when the ref target remounts while enabled stays true", () => {
+    function SwapProbe({ slot }: { slot: "a" | "b" }) {
+      const ref = useRef<HTMLDivElement | null>(null);
+      const bindRef = (node: HTMLDivElement | null) => {
+        if (node) {
+          Object.defineProperty(node, "offsetWidth", { configurable: true, value: 120 });
+          Object.defineProperty(node, "offsetHeight", { configurable: true, value: 36 });
+        }
+        ref.current = node;
+      };
+      useLiquidGlass(ref, { rim: "along", refract: false, enabled: true });
+      return slot === "a"
+        ? <nav><div ref={bindRef} data-testid="probe" /></nav>
+        : <div><div ref={bindRef} data-testid="probe" /></div>;
+    }
+
+    const { getByTestId, rerender, unmount } = render(<SwapProbe slot="a" />);
+    const first = getByTestId("probe");
+    expect(first.hasAttribute("data-lg-rim")).toBe(true);
+
+    rerender(<SwapProbe slot="b" />);
+    const second = getByTestId("probe");
+    expect(second).not.toBe(first);
+    expect(first.hasAttribute("data-lg-rim")).toBe(false);
+    expect(second.hasAttribute("data-lg-rim")).toBe(true);
+
+    unmount();
+    expect(second.hasAttribute("data-lg-rim")).toBe(false);
+  });
+
   it("assigns monotonic filter ids and removes unreferenced evicted filters past cache capacity", () => {
     Object.defineProperty(navigator, "userAgent", {
       configurable: true,

@@ -123,7 +123,7 @@ export function ChannelCatalogRow({
         ) : restartRequired ? (
           <HoverHint content={t("settings.channels.restartRequired")}>
             <Button type="button" variant="outline" size="sm"
-              className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background px-2.5 text-[12px] font-medium"
+              className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background ps-2.5 pe-3 text-[12px] font-medium"
               aria-label={isRestarting ? t("app.system.restarting") : t("app.system.restart")}
               aria-busy={isRestarting}
               disabled={isRestarting || anyActionBusy || !onRestart}

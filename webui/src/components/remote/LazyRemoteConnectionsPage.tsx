@@ -53,13 +53,13 @@ export function LazyRemoteConnectionsPage({ hostChromeInset, onBackToChat }: {
             {t("app.loading.failed")}
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            <Button size="sm" className="h-9 gap-1.5 rounded-full px-4 text-[13px] font-medium"
+            <Button size="sm" className="h-9 gap-1.5 rounded-full ps-3.5 pe-4 text-[13px] font-medium"
               onClick={() => window.location.reload()}>
               <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
               {t("app.loading.reloadPage")}
             </Button>
             <Button size="sm" variant="ghost"
-              className="h-9 gap-1.5 rounded-full px-4 text-[13px] font-medium text-muted-foreground hover:text-foreground"
+              className="h-9 gap-1.5 rounded-full ps-3.5 pe-4 text-[13px] font-medium text-muted-foreground hover:text-foreground"
               onClick={onBackToChat}>
               <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 rtl:rotate-180" />
               {t("remote.back")}

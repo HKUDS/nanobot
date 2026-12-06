@@ -20,7 +20,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
   return (
     <div className={cn("relative", className)}>
       {onEdit ? (
-        <div className="flex h-9 items-center rounded-full border border-input bg-background px-3 pr-11 text-[13px] text-muted-foreground">
+        <div className="flex h-9 items-center rounded-full border border-input bg-background ps-4 pe-11 text-[13px] text-muted-foreground">
           {hint ?? t("settings.byok.configuredKeyHint")}
         </div>
       ) : (

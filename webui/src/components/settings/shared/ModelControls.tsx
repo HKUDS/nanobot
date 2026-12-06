@@ -513,7 +513,7 @@ export function ModelIdPicker({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="mt-2 h-7 rounded-full px-2.5 text-[11px]"
+                  className="mt-2 h-7 rounded-full px-3 text-[11px]"
                   disabled={providerSigningIn}
                   aria-describedby={catalogNoticeId}
                   onClick={() => {

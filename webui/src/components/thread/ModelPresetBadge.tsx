@@ -605,11 +605,13 @@ function PresetPill({
         compactMeta
           ? cn(
               "border border-transparent bg-transparent text-[12px] hover:bg-foreground/[0.04]",
-              iconOnly && !needsSetup ? "justify-center px-1.5" : "gap-1.5 px-1.5",
+              iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 ps-2 pe-2.5",
             )
           : cn(
               "border border-border/55 bg-card",
-              isHero ? "gap-1.5 px-2.5 text-[12px]" : "gap-2 px-3 text-[12.5px]",
+              isHero
+                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "ps-2.5 pe-3.5")
+                : cn("gap-2 text-[12.5px]", needsSetup ? "px-4" : "ps-3 pe-4"),
             ),
         needsSetup && "composer-model-pill-setup",
         offset !== undefined && "composer-model-pill-dock",
@@ -632,7 +634,7 @@ function PresetPill({
       {showLabel ? (
         <span
           ref={labelRef}
-          className="thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center"
+          className="thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center leading-[1.25]"
         >
           {needsSetup ? <SetupPromptLabel label={label} /> : label}
         </span>

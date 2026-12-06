@@ -449,7 +449,7 @@ export function SessionSearchDialog({
 
                           <div className="shrink-0">
                             {active ? (
-                              <span className="rounded-full bg-foreground/[0.07] px-2 py-0.5 text-ui-label text-muted-foreground dark:bg-white/[0.10]">
+                              <span className="rounded-full bg-foreground/[0.07] px-2.5 py-0.5 text-ui-label text-muted-foreground dark:bg-white/[0.10]">
                                 {t("chat.activity.viewing")}
                               </span>
                             ) : (

@@ -71,7 +71,7 @@ export function AutomationDeleteToastDetails({
                     </span>
                   </div>
                   {!job.enabled ? (
-                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground">
+                    <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium leading-4 text-muted-foreground">
                       {t("settings.automations.status.paused")}
                     </span>
                   ) : (

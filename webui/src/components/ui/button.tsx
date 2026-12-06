@@ -46,11 +46,13 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
     const iconOnly = size === "icon";
+    const isPill = !iconOnly && /\brounded-full\b/.test(className ?? "");
     const resolvedVariant = iconOnly && variant === "ghost" ? "icon" : variant;
     return (
       <Comp
         className={cn(
           buttonVariants({ variant: resolvedVariant, size }),
+          isPill && size === "sm" && "px-4",
           iconOnly && variant === "outline" && "hover:bg-background",
           className,
         )}

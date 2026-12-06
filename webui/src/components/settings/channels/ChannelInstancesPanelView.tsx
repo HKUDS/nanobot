@@ -252,7 +252,7 @@ export function ChannelInstancesPanelView({
                             type="submit"
                             size="sm"
                             variant="secondary"
-                            className="h-8 rounded-full bg-muted/70 px-3 text-[12px] font-semibold settings-hover"
+                            className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover"
                             disabled={savingFields || Boolean(pendingToggle)}
                           >
                             {savingFields ? (
@@ -319,7 +319,7 @@ function ChannelInstanceStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[11.5px] font-medium",
         channelValidationStatusClass(status),
       )}
     >

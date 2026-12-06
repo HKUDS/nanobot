@@ -896,7 +896,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
               size="sm"
               variant="outline"
               onClick={onOAuthOpen}
-              className="h-9 w-full rounded-full px-3 text-[12px] font-semibold sm:w-auto"
+              className="h-9 w-full rounded-full ps-4 pe-3 text-[12px] font-semibold sm:w-auto"
             >
               {tx("settings.mcp.continueSignIn", "Continue sign-in")}
               <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden />
@@ -905,7 +905,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
               type="submit"
               size="sm"
               disabled={oauthCompleting}
-              className="h-9 w-full rounded-full px-3 text-[12px] font-semibold sm:w-auto"
+              className="h-9 w-full rounded-full px-4 text-[12px] font-semibold sm:w-auto"
             >
               {oauthCompleting ? (
                 <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
@@ -932,7 +932,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
               size="sm"
               variant="outline"
               onClick={onOAuthOpen}
-              className="h-8 rounded-full px-3 text-[12px] font-semibold"
+              className="h-8 rounded-full ps-3.5 pe-3 text-[12px] font-semibold"
             >
               {tx("settings.mcp.continueSignIn", "Continue sign-in")}
               <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden />
@@ -973,7 +973,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
 
 function AppsTypeBadge({ children }: { children: ReactNode }) {
   return (
-    <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-ui-label font-medium leading-none text-muted-foreground">
+    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-ui-label font-medium leading-none text-muted-foreground">
       {children}
     </span>
   );
@@ -1156,7 +1156,7 @@ function McpCustomServerPanel({
             size="sm"
             variant={activeMode === "custom" ? "default" : "outline"}
             onClick={() => setActiveMode((mode) => (mode === "custom" ? null : "custom"))}
-            className="h-8 rounded-full px-3 text-[12px] font-semibold"
+            className="h-8 rounded-full ps-3 pe-3.5 text-[12px] font-semibold"
           >
             <McpIcon className="mr-1.5 h-3.5 w-3.5" aria-hidden />
             {tx("settings.mcp.customAction", "Custom")}
@@ -1166,7 +1166,7 @@ function McpCustomServerPanel({
             size="sm"
             variant={activeMode === "import" ? "default" : "outline"}
             onClick={() => setActiveMode((mode) => (mode === "import" ? null : "import"))}
-            className="h-8 rounded-full px-3 text-[12px] font-semibold"
+            className="h-8 rounded-full ps-3 pe-3.5 text-[12px] font-semibold"
           >
             <ImportIcon className="mr-1.5 h-3.5 w-3.5" aria-hidden />
             {tx("settings.mcp.importAction", "Import")}
@@ -1295,7 +1295,7 @@ function McpCustomServerPanel({
             size="sm"
             variant="ghost"
             onClick={() => setAdvancedOpen((open) => !open)}
-            className="mt-2 h-8 rounded-full px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground"
+            className="mt-2 h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
           >
             <ChevronDown
               className={cn("mr-1.5 h-3.5 w-3.5 motion-safe:transition-transform", advancedOpen ? "rotate-180" : "")}
@@ -1527,7 +1527,7 @@ function CliAppReadyPanel({
             <h3 className="truncate text-[14px] font-semibold leading-5 text-foreground">
               {app.display_name}
             </h3>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-ui-label font-medium text-muted-foreground">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted ps-2 pe-2.5 py-0.5 text-ui-label font-medium text-muted-foreground">
               <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-300" aria-hidden />
               {t("settings.cliApps.readyStatus", { defaultValue: "Ready" })}
             </span>
@@ -1544,7 +1544,7 @@ function CliAppReadyPanel({
             size="sm"
             variant="ghost"
             onClick={copyPrompt}
-            className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground settings-hover hover:text-foreground"
+            className="h-8 rounded-full px-3.5 text-[12px] font-medium text-muted-foreground settings-hover hover:text-foreground"
           >
             {copied ? <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden /> : null}
             {copied
@@ -1555,7 +1555,7 @@ function CliAppReadyPanel({
             type="button"
             size="sm"
             onClick={onBackToChat}
-            className="h-8 rounded-full px-3 text-[12px] font-semibold"
+            className="h-8 rounded-full ps-3.5 pe-2.5 text-[12px] font-semibold"
           >
             {t("settings.cliApps.openChat", { defaultValue: "Open chat" })}
             <ChevronRight className="ml-1.5 h-3.5 w-3.5" aria-hidden />

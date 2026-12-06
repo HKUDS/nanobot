@@ -232,7 +232,7 @@ export function WorkspaceTopBar({
           key={key}
           className={cn(
             "group/pane host-no-drag inline-flex h-7 max-w-[10.5rem] min-w-0 items-center gap-0.5 rounded-full transition-colors xl:max-w-[13.5rem]",
-            onDetachPane ? "pl-2.5 pr-1" : "px-2.5",
+            onDetachPane ? "ps-3 pe-1" : "px-3",
             current
               ? "bg-foreground/[0.075] text-foreground dark:bg-white/[0.11]"
               : "text-muted-foreground/75 hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]",
@@ -495,9 +495,21 @@ export function WorkspaceTopBar({
 
       {/* Left: Cat Mark + Interactive Arrow Breadcrumb floating glass capsule */}
       {(() => {
-        const LeftRegion = hasChatBreadcrumb ? "nav" : "div";
+        const leftCapsuleExpanded = hasChatBreadcrumb || hasSurfaceBreadcrumb;
+        const leftCapsuleEndPadding = !leftCapsuleExpanded
+          ? "px-0"
+          : mobile && inChat && (activeSession || activeTemporaryTitle)
+            ? (isCompactSplitChat || (!activeSession && Boolean(activeTemporaryKey && onCloseTemporaryChat)) ? "pe-1" : "pe-3.5")
+            : hasSurfaceBreadcrumb
+              ? "pe-3.5"
+              : inChat && activeSession
+                ? (isSplitChat ? (hasSwitchTarget ? "pe-2" : "pe-1") : showHoverSessionDetail ? "pe-2" : "pe-3.5")
+                : inChat && activeTemporaryTitle
+                  ? ((activeTemporaryKey && onCloseTemporaryChat) || hasSwitchTarget ? "pe-2" : "pe-3.5")
+                  : "pe-3.5";
         return (
-      <LeftRegion
+      <div
+        role={hasChatBreadcrumb ? "navigation" : undefined}
         aria-label={hasChatBreadcrumb ? t("workspace.navigation.breadcrumb") : undefined}
         className={cn(
           "relative z-20 flex min-w-0 items-center gap-1.5",
@@ -510,7 +522,9 @@ export function WorkspaceTopBar({
           data-testid="topbar-left-capsule"
           className={cn(
             "liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 max-w-full shrink items-center gap-0.5 rounded-full transition-colors",
-            hasChatBreadcrumb || hasSurfaceBreadcrumb ? "min-w-0 px-1.5 pr-2.5" : "w-9 shrink-0 justify-center px-0",
+            leftCapsuleExpanded
+              ? cn("min-w-0 ps-0.5 md:ps-1", leftCapsuleEndPadding)
+              : "w-9 shrink-0 justify-center px-0",
           )}
         >
         <HoverHint
@@ -536,7 +550,7 @@ export function WorkspaceTopBar({
             <img
               src="/brand/nanobot_mark.svg"
               alt=""
-              className="h-[23px] w-[23px] shrink-0 select-none object-contain"
+              className="h-[21px] w-[21px] shrink-0 select-none object-contain"
               draggable={false}
             />
           </button>
@@ -567,7 +581,7 @@ export function WorkspaceTopBar({
                       current: activeGroupIndex + 1,
                       total: activeGroupPanes.length,
                     })}
-                    className="host-no-drag inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] px-2 text-[11.5px] font-medium tabular-nums text-foreground/85 transition-colors hover:bg-foreground/[0.1] dark:bg-white/[0.09]"
+                    className="host-no-drag inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] ps-2 pe-2.5 text-[11.5px] font-medium tabular-nums text-foreground/85 transition-colors hover:bg-foreground/[0.1] dark:bg-white/[0.09]"
                   >
                     <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
                     <span>{activeGroupIndex + 1}/{activeGroupPanes.length}</span>
@@ -618,7 +632,7 @@ export function WorkspaceTopBar({
         {hasSurfaceBreadcrumb ? (
           <nav
             aria-label={t("workspace.navigation.breadcrumb")}
-            className="flex min-w-0 translate-y-[1px] items-center gap-0.5 text-[13px] leading-normal"
+            className="flex min-w-0 items-center gap-0.5 text-[13px] leading-[1.25]"
           >
             <DropdownMenu modal={false} open={rootMenuOpen} onOpenChange={setRootMenuOpen}>
               <DropdownMenuTrigger asChild>
@@ -632,7 +646,7 @@ export function WorkspaceTopBar({
               </DropdownMenuTrigger>
               {surfacesMenuContent}
             </DropdownMenu>
-            <span className="truncate pl-0.5 font-medium text-foreground/90">
+            <span className="truncate ps-0.5 font-medium text-foreground/90">
               {surfaces.find(item => item.id === currentSurfaceKey)?.label}
             </span>
           </nav>
@@ -641,7 +655,7 @@ export function WorkspaceTopBar({
         {/* Interactive breadcrumb in Chat (desktop) */}
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <div
-            className={cn("hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 text-[13px] leading-normal md:flex", !editing && "overflow-hidden")}
+            className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-[13px] leading-normal md:flex", !editing && "overflow-hidden")}
           >
             {activeSession ? (
               <>
@@ -688,7 +702,7 @@ export function WorkspaceTopBar({
             data-testid="topbar-back-to-chat"
             onClick={onBackToChat}
             aria-label={t("settings.backToChat")}
-            className="liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-foreground/85 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium leading-[1.25] text-foreground/85 transition-colors hover:text-foreground max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
           >
             <ArrowLeft className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden />
             <span className="hidden sm:inline">{t("settings.backToChat")}</span>
@@ -700,7 +714,8 @@ export function WorkspaceTopBar({
             ref={detailCapsuleRef}
             data-edit-title={editing ? activeSession.title : undefined}
             className={cn(
-              "session-crumb-detail liquid-glass-capsule host-no-drag pointer-events-auto hidden h-9 min-w-0 items-center gap-2 rounded-full px-3 text-[13px] leading-normal md:inline-flex",
+              "session-crumb-detail liquid-glass-capsule host-no-drag pointer-events-auto hidden h-9 min-w-0 items-center gap-2 rounded-full ps-2.5 text-[13px] leading-normal md:inline-flex",
+              !editing && hasSwitchTarget ? "pe-2" : "pe-3.5",
               editing ? "min-w-[14rem] max-w-[min(24rem,calc(50vw-9rem))]" : "max-w-[min(19rem,max(10rem,calc(50vw-11rem)))]",
             )}
           >
@@ -711,7 +726,7 @@ export function WorkspaceTopBar({
             </span>}
           </div>
         ) : null}
-      </LeftRegion>
+      </div>
         );
       })()}
 
@@ -726,7 +741,7 @@ export function WorkspaceTopBar({
         <div
           ref={rightCapsuleRef}
           data-testid="topbar-right-capsule"
-          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1.5 max-md:min-w-9 max-md:justify-center max-md:px-1"
+          className="liquid-glass-capsule host-no-drag flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1 max-md:min-w-9 max-md:justify-center max-md:px-0.5"
         >
         {/* Active thread actions (Session automations, prompt search, pane layout, add pane, archive) */}
         <div className="flex h-7 shrink-0 items-center gap-0.5 [&:not(:has(button))]:hidden">
