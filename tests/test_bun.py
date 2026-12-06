@@ -12,11 +12,16 @@ import pytest
 from nanobot import bun
 
 
-def test_ensure_bun_reuses_matching_system_runtime(monkeypatch, tmp_path):
+@pytest.mark.parametrize(("version", "source_tui"), [
+    (bun.BUN_VERSION, False), ("1.3.0", True), ("1.3.6", True), ("1.3.14", True), ("1.4.5", True),
+])
+def test_ensure_bun_reuses_compatible_system_runtime(monkeypatch, tmp_path, version, source_tui):
     monkeypatch.setattr(bun.shutil, "which", lambda _: "/bin/bun")
-    monkeypatch.setattr(bun, "_matches_version", lambda _: True)
-    assert bun.ensure_bun(cache_dir=tmp_path / "unused") == "/bin/bun"
-    assert not (tmp_path / "unused").exists()
+    monkeypatch.setattr(bun.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, version + "\n"))
+    monkeypatch.setattr(bun, "_target", lambda: pytest.fail("system Bun should not need provisioning"))
+    cache = tmp_path / "unused"
+    assert bun.ensure_bun(cache_dir=cache, source_tui=source_tui) == "/bin/bun"
+    assert not cache.exists()
 
 
 @pytest.fixture
@@ -50,6 +55,26 @@ def test_bun_download_checks_hash_extracts_only_runtime_and_caches(download, tmp
     assert bun.ensure_bun(cache_dir=tmp_path) == executable
     assert len(calls) == 1
     assert calls[0].startswith("https://github.com/oven-sh/bun/releases/download/bun-v")
+
+
+@pytest.mark.parametrize(("version", "source_tui"), [
+    ("1.2.23", True), ("1.5.0", True), ("2.0.0", True), ("1.3.13-canary.1", True),
+    ("1.3", True), ("not a version", True), ("1.3.6", False),
+])
+def test_incompatible_system_bun_uses_the_pinned_cache(tmp_path, monkeypatch, version, source_tui):
+    monkeypatch.setattr(bun, "_target", lambda: "test-target")
+    cached = tmp_path / bun.BUN_VERSION / "test-target" / ("bun.exe" if os.name == "nt" else "bun")
+    cached.parent.mkdir(parents=True)
+    cached.touch()
+    monkeypatch.setattr(bun.urllib.request, "urlopen", lambda *a, **kw: pytest.fail("unexpected download"))
+    monkeypatch.setattr(bun.shutil, "which", lambda _: "/bin/bun")
+
+    def probe(args, **kwargs):
+        output = version if args[0] == "/bin/bun" else bun.BUN_VERSION
+        return subprocess.CompletedProcess(args, 0, output)
+
+    monkeypatch.setattr(bun.subprocess, "run", probe)
+    assert bun.ensure_bun(cache_dir=tmp_path, source_tui=source_tui) == str(cached)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows denies renaming files held by a reader")
