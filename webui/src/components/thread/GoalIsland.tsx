@@ -134,7 +134,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
           data-detail-mounted={!!scrollBody}
           data-animate-enter={!isFooter && animateEnter ? true : undefined}
           role="status"
-          aria-label={status === "blocked" ? [t("thread.composer.goalBlocked"), recap].filter(Boolean).join(" · ") : t("thread.composer.goalStateStrip", { label })}
+          aria-label={status === "blocked" ? [t("thread.composer.goalBlocked"), recap].filter(Boolean).join(": ") : t("thread.composer.goalStateStrip", { label })}
         >
           <PopoverTrigger asChild>
             <button

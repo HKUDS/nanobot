@@ -148,7 +148,7 @@ describe("session-owned task UI", () => {
     render(layout());
     const trigger = await screen.findByTestId("subagent-task-dock-trigger");
     const input = screen.getByRole("textbox", { name: "Message" });
-    expect(trigger).toHaveAccessibleName("Subtasks · Running: 1");
+    expect(trigger).toHaveAccessibleName("Subtasks: Running: 1");
     act(() => { trigger.focus(); });
     await user.tab();
     expect(input).toHaveFocus();

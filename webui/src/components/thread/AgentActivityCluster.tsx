@@ -907,7 +907,7 @@ function ExecSessionRow({ event, turnActive }: { event: ToolProgressEvent; turnA
       active={model.active}
       tone={model.tone}
       label={formatActivityTarget(t, model.label, model.detail)}
-      detail={[model.observation, model.aside].filter(Boolean).join(" · ")}
+      detail={[model.observation, model.aside].filter(Boolean).join(", ")}
     />
   );
 }

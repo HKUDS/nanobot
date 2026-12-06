@@ -106,7 +106,7 @@ export function PairingCodePopup({
               </p>
               {senderId ? (
                 <p className="mt-0.5 truncate select-text text-[12px] leading-4 text-muted-foreground">
-                  {`${displayChannelName} · ${senderId}`}
+                  {`${displayChannelName}: ${senderId}`}
                 </p>
               ) : null}
               <p

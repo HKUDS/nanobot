@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const EM_DASH = "\u2014";
+const MIDDLE_DOT_SEPARATOR_RE = /(?:\s\u00b7|\u00b7\s|^\s*\u00b7\s*$)/;
 
 function collectJsonFiles(dir) {
   const results = [];
@@ -20,23 +21,28 @@ function collectJsonFiles(dir) {
   return results;
 }
 
-function collectEmDashViolations(value, keyPath, out) {
+function collectCopyViolations(value, keyPath, out) {
   if (typeof value === "string") {
-    if (value.includes(EM_DASH)) out.push({ key: keyPath, value });
+    if (value.includes(EM_DASH)) {
+      out.push({ key: keyPath, value, reason: `em-dash ("${EM_DASH}")` });
+    }
+    if (MIDDLE_DOT_SEPARATOR_RE.test(value)) {
+      out.push({ key: keyPath, value, reason: 'middle-dot separator ("·")' });
+    }
     return;
   }
   if (Array.isArray(value)) {
-    value.forEach((item, index) => collectEmDashViolations(item, `${keyPath}[${index}]`, out));
+    value.forEach((item, index) => collectCopyViolations(item, `${keyPath}[${index}]`, out));
     return;
   }
   if (value && typeof value === "object") {
     for (const [key, nested] of Object.entries(value)) {
-      collectEmDashViolations(nested, keyPath ? `${keyPath}.${key}` : key, out);
+      collectCopyViolations(nested, keyPath ? `${keyPath}.${key}` : key, out);
     }
   }
 }
 
-export function findLocaleEmDashViolations(repoRoot) {
+export function findLocaleCopyViolations(repoRoot) {
   const roots = [path.join(repoRoot, "webui", "src", "i18n", "locales")];
   const channelsDir = path.join(repoRoot, "nanobot", "channels");
   try {
@@ -54,12 +60,13 @@ export function findLocaleEmDashViolations(repoRoot) {
     for (const file of collectJsonFiles(root)) {
       const parsed = JSON.parse(readFileSync(file, "utf8"));
       const matches = [];
-      collectEmDashViolations(parsed, "", matches);
+      collectCopyViolations(parsed, "", matches);
       for (const match of matches) {
         violations.push({
           file: path.relative(repoRoot, file),
           key: match.key,
           value: match.value,
+          reason: match.reason,
         });
       }
     }
@@ -72,6 +79,15 @@ export function findLocaleEmDashViolations(repoRoot) {
           file: "webui/index.html",
           key: `line ${index + 1}`,
           value: line.trim(),
+          reason: `em-dash ("${EM_DASH}")`,
+        });
+      }
+      if (MIDDLE_DOT_SEPARATOR_RE.test(line)) {
+        violations.push({
+          file: "webui/index.html",
+          key: `line ${index + 1}`,
+          value: line.trim(),
+          reason: 'middle-dot separator ("·")',
         });
       }
     });
@@ -83,11 +99,11 @@ export function findLocaleEmDashViolations(repoRoot) {
 
 if (import.meta.main) {
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-  const violations = findLocaleEmDashViolations(repoRoot);
+  const violations = findLocaleCopyViolations(repoRoot);
   if (violations.length > 0) {
     for (const violation of violations) {
       console.error(
-        `${violation.file} (${violation.key}): Do not use em-dash ("${EM_DASH}") in locale copy: ${JSON.stringify(violation.value)}`,
+        `${violation.file} (${violation.key}): Do not use ${violation.reason} in locale copy: ${JSON.stringify(violation.value)}`,
       );
     }
     process.exit(1);

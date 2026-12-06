@@ -511,7 +511,7 @@ describe("App layout", () => {
     await act(async () => { await import("@/components/thread/ThreadShell"); });
     await screen.findByRole("textbox", {}, { timeout: 5_000 });
     if (supported) {
-      const trigger = await screen.findByRole("button", { name: "Subtasks · Running: 1" });
+      const trigger = await screen.findByRole("button", { name: "Subtasks: Running: 1" });
       expect(trigger).toHaveAttribute("aria-expanded", "false");
       await userEvent.setup().click(trigger);
       expect(await screen.findByRole("button", { name: /Config check Running/ })).toBeVisible();
@@ -5206,7 +5206,7 @@ describe("App layout", () => {
       await import("@/components/settings/SettingsView");
     });
     const popup = await screen.findByRole("dialog", { name: "Pair account" });
-    expect(within(popup).getByText("Feishu · alice-42")).toBeVisible();
+    expect(within(popup).getByText("Feishu: alice-42")).toBeVisible();
 
     // Snooze the popup and reopen it from the Channels page toolbar badge.
     fireEvent.click(within(popup).getByRole("button", { name: "Handle later" }));
@@ -5217,7 +5217,7 @@ describe("App layout", () => {
     fireEvent.click(pendingBadge);
 
     const reopened = await screen.findByRole("dialog", { name: "Pair account" });
-    expect(within(reopened).getByText("Feishu · alice-42")).toBeVisible();
+    expect(within(reopened).getByText("Feishu: alice-42")).toBeVisible();
     fireEvent.click(within(reopened).getByRole("button", { name: "Deny" }));
 
     await waitFor(() => expect(requestMutationSpy).toHaveBeenCalledWith(

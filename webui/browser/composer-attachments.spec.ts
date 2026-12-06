@@ -142,7 +142,9 @@ for (const { width, dark, variant } of [
       await expect(notes).toHaveCSS("outline-style", "solid");
       const document = chips.filter({ has: page.getByRole("button", { name: "report.pdf", exact: true }) });
       await expect(document).toContainText("report.pdf");
-      await expect(document).toContainText(`pdf · ${files[3].buffer.byteLength} B`);
+      await expect(document).toContainText("pdf");
+      await expect(document).toContainText(`${files[3].buffer.byteLength} B`);
+      await expect(document).not.toContainText("·");
       await expect(document.getByRole("button", { name: "report.pdf", exact: true })).toHaveAccessibleDescription(`${files[3].buffer.byteLength} B`);
       const documentBox = (await document.boundingBox())!;
       expect(documentBox.width).toBe(176);

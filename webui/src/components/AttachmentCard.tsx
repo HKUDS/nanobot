@@ -84,12 +84,14 @@ export function AttachmentTypeFace({ name, kind = "file", layout = "square", dis
     || t(kind === "image" ? "message.imageAttachment" : kind === "video" ? "message.videoAttachment" : "message.fileAttachment");
   if (layout === "compact" && kind === "file") {
     const title = displayName || name || type;
-    const meta = subtitle ? `${type} · ${subtitle}` : type;
     return <span className="flex h-full w-full items-center gap-2.5 pl-2.5 pr-11 text-left" aria-hidden>
       <FileTextLargeIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-ui-label font-medium text-foreground">{title}</span>
-        <span className="block truncate text-caption text-muted-foreground">{meta}</span>
+        <span className="flex items-center gap-1.5 text-caption text-muted-foreground">
+          <span className="shrink-0">{type}</span>
+          {subtitle ? <span className="min-w-0 truncate">{subtitle}</span> : null}
+        </span>
       </span>
     </span>;
   }

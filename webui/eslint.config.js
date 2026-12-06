@@ -15,6 +15,13 @@ const emDashRule = {
     'Do not use em-dash ("—") in UI strings or copy. Use standard punctuation or "-" instead.',
 };
 
+const middleDotSeparatorRule = {
+  selector:
+    ":matches(JSXText[value=/(?:\\s\\u00b7|\\u00b7\\s|^\\s*\\u00b7\\s*$)/], Literal:not([regex])[value=/(?:\\s\\u00b7|\\u00b7\\s|^\\s*\\u00b7\\s*$)/], TemplateElement[value.raw=/(?:\\s\\u00b7|\\u00b7\\s|^\\s*\\u00b7\\s*$)/])",
+  message:
+    'Do not use middle-dot ("·") as a separator in UI strings or copy. Use layout spacing or standard punctuation instead.',
+};
+
 const feedbackBannerSurfacePattern = "/(?:^|\\s)(?:bg-(?!transparent\\b)[\\w/[\\].-]+|border(?:-(?!0\\b|none\\b|collapse\\b|separate\\b|spacing\\b)[\\w/[\\].-]+)?|fixed|absolute)(?=\\s|$)/";
 const amberBorderPattern = "/(?:^|\\s|:)border-amber-[\\w/[\\].-]+/";
 const amberBgPattern = "/(?:^|\\s|dark:)bg-amber-[\\w/[\\].-]+/";
@@ -45,7 +52,7 @@ export default tseslint.config(
     files: ["webui/src/**/*.{ts,tsx}", "nanobot/channels/*/webui/**/*.{ts,tsx}"],
     ignores: ["webui/src/tests/**", "webui/src/dev/gallery/**"],
     rules: {
-      "no-restricted-syntax": ["error", focusIntentRule, emDashRule],
+      "no-restricted-syntax": ["error", focusIntentRule, emDashRule, middleDotSeparatorRule],
     },
   },
   {
@@ -64,7 +71,7 @@ export default tseslint.config(
       "webui/src/components/ui/toast.tsx",
     ],
     rules: {
-      "no-restricted-syntax": ["error", focusIntentRule, emDashRule, ...feedbackSurfaceRules],
+      "no-restricted-syntax": ["error", focusIntentRule, emDashRule, middleDotSeparatorRule, ...feedbackSurfaceRules],
     },
   },
   ...tseslint.configs.recommended,

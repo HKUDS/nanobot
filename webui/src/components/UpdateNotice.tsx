@@ -24,7 +24,7 @@ export function UpdateNotice({ version, collapsed = false, placement = "sidebar"
   const directUpdate = hasInteractiveUpdateDialog(installationMethod) ? onRequestUpdate : undefined;
   const methodLabel = directUpdate && installationMethod && installationMethod !== "managed"
     ? t("updates.guide.entry", { method: t(`updates.guide.methods.${installationMethod}`) }) : null;
-  const label = [t("settings.about.updateAvailable", { version }), methodLabel].filter(Boolean).join(" · ");
+  const label = [t("settings.about.updateAvailable", { version }), methodLabel].filter(Boolean).join(", ");
   const inTopBar = placement === "topbar";
   const tooltipSide = inTopBar ? "bottom" : "right";
   const button = <Button type="button" variant="ghost" aria-label={label} onClick={directUpdate}

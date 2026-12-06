@@ -290,11 +290,11 @@ it("distinguishes identical renamed chats by handle and uses the original title 
   const { rerender } = render(<NamedChats titles={{ "websocket:source": "日报", "websocket:target": "日报" }} onSave={save} />);
   const control = await screen.findByRole("combobox", { name: "Run in chat" });
   await waitFor(() => expect(control).toBeEnabled());
-  expect(control).toHaveTextContent("日报 · @nime");
+  expect(control).toHaveTextContent("日报 (@nime)");
   fireEvent.keyDown(control, { key: "ArrowDown" });
-  expect(await screen.findByRole("option", { name: /日报 · @nime/ })).toBeInTheDocument();
-  await user.click(screen.getByRole("option", { name: /日报 · @jeno/ }));
-  expect(screen.getByRole("combobox", { name: "Change to" })).toHaveTextContent("日报 · @jeno");
+  expect(await screen.findByRole("option", { name: /日报 \(@nime\)/ })).toBeInTheDocument();
+  await user.click(screen.getByRole("option", { name: /日报 \(@jeno\)/ }));
+  expect(screen.getByRole("combobox", { name: "Change to" })).toHaveTextContent("日报 (@jeno)");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   rerender(<NamedChats titles={{}} onSave={save} />);
   expect(screen.getByRole("combobox", { name: "Run in chat" })).toHaveTextContent("My planning");

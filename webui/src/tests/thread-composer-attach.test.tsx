@@ -185,9 +185,10 @@ describe("ThreadComposer — attachments", () => {
     await act(async () => fireEvent.change(input, { target: { files: [first, second] } }));
     const cards = screen.getAllByTestId("composer-chip");
     expect(cards.map((card) => card.textContent)).toEqual([
-      `render-config.jsonjson · ${first.size} B`,
-      `another-config.jsonjson · ${second.size} B`,
+      `render-config.jsonjson${first.size} B`,
+      `another-config.jsonjson${second.size} B`,
     ]);
+    expect(cards[0].textContent).not.toContain("·");
     expect(cards[0]).toHaveClass("w-44");
     const firstInfo = within(cards[0]).getByRole("button", { name: first.name });
     act(() => firstInfo.focus());

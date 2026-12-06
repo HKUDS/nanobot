@@ -57,7 +57,7 @@ export function linkMessageAttachments(text: string, media: UIMediaAttachment[],
     const { number } = labels[i];
     const target = `${id}-${i}`;
     item.referenceId = target;
-    const name = media.some((other, j) => j !== i && other.name === item.name) ? `${item.name} · ${number}` : item.name;
+    const name = media.some((other, j) => j !== i && other.name === item.name) ? `${item.name} #${number}` : item.name;
     ranges.push({ start, end, name, label, target });
   }
   return { media: linked, ranges };
