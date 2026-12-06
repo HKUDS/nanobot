@@ -168,7 +168,7 @@ class WebUIOutboundDelivery:
                     context_window_tokens=event.context_window_tokens,
                 )
             elif event.phase == "succeeded":
-                parts, window_tokens = await self._context_graph.reset(
+                parts, window_tokens = await self._context_graph.reset_with_window(
                     msg.chat_id, msg.metadata, persistent=persistent,
                 )
                 if parts is not None:

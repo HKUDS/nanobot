@@ -208,6 +208,12 @@ class ContextGraphObserver:
 
     async def reset(
         self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
+    ) -> ContextGraphParts | None:
+        parts, _ = await self.reset_with_window(chat_id, metadata, persistent=persistent)
+        return parts
+
+    async def reset_with_window(
+        self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
     ) -> tuple[ContextGraphParts | None, int | None]:
         state = await self._state(chat_id, metadata, persistent=persistent)
         state.graph = {"nodes": [], "edges": []}
