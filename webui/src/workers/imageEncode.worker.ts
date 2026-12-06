@@ -36,7 +36,7 @@ export type EncodeResponse = EncodeSuccess | EncodeFailure;
 
 
 /** Encoded image byte budget before base64; the server's supplied ingress limits still apply. */
-export const TARGET_MAX_BYTES = 6 * 1024 * 1024;
+const TARGET_MAX_BYTES = 6 * 1024 * 1024;
 
 /** Long-edge pixel cap when we resize a large image. 2048 keeps retina UIs
  * crisp while bounding decode cost and matching most LLM vision tiers'
@@ -63,7 +63,7 @@ const SUPPORTED_MIMES = new Set([
  *
  * Covers PNG, JPEG, WebP, GIF — the same whitelist honoured by the server.
  */
-export function sniffImageMime(bytes: Uint8Array): string | null {
+function sniffImageMime(bytes: Uint8Array): string | null {
   if (bytes.length >= 8) {
     if (
       bytes[0] === 0x89 &&

@@ -83,9 +83,9 @@ async function openTaskList(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByTestId("subagent-task-dock-trigger"));
   return screen.getByTestId("subagent-task-tree");
 }
-async function openArchive(user: ReturnType<typeof userEvent.setup>, name = "Subtasks") {
-  const archive = await within(screen.getByTestId("messages")).findByRole("region", { name });
-  const summary = within(archive).getByRole("button", { name: new RegExp(name) });
+async function openArchive(user: ReturnType<typeof userEvent.setup>) {
+  const archive = await within(screen.getByTestId("messages")).findByRole("region", { name: "Subtasks" });
+  const summary = within(archive).getByRole("button", { name: /Subtasks/ });
   if (summary.getAttribute("aria-expanded") !== "true") await user.click(summary);
   return archive;
 }

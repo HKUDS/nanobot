@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { ConnectionStatus } from "@/lib/types";
 
-export const GATEWAY_OFFLINE_BANNER_DELAY_MS = 2_000;
+const GATEWAY_OFFLINE_BANNER_DELAY_MS = 2_000;
 
-export function isDisconnectedStatus(status: ConnectionStatus): boolean {
+function isDisconnectedStatus(status: ConnectionStatus): boolean {
   return status === "reconnecting" || status === "closed" || status === "error";
 }
 
@@ -14,12 +14,11 @@ function readBrowserOffline(): boolean {
 
 /**
  * Tracks whether the gateway WebSocket or browser network is currently offline
- * and whether the outage has persisted past *delayMs* (default 2s) so brief
+ * and whether the outage has persisted past 2s so brief
  * reconnect blips do not flash an offline banner.
  */
 export function useGatewayOfflineState(
   client: Pick<NanobotClient, "status" | "onStatus">,
-  delayMs: number = GATEWAY_OFFLINE_BANNER_DELAY_MS,
 ): {
   status: ConnectionStatus;
   disconnected: boolean;
@@ -67,13 +66,9 @@ export function useGatewayOfflineState(
       setBannerReady(false);
       return;
     }
-    if (delayMs <= 0) {
-      setBannerReady(true);
-      return;
-    }
-    const timer = window.setTimeout(() => setBannerReady(true), delayMs);
+    const timer = window.setTimeout(() => setBannerReady(true), GATEWAY_OFFLINE_BANNER_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [disconnected, delayMs]);
+  }, [disconnected]);
 
   return {
     status,

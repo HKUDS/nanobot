@@ -29,7 +29,7 @@ export function isReasoningOnlyAssistant(message: UIMessage): boolean {
   return !!(message.reasoning?.trim() || message.reasoningStreaming);
 }
 
-export function isAgentActivityMember(message: UIMessage): boolean {
+function isAgentActivityMember(message: UIMessage): boolean {
   return isReasoningOnlyAssistant(message) || message.kind === "trace" || message.activityKind === "model";
 }
 
@@ -288,7 +288,7 @@ function projectOrderedTurn(
       absorbDisplayNoop();
       continue;
     }
-    if (isRawActivity(message)) {
+    if (isAgentActivityMember(message)) {
       appendActivity(message, 1);
       continue;
     }
@@ -354,10 +354,6 @@ function anchorTurnFileEdits(messages: UIMessage[]): (UIMessage | null)[] {
     }
     return null;
   });
-}
-
-function isRawActivity(message: UIMessage): boolean {
-  return isAgentActivityMember(message);
 }
 
 /** A transport placeholder carries ordering/accounting metadata but no

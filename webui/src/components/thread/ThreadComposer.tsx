@@ -121,7 +121,6 @@ import {
   slashCommandLifecycle,
 } from "@/lib/slash-command";
 import {
-  clearDraggedSession,
   hasDraggedSession,
   readDraggedSession,
 } from "@/lib/session-drag";
@@ -1448,7 +1447,6 @@ export function ThreadComposer({
   const handleSessionDrop = useCallback((event: React.DragEvent) => {
     if (!hasDraggedSession(event.dataTransfer)) return false;
     event.preventDefault();
-    clearDraggedSession();
     const preview = sessionDragPreview;
     setSessionDragPreview(null);
     if (interactionDisabled) return true;
@@ -1493,10 +1491,7 @@ export function ThreadComposer({
 
   useEffect(() => {
     if (!sessionDragPreview) return;
-    const clearPreview = () => {
-      clearDraggedSession();
-      setSessionDragPreview(null);
-    };
+    const clearPreview = () => setSessionDragPreview(null);
     document.addEventListener("dragend", clearPreview);
     return () => document.removeEventListener("dragend", clearPreview);
   }, [sessionDragPreview]);

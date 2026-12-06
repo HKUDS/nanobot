@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_REPO_ROOT = path.dirname(path.dirname(SCRIPT_DIR));
+const DEFAULT_REPO_ROOT = path.dirname(path.dirname(SCRIPT_DIR));
 
 const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".css"];
@@ -83,18 +83,18 @@ function walkFiles(dir, repoRoot, out) {
   }
 }
 
-export function isUnitTestFile(relPath) {
+function isUnitTestFile(relPath) {
   return (
     /^webui\/src\/.+\.(?:test|spec)\.(?:ts|tsx)$/.test(relPath)
     || /^nanobot\/channels\/[^/]+\/tests\/webui\/.+\.(?:test|spec)\.(?:ts|tsx)$/.test(relPath)
   );
 }
 
-export function isBrowserSpecFile(relPath) {
+function isBrowserSpecFile(relPath) {
   return /^webui\/browser\/.+\.spec\.ts$/.test(relPath);
 }
 
-export function isProductionWebuiSource(relPath) {
+function isProductionWebuiSource(relPath) {
   if (isUnitTestFile(relPath) || isBrowserSpecFile(relPath)) return false;
   if (relPath.endsWith(".d.ts") || relPath.startsWith("webui/src/tests/") || relPath.startsWith("webui/src/dev/")) {
     return false;
@@ -381,17 +381,10 @@ function parseFixtureRouter(ts, repoRoot, fileSet) {
   }
 
   visit(tree);
-  // Ensure withClientDeps are attached even if switch appeared before withClient (defensive)
-  for (const [, deps] of caseDeps) {
-    if (deps.has("__WITH_CLIENT__")) {
-      deps.delete("__WITH_CLIENT__");
-      for (const d of withClientDeps) deps.add(d);
-    }
-  }
   return { commonDeps, caseDeps };
 }
 
-function extractBrowserSpecRoutes(specRelPath, helperTexts, fixtureRouter, fileSet) {
+function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
   const deps = new Set();
   const combined = helperTexts.join("\n");
   let matchedAnyRoute = false;
@@ -534,7 +527,7 @@ export function buildWebuiGraph(repoRoot) {
         helperTexts.push(textCache.get(dep));
       }
     }
-    const routeDeps = extractBrowserSpecRoutes(spec, helperTexts, fixtureRouter, fileSet);
+    const routeDeps = extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet);
     for (const dep of routeDeps) {
       addEdge(spec, dep);
     }

@@ -1176,10 +1176,8 @@ function uniqueProviders(
 function modelPresetProviderKey(
   preset: SettingsPayload["model_presets"][number],
   settings: SettingsPayload,
-  options: { draftProvider?: string } = {},
 ): string {
-  const provider = options.draftProvider ?? preset.provider;
-  if (provider === "auto") {
+  if (preset.provider === "auto") {
     return (
       preset.resolved_provider ||
       settings.agent.resolved_provider ||
@@ -1187,5 +1185,5 @@ function modelPresetProviderKey(
       preset.provider
     );
   }
-  return provider;
+  return preset.provider;
 }

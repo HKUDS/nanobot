@@ -93,13 +93,10 @@ function availableStandaloneTabKey(
   return `${base}:${suffix}`;
 }
 
-function defaultWorkbenchTab(
-  paneKey: string,
-  title: string | null = null,
-): WorkbenchTabState {
+function defaultWorkbenchTab(paneKey: string): WorkbenchTabState {
   return {
     explicit: false,
-    title: normalizeTitle(title),
+    title: null,
     paneKeys: [paneKey],
     layoutPaneKeys: [paneKey],
     layout: "columns",

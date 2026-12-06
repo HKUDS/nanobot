@@ -2,7 +2,7 @@ import type { CanonicalRunSnapshot } from "./nanobot-client";
 import { projectThreadEvents } from "./thread-event-projection";
 import type { UIMessage, WebuiThreadPersistedPayload } from "./types";
 
-export function completedAssistantTurnIds(messages: UIMessage[]): string[] {
+function completedAssistantTurnIds(messages: UIMessage[]): string[] {
   return Array.from(new Set(messages.flatMap((message) => (
     message.role === "assistant" && message.turnId ? [message.turnId] : []
   ))));

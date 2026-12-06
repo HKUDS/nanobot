@@ -5,14 +5,12 @@ import { useClient } from "@/providers/ClientProvider";
 import {
   ApiError,
   deleteSession as apiDeleteSession,
-  fetchSessionAutomations,
   listSessions,
 } from "@/lib/api";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { readReloadSessions, writeReloadCache } from "@/lib/reload-cache";
 import type {
   ChatSummary,
-  SessionAutomationJob,
   SessionDeleteResult,
   WorkspaceScopePayload,
 } from "@/lib/types";
@@ -38,7 +36,6 @@ export function useSessions(includeArchived = false): {
     options?: { confirmedAutomationIds?: string[] },
   ) => Promise<SessionDeleteResult>;
   forgetOptimisticChats: (keys: string[]) => Set<string>;
-  getSessionAutomations: (key: string) => Promise<SessionAutomationJob[]>;
 } {
   const { client, token } = useClient();
   const [sessions, setSessions] = useState<ChatSummary[]>(readReloadSessions);
@@ -228,11 +225,6 @@ export function useSessions(includeArchived = false): {
     return removed;
   }, []);
 
-  const getSessionAutomations = useCallback(async (key: string) => {
-    const result = await fetchSessionAutomations(tokenRef.current, key);
-    return result.jobs;
-  }, []);
-
   return {
     sessions,
     archivedKeys,
@@ -245,6 +237,5 @@ export function useSessions(includeArchived = false): {
     forkChat,
     deleteChat,
     forgetOptimisticChats,
-    getSessionAutomations,
   };
 }

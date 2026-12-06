@@ -210,7 +210,7 @@ function productionSources(directory) {
   return files;
 }
 
-export function findRuntimeCycles(compiler, root, project, files, options) {
+function findRuntimeCycles(compiler, root, project, files, options) {
   files = files.filter((file) => !/\.d\.[cm]?ts$/.test(file));
   const key = (file) => process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file);
   const sources = new Map(files.map((file) => [key(file), file]));
@@ -278,7 +278,7 @@ export function findRuntimeCycles(compiler, root, project, files, options) {
   return violations;
 }
 
-export function checkRepository(compiler, root, project) {
+function checkRepository(compiler, root, project) {
   const options = projectOptions(compiler, root, project);
   const files = [
     ...productionSources(path.join(root, project, "src")),
@@ -299,7 +299,7 @@ export function checkRepository(compiler, root, project) {
   return { checked: files.length, violations };
 }
 
-export function main() {
+function main() {
   const { values } = parseArgs({
     options: { project: { type: "string" }, root: { type: "string", default: REPO_ROOT } },
   });

@@ -4,7 +4,6 @@ import { contextualFooterHints, footerTelemetry } from "./footer-hints"
 
 const theme = {
   accent: "#EF8E30",
-  danger: "#F87171",
   muted: "#A1A1AA",
 }
 
