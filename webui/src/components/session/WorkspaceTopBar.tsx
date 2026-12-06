@@ -510,7 +510,9 @@ export function WorkspaceTopBar({
           data-testid="topbar-left-capsule"
           className={cn(
             "liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 max-w-full shrink items-center gap-0.5 rounded-full transition-colors",
-            hasChatBreadcrumb || hasSurfaceBreadcrumb ? "min-w-0 px-1.5 pr-2.5" : "w-9 shrink-0 justify-center px-0",
+            hasChatBreadcrumb || hasSurfaceBreadcrumb ? "min-w-0 ps-1.5 pe-2.5" : "w-9 shrink-0 justify-center px-0",
+            // The trailing project chevron already has space inside its button.
+            showHoverSessionDetail && "pe-0.5",
           )}
         >
         <HoverHint
@@ -618,7 +620,7 @@ export function WorkspaceTopBar({
         {hasSurfaceBreadcrumb ? (
           <nav
             aria-label={t("workspace.navigation.breadcrumb")}
-            className="flex min-w-0 translate-y-[1px] items-center gap-0.5 text-[13px] leading-normal"
+            className="flex min-w-0 items-center gap-0.5 text-[13px] leading-normal"
           >
             <DropdownMenu modal={false} open={rootMenuOpen} onOpenChange={setRootMenuOpen}>
               <DropdownMenuTrigger asChild>
@@ -641,7 +643,7 @@ export function WorkspaceTopBar({
         {/* Interactive breadcrumb in Chat (desktop) */}
         {inChat && (activeSession || activeTemporaryTitle) ? (
           <div
-            className={cn("hidden min-w-0 flex-1 translate-y-[1px] items-center gap-0.5 text-[13px] leading-normal md:flex", !editing && "overflow-hidden")}
+            className={cn("hidden min-w-0 flex-1 items-center gap-0.5 text-[13px] leading-normal md:flex", !editing && "overflow-hidden")}
           >
             {activeSession ? (
               <>
