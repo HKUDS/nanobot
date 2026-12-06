@@ -51,6 +51,16 @@ async def test_busy_session_does_not_run_preparation(loop, lane):
     prepare.assert_not_awaited()
 
 
+async def test_idle_operation_leaves_session_with_background_work_alone(loop, monkeypatch):
+    owner = message().session_key
+    monkeypatch.setattr(loop._exec_session_manager, "has_pending_work_for", lambda key: key == owner)
+    operation = AsyncMock()
+    assert not await loop.run_when_session_idle(owner, operation)
+    operation.assert_not_awaited()
+    assert await loop.run_when_session_idle("websocket:other", operation)
+    operation.assert_awaited_once()
+
+
 @pytest.mark.parametrize("admit", [True, False])
 async def test_idle_input_and_racing_ordinary_input_share_fifo(loop, admit):
     entered, release = asyncio.Event(), asyncio.Event()

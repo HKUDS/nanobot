@@ -1011,7 +1011,7 @@ def _run_claimed_gateway(
             if _webui_channel_enabled(config):
                 from nanobot.webui.mcp import register_nanobot_op_tools
 
-                register_nanobot_op_tools(tools, session_manager, bus)
+                register_nanobot_op_tools(tools, session_manager, bus, archive_if_idle=agent.run_when_session_idle)
             await agent.subagents.recover_interrupted()
             # Re-read once on first admission to close the watcher subscription window.
             agent.runtime_resolver.invalidate()

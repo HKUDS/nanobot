@@ -88,6 +88,8 @@ Open a topic's menu and choose **Create group** to arrange up to four topics sid
 
 Selecting a pane targets the composer at that topic. Grouping only arranges panes—it does not merge topic histories. To pull context from another topic, mention it with `@`.
 
+You can ask a saved chat to start a separate conversation for each assignment and report the results back. To archive an idle conversation in the same project and access scope, refer to it by its `@handle`. Archiving keeps its history.
+
 <a id="active-conversations"></a>
 
 ### Chats
