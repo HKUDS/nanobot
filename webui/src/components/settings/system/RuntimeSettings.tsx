@@ -250,7 +250,7 @@ export function RuntimeSettings({
               title={t("settings.rows.restart")}
               description={
                 requiresRestartPending
-                  ? tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")
+                  ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
                   : undefined
               }
             >

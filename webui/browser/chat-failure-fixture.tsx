@@ -33,23 +33,39 @@ export function ChatFailureFixture({ parameters }: { parameters: URLSearchParams
     ? [{ id: "question", role: "user", content: "请总结刚才的工具结果。", createdAt: 1_700_000_000_000 }] : messages;
   const notice = parameters.get("notice") ?? "recovery";
   return <main className="relative min-h-screen bg-background p-4 text-foreground">
-    {visible && notice === "recovery" && <ThreadToastViewport><RecoveryNotice
-      state={{ recovery_id: "fixture-recovery", status: "awaiting_user", reason: "model_request_failed", failure_error_kind: failureKind }}
-      onContinue={async () => { setVisible(false); setAction("continued"); }}
-      onDismiss={async () => dismiss()}
-      onOpenSettings={settings}
-    /></ThreadToastViewport>}
+    {visible && (
+      <ThreadToastViewport>
+        {notice === "recovery" ? (
+          <RecoveryNotice
+            state={{
+              recovery_id: "fixture-recovery",
+              status: "awaiting_user",
+              reason: "model_request_failed",
+              failure_error_kind: failureKind,
+              ...(failureKind === "authentication" ? {
+                failure_provider: "openai",
+                failure_model: "openai/gpt-4o",
+                failure_detail: "401 Incorrect API key provided",
+              } : {}),
+            }}
+            providerLabel={failureKind === "authentication" ? "OpenAI" : undefined}
+            onContinue={async () => { setVisible(false); setAction("continued"); }}
+            onDismiss={async () => dismiss()}
+            onOpenSettings={settings}
+          />
+        ) : notice === "stream" ? (
+          <StreamErrorNotice error={{ kind: "model_request_failed", chatId: "fixture", errorKind: "authentication" }} onDismiss={dismiss} onOpenSettings={settings} />
+        ) : notice === "fallback" ? (
+          <ModelFallbackNotice model="Fallback model" onDismiss={dismiss} onOpenSettings={settings} />
+        ) : notice === "sandbox" ? (
+          <SandboxNotice issue="missing" backend={backend} onDismiss={dismiss} onOpenSettings={settings} />
+        ) : null}
+      </ThreadToastViewport>
+    )}
     <section className="mx-auto max-w-3xl py-8">
       <ThreadMessages messages={threadMessages} isStreaming={false} />
     </section>
     <div className={variant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}>
-      {visible && (notice === "stream"
-        ? <StreamErrorNotice error={{ kind: "model_request_failed", chatId: "fixture", errorKind: "authentication" }} onDismiss={dismiss} onOpenSettings={settings} />
-        : notice === "fallback"
-        ? <ModelFallbackNotice model="Fallback model" onDismiss={dismiss} onOpenSettings={settings} />
-        : notice === "sandbox"
-        ? <SandboxNotice issue="missing" backend={backend} onDismiss={dismiss} onOpenSettings={settings} />
-        : null)}
       <ThreadComposer variant={variant} onSend={() => {}} workspaceControlsHidden />
     </div>
     <output aria-label="Fixture action">{action}</output>

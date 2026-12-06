@@ -377,14 +377,14 @@
       "title": "nanobot에 연결",
       "label": "WebUI 비밀번호",
       "helpTitle": "비밀번호는 어디에서 찾나요?",
-      "helpConfig": "nanobot을 실행 중인 기기에서 설정 파일을 여세요. 일반적으로 다음 위치에 있습니다:",
-      "helpSecret": "이 필드의 값을 비밀번호로 복사하세요:",
+      "helpConfig": "또는 <code>~/.nanobot/config.json</code>에서 아래 필드를 복사하세요 (링크의 <code>bootstrapSecret</code>과 동일):",
       "helpFallback": "값이 비어 있으면 <code>channels.websocket.token</code>을 사용하세요.",
       "showPassword": "비밀번호 표시",
       "hidePassword": "비밀번호 숨기기",
       "submit": "연결",
       "required": "비밀번호를 입력하세요",
-      "invalid": "비밀번호를 확인하세요"
+      "invalid": "비밀번호를 확인하세요",
+      "helpLoginLink": "터미널에서 아래 명령으로 로그인 링크를 받아 이 탭에 붙여 넣으세요:"
     },
     "account": {
       "section": "계정",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "설정을 닫기 전에 nanobot을 다시 시작할까요?",
       "description": "변경 사항이 저장되었습니다. 적용하려면 다시 시작하세요.",
-      "later": "나중에 다시 시작"
+      "later": "나중에 다시 시작",
+      "unsavedTitle": "저장되지 않은 변경 사항",
+      "unsavedDescription": "설정을 닫기 전에 저장되지 않은 변경 사항을 저장하거나 취소하세요."
     },
     "network": {
       "useProxy": "프록시 사용",
@@ -839,7 +841,6 @@
     "notifications": {
       "scope": "이 브라우저",
       "intro": "작업이 끝났을 때 알림을 받을 방법을 선택하세요.",
-      "pageRequired": "페이지가 닫히거나 일시 중지되거나 연결이 끊기면 새 알림을 받을 수 없습니다.",
       "revoked": "알림 권한이 취소되어 알림이 꺼졌습니다. 이 브라우저의 사이트 설정에서 알림을 허용한 후 여기에서 다시 켜세요.",
       "retry": "다시 확인",
       "statusOff": "꺼짐",
@@ -853,7 +854,6 @@
       "statusError": "전송 실패",
       "test": "알림 테스트",
       "testBody": "테스트 알림입니다.",
-      "waiting": "브라우저 응답 대기 중",
       "insecure": "알림을 사용하려면 HTTPS 또는 localhost로 nanobot을 여세요.",
       "unsupported": "이 브라우저는 알림을 지원하지 않습니다. 다른 브라우저를 사용하세요. iPhone이나 iPad에서는 홈 화면에서 nanobot을 여세요.",
       "denied": "알림이 차단되었습니다. 이 브라우저의 사이트 설정에서 알림을 허용한 후 여기에서 켜세요.",
@@ -937,6 +937,7 @@
       "currentModel": "현재 설정",
       "brandLogos": "브랜드 로고",
       "browserNotifications": "브라우저 알림",
+      "notificationReplyPreview": "응답 미리보기 표시",
       "notificationSound": "완료 알림음",
       "cliAppsCatalog": "카탈로그",
       "cliAppsFilter": "필터",
@@ -983,6 +984,7 @@
       "selectedModelValue": "선택한 모델에 의해 설정됩니다.",
       "brandLogos": "설정과 채팅 활동에 브랜드 로고를 표시합니다.\n\nMCP 활동에는 서버가 제공하는 아이콘이 있으면 표시합니다.",
       "browserNotifications": "페이지가 백그라운드에 있을 때 작업 상태를 알립니다.",
+      "notificationReplyPreview": "잠금 화면에 응답 내용이 표시될 수 있습니다.",
       "notificationSound": "응답이 끝나면 백그라운드에서도 알림음을 재생합니다.",
       "cliAppsCatalog": "nanobot용 CLI 도구를 설치합니다. 데스크톱 앱은 변경되지 않습니다.\n\nnanobot이 이 컴퓨터에서 사용할 수 있는 명령줄 도구를 설치합니다. 데스크톱 앱은 변경하지 않습니다.",
       "cliAppsFilter": "이름, 분류 또는 기능으로 검색하세요.",
@@ -1034,7 +1036,8 @@
       "upToDate": "최신 상태입니다.",
       "savedRestart": "저장했습니다. 적용하려면 nanobot을 다시 시작하세요.",
       "restartAfterSaving": "변경 사항을 저장한 뒤 준비되면 다시 시작하세요.",
-      "savedRestartApply": "저장했습니다. 변경 사항을 적용하려면 nanobot을 다시 시작하세요.",
+      "savedRestartApply": "변경 사항은 다시 시작한 후 적용됩니다",
+      "restartLater": "나중에",
       "imageProviderRestart": "이미지 제공업체 변경 사항을 저장했습니다. 적용하려면 nanobot을 다시 시작하세요.",
       "hostRestartAfterSaving": "저장하면 nanobot이 엔진을 다시 시작합니다.",
       "hostRestartPending": "저장했습니다. 준비되면 엔진을 다시 시작합니다.",
@@ -1190,7 +1193,13 @@
       "capabilityXSearch": "X 검색",
       "capabilityXSearchHelp": "지원되는 Grok 모델은 X를 검색할 수 있습니다.\n\n지원되는 Grok 모델이 xAI 호스팅 X Search를 사용하도록 허용합니다. 검색 활동은 채팅에 표시됩니다.",
       "capabilityOpenAISearch": "OpenAI 웹 검색",
-      "capabilityOpenAISearchHelp": "지원되는 모델은 웹을 검색할 수 있습니다.\n\nResponses API 호환 모델이 웹을 검색하도록 허용합니다. 검색 활동은 채팅에 표시됩니다."
+      "capabilityOpenAISearchHelp": "지원되는 모델은 웹을 검색할 수 있습니다.\n\nResponses API 호환 모델이 웹을 검색하도록 허용합니다. 검색 활동은 채팅에 표시됩니다.",
+      "optional": "선택 사항",
+      "testConnection": "연결 테스트",
+      "testingConnection": "테스트 중...",
+      "connectionSucceeded": "연결됨",
+      "connectionSucceededModels": "연결됨(사용 가능한 모델 {{count}}개)",
+      "connectionFailed": "연결 실패"
     },
     "image": {
       "imagesApiHint": "이 연결의 URL에서 OpenAI Images API를 사용합니다. 이미지 생성을 지원하는지 확인하세요.",
@@ -1268,7 +1277,9 @@
       "noModelResults": "일치하는 모델이 없습니다",
       "unsupportedModelList": "모델 ID를 직접 입력하세요.",
       "providerNotConfigured": "모델을 불러오기 전에 이 제공업체를 설정하세요.",
-      "autoProviderCustomOnly": "제공업체를 자동으로 선택하려면 모델 ID를 직접 입력하세요."
+      "autoProviderCustomOnly": "제공업체를 자동으로 선택하려면 모델 ID를 직접 입력하세요.",
+      "catalogAuthError": "인증에 실패했습니다. API 키를 확인하세요.",
+      "presetCreated": "프리셋을 저장했습니다"
     },
     "timezone": {
       "select": "시간대 선택",
@@ -1503,7 +1514,6 @@
       "configuredInstances_other": "설정된 인스턴스 {{count}}개",
       "configuredInstances": "인스턴스 {{count}}개 설정됨",
       "connectPreview": "다음 단계에서 브라우저 내 연결을 진행합니다. 지금은 아래 명령을 실행하세요.",
-      "copyCommand": "명령 복사",
       "enabledOnly": "활성화된 항목만",
       "filterOff": "중지됨",
       "filterOn": "실행 중",
@@ -1737,8 +1747,12 @@
         "none": "다음 실행 없음"
       },
       "message": {
-        "showMore": "전체 메시지 보기",
+        "showMore": "더 보기",
         "showLess": "접기"
+      },
+      "trigger": {
+        "latestMessage": "최근 수신 메시지",
+        "noMessageYet": "아직 수신된 메시지가 없습니다"
       },
       "fields": {
         "name": "이름",
@@ -1992,7 +2006,10 @@
     "open": "연결됨",
     "reconnecting": "재연결 중",
     "closed": "연결 끊김",
-    "error": "연결 오류"
+    "error": "연결 오류",
+    "offlineBannerTitle": "로컬 게이트웨이 연결이 끊겼습니다. 다시 연결 중…",
+    "offlineBannerHint": "터미널을 닫았다면 <code>nanobot webui</code>를 다시 실행하세요.",
+    "retryNow": "지금 다시 시도"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "전체",
         "defaultDescription": "작업 디렉터리 안에서만 파일을 읽고 쓰며 명령을 실행합니다.",
         "fullDescription": "작업 디렉터리 밖의 파일 접근과 명령 실행을 허용합니다."
-      }
+      },
+      "waitingForConnection": "연결이 복구되기를 기다리는 중…",
+      "offlineBeforeSending": "게이트웨이 연결이 끊겼습니다. 다시 연결을 기다리는 중…"
     },
     "scrollToBottom": "맨 아래로 스크롤",
     "loadEarlier": "이전 메시지 불러오기",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "답변이 저장되었습니다. 계속 생성할 수 있습니다.",
     "safeResume": "저장된 대화 컨텍스트에서 계속합니다.",
     "dismiss": "닫기",
-    "continue": "계속"
+    "continue": "계속",
+    "providerLabel": "공급자",
+    "modelLabel": "모델",
+    "errorSummaryLabel": "오류"
   },
   "diagram": {
     "graph": "다이어그램",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "작업 1개",
     "automationCount": "작업 {{count}}개",
     "excludeSession": "유지",
-    "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외"
+    "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외",
+    "triggerCreated": "트리거를 만들었습니다: {{name}}"
   },
   "common": {
+    "copyCommand": "명령 복사",
     "nameRequired": "이름을 입력하세요.",
     "noChanges": "저장할 변경 사항이 없습니다.",
     "enterField": "{{field}} 항목을 입력하세요.",

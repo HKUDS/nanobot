@@ -46,6 +46,21 @@ describe("TUI host integration", () => {
     expect(commands).toEqual([])
   })
 
+  test("reports the whole pane via OSC 7501 and clears the root record on release", () => {
+    const frames: string[] = []
+    const host = createTuiHost({}, undefined, { isTTY: true, write: (frame) => frames.push(frame) })
+    host.reportStatus("working")
+    host.reportStatus("error")
+    host.release()
+    host.reportStatus("idle")
+    host.release()
+    expect(frames).toEqual([
+      "\x1b]7501;state=working:app=nanobot\x1b\\",
+      "\x1b]7501;state=error:app=nanobot\x1b\\",
+      "\x1b]7501;state=clear\x1b\\",
+    ])
+  })
+
   test("reports only normalized pane title changes and clears the title on release", async () => {
     const commands: string[][] = []
     const host = createTuiHost(

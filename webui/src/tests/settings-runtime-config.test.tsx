@@ -82,7 +82,7 @@ describe("Runtime configuration settings", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "agents.defaults.langfuse_enabled": false } }, 20_000,
     ));
-    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
+    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
     expect(permission).not.toBeChecked();
   });
 
@@ -173,7 +173,7 @@ describe("Runtime configuration settings", () => {
       runtime_config: { ...payload.runtime_config, "tools.exec.allowed_env_keys": ["TERM", "COLORTERM"] } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
+    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
     fireEvent.click(trigger);
     expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("TERM\nCOLORTERM");
   });
@@ -187,7 +187,7 @@ describe("Runtime configuration settings", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 90 } }, 20_000,
     ));
-    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeInTheDocument();
+    expect(await screen.findByText("Changes take effect after restart")).toBeInTheDocument();
   });
 
   it("keeps a loaded custom runtime editable when typing through a preset", async () => {
@@ -415,5 +415,145 @@ describe("Runtime configuration settings", () => {
       "agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Asia/Shanghai" } });
     await waitFor(() => expect(field).toBeEnabled());
     expect(field).toHaveTextContent("Asia/Shanghai");
+  });
+
+  it("flushes debounced auto-save edits immediately on unmount instead of discarding them", async () => {
+    const payload = runtimeSettings();
+    requestMutationMock.mockResolvedValue({
+      ...payload,
+      runtime_config: { ...payload.runtime_config, "agents.defaults.max_tool_iterations": 150 },
+    });
+    vi.useFakeTimers();
+    const view = renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    fireEvent.change(field, { target: { value: "150" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    view.unmount();
+    vi.useRealTimers();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "agents.defaults.max_tool_iterations": 150 } }, 20_000,
+    ));
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["saved", "rejected"])("waits for edits made during the exit save (%s)", async (outcome) => {
+    const payload = runtimeSettings();
+    const leave = vi.fn();
+    const path = "agents.defaults.max_tool_iterations";
+    let acknowledge!: (ok?: boolean) => void;
+    requestMutationMock.mockImplementation((_method, { values }) => new Promise<SettingsPayload>((resolve, reject) => {
+      acknowledge = (ok = true) => ok
+        ? resolve({ ...payload, runtime_config: { ...payload.runtime_config, ...values } })
+        : reject(new Error("Could not save tool rounds"));
+    }));
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
+    const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    fireEvent.change(field, { target: { value: "150" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenNthCalledWith(1,
+      "settings.runtime_config.update", { values: { [path]: 150 } }, 20_000,
+    ));
+    expect(field).toBeEnabled();
+    fireEvent.change(field, { target: { value: "151" } });
+    acknowledge();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenNthCalledWith(2,
+      "settings.runtime_config.update", { values: { [path]: 151 } }, 20_000,
+    ));
+    expect(leave).not.toHaveBeenCalled();
+    acknowledge(outcome === "saved");
+    if (outcome === "saved") {
+      await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    } else {
+      expect(await screen.findByText("Could not save tool rounds")).toBeVisible();
+      expect(leave).not.toHaveBeenCalled();
+      expect(field).toHaveValue(151);
+    }
+    expect(requestMutationMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("prompts before leaving with unsaved manual runtime config edits and supports cancel, discard, and save", async () => {
+    const payload = runtimeSettings();
+    payload.runtime_config!["gateway.host"] = "127.0.0.1";
+    payload.runtime_config!["gateway.port"] = 18790;
+    const leave = vi.fn();
+    requestMutationMock.mockResolvedValue({
+      ...payload,
+      requires_restart: true,
+      restart_required_reasons: ["gateway.port"],
+      runtime_config: { ...payload.runtime_config, "gateway.port": 18791 },
+    });
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
+
+    const port = screen.getByRole("spinbutton", { name: "Gateway port" });
+    fireEvent.change(port, { target: { value: "18791" } });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    // Cancel keeps editing and preserves the draft.
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    let dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    expect(leave).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(port).toHaveValue(18791);
+    expect(leave).not.toHaveBeenCalled();
+
+    // Save changes persists the manual field and completes leaving without a redundant restart modal.
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "gateway.port": 18791 } }, 20_000,
+    ));
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("discards unsaved manual runtime config edits when the user chooses Discard changes", async () => {
+    const payload = runtimeSettings();
+    const leave = vi.fn();
+    renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Shared proxy" }), { target: { value: "http://proxy:9000" } });
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    expect(leave).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(requestMutationMock).not.toHaveBeenCalled();
+  });
+
+  it("guards unsaved idle timeout and sandbox launcher manual drafts on exit", async () => {
+    const payload = runtimeSettings();
+    payload.runtime_config!["tools.exec.enable"] = true;
+    payload.runtime_config!["tools.exec.sandbox"] = "bwrap";
+    payload.runtime_config!["tools.exec.sandbox_launcher"] = "";
+    payload.advanced.exec_sandbox_status = {
+      state: "unavailable", reason: "launcher_missing", launcher: null, revision: "r1", supported_backend: "bwrap",
+    };
+    const leave = vi.fn();
+    renderSettingsView({
+      initialSection: "runtime",
+      initialSettings: payload,
+      webuiCapabilities: ["webui.sandbox-settings.v1"],
+      onBackToChat: leave,
+    });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Idle timeout" }), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
+    expect(leave).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" }));
+    expect(leave).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
+    fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
+    fireEvent.change(sandbox.getByRole("textbox", { name: "Trusted launcher path" }), { target: { value: "/usr/bin/bwrap" } });
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
+    expect(leave).toHaveBeenCalledTimes(1);
   });
 });

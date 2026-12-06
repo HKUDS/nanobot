@@ -29,6 +29,8 @@ class _CronServiceLike(Protocol):
 
 
 class _LocalTriggerStoreLike(Protocol):
+    def command_for(self, trigger_id: str) -> str: ...
+
     def list_triggers(self, *, include_disabled: bool = False) -> list[LocalTrigger]: ...
 
     def list_for_session(
@@ -84,6 +86,7 @@ def session_automations_payload(
                 session_key,
                 local_trigger_store=local_trigger_store,
             ),
+            local_trigger_store=local_trigger_store,
             pending_job_ids=pending_job_ids,
             include_details=True,
             session_manager=session_manager,
@@ -125,6 +128,7 @@ def all_automations_payload(
     return {
         "jobs": serialize_automation_jobs(
             jobs,
+            local_trigger_store=local_trigger_store,
             pending_job_ids=pending_job_ids,
             include_details=True,
             session_manager=session_manager,
@@ -135,36 +139,34 @@ def all_automations_payload(
 def serialize_automation_jobs(
     jobs: list[AutomationJob],
     *,
+    local_trigger_store: _LocalTriggerStoreLike | None = None,
     pending_job_ids: Collection[str] | None = None,
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
 ) -> list[dict[str, Any]]:
-    return [
-        _serialize_job(
-            job,
-            pending=job.id in (pending_job_ids or ()),
-            include_details=include_details,
-            session_manager=session_manager,
-        )
-        for job in jobs
-    ]
+    rows: list[dict[str, Any]] = []
+    for job in jobs:
+        pending = job.id in (pending_job_ids or ())
+        if isinstance(job, LocalTrigger):
+            command = None
+            if include_details:
+                if local_trigger_store is None:
+                    raise ValueError("Local trigger details require their store")
+                command = local_trigger_store.command_for(job.id)
+            rows.append(_serialize_trigger(job, command, pending=pending, session_manager=session_manager))
+        else:
+            rows.append(_serialize_cron_job(job, pending=pending, include_details=include_details,
+                                            session_manager=session_manager))
+    return rows
 
 
-def _serialize_job(
-    job: AutomationJob,
+def _serialize_cron_job(
+    job: CronJob,
     *,
-    pending: bool = False,
-    include_details: bool = False,
-    session_manager: _SessionManagerLike | None = None,
+    pending: bool,
+    include_details: bool,
+    session_manager: _SessionManagerLike | None,
 ) -> dict[str, Any]:
-    if isinstance(job, LocalTrigger):
-        return _serialize_trigger(
-            job,
-            pending=pending,
-            include_details=include_details,
-            session_manager=session_manager,
-        )
-
     payload: dict[str, Any] = {
         "id": job.id,
         "name": job.name,
@@ -218,12 +220,11 @@ def _serialize_job(
 
 def _serialize_trigger(
     trigger: LocalTrigger,
+    command: str | None,
     *,
-    pending: bool = False,
-    include_details: bool = False,
-    session_manager: _SessionManagerLike | None = None,
+    pending: bool,
+    session_manager: _SessionManagerLike | None,
 ) -> dict[str, Any]:
-    command = f'nanobot trigger {trigger.id} "message"'
     payload: dict[str, Any] = {
         "id": trigger.id,
         "name": trigger.name,
@@ -238,8 +239,7 @@ def _serialize_trigger(
         },
         "payload": {
             "kind": "local_trigger",
-            "message": trigger.last_message or command,
-            "command": command,
+            "message": trigger.last_message,
         },
         "state": {
             "next_run_at_ms": None,
@@ -247,9 +247,10 @@ def _serialize_trigger(
             "pending": pending,
         },
     }
-    if not include_details:
+    if command is None:
         return payload
 
+    payload["payload"]["command"] = command
     payload["protected"] = False
     payload["delete_after_run"] = False
     payload["created_at_ms"] = trigger.created_at_ms

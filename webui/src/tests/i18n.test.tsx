@@ -5,13 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { StartupSkeleton } from "@/components/StartupSkeleton";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
-import { resources, setAppLanguage } from "@/i18n";
+import { loadAllLocaleResources, resources, setAppLanguage } from "@/i18n";
 import {
   LOCALE_STORAGE_KEY,
   resolveInitialLocale,
@@ -19,6 +19,10 @@ import {
 } from "@/i18n/config";
 
 const QUICK_ACTION_KEYS = ["plan", "analyze", "brainstorm", "code", "summarize", "more"];
+
+beforeAll(async () => {
+  await loadAllLocaleResources();
+});
 const IMAGE_QUICK_ACTION_KEYS = ["icon", "sticker", "poster", "product", "portrait", "edit"];
 const SETTINGS_NAV_KEYS = [
   "overview",
@@ -52,6 +56,10 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.automations.labels.schedule",
   "settings.automations.status.active",
   "settings.automations.deleteTitle",
+  "settings.automations.trigger.latestMessage",
+  "settings.automations.trigger.noMessageYet",
+  "toast.triggerCreated",
+  "common.copyCommand",
   "settings.sections.interface",
   "settings.sections.localPreferences",
   "settings.sections.webSearch",
@@ -146,6 +154,7 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.rows.codeWrap",
   "settings.rows.brandLogos",
   "settings.rows.browserNotifications",
+  "settings.rows.notificationReplyPreview",
   "settings.rows.notificationSound",
   "settings.rows.currentModel",
   "settings.rows.localServiceAccess",
@@ -158,10 +167,10 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.help.codeWrap",
   "settings.help.brandLogos",
   "settings.help.browserNotifications",
+  "settings.help.notificationReplyPreview",
   "settings.nav.notifications",
   "settings.notifications.scope",
   "settings.notifications.intro",
-  "settings.notifications.pageRequired",
   "settings.notifications.revoked",
   "settings.notifications.retry",
   "settings.notifications.statusOff",
@@ -175,7 +184,6 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.notifications.statusError",
   "settings.notifications.test",
   "settings.notifications.testBody",
-  "settings.notifications.waiting",
   "settings.notifications.insecure",
   "settings.notifications.unsupported",
   "settings.notifications.denied",
@@ -229,7 +237,6 @@ const LOCALIZED_CHANNEL_SHELL_KEYS = [
   "settings.channels.commandCopyFailed",
   "settings.channels.configuredInstances",
   "settings.channels.connectPreview",
-  "settings.channels.copyCommand",
   "settings.channels.enabledOnly",
   "settings.channels.filterOff",
   "settings.channels.filterOn",

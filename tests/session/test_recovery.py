@@ -19,6 +19,7 @@ from nanobot.session.recovery import (
     acknowledge_pending_followups,
     pending_followups,
     record_pending_followup,
+    recovery_state_from_metadata,
 )
 from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY
 from nanobot.webui import history as history_module
@@ -1019,3 +1020,38 @@ async def test_bus_remains_quiet_after_recovered_state(tmp_path: Path) -> None:
     await asyncio.sleep(0)
     assert bus.inbound.empty()
     assert bus.outbound.empty()
+
+
+@pytest.mark.asyncio
+async def test_model_failure_persists_sanitized_provider_model_and_error_detail(tmp_path: Path) -> None:
+    coordinator, bus, sessions = _coordinator(tmp_path)
+    session = sessions.get_or_create("websocket:chat")
+    session.messages = [{"role": "user", "content": "hello"}]
+    _persist(sessions, session)
+
+    await coordinator.turn_completed(
+        session.key,
+        failure_kind="model",
+        failure_error_kind="authentication",
+        failure_provider="openai",
+        failure_model="openai/gpt-4o",
+        failure_detail="401 Unauthorized: Bearer sk-secret-1234567890 failed on https://user:pw@api.example.com/v1?api_key=abc123",
+    )
+
+    event = bus.outbound.get_nowait().event
+    assert isinstance(event, RecoveryStateEvent)
+    assert event.failure_error_kind == "authentication"
+    assert event.failure_provider == "openai"
+    assert event.failure_model == "openai/gpt-4o"
+    assert event.failure_detail is not None
+    assert "401 Unauthorized" in event.failure_detail
+    assert "sk-secret-1234567890" not in event.failure_detail
+    assert "user:pw@" not in event.failure_detail
+    assert "abc123" not in event.failure_detail
+    assert "[redacted]" in event.failure_detail
+
+    saved_state = recovery_state_from_metadata(sessions.get_or_create(session.key).metadata)
+    assert saved_state is not None
+    assert saved_state["failure_provider"] == "openai"
+    assert saved_state["failure_model"] == "openai/gpt-4o"
+    assert saved_state["failure_detail"] == event.failure_detail

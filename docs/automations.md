@@ -51,7 +51,7 @@ Local triggers let a shell script, CI job, or external webhook wake nanobot insi
 /trigger PR review
 ```
 
-2. nanobot replies with a trigger ID and ready-to-use command:
+2. In the WebUI, copy the command from the creation notification or from the trigger's details in **Automations**. In text channels, nanobot replies with the trigger ID and command:
 
 ```bash
 nanobot trigger trg_8K4P2Q9X "Review PR #4502"
@@ -63,7 +63,13 @@ nanobot trigger trg_8K4P2Q9X "Review PR #4502"
 generate-report | nanobot trigger trg_8K4P2Q9X
 ```
 
-If you run multiple nanobot instances, pass the same `--config` or `--workspace` (your configured agent workspace) used by that gateway:
+Keep the selectors in the copied command when you use it in a script. If the named home already pins the gateway's workspace, `--home` is enough:
+
+```bash
+nanobot --home ~/.nanobot-work trigger trg_8K4P2Q9X "Nightly report"
+```
+
+When the workspace comes from config, the copied command includes its absolute `--workspace` path so a different working directory or a config edit won't redirect the message. Without `--home`, you can also specify the workspace directly:
 
 ```bash
 nanobot trigger --workspace ./bot-a/workspace trg_8K4P2Q9X "Nightly report"

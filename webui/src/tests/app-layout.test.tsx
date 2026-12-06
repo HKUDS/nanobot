@@ -389,6 +389,7 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
 
 import {
   BootstrapAuthRequiredError,
+  consumeUrlBootstrapSecret,
   deriveWsUrl,
   fetchBootstrap,
   loadSavedSecret,
@@ -583,8 +584,9 @@ describe("App layout", () => {
     await user.type(password, "draft-password");
     await user.tab({ shift: true });
     const helpTitle = "Where can I find the password?";
-    const help = screen.getByRole("button", { name: helpTitle });
+    const [help, inlineHelp] = screen.getAllByRole("button", { name: helpTitle });
     expect(help).toHaveFocus();
+    expect(inlineHelp).toBeVisible();
     expect(await screen.findByRole("tooltip")).toHaveTextContent(helpTitle);
 
     await user.keyboard("{Enter}");
@@ -592,6 +594,8 @@ describe("App layout", () => {
     const dialog = await screen.findByRole("dialog", { name: helpTitle });
     expect(dialog).toHaveFocus();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent("nanobot webui --no-open");
+    expect(dialog).toHaveTextContent("bootstrapSecret");
     expect(dialog).toHaveTextContent("~/.nanobot/config.json");
     expect(dialog).toHaveTextContent("channels.websocket.tokenIssueSecret");
     expect(dialog).toHaveTextContent("If that value is empty, use channels.websocket.token.");
@@ -602,6 +606,57 @@ describe("App layout", () => {
     expect(dialog).not.toBeInTheDocument();
     expect(password).toHaveValue("draft-password");
     expect(fetchBootstrap).toHaveBeenCalledTimes(1);
+
+    // Inline card entry opens the same help dialog and restores focus back to itself.
+    await user.click(inlineHelp);
+    const inlineDialog = await screen.findByRole("dialog", { name: helpTitle });
+    expect(inlineDialog).toHaveTextContent("nanobot webui --no-open");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(inlineHelp).toHaveFocus());
+  });
+
+  it("auto-signs in when a bootstrapSecret login link is pasted into the same tab on the auth screen", async () => {
+    const actualBootstrap = await vi.importActual<typeof import("@/lib/bootstrap")>("@/lib/bootstrap");
+    vi.mocked(consumeUrlBootstrapSecret).mockImplementation(actualBootstrap.consumeUrlBootstrapSecret);
+    try {
+      vi.mocked(fetchBootstrap)
+        .mockRejectedValueOnce(new BootstrapAuthRequiredError("bootstrap failed: HTTP 401"))
+        .mockResolvedValueOnce({
+          ws_path: "/ws",
+          token: "tok",
+          api_token: "api-tok",
+          model_name: "openai/gpt-4o",
+        });
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/workspaces": {
+          default_scope: { project_path: "/tmp/ws", access_mode: "default" },
+          controls: { can_browse: false, can_switch: false, favorite_projects: [] },
+        },
+        "/api/skills": { skills: [] },
+        "/api/commands": { commands: [] },
+        "/api/sessions": { sessions: [], archived_keys: [] },
+      });
+
+      render(<App />);
+      expect(await screen.findByLabelText("WebUI password")).toBeInTheDocument();
+
+      act(() => {
+        window.history.replaceState(null, "", "/#/?bootstrapSecret=terminal-secret");
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+
+      await waitFor(() => {
+        expect(fetchBootstrap).toHaveBeenLastCalledWith("", "terminal-secret");
+      });
+      expect(window.location.hash).toBe("#/");
+      expect(window.location.href).not.toContain("terminal-secret");
+      await waitFor(() => {
+        expect(screen.queryByLabelText("WebUI password")).not.toBeInTheDocument();
+      });
+    } finally {
+      vi.mocked(consumeUrlBootstrapSecret).mockImplementation(() => "");
+    }
   });
 
   it("toggles password visibility without changing the password", async () => {
@@ -1555,7 +1610,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getAllByText("Saved. Restart to apply changes.").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Changes take effect after restart").length).toBeGreaterThan(0);
     }, { timeout: 10_000 });
 
     restartCompleted = true;
@@ -2321,7 +2376,7 @@ describe("App layout", () => {
     const preview = message!.closest(".expandable-text")!;
     expect(preview).toHaveAttribute("data-state", "closed");
 
-    fireEvent.click(within(detailPanel).getByRole("button", { name: "Show full message" }));
+    fireEvent.click(within(detailPanel).getByRole("button", { name: "Show more" }));
     expect(within(detailPanel).getByRole("button", { name: "Show less" })).toBeInTheDocument();
     expect(preview).toHaveAttribute("data-state", "open");
     expect(preview).toContainElement(message!);
@@ -3480,10 +3535,71 @@ describe("App layout", () => {
       key: "websocket:chat-b", sequence: 2, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
       running: false, queued: false, recovery: false, unread: false,
     }])));
-    const activePanel = screen.getByRole("region", { name: "Chats" });
+    expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("live-pulse-trigger"));
+    const activePanel = screen.getByRole("dialog", { name: "Chats" });
     const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
     expect(activeRow).toBeVisible();
     expect(within(activeRow).queryByRole("img")).toBeNull();
+  });
+
+  it("yields automatic Chats pinning on Overview and Settings, while keeping an explicit pin across views", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    mockSessions = [
+      {
+        key: "websocket:chat-a",
+        channel: "websocket",
+        chatId: "chat-a",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        preview: "Open chat",
+      },
+      {
+        key: "websocket:chat-b",
+        channel: "websocket",
+        chatId: "chat-b",
+        createdAt: "2026-04-16T11:00:00Z",
+        updatedAt: "2026-04-16T11:00:00Z",
+        preview: "Background chat",
+      },
+    ];
+    try {
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const drawer = await openOverview();
+      await act(async () => {
+        fireEvent.click(await findDrawerButton(drawer, "Open chat"));
+      });
+      act(() => activeDialogueHandlers.forEach(handler => handler([{
+        key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
+        running: true, queued: false, recovery: false, unread: false,
+      }])));
+      // Wide single-pane chat auto-pins by default.
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+
+      // Untouched default yields on Overview and Settings so page content/controls are never blocked.
+      await openOverview();
+      expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
+
+      // Explicitly pinning keeps the panel available across Overview, Settings, and Chat.
+      fireEvent.click(screen.getByTestId("live-pulse-trigger"));
+      fireEvent.click(screen.getByRole("button", { name: "Pin panel" }));
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+
+      await openOverview();
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+      fireEvent.click(within(screen.getByRole("region", { name: "Chats" })).getByRole("button", { name: /Background chat/ }));
+      await waitFor(() => expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument());
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+    } finally {
+      localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+      vi.unstubAllGlobals();
+    }
   });
 
   it("restores sidebar runs from lifecycle replay without reviving them from stale session rows", async () => {

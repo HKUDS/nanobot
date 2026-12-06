@@ -111,7 +111,7 @@ export function SettingsSectionSkeleton({ section, showRestart = false, sandboxS
         <Row control="switch" />
         <div className="settings-list-inset" aria-hidden="true"><div className="border-t border-border/40" /></div>
         <Row control="switch" />
-      </SettingsGroup><p className="settings-list-inset mt-3 text-[12px] leading-5"><span className={cn(block, "text-transparent")}>{t("settings.notifications.pageRequired")}</span></p></section>;
+      </SettingsGroup></section>;
       break;
     case "overview":
       content = <>

@@ -13,6 +13,7 @@ import { emptyFinalMessageKey, resolveModelRequestFailureCopy, isImageRequestFai
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { historyContentSnapshot, sameHistoryContent } from "@/lib/thread-display-projection";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
+import { isReplyBoundary, mountedStreamText, mountedTurnPrompt, receivedTurnReply, replyStreamKey, type ReplyBoundary } from "@/lib/received-turn-reply";
 import { ThreadTranscript, type ThreadPaging, type ThreadRead, type ThreadTranscriptSnapshot } from "@/lib/thread-transcript";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { StreamError } from "@/lib/nanobot-client";
@@ -73,6 +74,7 @@ export interface SendOptions {
   quotedContext?: string;
   workspaceScope?: WorkspaceScopePayload | null;
   sideChannel?: boolean;
+  createLocalTrigger?: boolean;
   userShell?: boolean;
   finalizeActiveTurn?: boolean;
   /** Append guidance to the running turn without detaching its active answer segment. */
@@ -936,6 +938,15 @@ export function useNanobotStream(
           ...(typeof ev.failure_error_kind === "string"
             ? { failure_error_kind: ev.failure_error_kind }
             : {}),
+          ...(typeof ev.failure_provider === "string"
+            ? { failure_provider: ev.failure_provider }
+            : {}),
+          ...(typeof ev.failure_model === "string"
+            ? { failure_model: ev.failure_model }
+            : {}),
+          ...(typeof ev.failure_detail === "string"
+            ? { failure_detail: ev.failure_detail }
+            : {}),
           ...(typeof ev.reply_preserved === "boolean"
             ? { reply_preserved: ev.reply_preserved }
             : {}),
@@ -992,16 +1003,44 @@ export function useNanobotStream(
       }
     };
 
+    let lastReply: ReplyBoundary | undefined;
+    const taintedStreams = new Set<string>();
+    const taintStreamingRows = () => {
+      for (const row of transcriptRef.current.messages) {
+        if (row.role !== "assistant" || !row.isStreaming) continue;
+        const key = replyStreamKey(row.turnId, row.streamId);
+        if (key) taintedStreams.add(key);
+      }
+    };
     const unsubStatus = client.onStatus((status) => {
       if (status !== "open") {
+        lastReply = undefined;
         clearStop();
         setLiveInputs(null);
         flushPendingStreamEvents();
+        taintStreamingRows();
         const owner = transcriptRef.current;
         reconnectBoundary.current = { owner, revision: owner.liveRevision };
       }
     });
-    const unsub = client.onTranscript(chatId, handle);
+    const unsub = client.onTranscript(chatId, (event) => {
+      if (isReplyBoundary(event)) lastReply = event;
+      else if (event.event === "history_invalidated") {
+        lastReply = undefined;
+        taintedStreams.clear();
+      } else if (event.event === "turn_end") {
+        if (!event.turn_id || lastReply?.turn_id === event.turn_id) lastReply = undefined;
+        if (event.turn_id) {
+          const prefix = `${event.turn_id}\0`;
+          for (const key of taintedStreams) if (key.startsWith(prefix)) taintedStreams.delete(key);
+        }
+      }
+      handle(event);
+    }, (turnId, disconnected) => receivedTurnReply(turnId, lastReply, (end) => {
+      const key = replyStreamKey(end.turn_id, end.stream_id);
+      if (key && (taintedStreams.has(key) || disconnected?.has(key))) return;
+      return mountedStreamText(transcriptRef.current.messages, end);
+    }), (turnId) => mountedTurnPrompt(transcriptRef.current.messages, turnId));
     return () => {
       unsubStatus();
       unsub();

@@ -26,9 +26,6 @@ export function NotificationSettings({ localPrefs, onChangeLocalPrefs }: {
               label={t(localPrefs.notificationSound ? "settings.values.on" : "settings.values.off")} />
           </SettingsRow>
         </SettingsGroup>
-        <p className="settings-list-inset mt-3 text-[12px] leading-5 text-muted-foreground">
-          {t("settings.notifications.pageRequired")}
-        </p>
       </section>
     </div>
   );

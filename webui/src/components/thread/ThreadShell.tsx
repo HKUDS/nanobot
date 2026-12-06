@@ -26,7 +26,10 @@ import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
+import { ChatCreationCancelledError } from "@/lib/nanobot-client";
 import { ThreadWelcomeMark } from "@/components/thread/ThreadWelcomeMark";
 import {
   ComposerUsagePopover,
@@ -42,7 +45,8 @@ import { ThreadHeader, ThreadHeaderActions } from "@/components/thread/ThreadHea
 import { GoalIsland, useNarrowGoalViewport } from "@/components/thread/GoalIsland";
 import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton";
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
-import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider } from "@/components/ui/toast";
+import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
+import { createLocalTrigger } from "./trigger-created-toast";
 import { emptyFinalMessageKey, isImageRequestFailure, resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
@@ -352,7 +356,8 @@ function useInstalledSettingItems<Payload, Item>({
 }
 
 export function ThreadShell(props: ThreadShellProps) {
-  return <ToastProvider scopeKey={props.session?.key ?? props.openingHistoryKey ?? null}><ThreadShellContent {...props} /></ToastProvider>;
+  const notify = useToast();
+  return <ToastProvider scopeKey={props.session?.key ?? props.openingHistoryKey ?? null}><ThreadShellContent {...props} notify={notify} /></ToastProvider>;
 }
 
 function ThreadShellContent({
@@ -406,7 +411,8 @@ function ThreadShellContent({
   onInspectImagePreset,
   onOpenSandboxSettings,
   skills = [],
-}: ThreadShellProps) {
+  notify,
+}: ThreadShellProps & { notify: ReturnType<typeof useToast> }) {
   const { t } = useTranslation();
   const chatId = session?.chatId ?? null;
   const historyKey = temporary ? null : session?.key ?? openingHistoryKey;
@@ -432,8 +438,8 @@ function ThreadShellContent({
     [historyKey, sessions, titleOverrides],
   );
   const { client, getToken, ingressLimits, modelName, token, webuiCapabilities } = useClient();
-  const [online, setOnline] = useState(client.status === "open");
-  useEffect(() => client.onStatus((status) => setOnline(status === "open")), [client]);
+  const { status: connectionStatus, disconnected: connectionOffline } = useGatewayOfflineState(client);
+  const online = connectionStatus === "open";
   const cancelGoal = useCallback(async () => {
     if (!chatId || client.status !== "open") throw new Error(t("thread.composer.cancelGoalOffline"));
     await client.sendSystemCommand(chatId, "/cancel_goal").catch(() => {
@@ -462,6 +468,7 @@ function ThreadShellContent({
     [getToken],
   );
   const [openingMessage, setOpeningMessage] = useState<(PendingFirstMessage & { draftKey: string }) | null>(null);
+  const openingAttemptRef = useRef(0);
   const booting = openingMessage !== null;
   const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
   const [mentionCatalogRequestCount, setMentionCatalogRequestCount] = useState(0);
@@ -588,7 +595,7 @@ function ThreadShellContent({
     recoveryState,
     continueRecovery,
     dismissRecovery,
-    send,
+    send: sendToThread,
     transcribeAudio,
     stop,
     history: {
@@ -614,6 +621,11 @@ function ThreadShellContent({
     streamChatId, undefined, false, handleTurnEnd, undefined, undefined,
     { key: historyKey, cache: messageCacheRef.current, temporary },
   );
+  const send = useCallback((content: string, images?: SendAttachment[], options?: SendOptions) => {
+    if (!options?.createLocalTrigger || !chatId) return sendToThread(content, images, options);
+    const { workspaceScope, intent } = options;
+    return { sideChannel: true as const, delivery: createLocalTrigger(client, chatId, content, { workspaceScope, intent }, notify) };
+  }, [chatId, client, notify, sendToThread]);
   const displayMessages = useMemo(() => projectWebuiThreadMessages(messages), [messages]);
   const waitingForSession = !!openingHistoryKey && !session;
   const initialHistoryLoading = loading || (waitingForSession && !historyError && !displayMessages.length);
@@ -1115,9 +1127,21 @@ function ThreadShellContent({
     };
   }, [getToken]);
 
+  const cancelOpeningMessage = useCallback(() => {
+    openingAttemptRef.current += 1;
+    client.cancelPendingChat?.();
+    pendingFirstRef.current = null;
+    setPendingFirstTargetChatId(null);
+    setOpeningMessage((current) => {
+      current?.finish?.(false);
+      return null;
+    });
+  }, [client]);
+
   const handleWelcomeSend = useCallback(
     async (content: string, images?: SendAttachment[], options?: SendOptions) => {
       if (booting) return false;
+      const attempt = ++openingAttemptRef.current;
       let finish!: (accepted: boolean) => void;
       const delivery = new Promise<boolean>((resolve) => { finish = resolve; });
       const pending = {
@@ -1127,11 +1151,16 @@ function ThreadShellContent({
       setOpeningMessage(pending);
       let newId;
       try {
-        newId = await onCreateChat?.(workspaceScope, content, localModelPreset);
+        newId = await onCreateChat?.(workspaceScope, options?.createLocalTrigger ? undefined : content, localModelPreset);
+      } catch (error: unknown) {
+        if (attempt !== openingAttemptRef.current || error instanceof ChatCreationCancelledError) {
+          return false;
+        }
+        throw error;
       } finally {
-        if (!newId) setOpeningMessage(null);
+        if (!newId && attempt === openingAttemptRef.current) setOpeningMessage(null);
       }
-      if (!newId) return false;
+      if (!newId || attempt !== openingAttemptRef.current) return false;
       pendingFirstRef.current = pending;
       moveModelOptionsToSession(`websocket:${newId}`, pending.options?.modelOptions);
       setPendingFirstTargetChatId(newId);
@@ -1269,31 +1298,6 @@ function ThreadShellContent({
 
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <div className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}>
-      {modelFallback?.chatId === chatId && !modelFallback.dismissed ? (
-        <ModelFallbackNotice
-          model={modelFallback.model}
-          reauthProvider={modelFallback.reauthProvider}
-          reauthProviderLabel={modelFallback.reauthProvider
-            ? providerDisplayLabel(settings?.providers ?? [], modelFallback.reauthProvider)
-            : undefined}
-          onOpenSettings={onOpenModelSettings}
-          onDismiss={() => setModelFallback((current) => current && { ...current, dismissed: true })}
-        />
-      ) : null}
-      {streamError && !emptyFinalKey && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
-        <StreamErrorNotice
-          error={streamError}
-          onDismiss={dismissStreamError}
-          onOpenSettings={onOpenModelSettings}
-        />
-      ) : null}
-      {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryState ? (
-        <SandboxNotice issue={sandboxNotice.issue} onDismiss={sandboxNotice.dismiss}
-          backend={settingsSnapshot?.advanced.exec_sandbox_status?.supported_backend}
-          onOpenSettings={() => onOpenSandboxSettings(
-            sandboxNotice.issue === "missing" || sandboxNotice.issue === "path" ? "sandbox-launcher" : "sandbox",
-          )} />
-      ) : null}
       {restoredFirstDraft?.chatId === chatId && restoredFirstDraft.error ? (
         <p role="alert" className="px-3 text-sm text-destructive">{restoredFirstDraft.error}</p>
       ) : null}
@@ -1309,7 +1313,7 @@ function ThreadShellContent({
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
         disabled={session ? !chatId || !!pendingWorkspaceScope : booting}
-        placeholder={!session && booting ? t("thread.composer.placeholderOpening") : undefined}
+        placeholder={!session && booting ? t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening") : undefined}
         inputAriaLabel={composerInputAriaLabel}
         isStreaming={turnActive}
         modelLabel={modelBadgeLabel}
@@ -1342,6 +1346,8 @@ function ThreadShellContent({
         onLoadWorkspaceProjects={loadWorkspaceProjects}
         workspacePickerLayoutAnchor={conversationElement}
         hostOnline={online}
+        connectionOffline={connectionOffline}
+        blockSendWhileOffline={!session}
         onBrowseWorkspaceDirectories={browseWorkspaceDirectories}
         workspaceScope={session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope}
         workspaceControlsHidden={temporary}
@@ -1370,15 +1376,33 @@ function ThreadShellContent({
   );
 
   const emptyState = !session && openingMessage?.draftKey === draftKey ? (
-    <div role="status" className="mx-4 flex max-h-full w-full max-w-2xl flex-col items-end gap-2 overflow-y-auto">
-      <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {openingMessage.content}
-        {openingMessage.images?.map(({ preview }, index) => (
-          <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
-        ))}
-      </div>
+    <div
+      role="status"
+      className={cn(
+        "mx-4 flex max-h-full w-full max-w-2xl flex-col gap-2 overflow-y-auto",
+        openingMessage.options?.createLocalTrigger ? "items-center" : "items-end",
+      )}
+    >
+      {!openingMessage.options?.createLocalTrigger ? (
+        <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {openingMessage.content}
+          {openingMessage.images?.map(({ preview }, index) => (
+            <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
+          ))}
+        </div>
+      ) : null}
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        <LoadingRing className="size-3.5" />{t("thread.composer.placeholderOpening")}
+        <LoadingRing className="size-3.5" />
+        <span>{t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening")}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={cancelOpeningMessage}
+          className="h-6 rounded-full px-2 text-xs text-muted-foreground hover:text-foreground"
+        >
+          {t("common.cancel")}
+        </Button>
       </span>
     </div>
   ) : initialHistoryLoading ? (
@@ -1506,10 +1530,38 @@ function ThreadShellContent({
             toastViewport={<ThreadToastViewport>
               {session && messagesReady && (recoveryNeedsDecision && recoveryState ? (
                 <RecoveryNotice key={chatId} state={recoveryState} onContinue={continueRecovery} onDismiss={dismissRecovery}
-                  onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked} />
+                  onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked}
+                  providerLabel={recoveryState.failure_provider
+                    ? providerDisplayLabel(settings?.providers ?? [], recoveryState.failure_provider)
+                    : undefined} />
               ) : emptyFinalKey ? (
                 <PersistentToast tone="error" message={t(emptyFinalKey)} secondaryAction={{ label: t("recovery.dismiss"), run: dismissStreamError }} />
               ) : null)}
+              {streamError && !emptyFinalKey && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
+                <StreamErrorNotice
+                  error={streamError}
+                  onDismiss={dismissStreamError}
+                  onOpenSettings={onOpenModelSettings}
+                />
+              ) : null}
+              {modelFallback?.chatId === chatId && !modelFallback.dismissed ? (
+                <ModelFallbackNotice
+                  model={modelFallback.model}
+                  reauthProvider={modelFallback.reauthProvider}
+                  reauthProviderLabel={modelFallback.reauthProvider
+                    ? providerDisplayLabel(settings?.providers ?? [], modelFallback.reauthProvider)
+                    : undefined}
+                  onOpenSettings={onOpenModelSettings}
+                  onDismiss={() => setModelFallback((current) => current && { ...current, dismissed: true })}
+                />
+              ) : null}
+              {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryState ? (
+                <SandboxNotice issue={sandboxNotice.issue} onDismiss={sandboxNotice.dismiss}
+                  backend={settingsSnapshot?.advanced.exec_sandbox_status?.supported_backend}
+                  onOpenSettings={() => onOpenSandboxSettings(
+                    sandboxNotice.issue === "missing" || sandboxNotice.issue === "path" ? "sandbox-launcher" : "sandbox",
+                  )} />
+              ) : null}
             </ThreadToastViewport>}
             messages={displayMessages}
             messagesKey={messagesKey}

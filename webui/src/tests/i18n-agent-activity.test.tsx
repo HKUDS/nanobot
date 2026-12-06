@@ -1,13 +1,13 @@
 import { act, render, screen } from "@testing-library/react";
 import { createInstance } from "i18next";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { describeGenericToolRun, parseGenericToolTrace } from "@/components/thread/activity/generic-tool-model";
 import { describeMcpActivity } from "@/components/thread/activity/mcp-activity-model";
 import { describeTraceLine } from "@/components/thread/activity/trace-activity-model";
 import { presentWebSearchAction } from "@/components/thread/activity/web-search-model";
-import i18n, { resources, setAppLanguage } from "@/i18n";
+import i18n, { loadAllLocaleResources, resources, setAppLanguage } from "@/i18n";
 import { supportedLocales } from "@/i18n/config";
 import type { UIMessage } from "@/lib/types";
 
@@ -16,6 +16,9 @@ function placeholders(value: string): string[] {
 }
 
 describe("localized agent activity contracts", () => {
+  beforeAll(async () => {
+    await loadAllLocaleResources();
+  });
   it.each(supportedLocales.map(({ code }) => code))("keeps complete activity resources and interpolation in %s", async (locale) => {
     const english = resources.en.common.message.agentActivity;
     const translated = resources[locale].common.message.agentActivity;

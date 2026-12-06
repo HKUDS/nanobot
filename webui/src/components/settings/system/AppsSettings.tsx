@@ -40,7 +40,6 @@ import { CatalogControls, CatalogFilter, CatalogToggle, CatalogToolbar } from "@
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 
 import {
-  DismissibleStatusMessage,
   RestartRequiredNotice,
   SettingsSectionTitle,
 } from "@/components/settings/shared/SettingsControls";
@@ -60,7 +59,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
-import { LocalToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
+import { LocalToastViewport, PersistentToast, ToastProvider, useToast } from "@/components/ui/toast";
 import { SettingsTextEditor } from "@/components/settings/shared/SettingsTextEditor";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
@@ -315,16 +314,16 @@ export function AppsCatalogSettings({
             onChange={(ready) => onFilterChange({ ...filter, status: ready ? "ready" : "all" })} />
         </CatalogControls>
       </CatalogToolbar>
-      <LocalToastViewport surface="catalog" />
+      <LocalToastViewport surface="catalog">
+        {statusMessage ? (
+          <PersistentToast
+            tone="success"
+            message={statusMessage}
+            secondaryAction={{ label: t("common.dismiss"), run: onDismissStatus }}
+          />
+        ) : null}
+      </LocalToastViewport>
       <div role="status" aria-label={t("settings.oauth.authentication")} className="sr-only">{oauthStatusAnnouncement}</div>
-
-      {statusMessage ? (
-        <DismissibleStatusMessage
-          message={statusMessage}
-          isError={false}
-          onDismiss={onDismissStatus}
-        />
-      ) : null}
 
       {focusedApp ? (
         <CliAppReadyPanel app={focusedApp} showBrandLogos={showBrandLogos} onBackToChat={onBackToChat} />

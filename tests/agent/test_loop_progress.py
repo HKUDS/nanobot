@@ -14,7 +14,6 @@ from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStatusEvent,
     ProgressEvent,
-    SessionUpdatedEvent,
     StreamDeltaEvent,
     StreamedResponseEvent,
     StreamEndEvent,
@@ -22,7 +21,6 @@ from nanobot.bus.outbound_events import (
 )
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import LLMResponse, ToolCallRequest
-from nanobot.providers.factory import ProviderSnapshot
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.utils.progress_events import output_events
 from nanobot.webui.metadata import (
@@ -49,7 +47,6 @@ def _attach_webui_runtime_events(loop: AgentLoop, bus: MessageBus) -> None:
     coordinator = WebuiTurnCoordinator(
         bus=bus,
         sessions=loop.sessions,
-        schedule_background=lambda coro: loop.schedule_background(coro),
     )
     coordinator.subscribe()
 
@@ -771,7 +768,7 @@ class TestToolEventProgress:
             LLMResponse(content="The late result is ready", tool_calls=[]),
         ])
 
-        async def chat_stream_with_retry(*, messages, on_content_delta, **kwargs):
+        async def chat_stream_with_retry(messages, on_content_delta=None, **kwargs):
             requests.append([dict(message) for message in messages])
             response = next(responses)
             if len(requests) == 1:
@@ -801,7 +798,7 @@ class TestToolEventProgress:
         session_key = "websocket:chat-a"
         session = loop.sessions.get_or_create(session_key)
         session.add_message("user", "Run this in the background")
-        session.metadata.update({"webui": True, "title": "Existing title"})
+        session.metadata["webui"] = True
         loop.sessions.save(session)
         await save_completed_subagent(loop, "sub-1", session_key)
         dispatch = asyncio.create_task(run_session(loop, InboundMessage(
@@ -1044,185 +1041,6 @@ class TestToolEventProgress:
         assert turn_end_msgs[0].chat_id == "chat1"
         assert [m.event.status for m in statuses if isinstance(m.event, GoalStatusEvent)] == ["idle"]
         assert outbound.index(turn_end_msgs[0]) < outbound.index(statuses[-1])
-
-    @pytest.mark.asyncio
-    async def test_webui_title_generation_runs_after_turn_end(self, tmp_path: Path) -> None:
-        bus = MessageBus()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "test-model"
-        title_started = asyncio.Event()
-        release_title = asyncio.Event()
-        calls = 0
-
-        async def chat_stream_with_retry(*_args: object, **_kwargs: object) -> LLMResponse:
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                return LLMResponse(content="Done", tool_calls=[])
-            title_started.set()
-            await release_title.wait()
-            return LLMResponse(content="Generated title", tool_calls=[])
-
-        provider.chat_stream_with_retry = AsyncMock(side_effect=chat_stream_with_retry)
-        loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-        _attach_webui_runtime_events(loop, bus)
-        loop.tools.get_definitions = MagicMock(return_value=[])
-
-        # The blocked title call proves ordering; allow Windows CI time for turn I/O.
-        await asyncio.wait_for(run_session(loop, InboundMessage(
-            channel="websocket",
-            sender_id="u1",
-            chat_id="chat1",
-            content="say hello",
-            metadata={"webui": True},
-        )), timeout=5.0)
-
-        outbound: list = []
-        for _ in range(12):
-            outbound.append(await asyncio.wait_for(bus.consume_outbound(), timeout=5.0))
-            if isinstance(outbound[-1].event, TurnEndEvent):
-                break
-        else:
-            raise AssertionError("turn-end event not found")
-
-        done_with_body = [m for m in outbound if m.content == "Done"]
-        assert len(done_with_body) == 1
-        assert isinstance(outbound[-1].event, TurnEndEvent)
-
-        await asyncio.wait_for(title_started.wait(), timeout=5.0)
-        release_title.set()
-        session_updated = None
-        for _ in range(10):
-            candidate = await asyncio.wait_for(bus.consume_outbound(), timeout=5.0)
-            if isinstance(candidate.event, SessionUpdatedEvent):
-                session_updated = candidate
-                break
-        assert session_updated is not None
-
-        assert isinstance(session_updated.event, SessionUpdatedEvent)
-        assert session_updated.event.scope == "metadata"
-        assert provider.chat_stream_with_retry.await_count == 2
-
-    @pytest.mark.asyncio
-    async def test_webui_title_generation_uses_turn_model_snapshot(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        bus = MessageBus()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "test-model"
-        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done", tool_calls=[]))
-        loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-        _attach_webui_runtime_events(loop, bus)
-        loop.tools.get_definitions = MagicMock(return_value=[])
-
-        captured: dict[str, object] = {}
-
-        async def fake_generate_title(**kwargs: object) -> bool:
-            captured.update(kwargs)
-            return False
-
-        monkeypatch.setattr(
-            "nanobot.session.webui_turns.maybe_generate_webui_title",
-            fake_generate_title,
-        )
-        scheduled_title: list[object] = []
-
-        def schedule_background(coro: object) -> None:
-            name = getattr(coro, "__qualname__", "")
-            if "_generate_title_and_notify" in name:
-                scheduled_title.append(coro)
-            elif hasattr(coro, "close"):
-                coro.close()
-
-        loop.schedule_background = schedule_background  # type: ignore[method-assign]
-
-        await run_session(loop, InboundMessage(
-            channel="websocket",
-            sender_id="u1",
-            chat_id="chat1",
-            content="say hello",
-            metadata={"webui": True},
-        ))
-
-        assert len(scheduled_title) == 1
-        next_provider = MagicMock()
-        next_provider.generation = loop.llm_runtime().generation
-        loop.runtime_resolver.adopt_snapshot(ProviderSnapshot(
-            provider=next_provider,
-            model="switched-after-turn",
-            context_window_tokens=loop.context_window_tokens,
-            signature=("switched-after-turn",),
-        ))
-
-        await scheduled_title[0]  # type: ignore[misc]
-
-        assert captured["provider"] is provider
-        assert captured["model"] == "test-model"
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("metadata", [{}, {"webui": False}])
-    async def test_webui_turn_without_opt_in_does_not_schedule_title(
-        self,
-        tmp_path: Path,
-        metadata: dict[str, object],
-    ) -> None:
-        bus = MessageBus()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "test-model"
-        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done"))
-        loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-        _attach_webui_runtime_events(loop, bus)
-        loop.tools.get_definitions = MagicMock(return_value=[])
-        session = loop.sessions.get_or_create("websocket:chat1")
-        session.metadata["webui"] = True
-        loop.sessions.save(session)
-        scheduled: list[object] = []
-
-        def schedule_background(coro: object) -> None:
-            scheduled.append(coro)
-            if hasattr(coro, "close"):
-                coro.close()
-
-        loop.schedule_background = schedule_background  # type: ignore[method-assign]
-
-        await run_session(loop, InboundMessage(
-            channel="websocket",
-            sender_id="u1",
-            chat_id="chat1",
-            content="say hello",
-            metadata=metadata,
-        ))
-
-        assert scheduled == []
-        provider.chat_stream_with_retry.assert_awaited_once()
-        assert "title" not in session.metadata
-
-    @pytest.mark.asyncio
-    async def test_webui_command_turn_does_not_schedule_title_generation(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        bus = MessageBus()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "test-model"
-        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done", tool_calls=[]))
-        loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-        _attach_webui_runtime_events(loop, bus)
-
-        scheduled: list[object] = []
-        loop.schedule_background = scheduled.append  # type: ignore[method-assign]
-
-        await run_session(loop, InboundMessage(
-            channel="websocket",
-            sender_id="u1",
-            chat_id="chat1",
-            content="/model",
-            metadata={"webui": True},
-        ))
-
-        assert scheduled == []
 
     @pytest.mark.asyncio
     async def test_non_websocket_dispatch_does_not_publish_turn_end_marker(self, tmp_path: Path) -> None:

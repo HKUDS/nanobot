@@ -236,6 +236,16 @@ export class NanobotClient {
     this.write({ type: "set_workspace_scope", chat_id: this.chatId, workspace_scope: scope })
   }
 
+  async editMessage(sourceId: string, text: string, turnId: string): Promise<void> {
+    if (!this.chatId) throw new Error("chat is not ready")
+    const result = await this.requestMutation<unknown>("chat.edit", {
+      chat_id: this.chatId, source_id: sourceId, text, turn_id: turnId,
+    })
+    if (!isRecord(result) || result.accepted !== true || result.turn_id !== turnId) {
+      throw new Error("gateway returned an invalid edit receipt")
+    }
+  }
+
   updateRecovery(
     action: "continue" | "dismiss",
     chatId: string,

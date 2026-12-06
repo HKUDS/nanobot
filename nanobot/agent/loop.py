@@ -30,7 +30,13 @@ from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
 from nanobot.agent.subagent import SubagentManager
-from nanobot.agent.tools.context import RequestContext, bind_request_context, reset_request_context
+from nanobot.agent.tools.context import (
+    RequestContext,
+    bind_request_context,
+    current_request_context,
+    request_context,
+    reset_request_context,
+)
 from nanobot.agent.tools.exec_session import ExecSessionManager
 from nanobot.agent.tools.file_state import FileStateStore, bind_file_states, reset_file_states
 from nanobot.agent.tools.registry import ToolRegistry
@@ -165,6 +171,7 @@ class TurnContext:
     all_messages: list[dict[str, Any]] = field(default_factory=list)
     stop_reason: str = ""
     failure_error_kind: str | None = None
+    failure_message: str | None = None
     streamed_content: bool = False
 
     input_persisted_early: bool = False
@@ -747,8 +754,10 @@ class AgentLoop:
         *,
         include_memory: bool,
     ) -> list[RuntimeContextBlock]:
+        with nullcontext() if current_request_context() is not None else request_context(request):
+            tool_providers = tool_view(tools).get_runtime_context_providers()
         providers = [
-            *tools.get_runtime_context_providers(),
+            *tool_providers,
             *self._runtime_context_providers,
         ]
         blocks = runtime_context_blocks_from_metadata(request.metadata)
@@ -1001,6 +1010,7 @@ class AgentLoop:
                 workspace=scope.project_path,
                 workspace_scope=request.workspace_scope,
                 log_content=request.log_content,
+                persist_session=request.persist_session,
             )
             blocks = await self._resolve_runtime_context_for_request(
                 pending_request, tools, include_memory=session is None or session.policy.persist,
@@ -1092,22 +1102,6 @@ class AgentLoop:
             allowed_tools,
             disabled=session.policy.disabled_tools if session is not None else frozenset(),
         )
-        transcript_builder = partial(
-            self.context.build_transcript,
-            channel=request_ctx.channel,
-            workspace=effective_scope.project_path,
-            include_memory=include_memory,
-            has_cron=has_cron,
-            mcp_servers=mcp_server_directory(effective_tools),
-        )
-        if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata):
-            build_transcript = transcript_builder
-
-            def transcript_builder(transcript: TranscriptInput) -> list[dict[str, Any]]:
-                messages = build_transcript(transcript)
-                if transcript.current_message is not None:
-                    messages[-1][HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
-                return messages
 
         if request_context is None:
             request_ctx = dataclasses.replace(
@@ -1136,6 +1130,23 @@ class AgentLoop:
             turn_scope_stack.callback(reset_request_context, bind_request_context(request_ctx))
             turn_scope_stack.callback(reset_workspace_scope, bind_workspace_scope(effective_scope))
             turn_scope_stack.enter_context(self.context.prompt_scope(effective_scope.project_path))
+            transcript_builder = partial(
+                self.context.build_transcript,
+                channel=request_ctx.channel,
+                workspace=effective_scope.project_path,
+                include_memory=include_memory,
+                has_cron=has_cron,
+                mcp_servers=mcp_server_directory(effective_tools),
+            )
+            if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata):
+                build_transcript = transcript_builder
+
+                def transcript_builder(transcript: TranscriptInput) -> list[dict[str, Any]]:
+                    messages = build_transcript(transcript)
+                    if transcript.current_message is not None:
+                        messages[-1][HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
+                    return messages
+
             if not include_memory:
                 turn_scope_stack.enter_context(exclude_file_paths(*self.context.private_memory_paths()))
                 if not has_cron:
@@ -1156,7 +1167,7 @@ class AgentLoop:
                 queue=pending_queue,
                 prepare=partial(
                     self._prepare_injected_input,
-                    request=request_ctx, runtime=runtime, session=session, tools=allowed_tools,
+                    request=request_ctx, runtime=runtime, session=session, tools=effective_tools,
                 ),
                 consume=execution_scope.consume_inputs if execution_scope is not None else None,
                 session_key=session.key if session is not None else None,
@@ -2195,6 +2206,7 @@ class AgentLoop:
         ctx.provider_compaction_applied = result.provider_compaction_applied
         ctx.stop_reason = result.stop_reason
         ctx.failure_error_kind = result.failure_error_kind
+        ctx.failure_message = result.error
         ctx.suppress_response = result.reply_delivered
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
@@ -2252,6 +2264,7 @@ class AgentLoop:
         failure = ctx.delivery.record_stop_reason(
             ctx.stop_reason,
             failure_error_kind=ctx.failure_error_kind,
+            failure_message=ctx.failure_message,
         )
         if ctx.suppress_response:
             ctx.outbound = None

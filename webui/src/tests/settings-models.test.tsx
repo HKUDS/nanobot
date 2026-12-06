@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import type { ProviderModelsPayload, SettingsPayload } from "@/lib/types";
@@ -1344,9 +1345,108 @@ describe("Settings models", () => {
     });
     const writerRow = await screen.findByTestId("model-call-order-row-Writer");
     expect(onSettingsChange).toHaveBeenLastCalledWith(expect.objectContaining({ usage: payload.usage }));
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New preset" })).not.toBeInTheDocument());
+    expect(screen.getByRole("status")).toHaveTextContent("Preset saved");
+    expect(screen.getByRole("status")).toHaveTextContent("Writer");
     expect(within(writerRow).getByRole("switch", { name: "Disable preset" })).toBeChecked();
     expect(screen.getAllByText("Writer").length).toBeGreaterThan(0);
+  });
+
+  it("adopts a typed custom model ID when clicking Save directly and offers Back to chat on first preset setup", async () => {
+    const user = userEvent.setup();
+    const base = settingsPayload();
+    const freshPayload: SettingsPayload = {
+      ...base,
+      agent: {
+        ...base.agent,
+        model: "",
+        provider: "",
+        resolved_provider: null,
+        model_preset: null,
+      },
+      model_presets: [],
+      model_call_order: [],
+      model_call_order_editable: true,
+      model_configuration_migratable: false,
+      providers: [{
+        name: "deepseek",
+        label: "DeepSeek",
+        configured: true,
+        auth_type: "api_key",
+        model_catalog: "official",
+      }],
+    };
+    const createdPayload: SettingsPayload = {
+      ...freshPayload,
+      created_model_preset: "deepseek-chat",
+      agent: {
+        ...freshPayload.agent,
+        model: "deepseek-chat",
+        provider: "deepseek",
+        resolved_provider: "deepseek",
+        model_preset: "deepseek-chat",
+      },
+      model_presets: [{
+        name: "deepseek-chat",
+        label: "deepseek-chat",
+        active: true,
+        is_default: false,
+        model: "deepseek-chat",
+        provider: "deepseek",
+        resolved_provider: "deepseek",
+        max_tokens: 8192,
+        context_window_tokens: 200000,
+        temperature: 0.1,
+        reasoning_effort: null,
+      }],
+      model_call_order: ["deepseek-chat"],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return new Promise<Response>(() => {});
+      if (url.includes("/provider-models?")) {
+        return jsonResponse({
+          provider: "deepseek",
+          label: "DeepSeek",
+          status: "available",
+          catalog_kind: "official",
+          models: [{ id: "deepseek-reasoner" }],
+          model_count: 1,
+        });
+      }
+      return jsonResponse(freshPayload);
+    }));
+    requestMutationMock.mockResolvedValueOnce(createdPayload);
+    const onBackToChat = vi.fn();
+
+    renderSettingsView({
+      initialSection: "models",
+      initialSettings: freshPayload,
+      onBackToChat,
+      webuiCapabilities: ["webui.model-preset-save.v1"],
+    });
+
+    await user.click(screen.getByRole("button", { name: "New preset" }));
+    const modelInput = screen.getByRole("combobox", { name: "Select model" });
+    await user.click(modelInput);
+    await user.type(modelInput, "deepseek-chat");
+    // Click Save directly without pressing Enter or selecting the dropdown option
+    await user.click(presetSaveButton());
+
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.model_configuration.create",
+      expect.objectContaining({
+        name: "deepseek-chat",
+        provider: "deepseek",
+        model: "deepseek-chat",
+      }),
+      20_000,
+    ));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New preset" })).not.toBeInTheDocument());
+    expect(screen.getByRole("status")).toHaveTextContent("Preset saved");
+    const toastBackButton = screen.getAllByRole("button", { name: "Back to chat" }).at(-1)!;
+    await user.click(toastBackButton);
+    expect(onBackToChat).toHaveBeenCalledTimes(1);
   });
 
   it("shows an inline error when a new preset name already exists", async () => {

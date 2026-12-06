@@ -377,14 +377,14 @@
       "title": "Conectar ao nanobot",
       "label": "Senha da WebUI",
       "helpTitle": "Onde encontro a senha?",
-      "helpConfig": "No dispositivo que executa o nanobot, abra o arquivo de configuração, geralmente em:",
-      "helpSecret": "Copie o valor deste campo como senha:",
+      "helpConfig": "Ou abra <code>~/.nanobot/config.json</code> e copie este campo (igual a <code>bootstrapSecret</code>):",
       "helpFallback": "Se esse valor estiver vazio, use <code>channels.websocket.token</code>.",
       "showPassword": "Mostrar senha",
       "hidePassword": "Ocultar senha",
       "submit": "Conectar",
       "required": "Digite a senha",
-      "invalid": "Senha incorreta"
+      "invalid": "Senha incorreta",
+      "helpLoginLink": "Execute isto no terminal para obter um link de acesso e cole nesta aba:"
     },
     "account": {
       "section": "Conta",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "Reiniciar o nanobot antes de sair das configurações?",
       "description": "As alterações foram salvas. Reinicie para aplicá-las.",
-      "later": "Reiniciar mais tarde"
+      "later": "Reiniciar mais tarde",
+      "unsavedTitle": "Alterações não salvas",
+      "unsavedDescription": "Salve ou descarte as configurações não salvas antes de sair."
     },
     "network": {
       "useProxy": "Usar proxy",
@@ -893,12 +895,13 @@
       "noModelResults": "Nenhum modelo correspondente",
       "unsupportedModelList": "Digite o ID do modelo manualmente.",
       "providerNotConfigured": "Configure este provedor antes de carregar modelos.",
-      "autoProviderCustomOnly": "Digite um ID de modelo para usar a seleção automática de provedor."
+      "autoProviderCustomOnly": "Digite um ID de modelo para usar a seleção automática de provedor.",
+      "catalogAuthError": "Falha na autenticação. Verifique sua chave de API.",
+      "presetCreated": "Predefinição salva"
     },
     "notifications": {
       "scope": "Este navegador",
       "intro": "Escolha como receber um aviso quando uma tarefa terminar.",
-      "pageRequired": "Sem novos alertas se esta página estiver fechada, suspensa ou desconectada.",
       "revoked": "A permissão para notificações foi revogada. Os avisos agora estão desativados. Permita notificações nas configurações deste site no navegador e depois ative-as aqui.",
       "retry": "Verificar novamente",
       "statusOff": "Desativadas",
@@ -912,7 +915,6 @@
       "statusError": "Não foi possível enviar",
       "test": "Testar notificações",
       "testBody": "Esta é uma notificação de teste.",
-      "waiting": "Aguardando o navegador",
       "insecure": "Abra o nanobot por HTTPS ou em localhost para usar notificações.",
       "unsupported": "Este navegador não oferece suporte a notificações. Tente outro; no iPhone ou iPad, abra o nanobot pela Tela de Início.",
       "denied": "As notificações estão bloqueadas. Permita-as nas configurações deste site no navegador e depois ative-as aqui.",
@@ -980,6 +982,7 @@
       "codeWrap": "Quebra de linha no código",
       "brandLogos": "Logos de marca",
       "browserNotifications": "Notificações do navegador",
+      "notificationReplyPreview": "Mostrar prévia das respostas",
       "notificationSound": "Som de conclusão",
       "maxResults": "Limite de resultados",
       "timeout": "Tempo limite de busca",
@@ -1028,6 +1031,7 @@
       "codeWrap": "Quebre linhas longas de código para facilitar a leitura.",
       "brandLogos": "Mostra logotipos nas configurações e na atividade do chat.\n\nA atividade do MCP usa o ícone fornecido pelo servidor, quando disponível.",
       "browserNotifications": "Receba avisos sobre o estado das tarefas com esta página em segundo plano.",
+      "notificationReplyPreview": "O texto das respostas pode aparecer na tela de bloqueio.",
       "notificationSound": "Toca um som ao terminar uma resposta, mesmo em segundo plano.",
       "maxResults": "Máximo de resultados por busca.",
       "timeout": "Espera máxima por busca, em segundos.",
@@ -1250,7 +1254,8 @@
       "upToDate": "Atualizado.",
       "savedRestart": "Salvo. Reinicie o nanobot para aplicar as alterações.",
       "restartAfterSaving": "Salve as alterações e reinicie quando estiver pronto.",
-      "savedRestartApply": "Salvo. Reinicie o nanobot para aplicar as alterações.",
+      "savedRestartApply": "As alterações entram em vigor após reiniciar",
+      "restartLater": "Mais tarde",
       "imageProviderRestart": "Provedor de imagens salvo. Reinicie o nanobot para aplicar as alterações.",
       "hostRestartAfterSaving": "Ao salvar, o nanobot reiniciará o motor.",
       "hostRestartPending": "Salvo. O motor será reiniciado quando estiver pronto.",
@@ -1406,7 +1411,13 @@
       "capabilityXSearch": "Pesquisa no X",
       "capabilityXSearchHelp": "Modelos Grok compatíveis podem pesquisar no X.\n\nPermite que modelos Grok compatíveis usem o X Search hospedado pela xAI. A atividade de pesquisa aparece no chat.",
       "capabilityOpenAISearch": "Pesquisa web da OpenAI",
-      "capabilityOpenAISearchHelp": "Modelos compatíveis podem pesquisar na web.\n\nPermite que modelos compatíveis com a Responses API pesquisem na web. A atividade de pesquisa aparece no chat."
+      "capabilityOpenAISearchHelp": "Modelos compatíveis podem pesquisar na web.\n\nPermite que modelos compatíveis com a Responses API pesquisem na web. A atividade de pesquisa aparece no chat.",
+      "optional": "Opcional",
+      "testConnection": "Testar conexão",
+      "testingConnection": "Testando...",
+      "connectionSucceeded": "Conectado",
+      "connectionSucceededModels": "Conectado ({{count}} modelos disponíveis)",
+      "connectionFailed": "Falha na conexão"
     },
     "legal": {
       "thirdPartyBrands": "Nomes de produtos, logotipos e marcas são propriedades de seus respectivos donos. O uso é apenas para identificação e não implica endosso."
@@ -1503,7 +1514,6 @@
       "configuredInstances_other": "{{count}} instâncias configuradas",
       "configuredInstances": "{{count}} instâncias configuradas",
       "connectPreview": "A próxima etapa é a conexão no navegador. Por enquanto, execute o comando abaixo.",
-      "copyCommand": "Copiar comando",
       "enabledOnly": "Só ativados",
       "filterOff": "Parados",
       "filterOn": "Em execução",
@@ -1737,8 +1747,12 @@
         "none": "Sem próxima execução"
       },
       "message": {
-        "showMore": "Mostrar mensagem completa",
+        "showMore": "Mostrar mais",
         "showLess": "Mostrar menos"
+      },
+      "trigger": {
+        "latestMessage": "Última mensagem",
+        "noMessageYet": "Nenhuma mensagem recebida ainda"
       },
       "fields": {
         "name": "Nome",
@@ -1992,7 +2006,10 @@
     "open": "Conectado",
     "reconnecting": "Reconectando",
     "closed": "Desconectado",
-    "error": "Erro de conexão"
+    "error": "Erro de conexão",
+    "offlineBannerTitle": "Gateway local desconectado. Reconectando…",
+    "offlineBannerHint": "Se você fechou o terminal, execute <code>nanobot webui</code> novamente.",
+    "retryNow": "Tentar agora"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "Total",
         "defaultDescription": "Leia e edite arquivos e execute comandos apenas no diretório de trabalho.",
         "fullDescription": "Permita acesso a arquivos e comandos fora do diretório de trabalho."
-      }
+      },
+      "waitingForConnection": "Aguardando a conexão ser restaurada…",
+      "offlineBeforeSending": "Gateway desconectado. Aguardando reconexão…"
     },
     "scrollToBottom": "Rolar para o final",
     "loadEarlier": "Carregar mensagens anteriores",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "A resposta foi salva. Você pode continuar.",
     "safeResume": "Continuando a partir do contexto de conversa salvo.",
     "dismiss": "Descartar",
-    "continue": "Continuar"
+    "continue": "Continuar",
+    "providerLabel": "Provedor",
+    "modelLabel": "Modelo",
+    "errorSummaryLabel": "Erro"
   },
   "diagram": {
     "graph": "Diagrama",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "1 automação",
     "automationCount": "{{count}} automações",
     "excludeSession": "Manter",
-    "excludeSessionAria": "Remover {{title}} desta exclusão"
+    "excludeSessionAria": "Remover {{title}} desta exclusão",
+    "triggerCreated": "Gatilho criado: {{name}}"
   },
   "common": {
+    "copyCommand": "Copiar comando",
     "nameRequired": "Insira um nome.",
     "noChanges": "Não há alterações para salvar.",
     "enterField": "Preencha o campo {{field}}.",

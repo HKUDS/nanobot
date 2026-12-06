@@ -1,8 +1,9 @@
 import { useSettledSearch } from "@/components/ui/search";
-import { ChevronLeft } from "@/icons";
+import { ChevronLeft, RestartIcon } from "@/icons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogLayoutContext, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { PersistentToast } from "@/components/ui/toast";
 import { imageInputPresetFromFocus, type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -50,6 +51,7 @@ import { RuntimeConfigSettings } from "@/components/settings/system/RuntimeConfi
 import { useClient } from "@/providers/ClientProvider";
 import { RuntimeSettings } from "@/components/settings/system/RuntimeSettings";
 import type { SettingsController } from "@/components/settings/useSettingsController";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
 import type { ChatSummary, SessionAutomationJob, SkillSummary } from "@/lib/types";
@@ -81,6 +83,8 @@ interface SettingsPageProps {
   hideHostSwitcher?: boolean;
   hideBackButton?: boolean;
 }
+
+type SectionEditOwner = Pick<EditCompletion, "commit" | "needsCompletion">;
 
 export function SettingsPage({
   registerExitGuard,
@@ -116,6 +120,9 @@ export function SettingsPage({
     onAdded?: (provider: string) => void;
   } | null>(null);
   const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
+  const [savingBeforeExit, setSavingBeforeExit] = useState(false);
+  const [dismissedRestartKey, setDismissedRestartKey] = useState<string | null>(null);
+  const mobile = useMediaQuery("(max-width: 1023px)");
   const [automationDetailReturn, setAutomationDetailReturn] =
     useState<SessionAutomationJob | null>(null);
   const {
@@ -154,16 +161,26 @@ export function SettingsPage({
     : undefined;
 
   const restartInProgress = isRestarting || hostEngineApplying;
-  const latestExitState = useRef({ requiresRestart: settings?.requires_restart, restartInProgress });
-  latestExitState.current = { requiresRestart: settings?.requires_restart, restartInProgress };
+  const restartReasonKey = settings?.requires_restart ? settings.restart_required_reasons.join("|") : null;
+  useEffect(() => { if (!settings?.requires_restart) setDismissedRestartKey(null); }, [settings?.requires_restart]);
+  const showDesktopRestartToast =
+    showSidebar && !mobile && pendingExit === null && Boolean(settings?.requires_restart) && dismissedRestartKey !== restartReasonKey;
+  const hasManualDrafts = useRef(controller.runtimeConfigState.hasManualDrafts);
+  hasManualDrafts.current = controller.runtimeConfigState.hasManualDrafts;
   const channelCompletion = useRef<(() => Promise<boolean>) | null>(null);
   const registerChannelCompletion = useCallback((handler: (() => Promise<boolean>) | null) => {
     channelCompletion.current = handler;
   }, []);
-  const editOwners = new Map<SettingsSectionKey, EditCompletion[]>([
+  const editOwners = new Map<SettingsSectionKey, SectionEditOwner[]>([
     ["models", [controller.modelEdits]],
-    ["advanced", [controller.safetyEdits]],
-    ["capabilities", [controller.imageEdits, controller.transcriptionEdits, controller.webEdits]],
+    ["runtime", [controller.runtimeConfigState.editOwner("runtime")]],
+    ["advanced", [controller.safetyEdits, controller.runtimeConfigState.editOwner("advanced")]],
+    ["capabilities", [
+      controller.imageEdits,
+      controller.transcriptionEdits,
+      controller.webEdits,
+      controller.runtimeConfigState.editOwner("capabilities"),
+    ]],
   ]);
   const latestEditOwners = useRef(editOwners);
   latestEditOwners.current = editOwners;
@@ -193,8 +210,7 @@ export function SettingsPage({
   const configureCapabilityProviders = () => selectSectionNow("models");
   const requestExit = useCallback<SettingsExitGuard>((leave, { promptRestart = true } = {}) => {
     const finish = () => {
-      const current = latestExitState.current;
-      if (promptRestart && current.requiresRestart && !current.restartInProgress) setPendingExit(() => leave);
+      if (promptRestart && hasManualDrafts.current()) setPendingExit(() => leave);
       else leave();
     };
     if (!needsCompletion()) finish();
@@ -387,6 +403,7 @@ export function SettingsPage({
               }}
               onSaveProvider={modelActions.saveProvider}
               onCreateCustomProvider={modelActions.createCustomProvider}
+              onTestProvider={modelActions.testProvider}
               providerOperation={modelState.providerOperation}
               onProviderOAuthLogin={(provider) => modelActions.runProviderOAuth(provider, "login")}
               onProviderOAuthLogout={(provider) => modelActions.runProviderOAuth(provider, "logout")}
@@ -685,15 +702,50 @@ export function SettingsPage({
   return (
     <DialogLayoutContext.Provider value={dialogLayoutAnchor}>
     <div className="zen-surface-enter flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas">
-      <Dialog open={pendingExit !== null} onOpenChange={(open) => { if (!open) setPendingExit(null); }}>
+      {showDesktopRestartToast ? (
+        <div
+          data-toast-viewport="settings-restart"
+          className="pointer-events-none fixed inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[60] mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2 [.native-host_&]:top-12"
+        >
+          <PersistentToast
+            statusId="settings-restart-status"
+            tone="success"
+            icon={RestartIcon}
+            iconClassName="text-orange-600 dark:text-orange-400"
+            message={t("settings.status.savedRestartApply")}
+            secondaryAction={{ label: t("settings.status.restartLater"), run: () => setDismissedRestartKey(restartReasonKey) }}
+            action={{
+              label: restartInProgress ? t("app.system.restarting") : t("app.system.restart"),
+              disabled: restartInProgress,
+              run: () => { void restartViaSettingsSurface(); },
+            }}
+          />
+        </div>
+      ) : null}
+      <Dialog open={pendingExit !== null} onOpenChange={(open) => { if (!open && !savingBeforeExit) setPendingExit(null); }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{t("settings.exit.title")}</DialogTitle>
-            <DialogDescription>{t("settings.exit.description")}</DialogDescription>
+            <DialogTitle>{t("settings.exit.unsavedTitle")}</DialogTitle>
+            <DialogDescription>{t("settings.exit.unsavedDescription")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { const leave = pendingExit; setPendingExit(null); leave?.(); }}>{t("settings.exit.later")}</Button>
-            <Button onClick={() => { setPendingExit(null); void restartViaSettingsSurface(); }}>{t("app.system.restartAction")}</Button>
+            <Button variant="ghost" disabled={savingBeforeExit} onClick={() => setPendingExit(null)}>{t("settings.actions.cancel")}</Button>
+            <Button variant="outline" disabled={savingBeforeExit} onClick={() => {
+              const leave = pendingExit;
+              controller.runtimeConfigState.discardManual();
+              setPendingExit(null);
+              leave?.();
+            }}>{t("settings.runtimeConfig.discard")}</Button>
+            <Button disabled={savingBeforeExit} onClick={() => {
+              const leave = pendingExit;
+              setSavingBeforeExit(true);
+              void controller.runtimeConfigState.saveManual().then(({ ok, failedSection }) => {
+                setSavingBeforeExit(false);
+                setPendingExit(null);
+                if (ok) leave?.();
+                else if (failedSection && failedSection !== activeSection) selectSectionNow(failedSection);
+              });
+            }}>{savingBeforeExit ? t("settings.actions.saving") : t("settings.runtimeConfig.save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

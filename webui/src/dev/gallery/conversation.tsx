@@ -267,7 +267,7 @@ function SandboxPreview() {
   const [issue, setIssue] = useState<SandboxIssue>("missing");
   const [dismissed, setDismissed] = useState(false);
   const [opened, setOpened] = useState(false);
-  return <div className="space-y-4">
+  return <div className="relative space-y-4 pt-16">
     <StatePicker label={t("previews.sandbox.gateway")} value={gateway} options={["Linux / fnOS", "macOS", t("previews.sandbox.unknownGateway")]}
       onChange={(value) => setBackend(value === "Linux / fnOS" ? "bwrap" : value === "macOS" ? "seatbelt" : null)} />
     <div className="flex flex-wrap gap-2">
@@ -275,8 +275,10 @@ function SandboxPreview() {
         variant={issue === value ? "secondary" : "outline"} size="sm" className="rounded-full"
         onClick={() => { setIssue(value); setDismissed(false); setOpened(false); }}>{t(`previews.sandbox.${value}`)}</Button>)}
     </div>
-    <div className="thread-composer-stack">
+    <ThreadToastViewport>
       {!dismissed ? <SandboxNotice issue={issue} backend={backend} onDismiss={() => setDismissed(true)} onOpenSettings={() => setOpened(true)} /> : null}
+    </ThreadToastViewport>
+    <div className="thread-composer-stack">
       <ThreadComposer workspaceControlsHidden onSend={() => false} onStop={() => {}} />
     </div>
     <Button variant="outline" size="sm" onClick={() => setDismissed(false)}>{t("previews.fallback.showAgain")}</Button>
@@ -289,11 +291,13 @@ function FallbackPreview() {
   const [mode, setMode] = useState<"fallback" | "reauth">("fallback");
   const [dismissed, setDismissed] = useState(false);
   const [action, setAction] = useState("");
-  return <div className="space-y-4">
+  return <div className="relative space-y-4 pt-16">
     <StatePicker label={t("previews.fallback.state")} value={mode} options={["fallback", "reauth"]} onChange={(value) => { setMode(value); setDismissed(false); }} />
-    {!dismissed ? <ModelFallbackNotice model="gpt-4.1" reauthProvider={mode === "reauth" ? "openai" : undefined}
-      reauthProviderLabel={mode === "reauth" ? "OpenAI" : undefined} onDismiss={() => setDismissed(true)}
-      onOpenSettings={() => setAction("previews.modelPreset.settings")} /> : null}
+    <ThreadToastViewport>
+      {!dismissed ? <ModelFallbackNotice model="gpt-4.1" reauthProvider={mode === "reauth" ? "openai" : undefined}
+        reauthProviderLabel={mode === "reauth" ? "OpenAI" : undefined} onDismiss={() => setDismissed(true)}
+        onOpenSettings={() => setAction("previews.modelPreset.settings")} /> : null}
+    </ThreadToastViewport>
     <Button variant="outline" size="sm" onClick={() => setDismissed(false)}>{t("previews.fallback.showAgain")}</Button>
     <p role="status" className="text-sm text-muted-foreground">{t(action || "previews.fallback.hint")}</p>
   </div>;
@@ -317,10 +321,12 @@ function ErrorPreview() {
   const { t } = useGalleryTranslation();
   const [kind, setKind] = useState<StreamError["kind"]>("model_request_failed");
   const [dismissed, setDismissed] = useState(false);
-  return <div className="space-y-4">
+  return <div className="relative space-y-4 pt-16">
     <StatePicker label={t("previews.streamError.kind")} value={kind} options={["message_too_big", "workspace_scope_rejected", "turn_rejected", "model_request_failed"]}
       onChange={(value) => { setKind(value); setDismissed(false); }} />
-    {!dismissed ? <StreamErrorNotice error={errors[kind]} onDismiss={() => setDismissed(true)} /> : null}
+    <ThreadToastViewport>
+      {!dismissed ? <StreamErrorNotice error={errors[kind]} onDismiss={() => setDismissed(true)} /> : null}
+    </ThreadToastViewport>
     <Button variant="outline" size="sm" onClick={() => setDismissed(false)}>{t("previews.fallback.showAgain")}</Button>
   </div>;
 }
@@ -399,16 +405,16 @@ export const conversationExamples: ComponentExample[] = [
     code: '<ThreadToastViewport><RecoveryNotice state={recoveryState} onContinue={continueTask} onDismiss={dismissRecovery} /></ThreadToastViewport>' },
   { title: "previews.fallback.title", files: ["thread/ModelFallbackNotice"], Preview: FallbackPreview,
     description: "previews.fallback.description", options: "previews.fallback.options",
-    code: '<ModelFallbackNotice model="gpt-4.1" onDismiss={dismiss} onOpenSettings={openModelSettings} />' },
+    code: '<ThreadToastViewport><ModelFallbackNotice model="gpt-4.1" onDismiss={dismiss} onOpenSettings={openModelSettings} /></ThreadToastViewport>' },
   { title: "previews.sandbox.title", files: ["thread/SandboxNotice"], Preview: SandboxPreview,
     description: "previews.sandbox.description", options: "previews.sandbox.options",
-    code: '<SandboxNotice issue="missing" backend="bwrap" onDismiss={dismiss} onOpenSettings={openSandboxSettings} />' },
+    code: '<ThreadToastViewport><SandboxNotice issue="missing" backend="bwrap" onDismiss={dismiss} onOpenSettings={openSandboxSettings} /></ThreadToastViewport>' },
   { title: "previews.compaction.title", files: ["thread/ContextCompactionNotice"], Preview: CompactionPreview,
     description: "previews.compaction.description", options: "previews.compaction.options",
     code: '<ContextCompactionNotice compaction={{ id: "compaction-1", phase: "succeeded", announce: true }} />' },
   { title: "previews.streamError.title", files: ["thread/StreamErrorNotice"], Preview: ErrorPreview,
     description: "previews.streamError.description", options: "previews.streamError.options",
-    code: '<StreamErrorNotice error={{ kind: "message_too_big" }} onDismiss={dismiss} />' },
+    code: '<ThreadToastViewport><StreamErrorNotice error={{ kind: "message_too_big" }} onDismiss={dismiss} /></ThreadToastViewport>' },
   { title: "previews.cluster.title", files: ["thread/AgentActivityCluster"], Preview: ClusterPreview,
     description: "previews.cluster.description", options: "previews.cluster.options",
     code: '<AgentActivityCluster messages={activityMessages} isTurnStreaming={running} hasBodyBelow={false} expanded={expanded} onExpandedChange={setExpanded} />' },

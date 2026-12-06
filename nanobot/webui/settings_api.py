@@ -321,6 +321,18 @@ def provider_models_payload(
     )
 
 
+def provider_connection_test_payload(
+    query: QueryParams,
+    *,
+    config_path: Path | None = None,
+) -> dict[str, Any]:
+    return models.provider_connection_test_payload(
+        _load_settings_config(config_path),
+        query,
+        http_get=httpx.get,
+    )
+
+
 def login_oauth_provider(
     query: QueryParams,
     *,

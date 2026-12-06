@@ -7,8 +7,8 @@ test.use({ serviceWorkers: "block" });
 const titles = ["Review release notes", "Check browser layout", "Update the guide"];
 
 // Use the application shell, not a panel fixture: a visible running topic must count too.
-async function openChats(page: Page) {
-  await page.setViewportSize({ width: 1280, height: 800 });
+async function openChats(page: Page, width = 1440) {
+  await page.setViewportSize({ width, height: 800 });
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   const sessions = titles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
     handle: i < 2 ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: ["notes", "layout"][i] } : null,
@@ -24,8 +24,11 @@ async function openChats(page: Page) {
       ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
     if (url.pathname.endsWith("/webui-thread")) {
       const key = decodeURIComponent(url.pathname.split("/")[3]);
+      const chatId = key.slice("websocket:".length);
       return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [
-        { event: "message", chat_id: key.slice("websocket:".length), projection_id: "reply", text: `Saved reply for ${key}` },
+        { event: "message", chat_id: chatId, projection_id: "reply", turn_id: "turn-1", text: `Saved reply for ${key}` },
+        { event: "turn_end", chat_id: chatId, projection_id: "reply:complete", turn_id: "turn-1",
+          usage: { context_tokens: 12_000, prompt_tokens: 12_000 }, context_window_tokens: 128_000 },
       ] } });
     }
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
@@ -53,7 +56,7 @@ async function openChats(page: Page) {
 }
 
 test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {
-  const start = await openChats(page);
+  const start = await openChats(page, 1440);
   const trigger = (count: number) => page.getByRole("button", { name: `Chats: ${count}` });
   const unpin = page.getByRole("button", { name: "Unpin panel" });
   await unpin.hover();
@@ -80,6 +83,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await page.keyboard.press("Enter");
   await expect(popover).toBeVisible();
   await expect(popover).toBeFocused();
+  await popover.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
   await page.keyboard.press("Escape");
   await expect(popover).toBeHidden();
   await expect(trigger(2)).toBeFocused();
@@ -128,7 +132,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await expect(row).toBeVisible();
   await expect(page.getByRole("button", { name: "Pin panel" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 800 });
   await expect(grip).toBeVisible();
   expect((await grip.boundingBox())!.x).toBeCloseTo(moved.x, 0);
   await page.reload();
@@ -136,9 +140,52 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   expect((await grip.boundingBox())!.y).toBeCloseTo(moved.y, 0);
 });
 
+test("yields automatic pinning on constrained views, narrow desktop, and open Context Inspector while honoring explicit Pin", async ({ page }) => {
+  await openChats(page, 1440);
+  const floatingPanel = page.getByRole("region", { name: "Chats" });
+  const trigger = page.getByTestId("live-pulse-trigger");
+  await expect(floatingPanel).toBeVisible();
+
+  // Opening Context Inspector yields the automatic panel so close/expand buttons stay unobstructed.
+  await page.getByTestId("composer-context-usage").click();
+  const contextSidebar = page.getByTestId("context-sidebar");
+  await expect(contextSidebar).toBeVisible();
+  await expect(floatingPanel).toHaveCount(0);
+  await expect(trigger).toBeVisible();
+  await contextSidebar.getByRole("button", { name: "Close" }).click();
+  await expect(contextSidebar).toHaveCount(0);
+  await expect(floatingPanel).toBeVisible();
+
+  // Overview and Settings yield the automatic panel.
+  await page.getByTestId("topbar-overview-button").click();
+  await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  await expect(floatingPanel).toHaveCount(0);
+  await expect(trigger).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("[data-settings-scrollport]")).toBeVisible();
+  await expect(floatingPanel).toHaveCount(0);
+  await expect(trigger).toBeVisible();
+
+  // Narrow half-screen desktop yields the automatic panel even in Chat.
+  await trigger.click();
+  await page.getByRole("dialog", { name: "Chats" }).getByRole("button", { name: /^Review release notes/ }).click();
+  await expect(floatingPanel).toBeVisible();
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(floatingPanel).toHaveCount(0);
+  await expect(trigger).toBeVisible();
+
+  // Explicitly pinning overrides yielding and stays pinned across views.
+  await trigger.click();
+  await page.getByRole("button", { name: "Pin panel" }).click();
+  await expect(floatingPanel).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("[data-settings-scrollport]")).toBeVisible();
+  await expect(floatingPanel).toBeVisible();
+});
+
 test("only an explicitly opened chat list takes keyboard focus", async ({ page }) => {
-  await openChats(page);
-  await page.getByRole("button", { name: "Unpin panel" }).click();
+  await openChats(page, 1280);
   const trigger = page.getByRole("button", { name: "Chats: 2" });
   const list = page.getByRole("dialog", { name: "Chats" });
   const composer = page.getByRole("textbox", { name: "Message Review release notes" });

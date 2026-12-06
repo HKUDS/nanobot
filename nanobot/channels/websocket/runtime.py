@@ -16,6 +16,7 @@ from urllib.parse import urlsplit, urlunsplit
 from weakref import WeakSet
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 from websockets.asyncio.server import Server, ServerConnection, serve, unix_serve
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request as WsRequest
@@ -124,14 +125,23 @@ class TrustedProxyAuthConfig(Base):
             try:
                 network = ipaddress.ip_network(value, strict=False)
             except ValueError as exc:
-                raise ValueError(f"invalid trusted proxy CIDR: {value!r}") from exc
+                raise PydanticCustomError(
+                    "trusted_peer_cidr_invalid",
+                    "trustedPeerCidrs entries must be valid IP or CIDR networks",
+                ) from exc
             if network.prefixlen == 0:
-                raise ValueError("universal trusted proxy CIDRs are not allowed")
+                raise PydanticCustomError(
+                    "trusted_peer_cidr_universal",
+                    "Universal trustedPeerCidrs entries are not allowed",
+                )
             if isinstance(network, ipaddress.IPv6Network):
                 mapped_start = ipaddress.IPv6Address("::ffff:0:0")
                 mapped_end = ipaddress.IPv6Address("::ffff:ffff:ffff")
                 if mapped_start in network and mapped_end in network:
-                    raise ValueError("trusted proxy CIDRs must not cover all IPv4-mapped addresses")
+                    raise PydanticCustomError(
+                        "trusted_peer_cidr_ipv4_mapped",
+                        "trustedPeerCidrs must not cover all IPv4-mapped addresses",
+                    )
             normalized.append(network.with_prefixlen)
         return normalized
 
@@ -140,11 +150,15 @@ class TrustedProxyAuthConfig(Base):
     def validate_assertion_header(cls, value: str) -> str:
         value = value.strip()
         if not value or any(char.isspace() or ord(char) < 0x21 for char in value):
-            raise ValueError("assertion_header must be a valid HTTP header name")
+            raise PydanticCustomError(
+                "assertion_header_invalid",
+                "assertionHeader must be a valid HTTP header name",
+            )
         if _is_routing_assertion_header(value):
-            raise ValueError(
-                "assertion_header must identify a proxy-generated authentication assertion, "
-                "not a routing or client metadata header"
+            raise PydanticCustomError(
+                "assertion_header_routing",
+                "assertionHeader must identify a proxy-generated authentication assertion, "
+                "not a routing or client metadata header",
             )
         return value
 
@@ -207,17 +221,23 @@ class WebSocketConfig(Base):
         if not value:
             return ""
         if "\x00" in value:
-            raise ValueError("unix_socket_path must not contain NUL bytes")
+            raise PydanticCustomError(
+                "unix_socket_path_nul",
+                "unixSocketPath must not contain NUL bytes",
+            )
         path = Path(value).expanduser()
         if not path.is_absolute():
-            raise ValueError("unix_socket_path must be an absolute path")
+            raise PydanticCustomError(
+                "unix_socket_path_relative",
+                "unixSocketPath must be an absolute path",
+            )
         return str(path)
 
     @field_validator("path")
     @classmethod
     def path_must_start_with_slash(cls, value: str) -> str:
         if not value.startswith("/"):
-            raise ValueError('path must start with "/"')
+            raise PydanticCustomError("ws_path_leading_slash", 'path must start with "/"')
         return _normalize_config_path(value)
 
     @field_validator("token_issue_path")
@@ -227,7 +247,10 @@ class WebSocketConfig(Base):
         if not value:
             return ""
         if not value.startswith("/"):
-            raise ValueError('token_issue_path must start with "/"')
+            raise PydanticCustomError(
+                "token_issue_path_leading_slash",
+                'tokenIssuePath must start with "/"',
+            )
         return _normalize_config_path(value)
 
     @field_validator("public_ws_url")
@@ -245,7 +268,10 @@ class WebSocketConfig(Base):
             or parsed.query
             or parsed.fragment
         ):
-            raise ValueError("public_ws_url must be an absolute ws:// or wss:// URL without credentials")
+            raise PydanticCustomError(
+                "public_ws_url_format",
+                "publicWsUrl must be an absolute ws:// or wss:// URL without credentials",
+            )
         return urlunsplit(
             (parsed.scheme, parsed.netloc, _normalize_config_path(parsed.path or "/"), "", "")
         )
@@ -253,7 +279,10 @@ class WebSocketConfig(Base):
     @model_validator(mode="after")
     def public_ws_url_matches_path(self) -> Self:
         if self.public_ws_url and urlsplit(self.public_ws_url).path != _normalize_config_path(self.path):
-            raise ValueError("public_ws_url path must match path")
+            raise PydanticCustomError(
+                "public_ws_url_matches_path",
+                "publicWsUrl path must match path",
+            )
         return self
 
     @model_validator(mode="after")
@@ -261,7 +290,10 @@ class WebSocketConfig(Base):
         if not self.token_issue_path:
             return self
         if _normalize_config_path(self.token_issue_path) == _normalize_config_path(self.path):
-            raise ValueError("token_issue_path must differ from path (the WebSocket upgrade path)")
+            raise PydanticCustomError(
+                "token_issue_path_differs_from_ws_path",
+                "tokenIssuePath must differ from path (the WebSocket upgrade path)",
+            )
         return self
 
     @model_validator(mode="after")
@@ -270,9 +302,12 @@ class WebSocketConfig(Base):
             return self
         if self.token.strip() or self.token_issue_secret.strip() or self.trusted_proxy_auth is not None:
             return self
-        raise ValueError(
-            "host is 0.0.0.0 (all interfaces) but neither token, token_issue_secret, "
-            "nor trusted_proxy_auth is set — set one to prevent unauthenticated access"
+        bind_host = "0.0.0.0" if self.host == "0.0.0.0" else "::"
+        raise PydanticCustomError(
+            "wildcard_host_requires_auth",
+            "host is {bind_host} (all interfaces) but neither token, tokenIssueSecret, "
+            "nor trustedProxyAuth is set — set one to prevent unauthenticated access",
+            {"bind_host": bind_host},
         )
 
 

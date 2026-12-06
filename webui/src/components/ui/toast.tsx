@@ -1,5 +1,5 @@
-import { Check, ChevronDown, Trash2, TriangleAlert } from "@/icons";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Check, ChevronDown, Info, Trash2, TriangleAlert, type IconComponent } from "@/icons";
+import { createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 
 import { useTranslation } from "react-i18next";
 
@@ -20,12 +20,16 @@ type ToastAction = {
   label: string;
   run: () => void | ToastNotice;
   tone?: "default" | "destructive";
+  disabled?: boolean;
 };
 
 export type ToastNotice = {
+  statusId?: string;
+  icon?: IconComponent | ReactElement;
+  iconClassName?: string;
   message: string;
   detail?: string;
-  tone: "success" | "error" | "pending";
+  tone: "success" | "error" | "pending" | "info";
   dedupeKey?: string;
   persistent?: boolean;
   details?: {
@@ -108,15 +112,18 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
   onFocusChange?: (focused: boolean) => void;
 }) {
   const { collisionBoundary } = useContext(ToastHostContext);
-  const { message, detail, tone, persistent, details, action, secondaryAction } = notice;
+  const { statusId, icon, iconClassName, message, detail, tone, persistent, details, action, secondaryAction } = notice;
   const [detailsOpen, setDetailsOpen] = useState(false);
   useEffect(() => {
     if (!details || unavailable) setDetailsOpen(false);
   }, [details, unavailable]);
-  const Icon = tone === "error" ? TriangleAlert : tone === "pending" ? Trash2 : Check;
+  const customIcon = isValidElement(icon) ? icon : null;
+  const Icon: IconComponent = !icon || isValidElement(icon)
+    ? (tone === "error" ? TriangleAlert : tone === "pending" ? Trash2 : tone === "info" ? Info : Check)
+    : icon as IconComponent;
   const hasActions = Boolean(action || secondaryAction);
   const interactive = Boolean(hasActions || details);
-  const recoveryPair = persistent && tone === "error" && !details && action && secondaryAction;
+  const recoveryPair = persistent && !details && action && secondaryAction;
   return (
     <Popover open={Boolean(details) && detailsOpen} onOpenChange={setDetailsOpen}>
       <PopoverAnchor asChild>
@@ -133,8 +140,8 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
           data-toast-tone={tone}
           data-toast-timed={persistent ? "false" : "true"}
         >
-          <Icon aria-hidden="true" size={15} className="shrink-0" />
-          <div role={tone === "error" ? "alert" : "status"} className="min-w-0 truncate text-sm leading-5">
+          {customIcon ?? <Icon aria-hidden="true" size={15} className={`shrink-0${iconClassName ? ` ${iconClassName}` : ""}`} />}
+          <div id={statusId} role={tone === "error" ? "alert" : "status"} className="min-w-0 truncate text-sm leading-5">
             <span className={detail ? "text-muted-foreground" : "font-medium"}>{message}</span>
             {detail && <><span className="inline-block w-1.5"> </span><span className="font-medium">{detail}</span></>}
           </div>
@@ -158,7 +165,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
             <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/80" />
           )}
           {hasActions && (
-            <div className={`flex shrink-0 items-center${details ? "" : " -ms-1"} ${recoveryPair ? "toast-recovery-actions" : "gap-0.5"}`}>
+            <div className={`flex max-w-full shrink-0 flex-wrap items-center justify-end${details ? "" : " -ms-1"} ${recoveryPair ? "toast-recovery-actions" : "gap-0.5"}`}>
               {secondaryAction && (
                 <Button
                   key={`secondary-${step}`}
@@ -166,7 +173,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
                   variant="ghost"
                   size="sm"
                   onClick={onSecondaryAction}
-                  className="h-7 shrink-0 rounded-full px-2.5 text-sm leading-5 text-muted-foreground hover:text-foreground"
+                  className="h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-2.5 py-1 text-left text-sm leading-5 text-muted-foreground hover:text-foreground"
                 >
                   {secondaryAction.label}
                 </Button>
@@ -177,10 +184,11 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={action.disabled}
                   onClick={onAction}
                   className={action.tone === "destructive"
-                    ? "h-7 shrink-0 rounded-full px-2.5 text-sm font-medium leading-5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    : "h-7 shrink-0 rounded-full px-2.5 text-sm font-medium leading-5 text-content-link hover:text-content-link-hover"}
+                    ? "h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-2.5 py-1 text-left text-sm font-medium leading-5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    : "h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-2.5 py-1 text-left text-sm font-medium leading-5 text-content-link hover:text-content-link-hover"}
                 >
                   {action.label}
                 </Button>
@@ -254,7 +262,7 @@ function TimedToast({ entry, finish, update, dismiss }: {
 }
 
 /** A state-owned decision: it leaves the viewport when its owner unmounts, never on a timer. */
-export function PersistentToast({ details, ...notice }: Pick<ToastNotice, "message" | "tone" | "action" | "secondaryAction"> & {
+export function PersistentToast({ details, ...notice }: Pick<ToastNotice, "statusId" | "icon" | "iconClassName" | "message" | "detail" | "tone" | "action" | "secondaryAction"> & {
   details?: { label: string; content: ReactNode };
 }) {
   const { unavailable } = useContext(ToastHostContext);

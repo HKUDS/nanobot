@@ -71,6 +71,9 @@ class RecoveryStateWirePayload(_ChatWirePayload):
     reason: NotRequired[str]
     can_continue: NotRequired[bool]
     failure_error_kind: NotRequired[str]
+    failure_provider: NotRequired[str]
+    failure_model: NotRequired[str]
+    failure_detail: NotRequired[str]
     reply_preserved: NotRequired[bool]
 
 
@@ -235,6 +238,12 @@ def encode_recovery_state(
         payload["can_continue"] = event.can_continue
     if event.failure_error_kind is not None:
         payload["failure_error_kind"] = event.failure_error_kind
+    if event.failure_provider:
+        payload["failure_provider"] = event.failure_provider
+    if event.failure_model:
+        payload["failure_model"] = event.failure_model
+    if event.failure_detail:
+        payload["failure_detail"] = event.failure_detail
     if event.reply_preserved is not None:
         payload["reply_preserved"] = event.reply_preserved
     return payload

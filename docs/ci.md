@@ -12,6 +12,14 @@ Native packaging, installation and update lifecycle changes additionally select 
 
 `CI required` checks the selected job results, including matrix and reusable-workflow results. Failure, cancellation, an unexpected skip or a missing selector output fails the gate. Only an intentional unselected skip is accepted. Administrators should require this stable check in branch protection/rulesets; defining the job does not enable repository protection or remove any existing required check.
 
+### Module-level Test Impact Analysis (TIA)
+
+On `pull_request` runs, CI narrows pytest, Vitest, and Playwright execution to the exact tests transitively impacted by the changed modules (`A -> B -> C -> tests`):
+
+- **Python (`scripts/ci_impact.py`, `scripts/ci_coverage_map.py`, `scripts/ci_run_pytest.py`)**: combines a symbol-aware static AST reverse-dependency graph (resolving lazy `__init__.py` barrels by symbol, skipping `if TYPE_CHECKING:` blocks, capturing string `monkeypatch`/`patch` targets, subdirectory `conftest.py` inheritance, and channel/provider/tool contract tests) with a runtime per-test coverage map exported on `push` to `main` via `pytest --cov=nanobot --cov-context=test`. Static analysis (`ruff`, `basedpyright`, `check_import_boundaries`, `uv pip check`) and `tests/architecture/` always run on Python PRs; unaffected matrix/Windows lanes skip cleanly.
+- **WebUI (`webui/scripts/ci-impact.mjs`, `webui/scripts/run-affected-unit.mjs`, `webui/scripts/run-browser-shard.mjs`)**: builds a TypeScript AST reverse-dependency graph across `webui/src/`, `webui/browser/`, and `nanobot/channels/*/webui/`, mapping `webui/browser/fixture.tsx` `?case=` routes and HTML/app entrypoints to exact Playwright specs and Vitest suites. `webui_checks` (ESLint, `tsc`, import boundaries, production Vite build) always runs in full.
+- **Fail-closed guarantees**: `push` to `main`, `workflow_dispatch`, PRs with the `ci:full` label, empty/unavailable diffs, global/foundation files (`pyproject.toml`, `conftest.py`, `nanobot/config/schema.py`, `webui/src/globals.css`, `webui/src/i18n/*`, workflow/CI scripts, etc.), deleted or unmapped files, production modules with zero mapped tests, and high fan-out changes (>50% of a suite) automatically fall back to the full test suites and coverage thresholds.
+
 ## Candidate acceptance
 
 The candidate producer builds five platform bundles and records the candidate commit and manifest SHA-256. It transfers only the Linux x64 and Windows x64 wheels and the manifest to parallel native consumers. Consumers download by immutable producer artifact IDs, including when only failed jobs are retried, and verify the build-output manifest hash, candidate commit, wheel size/hash and embedded commit before installing or executing the wheel. They never rebuild candidate packages. The same reusable native acceptance workflow also builds private test packages for high-risk PRs.

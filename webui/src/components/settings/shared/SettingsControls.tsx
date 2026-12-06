@@ -1,6 +1,6 @@
 import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { CircleAlert, RotateCcw, X } from "@/icons";
+import { CircleAlert, RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -111,47 +111,6 @@ export function NanobotFeatureInstallDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function DismissibleStatusMessage({
-  message,
-  isError,
-  onDismiss,
-}: {
-  message: string;
-  isError: boolean;
-  onDismiss: () => void;
-}) {
-  const { t } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  return (
-    <div
-      role={isError ? "alert" : "status"}
-      aria-atomic="true"
-      className={cn(
-        "flex items-center justify-between gap-3 rounded-control border py-2.5 pl-4 pr-2 text-[13px]",
-        isError
-          ? "border-destructive/20 bg-destructive/5 text-destructive"
-          : "border-border/55 bg-muted/35 text-muted-foreground",
-      )}
-    >
-      <span className="min-w-0">{message}</span>
-      <button
-        type="button"
-        aria-label={tx("settings.actions.dismiss", "Dismiss")}
-        title={tx("settings.actions.dismiss", "Dismiss")}
-        onClick={onDismiss}
-        className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors",
-          isError
-            ? "text-destructive/70 hover:text-destructive"
-            : "text-muted-foreground/70 hover:text-foreground",
-        )}
-      >
-        <X className="h-3.5 w-3.5" aria-hidden />
-      </button>
-    </div>
   );
 }
 
@@ -298,7 +257,7 @@ export function RestartSettingsFooter({
   const statusMessage =
     (saving ? t("settings.actions.saving") : undefined) ?? message ??
     (pendingRestart && !dirty
-      ? tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")
+      ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
       : dirty
         ? autoSave
           ? error ? undefined : t("settings.actions.saving")

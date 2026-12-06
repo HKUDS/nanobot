@@ -25,9 +25,11 @@ On macOS, diagrams use installed Heiti SC Light and Medium fonts. The system res
 
 Automatic theme selection follows the terminal's OSC 10/11 responses. Until a response arrives, the TUI uses the terminal's default foreground and background without semantic colors or color animations. Terminals that do not answer keep this readable fallback. Use `nanobot --theme light` or `nanobot --theme dark` to select a color palette explicitly.
 
+Terminals that support the [Program Status Protocol (OSC 7501)](https://www.superlogical.com/rex/docs/build/program-status) can show which nanobot pane is working, waiting for you, finished, or failed. Status reports contain no chat content or workspace path. Exiting or detaching clears nanobot’s status from the pane.
+
 ## Herdr pane titles
 
-When Herdr supplies `HERDR_ENV=1` and `HERDR_PANE_ID`, nanobot keeps the same full-screen layout, controls, and navigation available in any other terminal. Its only host-specific behavior is reporting the latest user task as the Herdr pane title through the supported pane CLI. Creating a new chat, switching to a chat without a task, and exiting the TUI clear that title. Nanobot does not report agent lifecycle, session, model, Git branch, workspace, or action metadata to Herdr.
+When Herdr supplies `HERDR_ENV=1` and `HERDR_PANE_ID`, nanobot keeps the same full-screen layout, controls, and navigation available in any other terminal. Its only host-specific behavior is reporting the latest user task as the Herdr pane title through the supported pane CLI. Creating a new chat, switching to a chat without a task, and exiting the TUI clear that title. The Herdr CLI integration sends no metadata other than the title.
 
 The model preset and workspace access labels above the composer are live controls. Click either label, then click a choice; arrow keys, `Enter`, and `Esc` provide the same flow without a mouse. Changes reuse the gateway's normal model command and workspace policy checks.
 
@@ -46,6 +48,8 @@ Use `/sessions` to search and switch persisted conversations without leaving the
 The native client accepts bare WebSocket chat IDs or `websocket:<id>` selectors. Use `nanobot agent --classic --session <channel:id>` to resume a session owned by another channel; the TUI never silently maps one channel's identity into the WebSocket namespace.
 
 Sessions are live across clients: if two terminals or the WebUI attach to the same session, an accepted user message and the resulting agent/tool stream appear on every attached client while the gateway executes the input only once.
+
+With the chat idle and the composer empty, press `Esc` twice to select your latest editable message. Use `↑`/`↓` to choose another, then `Enter` to edit its text. Press `Enter` again to replace the conversation from that message and generate a new reply in the same chat. `Esc` cancels without changing history. Editing a message does not undo earlier tool actions or file changes.
 
 `/branch` creates a new saved conversation from a completed reply without changing the source session. The picker uses durable history indices, so paginated transcripts branch at the selected turn rather than the currently visible row.
 

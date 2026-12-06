@@ -305,8 +305,10 @@ describe("SessionInfoPopover", () => {
     const row = await screen.findByRole("button", { name: /PR monitor/ });
     expect(screen.queryByText("Review PR #4591")).not.toBeInTheDocument();
     await user.click(row);
-    await screen.findByText("Command");
+    await screen.findByText("Latest message");
     const detail = screen.getByRole("dialog", { name: "PR monitor" });
+    expect(within(detail).getByText("Latest message")).toBeInTheDocument();
+    expect(within(detail).getByText("Review PR #4591")).toBeInTheDocument();
     expect(within(detail).getByText("Command")).toBeInTheDocument();
     expect(within(detail).getByText('nanobot trigger trg_123 "message"')).toBeInTheDocument();
   });

@@ -146,7 +146,7 @@ describe("Settings navigation on mobile", () => {
     const user = userEvent.setup();
     const restart = vi.fn();
     const { rerender } = render(<Sidebar onRestart={restart} restartPending />);
-    expect(screen.getByRole("status")).toHaveTextContent("Saved. Restart to apply changes.");
+    expect(screen.getByRole("status")).toHaveTextContent("Changes take effect after restart");
     await user.click(screen.getByRole("button", { name: "Restart" }));
     expect(restart).toHaveBeenCalledOnce();
     rerender(<Sidebar onRestart={restart} restartPending isRestarting />);
@@ -179,7 +179,7 @@ describe("Settings navigation on mobile", () => {
     expect(screen.getByRole("button", { name: "Settings: Models" })).toBeVisible();
   });
 
-  it("still asks before leaving saved changes that need a restart", async () => {
+  it("leaves directly on mobile when saved changes only await a restart", async () => {
     mockMobileMedia();
     const user = userEvent.setup();
     const back = vi.fn();
@@ -189,10 +189,63 @@ describe("Settings navigation on mobile", () => {
     await user.click(screen.getByRole("button", { name: "Settings: Models" }));
     await user.click(screen.getByRole("menuitem", { name: "Appearance" }));
     await user.click(screen.getByRole("button", { name: "Back to chat" }));
-    const dialog = screen.getByRole("dialog", { name: "Restart before leaving?" });
-    expect(back).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole("button", { name: "Restart later" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(back).toHaveBeenCalledOnce();
     await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
+  });
+
+  it("renders Sign out beneath Restart in the mobile menu and closes it on selection", async () => {
+    mockMobileMedia();
+    const user = userEvent.setup();
+    const restart = vi.fn();
+    const logout = vi.fn();
+    render(<Sidebar onRestart={restart} onLogout={logout} />);
+    await user.click(screen.getByRole("button", { name: "Settings: Models" }));
+    const menu = screen.getByRole("menu", { name: "Settings sections" });
+    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items.slice(-2)).toEqual(["Restart", "Sign out"]);
+    await user.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+    expect(logout).toHaveBeenCalledOnce();
+    expect(restart).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("omits Sign out in the mobile menu when onLogout is not provided and shows it even without onRestart", async () => {
+    mockMobileMedia();
+    const user = userEvent.setup();
+    const logout = vi.fn();
+    const { rerender } = render(<Sidebar onRestart={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Settings: Models" }));
+    expect(screen.queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    rerender(<Sidebar onLogout={logout} />);
+    await user.click(screen.getByRole("button", { name: "Settings: Models" }));
+    expect(screen.queryByRole("menuitem", { name: "Restart" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(logout).toHaveBeenCalledOnce();
+  });
+
+  it("guards mobile Sign out when unsaved manual runtime changes exist", async () => {
+    mockMobileMedia();
+    const user = userEvent.setup();
+    const logout = vi.fn();
+    renderSettingsView({
+      initialSection: "advanced",
+      initialSettings: {
+        ...settingsPayload(),
+        runtime_config: { "gateway.host": "127.0.0.1", "gateway.port": 18790 },
+      },
+      onLogout: logout,
+    });
+    const host = screen.getByRole("textbox", { name: "Gateway address" });
+    await user.clear(host);
+    await user.type(host, "0.0.0.0");
+    await user.click(screen.getByRole("button", { name: "Settings: Advanced" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    const dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    expect(logout).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));
+    expect(logout).toHaveBeenCalledOnce();
   });
 });

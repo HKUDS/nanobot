@@ -377,14 +377,14 @@
       "title": "Hubungkan ke nanobot",
       "label": "Kata sandi WebUI",
       "helpTitle": "Di mana saya bisa menemukan kata sandi?",
-      "helpConfig": "Pada perangkat yang menjalankan nanobot, buka file konfigurasi, biasanya di:",
-      "helpSecret": "Salin nilai kolom ini sebagai kata sandi:",
+      "helpConfig": "Atau buka <code>~/.nanobot/config.json</code> dan salin kolom ini (sama dengan <code>bootstrapSecret</code>):",
       "helpFallback": "Jika nilainya kosong, gunakan <code>channels.websocket.token</code>.",
       "showPassword": "Tampilkan kata sandi",
       "hidePassword": "Sembunyikan kata sandi",
       "submit": "Hubungkan",
       "required": "Masukkan kata sandi",
-      "invalid": "Kata sandi salah"
+      "invalid": "Kata sandi salah",
+      "helpLoginLink": "Jalankan perintah ini di terminal untuk mendapatkan tautan masuk, lalu tempel di tab ini:"
     },
     "account": {
       "section": "Akun",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "Mulai ulang nanobot sebelum keluar dari pengaturan?",
       "description": "Perubahan sudah disimpan. Mulai ulang untuk menerapkannya.",
-      "later": "Mulai ulang nanti"
+      "later": "Mulai ulang nanti",
+      "unsavedTitle": "Perubahan belum disimpan",
+      "unsavedDescription": "Simpan atau buang perubahan pengaturan sebelum keluar."
     },
     "network": {
       "useProxy": "Gunakan proxy",
@@ -839,7 +841,6 @@
     "notifications": {
       "scope": "Browser ini",
       "intro": "Pilih cara menerima notifikasi saat tugas selesai.",
-      "pageRequired": "Notifikasi baru tidak diterima jika halaman ditutup, ditangguhkan, atau terputus.",
       "revoked": "Izin notifikasi telah dicabut. Notifikasi kini dinonaktifkan. Izinkan notifikasi di pengaturan situs pada browser ini, lalu aktifkan di sini.",
       "retry": "Periksa lagi",
       "statusOff": "Nonaktif",
@@ -853,7 +854,6 @@
       "statusError": "Gagal mengirim",
       "test": "Uji notifikasi",
       "testBody": "Ini adalah notifikasi uji.",
-      "waiting": "Menunggu browser",
       "insecure": "Buka nanobot melalui HTTPS atau localhost untuk menggunakan notifikasi.",
       "unsupported": "Browser ini tidak mendukung notifikasi. Coba browser lain; di iPhone atau iPad, buka nanobot dari Layar Utama.",
       "denied": "Notifikasi diblokir. Izinkan notifikasi di pengaturan situs pada browser ini, lalu aktifkan di sini.",
@@ -937,6 +937,7 @@
       "currentModel": "Konfigurasi saat ini",
       "brandLogos": "Logo merek",
       "browserNotifications": "Notifikasi browser",
+      "notificationReplyPreview": "Tampilkan pratinjau balasan",
       "notificationSound": "Suara selesai",
       "cliAppsCatalog": "Katalog",
       "cliAppsFilter": "Saring",
@@ -983,6 +984,7 @@
       "selectedModelValue": "Ditentukan oleh model yang dipilih.",
       "brandLogos": "Tampilkan logo merek di Pengaturan dan aktivitas obrolan.\n\nAktivitas MCP menggunakan ikon dari server jika tersedia.",
       "browserNotifications": "Terima notifikasi status tugas saat halaman ini di latar belakang.",
+      "notificationReplyPreview": "Isi balasan dapat muncul di layar kunci.",
       "notificationSound": "Putar nada saat balasan selesai, termasuk di latar belakang.",
       "cliAppsCatalog": "Pasang alat CLI untuk nanobot; aplikasi desktop tetap tidak berubah.\n\nMemasang alat baris perintah yang dapat digunakan nanobot di komputer ini. Aplikasi desktop tidak diubah.",
       "cliAppsFilter": "Cari berdasarkan nama, kategori, atau kemampuan.",
@@ -1034,7 +1036,8 @@
       "upToDate": "Sudah terbaru.",
       "savedRestart": "Tersimpan. Mulai ulang nanobot untuk menerapkan perubahan.",
       "restartAfterSaving": "Simpan perubahan, lalu mulai ulang saat siap.",
-      "savedRestartApply": "Tersimpan. Mulai ulang nanobot untuk menerapkan perubahan.",
+      "savedRestartApply": "Perubahan berlaku setelah mulai ulang",
+      "restartLater": "Nanti",
       "imageProviderRestart": "Perubahan penyedia gambar tersimpan. Mulai ulang nanobot untuk menerapkannya.",
       "hostRestartAfterSaving": "Saat disimpan, nanobot akan memulai ulang mesinnya.",
       "hostRestartPending": "Tersimpan. Mesin akan dimulai ulang saat siap.",
@@ -1190,7 +1193,13 @@
       "capabilityXSearch": "Pencarian X",
       "capabilityXSearchHelp": "Model Grok yang didukung dapat mencari di X.\n\nIzinkan model Grok yang didukung menggunakan X Search yang dihosting xAI. Aktivitas pencarian ditampilkan di chat.",
       "capabilityOpenAISearch": "Pencarian web OpenAI",
-      "capabilityOpenAISearchHelp": "Model yang didukung dapat mencari di web.\n\nIzinkan model yang kompatibel dengan Responses API mencari di web. Aktivitas pencarian ditampilkan di chat."
+      "capabilityOpenAISearchHelp": "Model yang didukung dapat mencari di web.\n\nIzinkan model yang kompatibel dengan Responses API mencari di web. Aktivitas pencarian ditampilkan di chat.",
+      "optional": "Opsional",
+      "testConnection": "Uji koneksi",
+      "testingConnection": "Menguji...",
+      "connectionSucceeded": "Terhubung",
+      "connectionSucceededModels": "Terhubung ({{count}} model tersedia)",
+      "connectionFailed": "Koneksi gagal"
     },
     "image": {
       "imagesApiHint": "Menggunakan OpenAI Images API di URL koneksi ini. Pastikan endpoint mendukung gambar.",
@@ -1268,7 +1277,9 @@
       "noModelResults": "Tidak ada model yang cocok",
       "unsupportedModelList": "Ketik ID model secara manual.",
       "providerNotConfigured": "Konfigurasikan penyedia ini sebelum memuat model.",
-      "autoProviderCustomOnly": "Masukkan ID model untuk memilih penyedia secara otomatis."
+      "autoProviderCustomOnly": "Masukkan ID model untuk memilih penyedia secara otomatis.",
+      "catalogAuthError": "Autentikasi gagal. Periksa kunci API Anda.",
+      "presetCreated": "Preset disimpan"
     },
     "timezone": {
       "select": "Pilih zona waktu",
@@ -1503,7 +1514,6 @@
       "configuredInstances_other": "{{count}} instans dikonfigurasi",
       "configuredInstances": "{{count}} instans dikonfigurasi",
       "connectPreview": "Langkah berikutnya adalah koneksi di browser. Untuk saat ini, jalankan perintah di bawah.",
-      "copyCommand": "Salin perintah",
       "enabledOnly": "Hanya yang aktif",
       "filterOff": "Berhenti",
       "filterOn": "Berjalan",
@@ -1737,8 +1747,12 @@
         "none": "Tidak ada jadwal berikutnya"
       },
       "message": {
-        "showMore": "Tampilkan pesan lengkap",
+        "showMore": "Tampilkan lebih banyak",
         "showLess": "Tampilkan lebih sedikit"
+      },
+      "trigger": {
+        "latestMessage": "Pesan terbaru",
+        "noMessageYet": "Belum ada pesan yang diterima"
       },
       "fields": {
         "name": "Nama",
@@ -1992,7 +2006,10 @@
     "open": "Terhubung",
     "reconnecting": "Menyambung ulang",
     "closed": "Terputus",
-    "error": "Kesalahan koneksi"
+    "error": "Kesalahan koneksi",
+    "offlineBannerTitle": "Gateway lokal terputus. Menyambung ulang…",
+    "offlineBannerHint": "Jika Anda menutup terminal, jalankan kembali <code>nanobot webui</code>.",
+    "retryNow": "Coba lagi"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "Penuh",
         "defaultDescription": "Baca, edit berkas, dan jalankan perintah hanya di direktori kerja.",
         "fullDescription": "Izinkan akses berkas dan perintah di luar direktori kerja."
-      }
+      },
+      "waitingForConnection": "Menunggu koneksi pulih…",
+      "offlineBeforeSending": "Gateway terputus. Menunggu sambung ulang…"
     },
     "scrollToBottom": "Gulir ke bawah",
     "loadEarlier": "Muat pesan sebelumnya",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "Balasan tersimpan. Anda dapat melanjutkan.",
     "safeResume": "Melanjutkan dari konteks percakapan yang tersimpan.",
     "dismiss": "Abaikan",
-    "continue": "Lanjutkan"
+    "continue": "Lanjutkan",
+    "providerLabel": "Penyedia",
+    "modelLabel": "Model",
+    "errorSummaryLabel": "Kesalahan"
   },
   "diagram": {
     "graph": "Diagram",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "1 otomatisasi",
     "automationCount": "{{count}} otomatisasi",
     "excludeSession": "Simpan",
-    "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini"
+    "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini",
+    "triggerCreated": "Pemicu dibuat: {{name}}"
   },
   "common": {
+    "copyCommand": "Salin perintah",
     "nameRequired": "Masukkan nama.",
     "noChanges": "Tidak ada perubahan untuk disimpan.",
     "enterField": "Isi kolom {{field}}.",

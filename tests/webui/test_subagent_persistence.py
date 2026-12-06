@@ -477,7 +477,7 @@ async def test_task_changes_use_parent_chat_events_and_saved_child_observations(
     parent_connection, other_connection = MagicMock(), MagicMock()
     channel._attach(parent_connection, "parent")
     channel._attach(other_connection, "other")
-    coordinator = WebuiTurnCoordinator(manager.bus, sessions, schedule_background=MagicMock())
+    coordinator = WebuiTurnCoordinator(manager.bus, sessions)
     entered, release = asyncio.Queue(), asyncio.Event()
 
     async def held(spec):

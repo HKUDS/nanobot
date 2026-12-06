@@ -199,7 +199,7 @@ export function ChannelSetupSurfaceView({
                     onClick={copyCommand}
                   >
                     <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                    {tx("settings.channels.copyCommand", "Copy command")}
+                    {tx("common.copyCommand", "Copy command")}
                   </Button>
                 ) : null}
               </div>
@@ -277,16 +277,16 @@ export function ChannelSetupSurfaceView({
           />
         </div>
       ) : null}
-      <div
+      <p
         role="status"
         aria-live="polite"
         className={cn(
-          "rounded-control bg-muted/55 px-3 py-2.5 text-[12px] leading-5 text-muted-foreground",
+          "text-[12px] leading-5 text-muted-foreground",
           !notice && (lastNotice.current ? "invisible" : "sr-only"),
         )}
       >
         {notice ?? lastNotice.current ?? ""}
-      </div>
+      </p>
     </form>
   );
 }

@@ -219,7 +219,7 @@ describe("Settings capabilities", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.image_generation.update", expect.objectContaining({ enabled: true }), 20_000,
     ));
-    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
+    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("switch", { name: "Image generation" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
@@ -227,7 +227,7 @@ describe("Settings capabilities", () => {
         enabled: false, provider: "openrouter", model: payload.image_generation.model,
       }), 20_000,
     ));
-    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
+    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
   });
 
   it("reveals web search settings when web tools are enabled", async () => {
@@ -587,7 +587,7 @@ describe("Settings capabilities", () => {
     fireEvent.blur(language);
     await waitFor(() => expect(parentSnapshot.transcription?.language).toBe("zh"));
     expect(restart).not.toHaveBeenCalled();
-    expect(screen.queryByText("Saved. Restart to apply changes.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Changes take effect after restart")).not.toBeInTheDocument();
     fireEvent.focus(language);
     fireEvent.change(language, { target: { value: "ja" } });
     expect(parentSnapshot.requires_restart).toBe(true);
@@ -643,7 +643,7 @@ describe("Settings capabilities", () => {
     expect(await screen.findByText("App safety")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Local services" }));
 
-    expect(await screen.findByText("Saved. Restart to apply changes.")).toBeVisible();
+    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
     expect(restartEngine).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Restart" }));
     await waitFor(() => expect(restartEngine).toHaveBeenCalledTimes(1));

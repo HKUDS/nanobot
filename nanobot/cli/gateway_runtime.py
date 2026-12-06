@@ -1,6 +1,6 @@
 import asyncio
 import signal
-from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from collections.abc import Callable, Iterable
 from contextlib import ExitStack, suppress
 from dataclasses import asdict, replace
 from functools import partial
@@ -30,6 +30,7 @@ from nanobot.cli.runtime_config import _migrate_cron_store
 from nanobot.cli.tty import ensure_interactive_tty_mode
 from nanobot.cli.webui_support import (
     _gateway_health_bind_note,
+    _gateway_health_ready,
     _gateway_health_url,
     _host_for_local_browser,
     _launch_browser,
@@ -38,6 +39,7 @@ from nanobot.cli.webui_support import (
     _tcp_endpoint_reachable,
     _webui_browser_url,
     _webui_channel_enabled,
+    _webui_config_dict,
     _webui_display_url,
     _webui_endpoint_reachable,
 )
@@ -506,6 +508,7 @@ def _run_claimed_gateway(
     webui_socket = endpoints.webui if endpoints else None
     health_host = health_socket.getsockname()[0] if health_socket else config.gateway.host
     advertised_webui = None
+    published_webui_endpoint: tuple[str, int] | None = None
     if webui_socket is not None:
         ws_host, ws_port = webui_socket.getsockname()[:2]
         advertised_webui = (ws_host, ws_port, health_identity)
@@ -516,11 +519,22 @@ def _run_claimed_gateway(
             open_browser_ready_url = _webui_display_url(webui_url)
     else:
         webui_url = _webui_browser_url(config)
+        if _webui_channel_enabled(config):
+            ws_cfg = _webui_config_dict(config)
+            if not str(ws_cfg.get("unixSocketPath") or "").strip():
+                published_webui_endpoint = (
+                    str(ws_cfg.get("host") or "127.0.0.1"),
+                    int(ws_cfg.get("port") or 8765),
+                )
     if endpoints is None and health_server_enabled and _tcp_endpoint_reachable(_host_for_local_browser(health_host), port):
+        webui_port_taken = _webui_channel_enabled(config) and _webui_endpoint_reachable(webui_url)
         _print_foreground_port_conflict(
             webui_url=webui_url,
             gateway_host=config.gateway.host,
             gateway_port=port,
+            webui_port_taken=webui_port_taken,
+            gateway_port_taken=True,
+            existing_nanobot_gateway=_gateway_health_ready(health_host, port),
         )
         raise typer.Exit(1)
     if endpoints is None and _webui_channel_enabled(config) and _webui_endpoint_reachable(webui_url):
@@ -528,6 +542,9 @@ def _run_claimed_gateway(
             webui_url=webui_url,
             gateway_host=config.gateway.host,
             gateway_port=port,
+            webui_port_taken=True,
+            gateway_port_taken=False,
+            existing_nanobot_gateway=False,
         )
         raise typer.Exit(1)
 
@@ -584,7 +601,7 @@ def _run_claimed_gateway(
 
     cron_store_path = config.workspace_path / "cron" / "jobs.json"
     cron = CronService(cron_store_path, admission=bus.admission)
-    trigger_store = LocalTriggerStore(config.workspace_path)
+    trigger_store = LocalTriggerStore(config.workspace_path, gateway_workspace=gateway_instance.workspace)
 
     webui_route_policy = WebuiTurnRoutePolicy(session_manager)
     turn_delivery_factory = TurnDeliveryFactory(
@@ -621,13 +638,9 @@ def _run_claimed_gateway(
         builtin_assembly=install_goal,
     )
 
-    def _schedule_webui_background(awaitable: Awaitable[None]) -> None:
-        agent.schedule_background(cast(Coroutine[Any, Any, None], awaitable))
-
     webui_turn_coordinator = WebuiTurnCoordinator(
         bus=bus,
         sessions=session_manager,
-        schedule_background=_schedule_webui_background,
         recovery=recovery,
     )
     deliver_to_channel = partial(
@@ -996,6 +1009,10 @@ def _run_claimed_gateway(
             console.print,
         )
         try:
+            if _webui_channel_enabled(config):
+                from nanobot.webui.mcp import register_nanobot_op_tools
+
+                register_nanobot_op_tools(tools, session_manager, bus)
             await agent.subagents.recover_interrupted()
             # Re-read once on first admission to close the watcher subscription window.
             agent.runtime_resolver.invalidate()
@@ -1148,5 +1165,9 @@ def _run_claimed_gateway(
 
     with webui_turn_coordinator.connected():
         if health_server_enabled:
-            gateway_runtime.publish_health_host(health_host, webui=advertised_webui)
+            gateway_runtime.publish_health_host(
+                health_host,
+                webui=advertised_webui,
+                webui_endpoint=published_webui_endpoint,
+            )
         asyncio.run(run())

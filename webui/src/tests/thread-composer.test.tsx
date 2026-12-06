@@ -4426,4 +4426,142 @@ describe("session composer drafts", () => {
       media: expect.objectContaining({ name: "draft.png" }),
     })], { quotedContext: "quoted answer" });
   });
+
+  it("suppresses optimistic user messages only for plain named /trigger commands", () => {
+    const onSend = vi.fn();
+    const triggerCommands = [
+      ...COMMANDS,
+      {
+        command: "/trigger",
+        title: "Create local trigger",
+        description: "Create a local CLI trigger.",
+        icon: "zap",
+        argHint: "<name>",
+        lifecycle: "side_channel" as const,
+        acceptsArgs: true,
+      },
+    ];
+    const { rerender } = render(
+      <ThreadComposer onSend={onSend} slashCommands={triggerCommands} />,
+    );
+    const input = screen.getByLabelText("Message input");
+
+    // Plain named /trigger suppresses the optimistic user bubble.
+    fireEvent.change(input, { target: { value: "/trigger Release monitor" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/trigger Release monitor", undefined, {
+      sideChannel: true,
+      createLocalTrigger: true,
+    });
+
+    // Missing-name /trigger keeps its optimistic user row so usage is contextual.
+    fireEvent.change(input, { target: { value: "/trigger" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/trigger", undefined, {
+      sideChannel: true,
+    });
+
+    // Other slash commands keep their existing behavior.
+    fireEvent.change(input, { target: { value: "/inspect now" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/inspect now", undefined, {
+      sideChannel: true,
+    });
+
+    // Slash commands ignore quoted context on the wire; classify the effective command.
+    rerender(
+      <ThreadComposer onSend={onSend} slashCommands={triggerCommands} quotedContext="Earlier reply" />,
+    );
+    fireEvent.change(input, { target: { value: "/trigger Release monitor" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("/trigger Release monitor", undefined, {
+      quotedContext: "Earlier reply",
+      sideChannel: true,
+      createLocalTrigger: true,
+    });
+  });
+
+  it("shows a visible toast prompt and settings shortcut when sending without a configured model", () => {
+    const onSend = vi.fn();
+    const onModelBadgeClick = vi.fn();
+    const { rerender } = render(
+      <ThreadComposer
+        onSend={onSend}
+        modelNeedsSetup
+        modelLabel="Set up model"
+        onModelBadgeClick={onModelBadgeClick}
+      />,
+      { wrapper: ToastProvider },
+    );
+
+    // Keep the initial landing surface clean before the user attempts to send.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "Hello nanobot" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSend).not.toHaveBeenCalled();
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("Set up a model before sending.");
+    expect(screen.getByRole("button", { name: "Set up model" })).toHaveAttribute("data-setup-feedback", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
+    expect(onModelBadgeClick).toHaveBeenCalledOnce();
+
+    // Configuring a model dismisses the prompt cleanly.
+    rerender(
+      <ThreadComposer
+        onSend={onSend}
+        modelNeedsSetup={false}
+        modelLabel="gpt-4o"
+      />,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the visible toast prompt when clicking the disabled send area without a model", () => {
+    const onSend = vi.fn();
+    render(
+      <ThreadComposer
+        onSend={onSend}
+        modelNeedsSetup
+        modelLabel="Set up model"
+        onModelBadgeClick={vi.fn()}
+      />,
+      { wrapper: ToastProvider },
+    );
+
+    fireEvent.click(screen.getByTestId("composer-send-disabled-trigger"));
+
+    expect(onSend).not.toHaveBeenCalled();
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("Set up a model before sending.");
+  });
+
+  it("blocks new-topic sending with a toast when offline and degrades send appearance in active sessions", () => {
+    const onSend = vi.fn();
+    const { rerender } = render(
+      <ThreadComposer onSend={onSend} connectionOffline blockSendWhileOffline />,
+      { wrapper: ToastProvider },
+    );
+
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "Are you there?" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Gateway disconnected. Waiting to reconnect…",
+    );
+
+    rerender(<ThreadComposer onSend={onSend} connectionOffline blockSendWhileOffline={false} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send message" })).toHaveAttribute(
+      "data-offline-degraded",
+      "true",
+    );
+  });
 });

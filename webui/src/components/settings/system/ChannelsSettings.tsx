@@ -10,7 +10,8 @@ import { ChannelCatalogRow } from "@/components/settings/channels/ChannelCatalog
 import { localizedChannelDisplayName } from "@/components/settings/channels/ChannelIdentity";
 import { ChannelHelpMenu } from "@/components/settings/channels/ChannelHelpMenu";
 import { ChannelSetupPanel } from "@/components/settings/channels/ChannelSetupPanel";
-import { DismissibleStatusMessage, SettingsGroup } from "@/components/settings/shared/SettingsControls";
+import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
+import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import type { NanobotFeaturesPayload } from "@/lib/types";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
@@ -112,7 +113,15 @@ export function ChannelsSettings({
             }} />
         </CatalogControls>
       </CatalogToolbar>
-      {error && !selectedChannel ? <DismissibleStatusMessage message={error} isError onDismiss={onDismissStatus} /> : null}
+      <LocalToastViewport surface="catalog">
+        {error && !selectedChannel ? (
+          <PersistentToast
+            tone="error"
+            message={error}
+            secondaryAction={{ label: t("common.dismiss"), run: onDismissStatus }}
+          />
+        ) : null}
+      </LocalToastViewport>
       {loading && !nanobotFeatures ? (
         <SettingsGroup>
           <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
@@ -175,7 +184,15 @@ export function ChannelsSettings({
                   <span className="sr-only">{t("common.close")}</span>
                 </DialogClose>
               </div>
-              {error ? <DismissibleStatusMessage message={error} isError onDismiss={onDismissStatus} /> : null}
+              <LocalToastViewport surface="catalog">
+                {error ? (
+                  <PersistentToast
+                    tone="error"
+                    message={error}
+                    secondaryAction={{ label: t("common.dismiss"), run: onDismissStatus }}
+                  />
+                ) : null}
+              </LocalToastViewport>
               {selectedChannel ? <ChannelSetupPanel token={token} feature={selectedChannel} actionKey={actionKey}
                 showBrandLogos={showBrandLogos}
                 onAction={onAction} onFeaturesUpdate={onFeaturesUpdate} connectRequestId={connectRequestId}

@@ -377,14 +377,14 @@
       "title": "Kết nối với nanobot",
       "label": "Mật khẩu WebUI",
       "helpTitle": "Tìm mật khẩu ở đâu?",
-      "helpConfig": "Trên thiết bị đang chạy nanobot, mở tệp cấu hình, thường nằm tại:",
-      "helpSecret": "Sao chép giá trị của trường này làm mật khẩu:",
+      "helpConfig": "Hoặc mở <code>~/.nanobot/config.json</code> và sao chép trường này (giống <code>bootstrapSecret</code>):",
       "helpFallback": "Nếu giá trị này trống, hãy dùng <code>channels.websocket.token</code>.",
       "showPassword": "Hiện mật khẩu",
       "hidePassword": "Ẩn mật khẩu",
       "submit": "Kết nối",
       "required": "Nhập mật khẩu",
-      "invalid": "Mật khẩu không đúng"
+      "invalid": "Mật khẩu không đúng",
+      "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:"
     },
     "account": {
       "section": "Tài khoản",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "Khởi động lại nanobot trước khi rời phần cài đặt?",
       "description": "Thay đổi đã được lưu. Khởi động lại để áp dụng.",
-      "later": "Khởi động lại sau"
+      "later": "Khởi động lại sau",
+      "unsavedTitle": "Có thay đổi chưa lưu",
+      "unsavedDescription": "Hãy lưu hoặc hủy các thay đổi chưa lưu trước khi rời đi."
     },
     "network": {
       "useProxy": "Dùng proxy",
@@ -839,7 +841,6 @@
     "notifications": {
       "scope": "Trình duyệt này",
       "intro": "Chọn cách nhận thông báo khi tác vụ kết thúc.",
-      "pageRequired": "Không nhận được thông báo mới khi trang này bị đóng, tạm ngưng hoặc mất kết nối.",
       "revoked": "Quyền thông báo đã bị thu hồi. Thông báo hiện đã tắt. Hãy cho phép thông báo trong cài đặt trang web của trình duyệt này, rồi bật tại đây.",
       "retry": "Kiểm tra lại",
       "statusOff": "Đã tắt",
@@ -853,7 +854,6 @@
       "statusError": "Không thể gửi",
       "test": "Thử thông báo",
       "testBody": "Đây là thông báo thử.",
-      "waiting": "Đang chờ trình duyệt",
       "insecure": "Mở nanobot qua HTTPS hoặc localhost để dùng thông báo.",
       "unsupported": "Trình duyệt này không hỗ trợ thông báo. Hãy thử trình duyệt khác; trên iPhone hoặc iPad, mở nanobot từ Màn hình chính.",
       "denied": "Thông báo đã bị chặn. Hãy cho phép thông báo trong cài đặt trang web của trình duyệt này, rồi bật tại đây.",
@@ -937,6 +937,7 @@
       "currentModel": "Cấu hình hiện tại",
       "brandLogos": "Logo thương hiệu",
       "browserNotifications": "Thông báo trình duyệt",
+      "notificationReplyPreview": "Hiển thị bản xem trước phản hồi",
       "notificationSound": "Âm báo hoàn thành",
       "cliAppsCatalog": "Danh mục",
       "cliAppsFilter": "Bộ lọc",
@@ -983,6 +984,7 @@
       "selectedModelValue": "Được đặt bởi mô hình đã chọn.",
       "brandLogos": "Hiện logo thương hiệu trong phần cài đặt và hoạt động trò chuyện.\n\nHoạt động MCP dùng biểu tượng do máy chủ cung cấp nếu có.",
       "browserNotifications": "Nhận thông báo trạng thái tác vụ khi trang này ở nền.",
+      "notificationReplyPreview": "Nội dung phản hồi có thể xuất hiện trên màn hình khóa.",
       "notificationSound": "Phát âm báo khi phản hồi kết thúc, kể cả khi trang ở nền.",
       "cliAppsCatalog": "Cài công cụ CLI cho nanobot; giữ nguyên ứng dụng máy tính.\n\nCài các công cụ dòng lệnh mà nanobot có thể dùng trên máy này. Các ứng dụng trên máy tính không bị thay đổi.",
       "cliAppsFilter": "Tìm theo tên, danh mục hoặc chức năng.",
@@ -1034,7 +1036,8 @@
       "upToDate": "Đã cập nhật.",
       "savedRestart": "Đã lưu. Khởi động lại nanobot để áp dụng.",
       "restartAfterSaving": "Lưu thay đổi, rồi khởi động lại khi sẵn sàng.",
-      "savedRestartApply": "Đã lưu. Khởi động lại nanobot để áp dụng thay đổi.",
+      "savedRestartApply": "Thay đổi sẽ có hiệu lực sau khi khởi động lại",
+      "restartLater": "Để sau",
       "imageProviderRestart": "Đã lưu thay đổi nhà cung cấp ảnh. Khởi động lại nanobot để áp dụng.",
       "hostRestartAfterSaving": "Sau khi lưu, nanobot sẽ khởi động lại bộ máy.",
       "hostRestartPending": "Đã lưu. Bộ máy sẽ khởi động lại khi sẵn sàng.",
@@ -1190,7 +1193,13 @@
       "capabilityXSearch": "Tìm kiếm X",
       "capabilityXSearchHelp": "Mô hình Grok được hỗ trợ có thể tìm kiếm X.\n\nCho phép các mô hình Grok được hỗ trợ dùng X Search do xAI lưu trữ. Hoạt động tìm kiếm được hiển thị trong cuộc trò chuyện.",
       "capabilityOpenAISearch": "Tìm kiếm web OpenAI",
-      "capabilityOpenAISearchHelp": "Mô hình được hỗ trợ có thể tìm kiếm web.\n\nCho phép các mô hình tương thích với Responses API tìm kiếm trên web. Hoạt động tìm kiếm được hiển thị trong cuộc trò chuyện."
+      "capabilityOpenAISearchHelp": "Mô hình được hỗ trợ có thể tìm kiếm web.\n\nCho phép các mô hình tương thích với Responses API tìm kiếm trên web. Hoạt động tìm kiếm được hiển thị trong cuộc trò chuyện.",
+      "optional": "Tùy chọn",
+      "testConnection": "Kiểm tra kết nối",
+      "testingConnection": "Đang kiểm tra...",
+      "connectionSucceeded": "Đã kết nối",
+      "connectionSucceededModels": "Đã kết nối ({{count}} mô hình khả dụng)",
+      "connectionFailed": "Kết nối thất bại"
     },
     "image": {
       "imagesApiHint": "Dùng OpenAI Images API tại URL kết nối này. Kiểm tra xem điểm cuối có hỗ trợ tạo ảnh không.",
@@ -1268,7 +1277,9 @@
       "noModelResults": "Không có mô hình phù hợp",
       "unsupportedModelList": "Nhập ID mô hình thủ công.",
       "providerNotConfigured": "Hãy cấu hình nhà cung cấp này trước khi tải mô hình.",
-      "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp."
+      "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp.",
+      "catalogAuthError": "Xác thực thất bại. Hãy kiểm tra khóa API của bạn.",
+      "presetCreated": "Đã lưu cấu hình mẫu"
     },
     "timezone": {
       "select": "Chọn múi giờ",
@@ -1503,7 +1514,6 @@
       "configuredInstances_other": "Đã thiết lập {{count}} cấu hình kênh",
       "configuredInstances": "Đã thiết lập {{count}} cấu hình kênh",
       "connectPreview": "Bước tiếp theo là kết nối trong trình duyệt. Hiện tại, hãy chạy lệnh bên dưới.",
-      "copyCommand": "Sao chép lệnh",
       "enabledOnly": "Chỉ mục đã bật",
       "filterOff": "Đã dừng",
       "filterOn": "Đang chạy",
@@ -1737,8 +1747,12 @@
         "none": "Không có lần chạy tiếp theo"
       },
       "message": {
-        "showMore": "Hiển thị toàn bộ tin nhắn",
+        "showMore": "Hiển thị thêm",
         "showLess": "Thu gọn"
+      },
+      "trigger": {
+        "latestMessage": "Tin nhắn gần nhất",
+        "noMessageYet": "Chưa nhận được tin nhắn nào"
       },
       "fields": {
         "name": "Tên",
@@ -1992,7 +2006,10 @@
     "open": "Đã kết nối",
     "reconnecting": "Đang kết nối lại",
     "closed": "Đã ngắt kết nối",
-    "error": "Lỗi kết nối"
+    "error": "Lỗi kết nối",
+    "offlineBannerTitle": "Gateway cục bộ đã ngắt kết nối. Đang kết nối lại…",
+    "offlineBannerHint": "Nếu bạn đã đóng terminal, hãy chạy lại <code>nanobot webui</code>.",
+    "retryNow": "Thử lại ngay"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "Toàn quyền",
         "defaultDescription": "Chỉ đọc, sửa tệp và chạy lệnh trong thư mục làm việc.",
         "fullDescription": "Cho phép truy cập tệp và chạy lệnh ngoài thư mục làm việc."
-      }
+      },
+      "waitingForConnection": "Đang chờ khôi phục kết nối…",
+      "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…"
     },
     "scrollToBottom": "Cuộn xuống cuối",
     "loadEarlier": "Tải tin nhắn trước đó",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "Câu trả lời đã được lưu. Bạn có thể tiếp tục.",
     "safeResume": "Đang tiếp tục từ ngữ cảnh hội thoại đã lưu.",
     "dismiss": "Bỏ qua",
-    "continue": "Tiếp tục"
+    "continue": "Tiếp tục",
+    "providerLabel": "Nhà cung cấp",
+    "modelLabel": "Mô hình",
+    "errorSummaryLabel": "Lỗi"
   },
   "diagram": {
     "graph": "Sơ đồ",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "1 tác vụ",
     "automationCount": "{{count}} tác vụ",
     "excludeSession": "Giữ lại",
-    "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này"
+    "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này",
+    "triggerCreated": "Đã tạo trình kích hoạt: {{name}}"
   },
   "common": {
+    "copyCommand": "Sao chép lệnh",
     "nameRequired": "Nhập tên.",
     "noChanges": "Không có thay đổi nào để lưu.",
     "enterField": "Điền vào trường {{field}}.",

@@ -377,14 +377,14 @@
       "title": "התחברות ל־nanobot",
       "label": "סיסמת ממשק האינטרנט",
       "helpTitle": "איפה מוצאים את הסיסמה?",
-      "helpConfig": "במכשיר שבו nanobot פועל, פתחו את קובץ ההגדרות. מיקומו בדרך כלל:",
-      "helpSecret": "העתיקו את ערך השדה הזה כסיסמה:",
+      "helpConfig": "או פתחו את <code>~/.nanobot/config.json</code> והעתיקו שדה זה (זהה ל-<code>bootstrapSecret</code>):",
       "helpFallback": "אם הערך ריק, השתמשו ב־<code>channels.websocket.token</code>.",
       "showPassword": "הצגת הסיסמה",
       "hidePassword": "הסתרת הסיסמה",
       "submit": "התחברות",
       "required": "הזינו סיסמה",
-      "invalid": "הסיסמה שגויה"
+      "invalid": "הסיסמה שגויה",
+      "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:"
     },
     "account": {
       "section": "חשבון",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "להפעיל מחדש לפני היציאה?",
       "description": "השינויים נשמרו. כדי להחיל אותם נדרשת הפעלה מחדש.",
-      "later": "הפעלה מחדש בהמשך"
+      "later": "הפעלה מחדש בהמשך",
+      "unsavedTitle": "שינויים שלא נשמרו",
+      "unsavedDescription": "יש לשמור או לבטל את השינויים שלא נשמרו לפני היציאה."
     },
     "network": {
       "useProxy": "שימוש בשרת פרוקסי",
@@ -893,12 +895,13 @@
       "unsupportedModelList": "הקלידו מזהה מודל.",
       "providerNotConfigured": "הגדירו את הספק לפני טעינת המודלים.",
       "autoProviderCustomOnly": "כשבחירת הספק אוטומטית, הזינו מזהה מודל ידנית.",
-      "availableCount": "מודלים זמינים: {{count}}"
+      "availableCount": "מודלים זמינים: {{count}}",
+      "catalogAuthError": "האימות נכשל. בדקו את מפתח ה-API.",
+      "presetCreated": "הקביעה המוקדמת נשמרה"
     },
     "notifications": {
       "scope": "הדפדפן הזה",
       "intro": "בחירת אופן קבלת ההתראה בסיום משימה.",
-      "pageRequired": "אין התראות חדשות כאשר דף זה סגור, מושעה או מנותק.",
       "revoked": "ההרשאה להצגת התראות בוטלה וההתראות כובו. כדי להפעיל אותן שוב יש להתיר התראות בהגדרות האתר בדפדפן ואז להפעיל אותן כאן.",
       "retry": "בדיקה חוזרת",
       "statusOff": "כבוי",
@@ -912,7 +915,6 @@
       "statusError": "לא ניתן לשלוח",
       "test": "התראת בדיקה",
       "testBody": "זו התראת בדיקה.",
-      "waiting": "בהמתנה לדפדפן",
       "insecure": "כדי להשתמש בהתראות יש לפתוח את nanobot בחיבור HTTPS או דרך localhost.",
       "unsupported": "הדפדפן הזה אינו תומך בהתראות. אפשר לנסות דפדפן אחר. ב־iPhone או ב־iPad יש לפתוח את nanobot ממסך הבית.",
       "denied": "ההתראות חסומות. יש להתיר התראות בהגדרות האתר בדפדפן ואז להפעיל אותן כאן.",
@@ -980,6 +982,7 @@
       "codeWrap": "גלישת שורות קוד",
       "brandLogos": "סמלי מותגים",
       "browserNotifications": "התראות דפדפן",
+      "notificationReplyPreview": "הצגת תצוגה מקדימה של התשובה",
       "notificationSound": "צליל בסיום",
       "maxResults": "מגבלת תוצאות",
       "timeout": "זמן המתנה לחיפוש",
@@ -1028,6 +1031,7 @@
       "codeWrap": "גלישת שורות קוד ארוכות לקריאה נוחה.",
       "brandLogos": "הצגת סמלי מותגים בהגדרות ובפעילות בשיחה.\n\nכששרת MCP מספק סמל, הוא מוצג בפעילות של אותו שרת.",
       "browserNotifications": "קבלת התראות על מצב המשימות כשהדף ברקע.",
+      "notificationReplyPreview": "תוכן התשובה עשוי להופיע במסך הנעילה.",
       "notificationSound": "השמעת צליל בסיום התשובה, גם כשהדף ברקע.",
       "maxResults": "מקסימום תוצאות לחיפוש.",
       "timeout": "המתנה מקסימלית לכל חיפוש, בשניות.",
@@ -1251,7 +1255,8 @@
       "upToDate": "מעודכן.",
       "savedRestart": "נשמר. הפעילו מחדש את nanobot כדי להחיל את השינויים.",
       "restartAfterSaving": "שמרו את השינויים והפעילו מחדש את nanobot כדי להחיל אותם.",
-      "savedRestartApply": "נשמר. יש להפעיל מחדש כדי להחיל את השינויים.",
+      "savedRestartApply": "השינויים ייכנסו לתוקף לאחר הפעלה מחדש",
+      "restartLater": "מאוחר יותר",
       "imageProviderRestart": "הגדרות התמונות נשמרו. יש להפעיל מחדש כדי להחיל אותן.",
       "hostRestartAfterSaving": "לאחר השמירה nanobot יפעיל מחדש את המנוע.",
       "hostRestartPending": "ההגדרות נשמרו. ממתינים להפעלה מחדש של המנוע.",
@@ -1407,7 +1412,13 @@
       "capabilityXSearch": "חיפוש ב־X",
       "capabilityXSearchHelp": "דגמי Grok נתמכים יכולים לחפש ב־X.\n\nAאפשר לדגמי Grok הנתמכים להשתמש ב־X Search המתארח ב־xAI. פעילות חיפוש מופיעה בשיחה.",
       "capabilityOpenAISearch": "חיפוש באינטרנט של OpenAI",
-      "capabilityOpenAISearchHelp": "מודלים נתמכים יכולים לחפש באינטרנט.\n\nAאפשר לדגמים תואמים של Responses API לחפש באינטרנט. פעילות חיפוש מופיעה בשיחה."
+      "capabilityOpenAISearchHelp": "מודלים נתמכים יכולים לחפש באינטרנט.\n\nAאפשר לדגמים תואמים של Responses API לחפש באינטרנט. פעילות חיפוש מופיעה בשיחה.",
+      "optional": "אופציונלי",
+      "testConnection": "בדיקת חיבור",
+      "testingConnection": "בודק...",
+      "connectionSucceeded": "מחובר",
+      "connectionSucceededModels": "מחובר ({{count}} מודלים זמינים)",
+      "connectionFailed": "החיבור נכשל"
     },
     "legal": {
       "thirdPartyBrands": "שמות מוצרים, לוגו ומותגים הם רכוש של בעליהם בהתאמה. השימוש הוא לשם זיהוי בלבד ואינו מרמז על אישור."
@@ -1502,7 +1513,6 @@
       "commandCopyFailed": "לא ניתן היה להעתיק את הפקודה.",
       "configuredInstances": "מופעים שהוגדרו: {{count}}",
       "connectPreview": "כדי להתחבר יש להריץ במסוף את הפקודה הבאה.",
-      "copyCommand": "העתקת הפקודה",
       "enabledOnly": "פעילים בלבד",
       "filterOff": "לא פועל",
       "filterOn": "פועל",
@@ -1739,8 +1749,12 @@
         "none": "לא מתוכננת הפעלה נוספת"
       },
       "message": {
-        "showMore": "הצגת ההודעה המלאה",
+        "showMore": "הצגת פרטים נוספים",
         "showLess": "הצגה מצומצמת"
+      },
+      "trigger": {
+        "latestMessage": "ההודעה האחרונה",
+        "noMessageYet": "עדיין לא התקבלה הודעה"
       },
       "fields": {
         "name": "שם",
@@ -1995,7 +2009,10 @@
     "open": "מחובר",
     "reconnecting": "מתחבר מחדש",
     "closed": "מנותק",
-    "error": "שגיאת חיבור"
+    "error": "שגיאת חיבור",
+    "offlineBannerTitle": "השער המקומי התנתק. מתחבר מחדש…",
+    "offlineBannerHint": "אם סגרתם את המסוף, הריצו שוב <code>nanobot webui</code>.",
+    "retryNow": "נסה שוב כעת"
   },
   "thread": {
     "subagents": {
@@ -2297,7 +2314,9 @@
         "fullShort": "מלא",
         "defaultDescription": "קריאת קבצים, עריכתם והרצת פקודות מותרות רק בתוך תיקיית העבודה.",
         "fullDescription": "גישה לקבצים והרצת פקודות מותרות גם מחוץ לתיקיית העבודה."
-      }
+      },
+      "waitingForConnection": "ממתין לשחזור החיבור…",
+      "offlineBeforeSending": "השער התנתק. ממתין לחיבור מחדש…"
     },
     "scrollToBottom": "גלילה לתחתית",
     "loadEarlier": "טעינת הודעות קודמות",
@@ -2608,7 +2627,10 @@
     "replyPreserved": "התשובה נשמרה. אפשר להמשיך.",
     "safeResume": "ממשיך מהקשר השיחה שנשמר.",
     "dismiss": "סגירה",
-    "continue": "המשך"
+    "continue": "המשך",
+    "providerLabel": "ספק",
+    "modelLabel": "מודל",
+    "errorSummaryLabel": "שגיאה"
   },
   "diagram": {
     "graph": "תרשים",
@@ -2725,9 +2747,11 @@
     "automationCountSingle": "אוטומציה אחת",
     "automationCount": "{{count}} אוטומציות",
     "excludeSession": "השארה",
-    "excludeSessionAria": "השארת {{title}} מחוץ למחיקה"
+    "excludeSessionAria": "השארת {{title}} מחוץ למחיקה",
+    "triggerCreated": "הטריגר נוצר: {{name}}"
   },
   "common": {
+    "copyCommand": "העתקת הפקודה",
     "nameRequired": "הזינו שם.",
     "noChanges": "אין שינויים לשמירה.",
     "enterField": "מלאו את השדה {{field}}.",

@@ -19,6 +19,7 @@ import type {
   WorkspaceScopePayload,
 } from "./types";
 import { webuiThreadCache } from "./webui-thread-cache";
+import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
 import { ClientRunLedger } from "./client-run-ledger";
 import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
@@ -171,6 +172,13 @@ class WebUIMutationError extends Error {
   }
 }
 
+export class ChatCreationCancelledError extends Error {
+  constructor(message = "chat creation cancelled") {
+    super(message);
+    this.name = "ChatCreationCancelledError";
+  }
+}
+
 type ChatRequestFrame = Extract<Outbound, { type: "new_chat" | "new_temporary_chat" | "fork_chat" }>;
 
 interface PendingChatRequest extends PendingRequest<string> {
@@ -274,9 +282,18 @@ export class NanobotClient {
   private pairingChangeHandlers = new Set<PairingChangeHandler>();
   private readyHandlers = new Set<() => void>();
   private chatHandlers = new Map<string, Set<EventHandler>>();
-  private transcriptHandlers = new Map<string, { handler: EventHandler }>();
+  private transcriptHandlers = new Map<string, {
+    handler: EventHandler;
+    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined;
+    readPrompt?: (turnId: string) => string | undefined;
+  }>();
   /** Inbound frames received while the transcript owner is absent, regardless of observers. */
   private pendingInboundByChat = new Map<string, InboundEvent[]>();
+  /** Unmounted streams that saw a transport disconnect before completion and may have missed middle deltas. */
+  private disconnectedStreamsByChat = new Map<string, Set<string>>();
+  /** Latest user prompt per active turn for optional notification titles across mounted/unmounted chats. */
+  private turnPromptsByChat = new Map<string, Map<string, string>>();
+  private static readonly TURN_PROMPTS_MAX = 32;
   private static readonly PENDING_INBOUND_MAX = 2000;
   private static readonly PENDING_TEMP_INBOUND_MAX = 20_000;
   private knownChats = new Set<string>();
@@ -555,6 +572,12 @@ export class NanobotClient {
           ));
           if (remaining.length > 0) this.pendingInboundByChat.set(effect.chatId, remaining);
           else this.pendingInboundByChat.delete(effect.chatId);
+          if (effect.kind === "prune-inbound") {
+            for (const turnId of turnIds) {
+              this.clearDisconnectedStreams(effect.chatId, turnId);
+              this.clearTurnPrompt(effect.chatId, turnId);
+            }
+          }
           break;
         }
         default: {
@@ -592,12 +615,30 @@ export class NanobotClient {
     };
   }
 
+  readTurnReply(chatId: string, turnId: string): string | undefined {
+    const disconnected = this.disconnectedStreamsByChat.get(chatId);
+    const mounted = this.transcriptHandlers.get(chatId);
+    return mounted
+      ? mounted.readReply?.(turnId, disconnected)
+      : pendingTurnReply(this.pendingInboundByChat.get(chatId) ?? [], turnId, disconnected);
+  }
+
+  readTurnPrompt(chatId: string, turnId: string): string | undefined {
+    return this.turnPromptsByChat.get(chatId)?.get(turnId)
+      ?? this.transcriptHandlers.get(chatId)?.readPrompt?.(turnId);
+  }
+
   /** Own transcript delivery: consume the pending tail once, then receive live events. */
-  onTranscript(chatId: string, handler: EventHandler): Unsubscribe {
+  onTranscript(
+    chatId: string,
+    handler: EventHandler,
+    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined,
+    readPrompt?: (turnId: string) => string | undefined,
+  ): Unsubscribe {
     if (this.transcriptHandlers.has(chatId)) {
       throw new Error(`Transcript already subscribed: ${chatId}`);
     }
-    const subscription = { handler };
+    const subscription = { handler, readReply, readPrompt };
     this.transcriptHandlers.set(chatId, subscription);
     const pending = this.pendingInboundByChat.get(chatId);
     this.pendingInboundByChat.delete(chatId);
@@ -633,6 +674,51 @@ export class NanobotClient {
     } catch {
       // Local cleanup has already completed.
     }
+  }
+
+  /** Immediately attempt reconnection, bypassing any pending backoff delay. */
+  reconnectNow(): void {
+    if (this.intentionallyClosed) return;
+    if (this.socket?.readyState === WS_OPEN) return;
+    this.cancelReconnect();
+    this.reconnectAttempts = 0;
+    if (this.socket) {
+      const sock = this.socket;
+      this.socket = null;
+      try {
+        sock.close();
+      } catch {
+        // Ignore errors from closing a stale connecting socket.
+      }
+    }
+    if (!this.options.onReauth) {
+      this.connect();
+      return;
+    }
+    const controller = new AbortController();
+    this.reconnectController = controller;
+    this.setStatus("connecting");
+    void (async () => {
+      let refreshed: string | null = null;
+      try {
+        refreshed = await this.options.onReauth!(controller.signal);
+      } catch {
+        // fall through to retry with current URL
+      }
+      if (controller.signal.aborted || this.intentionallyClosed) return;
+      if (refreshed) this.currentUrl = refreshed;
+      this.connect();
+    })();
+  }
+
+  /** Cancel an in-flight new_chat / fork_chat request so the composer is not wedged. */
+  cancelPendingChat(): boolean {
+    const pending = this.pendingChatRequest;
+    if (!pending) return false;
+    this.pendingChatRequest = null;
+    clearTimeout(pending.timer);
+    pending.reject(new ChatCreationCancelledError());
+    return true;
   }
 
   discardTemporaryChat(chatId: string): void {
@@ -919,6 +1005,9 @@ export class NanobotClient {
       return false;
     }
     if (options?.turnId && !isSystemCommandTurnId(options.turnId)) {
+      if (options.startsNewRun !== false && content.trim()) {
+        this.recordTurnPrompt(chatId, options.turnId, content);
+      }
       this.applyRunEffects(this.runs.transition({
         kind: "submit",
         chatId,
@@ -931,7 +1020,9 @@ export class NanobotClient {
     return true;
   }
 
-  sendSystemCommand(chatId: string, command: string, timeoutMs = 5_000): Promise<SystemCommandReply> {
+  sendSystemCommand(chatId: string, command: string, { timeoutMs = 5_000, ...options }: {
+    timeoutMs?: number; workspaceScope?: WorkspaceScopePayload | null; intent?: "create_automation";
+  } = {}): Promise<SystemCommandReply> {
     const normalized = command.trim();
     const turnId = `${SYSTEM_COMMAND_TURN_PREFIX}${crypto.randomUUID()}`;
     return new Promise<SystemCommandReply>((resolve, reject) => {
@@ -940,7 +1031,7 @@ export class NanobotClient {
         reject(new Error("system command timed out"));
       }, timeoutMs);
       this.pendingSystemCommands.set(turnId, { resolve, reject, timer });
-      this.sendMessage(chatId, normalized, undefined, { turnId });
+      this.sendMessage(chatId, normalized, undefined, { ...options, turnId });
     });
   }
 
@@ -1031,6 +1122,8 @@ export class NanobotClient {
       const chatId = parsed.chat_id;
       webuiThreadCache.delete(`websocket:${chatId}`);
       this.pendingInboundByChat.delete(chatId);
+      this.disconnectedStreamsByChat.delete(chatId);
+      this.turnPromptsByChat.delete(chatId);
       this.goalStateByChatId.delete(chatId);
       this.applyRunEffects(this.runs.transition({ kind: "forget", chatId }));
       this.dispatch(chatId, parsed);
@@ -1197,6 +1290,12 @@ export class NanobotClient {
     }
 
     if (correlatedChatId) {
+      if (parsed.event === "user_message" && !parsed.provenance?.session_message) {
+        const promptTurnId = parsed.active_turn_id ?? parsed.turn_id;
+        if (promptTurnId && !isSystemCommandTurnId(promptTurnId) && parsed.text.trim()) {
+          this.recordTurnPrompt(correlatedChatId, promptTurnId, parsed.text);
+        }
+      }
       this.recordGoalStateSnapshot(correlatedChatId, parsed);
       if ((parsed.event === "turn_end" || parsed.event === "recovery_state")
         && (this.knownChats.has(correlatedChatId) || this.temporaryChatIds.has(correlatedChatId))) {
@@ -1207,6 +1306,10 @@ export class NanobotClient {
         }
       }
       this.dispatch(correlatedChatId, parsed);
+      if (parsed.event === "turn_end" && parsed.turn_id) {
+        this.clearDisconnectedStreams(correlatedChatId, parsed.turn_id);
+        this.clearTurnPrompt(correlatedChatId, parsed.turn_id);
+      }
     }
   }
 
@@ -1266,6 +1369,7 @@ export class NanobotClient {
     this.receipts.close();
     this.socket = null;
     this.clearTemporaryChats();
+    this.taintPendingDisconnectedStreams();
     const willReconnect = !this.intentionallyClosed && this.shouldReconnect;
     this.rejectPendingChat("socket closed");
     this.rejectAllTranscriptions("socket closed");
@@ -1410,12 +1514,60 @@ export class NanobotClient {
     }
   }
 
+  private taintPendingDisconnectedStreams(): void {
+    for (const [chatId, pending] of this.pendingInboundByChat) {
+      let tainted = this.disconnectedStreamsByChat.get(chatId);
+      for (const ev of pending) {
+        if (ev.event !== "delta") continue;
+        const key = replyStreamKey(ev.turn_id, ev.stream_id);
+        if (!key) continue;
+        if (!tainted) {
+          tainted = new Set();
+          this.disconnectedStreamsByChat.set(chatId, tainted);
+        }
+        tainted.add(key);
+      }
+    }
+  }
+
+  private clearDisconnectedStreams(chatId: string, turnId: string): void {
+    const tainted = this.disconnectedStreamsByChat.get(chatId);
+    if (!tainted) return;
+    const prefix = `${turnId}\0`;
+    for (const key of tainted) if (key.startsWith(prefix)) tainted.delete(key);
+    if (tainted.size === 0) this.disconnectedStreamsByChat.delete(chatId);
+  }
+
+  private recordTurnPrompt(chatId: string, turnId: string, text: string): void {
+    let prompts = this.turnPromptsByChat.get(chatId);
+    if (!prompts) {
+      prompts = new Map();
+      this.turnPromptsByChat.set(chatId, prompts);
+    }
+    prompts.delete(turnId);
+    prompts.set(turnId, text);
+    while (prompts.size > NanobotClient.TURN_PROMPTS_MAX) {
+      const oldest = prompts.keys().next().value;
+      if (oldest === undefined) break;
+      prompts.delete(oldest);
+    }
+  }
+
+  private clearTurnPrompt(chatId: string, turnId: string): void {
+    const prompts = this.turnPromptsByChat.get(chatId);
+    if (!prompts) return;
+    prompts.delete(turnId);
+    if (prompts.size === 0) this.turnPromptsByChat.delete(chatId);
+  }
+
   private forgetTemporaryChat(chatId: string): void {
     this.temporaryChatIds.delete(chatId);
     this.knownChats.delete(chatId);
     this.chatHandlers.delete(chatId);
     this.transcriptHandlers.delete(chatId);
     this.pendingInboundByChat.delete(chatId);
+    this.disconnectedStreamsByChat.delete(chatId);
+    this.turnPromptsByChat.delete(chatId);
     const effects = this.runs.transition({ kind: "forget", chatId });
     this.goalStateByChatId.delete(chatId);
     this.sendQueue = this.sendQueue.filter((frame) => (

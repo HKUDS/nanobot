@@ -121,6 +121,7 @@ export function settingsPayload(): SettingsPayload {
 
 type SettingsViewTestOptions = Partial<Pick<
   React.ComponentProps<typeof SettingsView>,
+  | "registerExitGuard"
   | "initialSection"
   | "focusTarget"
   | "initialSettings"
@@ -133,12 +134,13 @@ type SettingsViewTestOptions = Partial<Pick<
   | "onBackToChat"
   | "onSettingsChange"
   | "onStartAutomationChat"
+  | "onLogout"
   | "onNativeEngineRestart"
   | "onRestart"
 >> & { client?: NanobotClient; webuiCapabilities?: string[] };
 
 export function renderSettingsView(options: SettingsViewTestOptions = {}) {
-  render(
+  return render(
     <ClientProvider client={options.client ?? {
       requestMutation: requestMutationMock,
       status: "open",
@@ -148,6 +150,7 @@ export function renderSettingsView(options: SettingsViewTestOptions = {}) {
       },
     } as never} token="tok" webuiCapabilities={options.webuiCapabilities}>
       <SettingsView
+        registerExitGuard={options.registerExitGuard}
         themePreference={options.themePreference ?? "light"}
         initialSection={options.initialSection ?? "apps"}
         focusTarget={options.focusTarget}
@@ -161,6 +164,7 @@ export function renderSettingsView(options: SettingsViewTestOptions = {}) {
         onModelNameChange={() => {}}
         onSettingsChange={options.onSettingsChange}
         onStartAutomationChat={options.onStartAutomationChat}
+        onLogout={options.onLogout}
         onNativeEngineRestart={options.onNativeEngineRestart}
         onRestart={options.onRestart}
       />

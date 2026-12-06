@@ -6,6 +6,7 @@ import type {
   MediaAttachment,
   TokenUsage,
   ToolProgressEvent,
+  UserEditInput,
   WorkspaceScopePayload,
 } from "./types"
 
@@ -19,6 +20,7 @@ interface FileDiff {
 const CHAT_EVENTS = new Set([
   "attached",
   "message_accepted",
+  "history_invalidated",
   "user_message",
   "message",
   "file_edit",
@@ -135,6 +137,16 @@ export function decodeWebUIResponse(value: unknown): WebUIResponseEvent | null |
     : null
 }
 
+/** Use on gateway rows or matching admission receipts, never on a pending local send. */
+export function editSourceId(input: UserEditInput): string | undefined {
+  if (input.source || input.provenance?.session_message || input.input_id?.startsWith("session-message:") || input.cli_apps?.length
+    || input.mcp_presets?.length || input.session_mentions?.length) return undefined
+  const text = input.text
+  if ((!text.trim() && !input.media_urls?.length) || /^\s*[!/]/u.test(text)
+    || text.startsWith("> [!QUOTE]") || /(^|\s)@[\p{L}\p{N}_-]+/u.test(text)) return undefined
+  return input.input_id || (input.turn_id ? `user:${input.turn_id}` : input.projection_id || undefined)
+}
+
 export function decodeInboundEvent(value: unknown): InboundEvent | null | undefined {
   if (!isRecord(value)) return null
   const record = value
@@ -183,11 +195,19 @@ export function decodeInboundEvent(value: unknown): InboundEvent | null | undefi
       || !optional(record.started_at, "number")
     )
   ) return null
-  if (
-    name === "user_message"
-    && record.media_urls !== undefined
-    && (!Array.isArray(record.media_urls) || !record.media_urls.every(isMediaAttachment))
-  ) return null
+  if (name === "user_message") {
+    if (
+      !optional(record.turn_id, "string") || !optional(record.input_id, "string")
+      || !optional(record.projection_id, "string")
+      || (record.provenance !== undefined && !isRecord(record.provenance))
+      || [record.cli_apps, record.mcp_presets, record.session_mentions]
+        .some((field) => field !== undefined && !Array.isArray(field))
+      || (record.media_urls !== undefined
+        && (!Array.isArray(record.media_urls) || !record.media_urls.every(isMediaAttachment)))
+    ) return null
+    const input = value as Extract<InboundEvent, { event: "user_message" }>
+    return { ...input, editSourceId: editSourceId(input) }
+  }
   if (
     name === "message"
     && record.tool_events !== undefined

@@ -11,6 +11,7 @@ export interface LocalPreferences {
   codeWrap: boolean;
   brandLogos: boolean;
   browserNotifications: boolean;
+  notificationReplyPreview: boolean;
   notificationSound: boolean;
   fileEditDisplayMode: FileEditDisplayMode;
 }
@@ -30,6 +31,7 @@ export const DEFAULT_LOCAL_PREFS: LocalPreferences = {
   codeWrap: true,
   brandLogos: true,
   browserNotifications: false,
+  notificationReplyPreview: false,
   notificationSound: false,
   fileEditDisplayMode: "summary",
 };
@@ -55,6 +57,7 @@ export function readLocalPreferences(): LocalPreferences {
         ? parsed.brandLogos !== false
         : true,
       browserNotifications: parsed.browserNotifications === true,
+      notificationReplyPreview: parsed.notificationReplyPreview === true,
       notificationSound: parsed.notificationSound === true,
       fileEditDisplayMode: normalizeFileEditDisplayMode(parsed.fileEditDisplayMode),
     };

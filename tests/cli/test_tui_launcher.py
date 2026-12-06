@@ -294,6 +294,13 @@ def test_launcher_promotes_the_gateway_when_the_tui_detaches(
         ),
     )
 
+    from nanobot.cli import webui_support
+
+    monkeypatch.setattr(
+        webui_support.shutil,
+        "which",
+        lambda name: "/usr/local/bin/nanobot" if name == "nanobot" else None,
+    )
     config_path = tmp_path / "custom config" / "config.json"
     workspace = tmp_path / "custom workspace"
     result = launch_tui(
@@ -306,9 +313,12 @@ def test_launcher_promotes_the_gateway_when_the_tui_detaches(
 
     assert result == 0
     assert events == ["waited", "promoted", "released"]
-    assert captured["NANOBOT_TUI_GATEWAY_STOP_COMMAND"] == (
-        f"nanobot gateway stop --config '{config_path}' --workspace '{workspace.resolve()}'"
+    expected_stop = (
+        f'nanobot gateway stop --config "{config_path}" --workspace "{workspace.resolve()}"'
+        if webui_support.sys.platform == "win32"
+        else f"nanobot gateway stop --config '{config_path}' --workspace '{workspace.resolve()}'"
     )
+    assert captured["NANOBOT_TUI_GATEWAY_STOP_COMMAND"] == expected_stop
 
 
 def test_explicit_tui_binary_must_exist(

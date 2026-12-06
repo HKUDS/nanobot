@@ -25,10 +25,54 @@ permissions:
   contents: read
 
 jobs:
-  native:
-    name: Native acceptance (${{ matrix.target }})
+  build_universal:
+    name: Build universal test wheel
+    if: ${{ !inputs.candidate }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-webui-${{ hashFiles('webui/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-webui-
+
+      - name: Build universal test wheel once
+        run: uv build --wheel --out-dir "$RUNNER_TEMP/python-dist"
+
+      - name: Upload universal test wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-universal-wheel-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/python-dist/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  build_native:
+    name: Build native wheel (${{ matrix.target }})
+    needs: build_universal
+    if: ${{ !inputs.candidate }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -45,14 +89,31 @@ jobs:
         with:
           python-version: '3.11'
 
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
       - uses: oven-sh/setup-bun@v2
-        if: ${{ !inputs.candidate }}
         with:
           bun-version: 1.3.13
           bun-download-url: ${{ runner.os == 'Windows' && 'https://github.com/oven-sh/bun/releases/download/bun-v1.3.13/bun-windows-x64-baseline.zip' || '' }}
 
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-tui-${{ hashFiles('tui/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-tui-
+
+      - name: Download universal test wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: native-universal-wheel-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/python-dist
+
       - name: Build native test bundle
-        if: ${{ !inputs.candidate }}
         working-directory: tui
         run: |
           bun install --frozen-lockfile
@@ -61,15 +122,43 @@ jobs:
           python scripts/package-release.py "${{ matrix.target }}"
 
       - name: Build native test wheel
-        if: ${{ !inputs.candidate }}
         run: |
-          python -m pip install --disable-pip-version-check build
-          python -m build --outdir "$RUNNER_TEMP/python-dist"
-          # The archive verifier imports the installed launcher's dependency stack.
-          python -m pip install --disable-pip-version-check "$(find "$RUNNER_TEMP/python-dist" -name '*.whl' -print -quit)"
-          python -m scripts.build_tui_wheels \
+          PYTHON_EXE="$(python -c 'import sys; print(sys.executable)' | tr -d '\r')"
+          uv venv "$RUNNER_TEMP/packager-venv" --python "$PYTHON_EXE"
+          uv pip install --python "$RUNNER_TEMP/packager-venv" "$(find "$RUNNER_TEMP/python-dist" -name '*.whl' -print -quit)"
+          uv run --no-project --python "$RUNNER_TEMP/packager-venv" python -m scripts.build_tui_wheels \
             --wheel "$(find "$RUNNER_TEMP/python-dist" -name '*.whl' -print -quit)" \
             --tui-dir tui/dist --target "${{ matrix.target }}" --out-dir "$RUNNER_TEMP/native-wheel"
+
+      - name: Upload native test wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-pr-wheel-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-wheel/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  native:
+    name: Native acceptance (${{ matrix.target }})
+    needs: build_native
+    if: ${{ !cancelled() && (inputs.candidate || needs.build_native.result == 'success') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.platforms) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
       - name: Download exact candidate wheel and manifest
         if: inputs.candidate
@@ -80,6 +169,13 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/native-wheel
 
+      - name: Download PR native test wheel
+        if: ${{ !inputs.candidate }}
+        uses: actions/download-artifact@v4
+        with:
+          name: native-pr-wheel-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-wheel
+
       - name: Verify acceptance input identity
         env:
           CANDIDATE: ${{ inputs.candidate }}
@@ -88,8 +184,16 @@ jobs:
           WHEEL_TAG: ${{ matrix.wheel_tag }}
         run: python scripts/native_acceptance_input.py
 
+      - name: Cache pip wheel downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pip-cache
+          key: ${{ runner.os }}-native-pip-3.11-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-pip-3.11-
+
       - name: Install acceptance controller dependencies
-        run: python -m pip install --disable-pip-version-check "$ACCEPTANCE_WHEEL"
+        run: python -m pip install --disable-pip-version-check --cache-dir "$RUNNER_TEMP/pip-cache" "$ACCEPTANCE_WHEEL"
 
       - name: Exercise default Windows path policy
         if: runner.os == 'Windows'
@@ -106,11 +210,12 @@ jobs:
           python -I scripts/verify_installed_release.py \
             --install-wheel "$ACCEPTANCE_WHEEL" --version "$ACCEPTANCE_VERSION" \
             --commit "$ACCEPTANCE_COMMIT" --gateway \
+            --pip-cache-dir "$RUNNER_TEMP/pip-cache" \
             --report "$RUNNER_TEMP/native-install-report.json"
 
       - name: Install ConPTY acceptance driver
         if: runner.os == 'Windows'
-        run: python -m pip install --disable-pip-version-check pywinpty==3.0.5
+        run: python -m pip install --disable-pip-version-check --cache-dir "$RUNNER_TEMP/pip-cache" pywinpty==3.0.5
 
       - name: Install Linux CJK diagram fonts
         if: runner.os == 'Linux'
@@ -123,11 +228,13 @@ jobs:
           python tui/scripts/native_smoke.py --wheel "$ACCEPTANCE_WHEEL" \
             --report "$RUNNER_TEMP/native-tui-report.json"
 
-      - name: Verify packaged upgrades and automatic service recovery
+      - name: Verify packaged single-journey upgrades and recovery
         run: |
           python -I scripts/verify_packaged_update.py \
             --wheel "$ACCEPTANCE_WHEEL" --commit "$ACCEPTANCE_COMMIT" \
-            --output "$RUNNER_TEMP/packaged-update" --workers 2
+            --output "$RUNNER_TEMP/packaged-update" --workers 2 \
+            --pip-cache-dir "$RUNNER_TEMP/pip-cache" \
+            --scenario upgrade --scenario worker-exit --scenario skipped-preview
 
       # Raw acceptance logs contain disposable credentials. Export only structured evidence.
       - name: Retain native acceptance evidence
@@ -139,6 +246,276 @@ jobs:
             ${{ runner.temp }}/native-input.json
             ${{ runner.temp }}/native-install-report.json
             ${{ runner.temp }}/native-tui-report.json
+            ${{ runner.temp }}/packaged-update/packaged-update-report.json
+            ${{ runner.temp }}/packaged-update/packaged-update-timings.json
+            ${{ runner.temp }}/packaged-update/*/result.json
+            ${{ runner.temp }}/packaged-update/*/phase-failure.json
+            ${{ runner.temp }}/packaged-update/lane-*/run/*/result.json
+            ${{ runner.temp }}/packaged-update/lane-*/run/*/phase-failure.json
+          if-no-files-found: error
+          retention-days: 3
+
+  native_updates_1:
+    name: Native updates 1/3 (${{ matrix.target }})
+    needs: build_native
+    if: ${{ !cancelled() && (inputs.candidate || needs.build_native.result == 'success') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.platforms) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download exact candidate wheel and manifest
+        if: inputs.candidate
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ inputs.candidate_artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/native-wheel
+
+      - name: Download PR native test wheel
+        if: ${{ !inputs.candidate }}
+        uses: actions/download-artifact@v4
+        with:
+          name: native-pr-wheel-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-wheel
+
+      - name: Verify acceptance input identity
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_COMMIT: ${{ inputs.candidate_commit }}
+          EXPECTED_MANIFEST: ${{ inputs.manifest_sha256 }}
+          WHEEL_TAG: ${{ matrix.wheel_tag }}
+        run: python scripts/native_acceptance_input.py
+
+      - name: Cache pip wheel downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pip-cache
+          key: ${{ runner.os }}-native-pip-3.11-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-pip-3.11-
+
+      - name: Install acceptance controller dependencies
+        run: python -m pip install --disable-pip-version-check --cache-dir "$RUNNER_TEMP/pip-cache" "$ACCEPTANCE_WHEEL"
+
+      - name: Exercise default Windows path policy
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          Set-ItemProperty -Path $key -Name LongPathsEnabled -Value 0
+          if ((Get-ItemPropertyValue -Path $key -Name LongPathsEnabled) -ne 0) {
+            throw 'Native update acceptance requires LongPathsEnabled=0'
+          }
+
+      - name: Verify packaged upgrades and automatic service recovery (1/3)
+        run: |
+          python -I scripts/verify_packaged_update.py \
+            --wheel "$ACCEPTANCE_WHEEL" --commit "$ACCEPTANCE_COMMIT" \
+            --output "$RUNNER_TEMP/packaged-update" --workers 2 \
+            --pip-cache-dir "$RUNNER_TEMP/pip-cache" \
+            --scenario upgrade-again --scenario import-failure
+
+      - name: Retain native acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-updates-1-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native-input.json
+            ${{ runner.temp }}/packaged-update/packaged-update-report.json
+            ${{ runner.temp }}/packaged-update/packaged-update-timings.json
+            ${{ runner.temp }}/packaged-update/*/result.json
+            ${{ runner.temp }}/packaged-update/*/phase-failure.json
+            ${{ runner.temp }}/packaged-update/lane-*/run/*/result.json
+            ${{ runner.temp }}/packaged-update/lane-*/run/*/phase-failure.json
+          if-no-files-found: error
+          retention-days: 3
+
+  native_updates_2:
+    name: Native updates 2/3 (${{ matrix.target }})
+    needs: build_native
+    if: ${{ !cancelled() && (inputs.candidate || needs.build_native.result == 'success') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.platforms) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download exact candidate wheel and manifest
+        if: inputs.candidate
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ inputs.candidate_artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/native-wheel
+
+      - name: Download PR native test wheel
+        if: ${{ !inputs.candidate }}
+        uses: actions/download-artifact@v4
+        with:
+          name: native-pr-wheel-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-wheel
+
+      - name: Verify acceptance input identity
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_COMMIT: ${{ inputs.candidate_commit }}
+          EXPECTED_MANIFEST: ${{ inputs.manifest_sha256 }}
+          WHEEL_TAG: ${{ matrix.wheel_tag }}
+        run: python scripts/native_acceptance_input.py
+
+      - name: Cache pip wheel downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pip-cache
+          key: ${{ runner.os }}-native-pip-3.11-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-pip-3.11-
+
+      - name: Install acceptance controller dependencies
+        run: python -m pip install --disable-pip-version-check --cache-dir "$RUNNER_TEMP/pip-cache" "$ACCEPTANCE_WHEEL"
+
+      - name: Exercise default Windows path policy
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          Set-ItemProperty -Path $key -Name LongPathsEnabled -Value 0
+          if ((Get-ItemPropertyValue -Path $key -Name LongPathsEnabled) -ne 0) {
+            throw 'Native update acceptance requires LongPathsEnabled=0'
+          }
+
+      - name: Verify packaged upgrades and automatic service recovery (2/3)
+        run: |
+          python -I scripts/verify_packaged_update.py \
+            --wheel "$ACCEPTANCE_WHEEL" --commit "$ACCEPTANCE_COMMIT" \
+            --output "$RUNNER_TEMP/packaged-update" --workers 2 \
+            --pip-cache-dir "$RUNNER_TEMP/pip-cache" \
+            --scenario restart-failure --scenario restore-interruption
+
+      - name: Retain native acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-updates-2-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native-input.json
+            ${{ runner.temp }}/packaged-update/packaged-update-report.json
+            ${{ runner.temp }}/packaged-update/packaged-update-timings.json
+            ${{ runner.temp }}/packaged-update/*/result.json
+            ${{ runner.temp }}/packaged-update/*/phase-failure.json
+            ${{ runner.temp }}/packaged-update/lane-*/run/*/result.json
+            ${{ runner.temp }}/packaged-update/lane-*/run/*/phase-failure.json
+          if-no-files-found: error
+          retention-days: 3
+
+  native_updates_3:
+    name: Native updates 3/3 (${{ matrix.target }})
+    needs: build_native
+    if: ${{ !cancelled() && (inputs.candidate || needs.build_native.result == 'success') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.platforms) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download exact candidate wheel and manifest
+        if: inputs.candidate
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ inputs.candidate_artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/native-wheel
+
+      - name: Download PR native test wheel
+        if: ${{ !inputs.candidate }}
+        uses: actions/download-artifact@v4
+        with:
+          name: native-pr-wheel-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-wheel
+
+      - name: Verify acceptance input identity
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_COMMIT: ${{ inputs.candidate_commit }}
+          EXPECTED_MANIFEST: ${{ inputs.manifest_sha256 }}
+          WHEEL_TAG: ${{ matrix.wheel_tag }}
+        run: python scripts/native_acceptance_input.py
+
+      - name: Cache pip wheel downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pip-cache
+          key: ${{ runner.os }}-native-pip-3.11-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-pip-3.11-
+
+      - name: Install acceptance controller dependencies
+        run: python -m pip install --disable-pip-version-check --cache-dir "$RUNNER_TEMP/pip-cache" "$ACCEPTANCE_WHEEL"
+
+      - name: Exercise default Windows path policy
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          Set-ItemProperty -Path $key -Name LongPathsEnabled -Value 0
+          if ((Get-ItemPropertyValue -Path $key -Name LongPathsEnabled) -ne 0) {
+            throw 'Native update acceptance requires LongPathsEnabled=0'
+          }
+
+      - name: Verify packaged upgrades and automatic service recovery (3/3)
+        run: |
+          python -I scripts/verify_packaged_update.py \
+            --wheel "$ACCEPTANCE_WHEEL" --commit "$ACCEPTANCE_COMMIT" \
+            --output "$RUNNER_TEMP/packaged-update" --workers 2 \
+            --pip-cache-dir "$RUNNER_TEMP/pip-cache" \
+            --scenario metadata-loss --scenario backup-failure
+
+      - name: Retain native acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-updates-3-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native-input.json
             ${{ runner.temp }}/packaged-update/packaged-update-report.json
             ${{ runner.temp }}/packaged-update/packaged-update-timings.json
             ${{ runner.temp }}/packaged-update/*/result.json

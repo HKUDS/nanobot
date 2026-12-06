@@ -2,8 +2,21 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEven
 
 export type PanelPoint = { x: number; y: number };
 export type PanelPreferences = { pinned: boolean | null; position: PanelPoint | null };
+export const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
 const key = "nanobot-webui.active-dialogues-panel";
 const margin = 8;
+
+export function useCanFloatPanel(minWidth = PINNED_PANEL_MIN_VIEWPORT_WIDTH): boolean {
+  const read = () => typeof window === "undefined" || window.innerWidth >= minWidth;
+  const [fits, setFits] = useState(read);
+  useLayoutEffect(() => {
+    const update = () => setFits(window.innerWidth >= minWidth);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [minWidth]);
+  return fits;
+}
 
 export function readPanelPreferences(): PanelPreferences {
   try {

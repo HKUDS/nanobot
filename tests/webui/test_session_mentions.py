@@ -20,7 +20,7 @@ from nanobot.webui.transcript import normalize_session_mentions_metadata
 
 def _save_session(manager: SessionManager, key: str, title: str) -> None:
     session = manager.get_or_create(key)
-    session.metadata.update({"title": title, "title_user_edited": True})
+    session.metadata["title"] = title
     session.add_message("user", "hello")
     manager.save(session)
 

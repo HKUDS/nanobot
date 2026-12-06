@@ -537,3 +537,76 @@ def test_status_missing_file_points_to_setup_without_changing_exit_contract(tmp_
     assert "configuration file not found" in result.stdout
     assert "nanobot webui" in result.stdout
     assert "nanobot onboard --wizard" in result.stdout
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::"])
+@pytest.mark.parametrize("args", [["webui", "--yes", "--no-open"], ["gateway"]])
+def test_runtime_config_exposes_wildcard_host_auth_requirement_in_camel_case(
+    tmp_path,
+    host: str,
+    args: list[str],
+) -> None:
+    config_path = tmp_path / "wildcard-no-auth.json"
+    _write_ready_config(
+        config_path,
+        channels={"websocket": {"enabled": True, "host": host}},
+    )
+
+    result = runner.invoke(app, [*args, "--config", str(config_path)])
+    output = _without_rendered_line_breaks(result.stdout)
+
+    assert result.exit_code == 1
+    assert host in output
+    assert "tokenIssueSecret" in output
+    assert "trustedProxyAuth" in output
+    assert "token_issue_secret" not in output
+    assert "trusted_proxy_auth" not in output
+    assert "Value does not satisfy this setting's requirements." not in output
+    assert "Traceback" not in output
+
+
+@pytest.mark.parametrize("args", [["webui", "--yes", "--no-open"], ["gateway"]])
+def test_runtime_config_exposes_public_ws_url_rules_without_leaking_credentials(
+    tmp_path,
+    args: list[str],
+) -> None:
+    secret = "super-secret-url-password"
+    bad_url_config = tmp_path / "bad-public-ws-url.json"
+    _write_ready_config(
+        bad_url_config,
+        channels={
+            "websocket": {
+                "enabled": True,
+                "publicWsUrl": f"http://user:{secret}@example.test/ws",
+            }
+        },
+    )
+
+    bad_result = runner.invoke(app, [*args, "--config", str(bad_url_config)])
+    bad_output = _without_rendered_line_breaks(bad_result.stdout)
+
+    assert bad_result.exit_code == 1
+    assert "channels.websocket.publicWsUrl" in bad_output
+    assert "publicWsUrl must be an absolute ws:// or wss:// URL without credentials." in bad_output
+    assert "Value does not satisfy this setting's requirements." not in bad_output
+    assert secret not in bad_output
+
+    mismatch_config = tmp_path / "mismatch-public-ws-url.json"
+    _write_ready_config(
+        mismatch_config,
+        channels={
+            "websocket": {
+                "enabled": True,
+                "path": "/ws",
+                "publicWsUrl": "wss://example.test/other",
+            }
+        },
+    )
+
+    mismatch_result = runner.invoke(app, [*args, "--config", str(mismatch_config)])
+    mismatch_output = _without_rendered_line_breaks(mismatch_result.stdout)
+
+    assert mismatch_result.exit_code == 1
+    assert "publicWsUrl path must match path." in mismatch_output
+    assert "public_ws_url" not in mismatch_output
+    assert "Value does not satisfy this setting's requirements." not in mismatch_output

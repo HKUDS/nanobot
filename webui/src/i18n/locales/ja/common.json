@@ -377,14 +377,14 @@
       "title": "nanobot に接続",
       "label": "WebUI パスワード",
       "helpTitle": "パスワードはどこにありますか？",
-      "helpConfig": "nanobot を実行しているデバイスで設定ファイルを開きます。通常は次の場所にあります：",
-      "helpSecret": "このフィールドの値をパスワードとしてコピーします：",
+      "helpConfig": "または <code>~/.nanobot/config.json</code> を開き、次のフィールドをコピーします（リンクの <code>bootstrapSecret</code> と同じ値）：",
       "helpFallback": "値が空の場合は <code>channels.websocket.token</code> を使用してください。",
       "showPassword": "パスワードを表示",
       "hidePassword": "パスワードを隠す",
       "submit": "接続",
       "required": "パスワードを入力",
-      "invalid": "パスワードが違います"
+      "invalid": "パスワードが違います",
+      "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください："
     },
     "account": {
       "section": "アカウント",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "設定を閉じる前に nanobot を再起動しますか？",
       "description": "変更は保存されています。反映するには再起動してください。",
-      "later": "後で再起動"
+      "later": "後で再起動",
+      "unsavedTitle": "未保存の変更があります",
+      "unsavedDescription": "設定を閉じる前に、未保存の変更を保存するか破棄してください。"
     },
     "network": {
       "useProxy": "プロキシを使う",
@@ -839,7 +841,6 @@
     "notifications": {
       "scope": "このブラウザー",
       "intro": "タスク終了時の通知方法を選んでください。",
-      "pageRequired": "ページの終了・一時停止・切断中は、新しい通知を受信できません。",
       "revoked": "通知の許可が取り消されたため、通知をオフにしました。このブラウザーのサイト設定で通知を許可してから、ここでオンにしてください。",
       "retry": "再確認",
       "statusOff": "オフ",
@@ -853,7 +854,6 @@
       "statusError": "送信失敗",
       "test": "通知をテスト",
       "testBody": "これはテスト通知です。",
-      "waiting": "ブラウザーの応答を待っています",
       "insecure": "通知を使うには、HTTPS または localhost で nanobot を開いてください。",
       "unsupported": "このブラウザーは通知に非対応です。別のブラウザーをお試しください。iPhone や iPad ではホーム画面から nanobot を開いてください。",
       "denied": "通知がブロックされています。このブラウザーのサイト設定で通知を許可してから、ここでオンにしてください。",
@@ -937,6 +937,7 @@
       "currentModel": "現在の設定",
       "brandLogos": "ブランドロゴ",
       "browserNotifications": "ブラウザー通知",
+      "notificationReplyPreview": "返信のプレビューを表示",
       "notificationSound": "完了時の音",
       "cliAppsCatalog": "カタログ",
       "cliAppsFilter": "フィルター",
@@ -983,6 +984,7 @@
       "selectedModelValue": "選択したモデルによって設定されます。",
       "brandLogos": "設定とチャットのアクティビティにブランドロゴを表示します。\n\nMCP のアクティビティには、サーバーが提供するアイコンがあれば表示します。",
       "browserNotifications": "ページがバックグラウンドのときにタスクの状況を通知します。",
+      "notificationReplyPreview": "ロック画面に返信の内容が表示されることがあります。",
       "notificationSound": "返信の終了時に、バックグラウンドでも通知音を鳴らします。",
       "cliAppsCatalog": "nanobot 用の CLI ツールをインストールします。デスクトップアプリは変わりません。\n\nnanobot がこのマシンで使用できるコマンドラインツールをインストールします。デスクトップアプリは変更しません。",
       "cliAppsFilter": "名前、分類、機能で検索します。",
@@ -1034,7 +1036,8 @@
       "upToDate": "最新です。",
       "savedRestart": "保存しました。反映するには nanobot を再起動してください。",
       "restartAfterSaving": "変更を保存してから、準備ができたら再起動してください。",
-      "savedRestartApply": "保存しました。変更を反映するには nanobot を再起動してください。",
+      "savedRestartApply": "変更は再起動後に反映されます",
+      "restartLater": "後で",
       "imageProviderRestart": "画像プロバイダーの変更を保存しました。反映するには nanobot を再起動してください。",
       "hostRestartAfterSaving": "保存すると nanobot がエンジンを再起動します。",
       "hostRestartPending": "保存しました。準備ができたらエンジンを再起動します。",
@@ -1190,7 +1193,13 @@
       "capabilityXSearch": "X 検索",
       "capabilityXSearchHelp": "対応する Grok モデルが X を検索できます。\n\n対応する Grok モデルが xAI ホストの X Search を使用できるようにします。検索状況はチャットに表示されます。",
       "capabilityOpenAISearch": "OpenAI ウェブ検索",
-      "capabilityOpenAISearchHelp": "対応するモデルがウェブ検索を使えます。\n\nResponses API 対応モデルがウェブを検索できるようにします。検索状況はチャットに表示されます。"
+      "capabilityOpenAISearchHelp": "対応するモデルがウェブ検索を使えます。\n\nResponses API 対応モデルがウェブを検索できるようにします。検索状況はチャットに表示されます。",
+      "optional": "任意",
+      "testConnection": "接続をテスト",
+      "testingConnection": "テスト中...",
+      "connectionSucceeded": "接続しました",
+      "connectionSucceededModels": "接続しました（利用可能なモデル：{{count}} 件）",
+      "connectionFailed": "接続に失敗しました"
     },
     "image": {
       "imagesApiHint": "この接続先で OpenAI Images API を使います。画像生成に対応していることを確認してください。",
@@ -1268,7 +1277,9 @@
       "noModelResults": "一致するモデルはありません",
       "unsupportedModelList": "モデル ID を手動で入力してください。",
       "providerNotConfigured": "モデルを読み込む前にこのプロバイダーを設定してください。",
-      "autoProviderCustomOnly": "プロバイダーを自動で選ぶ場合は、モデル ID を直接入力してください。"
+      "autoProviderCustomOnly": "プロバイダーを自動で選ぶ場合は、モデル ID を直接入力してください。",
+      "catalogAuthError": "認証に失敗しました。API キーを確認してください。",
+      "presetCreated": "プリセットを保存しました"
     },
     "timezone": {
       "select": "タイムゾーンを選択",
@@ -1503,7 +1514,6 @@
       "configuredInstances_other": "設定済みインスタンス：{{count}} 件",
       "configuredInstances": "{{count}} 個のインスタンスを設定済み",
       "connectPreview": "次の手順でブラウザー内接続を行います。今は下のコマンドを実行してください。",
-      "copyCommand": "コマンドをコピー",
       "enabledOnly": "有効のみ",
       "filterOff": "停止中",
       "filterOn": "実行中",
@@ -1737,8 +1747,12 @@
         "none": "次回実行なし"
       },
       "message": {
-        "showMore": "メッセージ全文を表示",
+        "showMore": "さらに表示",
         "showLess": "折りたたむ"
+      },
+      "trigger": {
+        "latestMessage": "最新の受信メッセージ",
+        "noMessageYet": "まだメッセージを受信していません"
       },
       "fields": {
         "name": "名前",
@@ -1992,7 +2006,10 @@
     "open": "接続済み",
     "reconnecting": "再接続中",
     "closed": "切断済み",
-    "error": "接続エラー"
+    "error": "接続エラー",
+    "offlineBannerTitle": "ローカルゲートウェイが切断されました。再接続しています…",
+    "offlineBannerHint": "ターミナルを閉じた場合は、<code>nanobot webui</code> を再実行してください。",
+    "retryNow": "今すぐ再試行"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "フル",
         "defaultDescription": "作業ディレクトリ内でのみファイルの読み書きとコマンド実行を行います。",
         "fullDescription": "作業ディレクトリ外でのファイルアクセスとコマンド実行を許可します。"
-      }
+      },
+      "waitingForConnection": "接続の回復を待っています…",
+      "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…"
     },
     "scrollToBottom": "一番下へスクロール",
     "loadEarlier": "以前のメッセージを読み込む",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "返信は保存されています。生成を続けられます。",
     "safeResume": "保存された会話コンテキストから続行しています。",
     "dismiss": "閉じる",
-    "continue": "続行"
+    "continue": "続行",
+    "providerLabel": "プロバイダー",
+    "modelLabel": "モデル",
+    "errorSummaryLabel": "エラー"
   },
   "diagram": {
     "graph": "図",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "タスク 1 件",
     "automationCount": "タスク {{count}} 件",
     "excludeSession": "残す",
-    "excludeSessionAria": "「{{title}}」を削除対象から外す"
+    "excludeSessionAria": "「{{title}}」を削除対象から外す",
+    "triggerCreated": "トリガーを作成しました: {{name}}"
   },
   "common": {
+    "copyCommand": "コマンドをコピー",
     "nameRequired": "名前を入力してください。",
     "noChanges": "保存する変更はありません。",
     "enterField": "{{field}}を入力してください。",

@@ -377,14 +377,14 @@
       "title": "Connect to nanobot",
       "label": "WebUI password",
       "helpTitle": "Where can I find the password?",
-      "helpConfig": "On the device running nanobot, open the config file, usually at:",
-      "helpSecret": "Copy the value of this field as your password:",
+      "helpConfig": "Or open <code>~/.nanobot/config.json</code> and copy this field (same as <code>bootstrapSecret</code>):",
       "helpFallback": "If that value is empty, use <code>channels.websocket.token</code>.",
       "showPassword": "Show password",
       "hidePassword": "Hide password",
       "submit": "Connect",
       "required": "Enter password",
-      "invalid": "Incorrect password"
+      "invalid": "Incorrect password",
+      "helpLoginLink": "Run this in your terminal for a sign-in link, then paste it into this tab:"
     },
     "account": {
       "section": "Account",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "Restart before leaving?",
       "description": "Your changes are saved. Restart to apply them.",
-      "later": "Restart later"
+      "later": "Restart later",
+      "unsavedTitle": "Unsaved changes",
+      "unsavedDescription": "Save or discard your unsaved settings before leaving."
     },
     "network": {
       "useProxy": "Use proxy",
@@ -893,12 +895,13 @@
       "unsupportedModelList": "Type a model ID manually.",
       "providerNotConfigured": "Configure this provider before loading models.",
       "autoProviderCustomOnly": "Enter a model ID manually when using automatic provider selection.",
-      "availableCount": "Models available: {{count}}"
+      "availableCount": "Models available: {{count}}",
+      "catalogAuthError": "Authentication failed. Check your API key.",
+      "presetCreated": "Preset saved"
     },
     "notifications": {
       "scope": "This browser",
       "intro": "Choose how to be notified when a task finishes.",
-      "pageRequired": "No new alerts when this page is closed, suspended, or disconnected.",
       "revoked": "Notification permission was revoked. Notifications are now off. Allow notifications in this browser’s site settings, then turn them on here.",
       "retry": "Check again",
       "statusOff": "Off",
@@ -912,7 +915,6 @@
       "statusError": "Could not send",
       "test": "Test notification",
       "testBody": "This is a test notification.",
-      "waiting": "Waiting for the browser",
       "insecure": "Open nanobot over HTTPS or on localhost to use notifications.",
       "unsupported": "This browser doesn’t support notifications. Try another browser; on iPhone or iPad, open nanobot from the Home Screen.",
       "denied": "Notifications are blocked. Allow notifications in this browser’s site settings, then turn them on here.",
@@ -980,6 +982,7 @@
       "codeWrap": "Code wrapping",
       "brandLogos": "Brand logos",
       "browserNotifications": "Browser notifications",
+      "notificationReplyPreview": "Show reply preview",
       "notificationSound": "Completion sound",
       "maxResults": "Result limit",
       "timeout": "Search timeout",
@@ -1028,6 +1031,7 @@
       "codeWrap": "Wrap long code lines for easier reading.",
       "brandLogos": "Show brand logos in Settings and chat activity.\n\nMCP activity uses the icon supplied by the server when available.",
       "browserNotifications": "Get task status notifications while this page is in the background.",
+      "notificationReplyPreview": "Reply text may appear on your lock screen.",
       "notificationSound": "Play a chime when a reply ends, even in the background.",
       "maxResults": "Maximum results per search.",
       "timeout": "Maximum wait per search, in seconds.",
@@ -1250,7 +1254,8 @@
       "upToDate": "Up to date.",
       "savedRestart": "Saved. Restart nanobot to apply.",
       "restartAfterSaving": "Save changes, then restart nanobot to apply them.",
-      "savedRestartApply": "Saved. Restart to apply changes.",
+      "savedRestartApply": "Changes take effect after restart",
+      "restartLater": "Later",
       "imageProviderRestart": "Image settings saved. Restart to apply changes.",
       "hostRestartAfterSaving": "Save changes and nanobot will restart its engine.",
       "hostRestartPending": "Settings saved. Waiting for the engine to restart.",
@@ -1406,7 +1411,13 @@
       "capabilityXSearch": "X Search",
       "capabilityXSearchHelp": "Supported Grok models can search X.\n\nAllow supported Grok models to use xAI-hosted X Search. Search activity appears in chat.",
       "capabilityOpenAISearch": "OpenAI web search",
-      "capabilityOpenAISearchHelp": "Supported models can search the web.\n\nAllow compatible Responses API models to search the web. Search activity appears in chat."
+      "capabilityOpenAISearchHelp": "Supported models can search the web.\n\nAllow compatible Responses API models to search the web. Search activity appears in chat.",
+      "optional": "Optional",
+      "testConnection": "Test connection",
+      "testingConnection": "Testing...",
+      "connectionSucceeded": "Connected",
+      "connectionSucceededModels": "Connected ({{count}} models available)",
+      "connectionFailed": "Connection failed"
     },
     "legal": {
       "thirdPartyBrands": "Product names, logos, and brands are property of their respective owners. Use is for identification only and does not imply endorsement."
@@ -1501,7 +1512,6 @@
       "commandCopyFailed": "Could not copy command.",
       "configuredInstances": "{{count}} instances configured",
       "connectPreview": "Run the command below in your terminal to connect.",
-      "copyCommand": "Copy command",
       "enabledOnly": "Enabled only",
       "filterOff": "Not running",
       "filterOn": "Running",
@@ -1737,8 +1747,12 @@
         "none": "No next run"
       },
       "message": {
-        "showMore": "Show full message",
+        "showMore": "Show more",
         "showLess": "Show less"
+      },
+      "trigger": {
+        "latestMessage": "Latest message",
+        "noMessageYet": "No message received yet"
       },
       "fields": {
         "name": "Name",
@@ -1992,7 +2006,10 @@
     "open": "Connected",
     "reconnecting": "Reconnecting",
     "closed": "Disconnected",
-    "error": "Connection error"
+    "error": "Connection error",
+    "offlineBannerTitle": "Local gateway disconnected. Reconnecting…",
+    "offlineBannerHint": "If you closed the terminal, run <code>nanobot webui</code> again.",
+    "retryNow": "Retry now"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "Full",
         "defaultDescription": "Read files, edit files, and run commands only inside the working directory.",
         "fullDescription": "Allow file access and commands outside the working directory."
-      }
+      },
+      "waitingForConnection": "Waiting for connection to restore…",
+      "offlineBeforeSending": "Gateway disconnected. Waiting to reconnect…"
     },
     "scrollToBottom": "Scroll to bottom",
     "loadEarlier": "Load earlier messages",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "Reply saved. You can continue.",
     "safeResume": "Continuing from saved conversation context.",
     "dismiss": "Dismiss",
-    "continue": "Continue"
+    "continue": "Continue",
+    "providerLabel": "Provider",
+    "modelLabel": "Model",
+    "errorSummaryLabel": "Error"
   },
   "diagram": {
     "graph": "Diagram",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "1 automation",
     "automationCount": "{{count}} automations",
     "excludeSession": "Keep",
-    "excludeSessionAria": "Exclude {{title}} from deletion"
+    "excludeSessionAria": "Exclude {{title}} from deletion",
+    "triggerCreated": "Trigger created: {{name}}"
   },
   "common": {
+    "copyCommand": "Copy command",
     "nameRequired": "Enter a name.",
     "noChanges": "No changes to save.",
     "enterField": "Enter {{field}}.",

@@ -377,14 +377,14 @@
       "title": "Conectar con nanobot",
       "label": "Contraseña de WebUI",
       "helpTitle": "¿Dónde encuentro la contraseña?",
-      "helpConfig": "En el dispositivo que ejecuta nanobot, abre el archivo de configuración, normalmente ubicado en:",
-      "helpSecret": "Copia el valor de este campo como contraseña:",
+      "helpConfig": "O abre <code>~/.nanobot/config.json</code> y copia este campo (igual que <code>bootstrapSecret</code>):",
       "helpFallback": "Si ese valor está vacío, usa <code>channels.websocket.token</code>.",
       "showPassword": "Mostrar contraseña",
       "hidePassword": "Ocultar contraseña",
       "submit": "Conectar",
       "required": "Introduce la contraseña",
-      "invalid": "Contraseña incorrecta"
+      "invalid": "Contraseña incorrecta",
+      "helpLoginLink": "Ejecuta esto en tu terminal para obtener un enlace de acceso y pégalo en esta pestaña:"
     },
     "account": {
       "section": "Cuenta",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "¿Reiniciar nanobot antes de salir de los ajustes?",
       "description": "Los cambios están guardados. Reinicia para aplicarlos.",
-      "later": "Reiniciar más tarde"
+      "later": "Reiniciar más tarde",
+      "unsavedTitle": "Cambios sin guardar",
+      "unsavedDescription": "Guarda o descarta los ajustes sin guardar antes de salir."
     },
     "network": {
       "useProxy": "Usar proxy",
@@ -839,7 +841,6 @@
     "notifications": {
       "scope": "Este navegador",
       "intro": "Elige cómo recibir avisos cuando termine una tarea.",
-      "pageRequired": "No recibirás nuevos avisos si esta página está cerrada, suspendida o desconectada.",
       "revoked": "Se ha revocado el permiso de notificaciones y se han desactivado los avisos. Permite las notificaciones en los ajustes de este sitio en el navegador y luego actívalas aquí.",
       "retry": "Volver a comprobar",
       "statusOff": "Desactivadas",
@@ -853,7 +854,6 @@
       "statusError": "No se pudo enviar",
       "test": "Probar notificaciones",
       "testBody": "Esta es una notificación de prueba.",
-      "waiting": "Esperando al navegador",
       "insecure": "Abre nanobot por HTTPS o en localhost para usar las notificaciones.",
       "unsupported": "Este navegador no admite notificaciones. Prueba otro; en iPhone o iPad, abre nanobot desde la pantalla de inicio.",
       "denied": "Las notificaciones están bloqueadas. Permítelas en los ajustes de este sitio en el navegador y luego actívalas aquí.",
@@ -937,6 +937,7 @@
       "currentModel": "Configuración actual",
       "brandLogos": "Logos de marca",
       "browserNotifications": "Notificaciones del navegador",
+      "notificationReplyPreview": "Mostrar vista previa de las respuestas",
       "notificationSound": "Sonido al finalizar",
       "cliAppsCatalog": "Catálogo",
       "cliAppsFilter": "Filtro",
@@ -983,6 +984,7 @@
       "selectedModelValue": "Definido por el modelo seleccionado.",
       "brandLogos": "Muestra los logotipos en los ajustes y en la actividad del chat.\n\nLa actividad de MCP usa el icono del servidor si está disponible.",
       "browserNotifications": "Recibe avisos del estado de las tareas con esta página en segundo plano.",
+      "notificationReplyPreview": "El texto de las respuestas puede aparecer en la pantalla de bloqueo.",
       "notificationSound": "Reproduce un sonido al terminar una respuesta, incluso en segundo plano.",
       "cliAppsCatalog": "Instala herramientas CLI para nanobot; las apps de escritorio no cambian.\n\nInstala las herramientas de línea de comandos que nanobot puede usar en este equipo. Las aplicaciones de escritorio no se modifican.",
       "cliAppsFilter": "Busca por nombre, categoría o función.",
@@ -1034,7 +1036,8 @@
       "upToDate": "Actualizado.",
       "savedRestart": "Guardado. Reinicia nanobot para aplicar los cambios.",
       "restartAfterSaving": "Guarda los cambios y reinicia cuando puedas.",
-      "savedRestartApply": "Guardado. Reinicia nanobot para aplicar los cambios.",
+      "savedRestartApply": "Los cambios surtirán efecto tras reiniciar",
+      "restartLater": "Más tarde",
       "imageProviderRestart": "Proveedor de imágenes guardado. Reinicia nanobot para aplicar los cambios.",
       "hostRestartAfterSaving": "Al guardar, nanobot reiniciará su motor.",
       "hostRestartPending": "Guardado. El motor se reiniciará cuando esté listo.",
@@ -1190,7 +1193,13 @@
       "capabilityXSearch": "Búsqueda en X",
       "capabilityXSearchHelp": "Los modelos Grok compatibles pueden buscar en X.\n\nPermite que los modelos Grok compatibles usen X Search alojado por xAI. La actividad de búsqueda aparece en el chat.",
       "capabilityOpenAISearch": "Búsqueda web de OpenAI",
-      "capabilityOpenAISearchHelp": "Los modelos compatibles pueden buscar en la web.\n\nPermite que los modelos compatibles con Responses API busquen en la web. La actividad de búsqueda aparece en el chat."
+      "capabilityOpenAISearchHelp": "Los modelos compatibles pueden buscar en la web.\n\nPermite que los modelos compatibles con Responses API busquen en la web. La actividad de búsqueda aparece en el chat.",
+      "optional": "Opcional",
+      "testConnection": "Probar conexión",
+      "testingConnection": "Probando...",
+      "connectionSucceeded": "Conectado",
+      "connectionSucceededModels": "Conectado ({{count}} modelos disponibles)",
+      "connectionFailed": "Error de conexión"
     },
     "image": {
       "imagesApiHint": "Usa OpenAI Images API en la URL de esta conexión. Compruebe que admite imágenes.",
@@ -1268,7 +1277,9 @@
       "noModelResults": "No hay modelos coincidentes",
       "unsupportedModelList": "Escribe un ID de modelo manualmente.",
       "providerNotConfigured": "Configura este proveedor antes de cargar modelos.",
-      "autoProviderCustomOnly": "Introduce un ID de modelo para usar la selección automática del proveedor."
+      "autoProviderCustomOnly": "Introduce un ID de modelo para usar la selección automática del proveedor.",
+      "catalogAuthError": "Error de autenticación. Revisa tu clave API.",
+      "presetCreated": "Preajuste guardado"
     },
     "timezone": {
       "select": "Seleccionar zona horaria",
@@ -1503,7 +1514,6 @@
       "configuredInstances_other": "{{count}} instancias configuradas",
       "configuredInstances": "{{count}} instancias configuradas",
       "connectPreview": "El siguiente paso es la conexión en el navegador. Por ahora, ejecuta el comando siguiente.",
-      "copyCommand": "Copiar comando",
       "enabledOnly": "Solo activados",
       "filterOff": "Detenidos",
       "filterOn": "En ejecución",
@@ -1737,8 +1747,12 @@
         "none": "Sin próxima ejecución"
       },
       "message": {
-        "showMore": "Mostrar mensaje completo",
+        "showMore": "Mostrar más",
         "showLess": "Mostrar menos"
+      },
+      "trigger": {
+        "latestMessage": "Último mensaje",
+        "noMessageYet": "Aún no se ha recibido ningún mensaje"
       },
       "fields": {
         "name": "Nombre",
@@ -1992,7 +2006,10 @@
     "open": "Conectado",
     "reconnecting": "Reconectando",
     "closed": "Desconectado",
-    "error": "Error de conexión"
+    "error": "Error de conexión",
+    "offlineBannerTitle": "Gateway local desconectado. Reconectando…",
+    "offlineBannerHint": "Si cerraste la terminal, ejecuta <code>nanobot webui</code> de nuevo.",
+    "retryNow": "Reintentar ahora"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "Completo",
         "defaultDescription": "Lee y edita archivos y ejecuta comandos solo en el directorio de trabajo.",
         "fullDescription": "Permite acceder a archivos y ejecutar comandos fuera del directorio de trabajo."
-      }
+      },
+      "waitingForConnection": "Esperando a que se restablezca la conexión…",
+      "offlineBeforeSending": "Gateway desconectado. Esperando reconexión…"
     },
     "scrollToBottom": "Desplazarse al final",
     "loadEarlier": "Cargar mensajes anteriores",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "La respuesta está guardada. Puedes continuar.",
     "safeResume": "Continuando desde el contexto guardado de la conversación.",
     "dismiss": "Descartar",
-    "continue": "Continuar"
+    "continue": "Continuar",
+    "providerLabel": "Proveedor",
+    "modelLabel": "Modelo",
+    "errorSummaryLabel": "Error"
   },
   "diagram": {
     "graph": "Diagrama",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "1 automatización",
     "automationCount": "{{count}} automatizaciones",
     "excludeSession": "Conservar",
-    "excludeSessionAria": "Quitar {{title}} de esta eliminación"
+    "excludeSessionAria": "Quitar {{title}} de esta eliminación",
+    "triggerCreated": "Activador creado: {{name}}"
   },
   "common": {
+    "copyCommand": "Copiar comando",
     "nameRequired": "Introduce un nombre.",
     "noChanges": "No hay cambios que guardar.",
     "enterField": "Completa el campo «{{field}}».",

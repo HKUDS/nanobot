@@ -377,14 +377,14 @@
       "title": "Se connecter à nanobot",
       "label": "Mot de passe de la WebUI",
       "helpTitle": "Où trouver le mot de passe ?",
-      "helpConfig": "Sur l’appareil qui exécute nanobot, ouvrez le fichier de configuration, généralement situé ici :",
-      "helpSecret": "Copiez la valeur de ce champ comme mot de passe :",
+      "helpConfig": "Ou ouvrez <code>~/.nanobot/config.json</code> et copiez ce champ (identique à <code>bootstrapSecret</code>) :",
       "helpFallback": "Si cette valeur est vide, utilisez <code>channels.websocket.token</code>.",
       "showPassword": "Afficher le mot de passe",
       "hidePassword": "Masquer le mot de passe",
       "submit": "Se connecter",
       "required": "Saisissez le mot de passe",
-      "invalid": "Mot de passe incorrect"
+      "invalid": "Mot de passe incorrect",
+      "helpLoginLink": "Exécutez ceci dans votre terminal pour obtenir un lien de connexion, puis collez-le dans cet onglet :"
     },
     "account": {
       "section": "Compte",
@@ -452,7 +452,9 @@
     "exit": {
       "title": "Redémarrer nanobot avant de quitter les réglages ?",
       "description": "Vos modifications sont enregistrées. Redémarrez pour les appliquer.",
-      "later": "Redémarrer plus tard"
+      "later": "Redémarrer plus tard",
+      "unsavedTitle": "Modifications non enregistrées",
+      "unsavedDescription": "Enregistrez ou ignorez vos modifications avant de quitter les réglages."
     },
     "network": {
       "useProxy": "Utiliser le proxy",
@@ -839,7 +841,6 @@
     "notifications": {
       "scope": "Ce navigateur",
       "intro": "Choisissez comment recevoir une alerte à la fin d’une tâche.",
-      "pageRequired": "Aucune nouvelle alerte si cette page est fermée, suspendue ou déconnectée.",
       "revoked": "L’autorisation d’afficher des notifications a été révoquée. Les notifications sont désormais désactivées. Autorisez-les dans les paramètres du navigateur pour ce site, puis activez-les ici.",
       "retry": "Vérifier à nouveau",
       "statusOff": "Désactivées",
@@ -853,7 +854,6 @@
       "statusError": "Échec de l’envoi",
       "test": "Tester les notifications",
       "testBody": "Ceci est une notification de test.",
-      "waiting": "En attente du navigateur",
       "insecure": "Ouvrez nanobot via HTTPS ou localhost pour utiliser les notifications.",
       "unsupported": "Ce navigateur ne prend pas en charge les notifications. Essayez-en un autre ; sur iPhone ou iPad, ouvrez nanobot depuis l’écran d’accueil.",
       "denied": "Les notifications sont bloquées. Autorisez-les dans les paramètres du navigateur pour ce site, puis activez-les ici.",
@@ -937,6 +937,7 @@
       "currentModel": "Configuration actuelle",
       "brandLogos": "Logos de marque",
       "browserNotifications": "Notifications du navigateur",
+      "notificationReplyPreview": "Afficher un aperçu des réponses",
       "notificationSound": "Son de fin",
       "cliAppsCatalog": "Catalogue",
       "cliAppsFilter": "Filtre",
@@ -983,6 +984,7 @@
       "selectedModelValue": "Défini par le modèle sélectionné.",
       "brandLogos": "Affiche les logos dans les réglages et l’activité du chat.\n\nL’activité MCP utilise l’icône fournie par le serveur si elle est disponible.",
       "browserNotifications": "Recevez les notifications des tâches lorsque cette page est en arrière-plan.",
+      "notificationReplyPreview": "Le texte des réponses peut apparaître sur l’écran verrouillé.",
       "notificationSound": "Joue un son à la fin d’une réponse, même en arrière-plan.",
       "cliAppsCatalog": "Installez des outils CLI pour nanobot ; les applications de bureau restent inchangées.\n\nInstalle les outils en ligne de commande que nanobot peut utiliser sur cette machine. Les applications de bureau ne sont pas modifiées.",
       "cliAppsFilter": "Recherchez par nom, catégorie ou fonction.",
@@ -1034,7 +1036,8 @@
       "upToDate": "À jour.",
       "savedRestart": "Enregistré. Redémarrez nanobot pour appliquer les modifications.",
       "restartAfterSaving": "Enregistrez les changements, puis redémarrez quand vous êtes prêt.",
-      "savedRestartApply": "Enregistré. Redémarrez nanobot pour appliquer les modifications.",
+      "savedRestartApply": "Les modifications prendront effet après le redémarrage",
+      "restartLater": "Plus tard",
       "imageProviderRestart": "Fournisseur d’images enregistré. Redémarrez nanobot pour appliquer les modifications.",
       "hostRestartAfterSaving": "En enregistrant, nanobot redémarrera son moteur.",
       "hostRestartPending": "Enregistré. Le moteur redémarrera lorsqu’il sera prêt.",
@@ -1190,7 +1193,13 @@
       "capabilityXSearch": "Recherche sur X",
       "capabilityXSearchHelp": "Les modèles Grok compatibles peuvent rechercher sur X.\n\nPermet aux modèles Grok compatibles d’utiliser X Search hébergé par xAI. L’activité de recherche apparaît dans le chat.",
       "capabilityOpenAISearch": "Recherche web OpenAI",
-      "capabilityOpenAISearchHelp": "Les modèles compatibles peuvent rechercher sur le web.\n\nPermet aux modèles compatibles avec l’API Responses de rechercher sur le web. L’activité de recherche apparaît dans le chat."
+      "capabilityOpenAISearchHelp": "Les modèles compatibles peuvent rechercher sur le web.\n\nPermet aux modèles compatibles avec l’API Responses de rechercher sur le web. L’activité de recherche apparaît dans le chat.",
+      "optional": "Facultatif",
+      "testConnection": "Tester la connexion",
+      "testingConnection": "Test en cours...",
+      "connectionSucceeded": "Connecté",
+      "connectionSucceededModels": "Connecté ({{count}} modèles disponibles)",
+      "connectionFailed": "Échec de la connexion"
     },
     "image": {
       "imagesApiHint": "Utilise OpenAI Images API à l’URL de cette connexion. Vérifiez que ce point d’accès accepte les images.",
@@ -1268,7 +1277,9 @@
       "noModelResults": "Aucun modèle correspondant",
       "unsupportedModelList": "Saisissez manuellement un ID de modèle.",
       "providerNotConfigured": "Configurez ce fournisseur avant de charger les modèles.",
-      "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur."
+      "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur.",
+      "catalogAuthError": "Échec de l’authentification. Vérifiez votre clé API.",
+      "presetCreated": "Préréglage enregistré"
     },
     "timezone": {
       "select": "Choisir un fuseau horaire",
@@ -1503,7 +1514,6 @@
       "configuredInstances_other": "{{count}} instances configurées",
       "configuredInstances": "{{count}} instances configurées",
       "connectPreview": "La connexion dans le navigateur est la prochaine étape. Pour l'instant, exécutez la commande ci-dessous.",
-      "copyCommand": "Copier la commande",
       "enabledOnly": "Activés uniquement",
       "filterOff": "À l’arrêt",
       "filterOn": "En cours d’exécution",
@@ -1737,8 +1747,12 @@
         "none": "Aucune prochaine exécution"
       },
       "message": {
-        "showMore": "Afficher le message complet",
+        "showMore": "Afficher plus",
         "showLess": "Afficher moins"
+      },
+      "trigger": {
+        "latestMessage": "Dernier message",
+        "noMessageYet": "Aucun message reçu pour le moment"
       },
       "fields": {
         "name": "Nom",
@@ -1992,7 +2006,10 @@
     "open": "Connecté",
     "reconnecting": "Reconnexion",
     "closed": "Déconnecté",
-    "error": "Erreur de connexion"
+    "error": "Erreur de connexion",
+    "offlineBannerTitle": "Passerelle locale déconnectée. Reconnexion…",
+    "offlineBannerHint": "Si vous avez fermé le terminal, relancez <code>nanobot webui</code>.",
+    "retryNow": "Réessayer"
   },
   "thread": {
     "subagents": {
@@ -2294,7 +2311,9 @@
         "fullShort": "Complet",
         "defaultDescription": "Lisez et modifiez les fichiers et exécutez les commandes seulement dans le dossier de travail.",
         "fullDescription": "Autorisez l’accès aux fichiers et les commandes hors du dossier de travail."
-      }
+      },
+      "waitingForConnection": "En attente du rétablissement de la connexion…",
+      "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…"
     },
     "scrollToBottom": "Faire défiler vers le bas",
     "loadEarlier": "Charger les messages précédents",
@@ -2601,7 +2620,10 @@
     "replyPreserved": "La réponse est enregistrée. Vous pouvez continuer.",
     "safeResume": "Reprise depuis le contexte de conversation enregistré.",
     "dismiss": "Ignorer",
-    "continue": "Continuer"
+    "continue": "Continuer",
+    "providerLabel": "Fournisseur",
+    "modelLabel": "Modèle",
+    "errorSummaryLabel": "Erreur"
   },
   "diagram": {
     "graph": "Diagramme",
@@ -2717,9 +2739,11 @@
     "automationCountSingle": "1 automatisation",
     "automationCount": "{{count}} automatisations",
     "excludeSession": "Conserver",
-    "excludeSessionAria": "Retirer {{title}} de cette suppression"
+    "excludeSessionAria": "Retirer {{title}} de cette suppression",
+    "triggerCreated": "Déclencheur créé : {{name}}"
   },
   "common": {
+    "copyCommand": "Copier la commande",
     "nameRequired": "Saisissez un nom.",
     "noChanges": "Aucune modification à enregistrer.",
     "enterField": "Renseignez le champ « {{field}} ».",

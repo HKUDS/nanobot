@@ -147,7 +147,15 @@ describe("RecoveryNotice", () => {
     const onOpenSettings = vi.fn();
     render(
       <RecoveryNotice
-        state={{ ...INTERRUPTED, reason: "model_request_failed", failure_error_kind: "authentication" }}
+        state={{
+          ...INTERRUPTED,
+          reason: "model_request_failed",
+          failure_error_kind: "authentication",
+          failure_provider: "openai",
+          failure_model: "openai/gpt-4o",
+          failure_detail: "401 Incorrect API key provided",
+        }}
+        providerLabel="OpenAI"
         onContinue={vi.fn().mockResolvedValue(undefined)}
         onDismiss={vi.fn().mockResolvedValue(undefined)}
         onOpenSettings={onOpenSettings}
@@ -155,11 +163,53 @@ describe("RecoveryNotice", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Model provider authorization failed");
     expect(screen.getByRole("alert")).not.toHaveTextContent("Task interrupted");
-    openDetails();
+
+    // Primary top-level action is promoted to Open model settings; Continue is not top-level.
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
+
+    // Details displays provider, model, sanitized error summary, and fallback Continue.
+    openDetails();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("OpenAI");
+    expect(dialog).toHaveTextContent("openai/gpt-4o");
+    expect(dialog).toHaveTextContent("401 Incorrect API key provided");
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
   });
+
+  it.each(["billing", "connection"] as const)(
+    "promotes Open model settings to primary action for %s failures and renders raw provider/model diagnostics",
+    (errorKind) => {
+      const onOpenSettings = vi.fn();
+      render(
+        <RecoveryNotice
+          state={{
+            ...INTERRUPTED,
+            reason: "model_request_failed",
+            failure_error_kind: errorKind,
+            failure_provider: "deepseek",
+            failure_model: "deepseek-chat",
+            failure_detail: "Connection refused by upstream",
+          }}
+          onContinue={vi.fn().mockResolvedValue(undefined)}
+          onDismiss={vi.fn().mockResolvedValue(undefined)}
+          onOpenSettings={onOpenSettings}
+        />,
+      );
+
+      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
+      expect(onOpenSettings).toHaveBeenCalledOnce();
+
+      openDetails();
+      const diagnostics = screen.getByTestId("recovery-diagnostics");
+      expect(diagnostics).toHaveTextContent("deepseek");
+      expect(diagnostics).toHaveTextContent("deepseek-chat");
+      expect(diagnostics).toHaveTextContent("Connection refused by upstream");
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    },
+  );
 });
 
 

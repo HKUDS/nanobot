@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import shlex
 import socket
 import time
 from contextlib import suppress
@@ -484,7 +485,6 @@ async def test_session_automations_route_lists_local_triggers(
         chat_id="abc",
         session_key="websocket:abc",
     )
-    trigger_store.enqueue(trigger.id, "Review PR #4591")
     channel = _ch(
         bus,
         session_manager=_seed_session(tmp_path, key="websocket:abc"),
@@ -499,11 +499,12 @@ async def test_session_automations_route_lists_local_triggers(
         token = channel.gateway.tokens.issue_api_token(300)
         auth = {"Authorization": f"Bearer {token}"}
 
-        resp = await _http_get(
-            f"{base_url}/api/sessions/websocket%3Aabc/automations",
-            headers=auth,
-        )
-
+        url = f"{base_url}/api/sessions/websocket%3Aabc/automations"
+        fresh, = (await _http_get(url, headers=auth)).json()["jobs"]
+        assert fresh["payload"]["message"] == ""
+        trigger_store.enqueue(trigger.id, "First review")
+        trigger_store.enqueue(trigger.id, "Review PR #4591\nthen report")
+        resp = await _http_get(url, headers=auth)
         assert resp.status_code == 200
         body = resp.json()
         assert [job["id"] for job in body["jobs"]] == [trigger.id]
@@ -511,8 +512,9 @@ async def test_session_automations_route_lists_local_triggers(
         assert job["kind"] == "local_trigger"
         assert job["schedule"]["kind"] == "local"
         assert job["payload"]["kind"] == "local_trigger"
-        assert job["payload"]["message"] == "Review PR #4591"
-        assert job["payload"]["command"] == f'nanobot trigger {trigger.id} "message"'
+        assert job["payload"]["message"] == "Review PR #4591\nthen report"
+        assert job["state"]["last_run_at_ms"] is None
+        assert shlex.split(job["payload"]["command"])[-4:] == ["--workspace", str(tmp_path), trigger.id, "message"]
         assert job["state"]["pending"] is True
     finally:
         await channel.stop()
@@ -3112,7 +3114,9 @@ async def test_webui_automations_route_manages_local_triggers(
         assert by_id[trigger.id]["kind"] == "local_trigger"
         assert by_id[trigger.id]["state"]["pending"] is True
         assert by_id[trigger.id]["payload"]["message"] == "Review queued PR"
-        assert by_id[trigger.id]["trigger"]["command"] == f'nanobot trigger {trigger.id} "message"'
+        command = by_id[trigger.id]["trigger"]["command"]
+        assert shlex.split(command)[-4:] == ["--workspace", str(tmp_path), trigger.id, "message"]
+        assert by_id[trigger.id]["payload"]["command"] == command
 
         disabled = await _webui_mutate(
             channel,
@@ -3231,6 +3235,7 @@ async def test_session_delete_blocks_and_cascades_local_triggers(
         assert blocked.status_code == 200
         assert blocked.result["blocked_by_automations"] is True
         assert trigger_store.get(trigger.id) is not None
+        assert "command" not in blocked.result["automations"][0]["payload"]
 
         approved = [job["id"] for job in blocked.result["automations"]]
         second = trigger_store.create(name="New task", channel="websocket", chat_id="doomed", session_key="websocket:doomed")
@@ -4175,7 +4180,7 @@ async def test_bootstrap_ws_url_uses_configured_public_url(bus: MagicMock) -> No
 def test_public_ws_url_must_match_configured_path() -> None:
     from pydantic_core import ValidationError
 
-    with pytest.raises(ValidationError, match="public_ws_url path must match path"):
+    with pytest.raises(ValidationError, match="publicWsUrl path must match path"):
         WebSocketConfig.model_validate(
             {
                 "path": "/socket",

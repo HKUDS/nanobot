@@ -420,6 +420,8 @@ describe("MissionControlView & WorkspaceTopBar", () => {
   });
 
   it("keeps the same active conversations reachable in both split and single-pane chat", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("innerWidth", 1440);
     const intelligence = buildFixture();
     const panes = intelligence.attention;
     const active = intelligence.byKey.get("websocket:alpha-ready")!;
@@ -429,11 +431,57 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       activeDialogues: panes.map(item => ({ key: item.session.key, title: item.title,
         reason: item.attention === "running" ? "running" : "updated" })),
     });
-    const mounted = render(view(panes.map(pane => pane.session.key)));
-    expect(within(screen.getByRole("region", { name: "Chats" })).getAllByRole("listitem")).toHaveLength(2);
-    mounted.rerender(view([active.session.key]));
-    await userEvent.click(screen.getByRole("button", { name: /Deploy ingress controller/ }));
-    expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
+    try {
+      const mounted = render(view(panes.map(pane => pane.session.key)));
+      // Split chat yields auto-pin to the capsule by default and highlights only the focused pane.
+      expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
+      await user.click(screen.getByTestId("live-pulse-trigger"));
+      const splitDialog = screen.getByRole("dialog", { name: "Chats" });
+      expect(within(splitDialog).getAllByRole("listitem")).toHaveLength(2);
+      expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("aria-current", "page");
+      expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("data-pane-state", "active");
+      expect(within(splitDialog).getByRole("button", { name: /Deploy ingress controller/ })).not.toHaveAttribute("aria-current");
+      expect(within(splitDialog).getByRole("button", { name: /Deploy ingress controller/ })).toHaveAttribute("data-pane-state", "visible");
+      await user.keyboard("{Escape}");
+      mounted.rerender(view([active.session.key]));
+      expect(within(screen.getByRole("region", { name: "Chats" })).getAllByRole("listitem")).toHaveLength(2);
+      await user.click(within(screen.getByRole("region", { name: "Chats" })).getByRole("button", { name: /Deploy ingress controller/ }));
+      expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("auto-pins only in wide single-pane chat by default, while an explicit pin stays pinned across all views", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("innerWidth", 1440);
+    const intelligence = buildFixture();
+    const active = intelligence.byKey.get("websocket:alpha-ready")!;
+    const activeDialogues = intelligence.attention.map(item => ({
+      key: item.session.key,
+      title: item.title,
+      reason: item.attention === "running" ? "running" as const : "updated" as const,
+    }));
+    try {
+      const mounted = render(topBar({
+        intelligence, view: "chat", activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues,
+      }));
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+      for (const view of ["overview", "settings", "apps", "automations", "remote"] as const) {
+        mounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
+        expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
+        expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
+      }
+      await user.click(screen.getByTestId("live-pulse-trigger"));
+      await user.click(screen.getByRole("button", { name: "Pin panel" }));
+      for (const view of ["overview", "settings", "apps", "automations", "remote", "chat"] as const) {
+        mounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
+        expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+      }
+    } finally {
+      localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+      vi.unstubAllGlobals();
+    }
   });
 
   it("closes a temporary session with the keyboard without selecting it", async () => {

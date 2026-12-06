@@ -98,6 +98,9 @@ function fakeClient() {
       getGoalState: lifecycle.getGoalState.bind(lifecycle),
       hasUnsettledRun: lifecycle.hasUnsettledRun.bind(lifecycle),
       onTranscript: lifecycle.onTranscript.bind(lifecycle),
+      onTaskNotice: lifecycle.onTaskNotice.bind(lifecycle),
+      readTurnReply: lifecycle.readTurnReply.bind(lifecycle),
+      readTurnPrompt: lifecycle.readTurnPrompt.bind(lifecycle),
       onError(handler: (error: StreamError) => void) {
         errorHandlers.add(handler);
         return () => errorHandlers.delete(handler);
@@ -4072,4 +4075,86 @@ it("projects active model usage without ending the turn and ignores late usage a
       context_tokens: 999, request_count: 2 } }));
   expect(result.current.isStreaming).toBe(false);
   expect(composerUsageSnapshots(result.current.messages, result.current.modelRequests).at(-1)?.usage?.context_tokens).toBe(105000);
+});
+
+it("reads mounted streamed replies at turn_end while guarding missing starts, disconnects, and side-channel turns", () => {
+  const fake = fakeClient();
+  const observed: Array<{ turnId?: string; prompt?: string; reply?: string }> = [];
+  const unsubNotice = fake.client.onTaskNotice(({ event }) => {
+    if (event.event === "turn_end") {
+      observed.push({
+        turnId: event.turn_id,
+        prompt: event.turn_id ? fake.client.readTurnPrompt(event.chat_id, event.turn_id) : undefined,
+        reply: event.turn_id ? fake.client.readTurnReply(event.chat_id, event.turn_id) : undefined,
+      });
+    }
+  });
+  const initialHistory: UIMessage[] = [{
+    id: "history-user-1", role: "user", content: "Restored question", turnId: "turn-main", createdAt: 1,
+  }];
+  const { result } = renderHook(() => useNanobotStream("chat-preview", initialHistory), {
+    wrapper: wrap(fake.client),
+  });
+
+  // 1. Complete mounted stream + interleaved side-channel message/turn_end before main turn_end.
+  const main = { chat_id: "chat-preview", turn_id: "turn-main", stream_id: "answer-main" };
+  let sideTurnId!: string;
+  act(() => {
+    fake.emit("chat-preview", { event: "attached", chat_id: "chat-preview" });
+    fake.emit("chat-preview", { ...main, event: "delta", turn_seq: 3, text: "Mounted " });
+    fake.emit("chat-preview", { ...main, event: "delta", turn_seq: 4, text: "reply." });
+    fake.emit("chat-preview", { ...main, event: "stream_end", text_from_seq: 3, turn_seq: 5 });
+    sideTurnId = result.current.send("/status", undefined, { sideChannel: true })!.turnId;
+    fake.emit("chat-preview", { event: "message", chat_id: "chat-preview", turn_id: sideTurnId, side_channel: true, text: "Side reply" });
+    fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: sideTurnId, outcome: "completed" });
+    fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-main", outcome: "completed" });
+  });
+  expect(observed).toEqual([
+    { turnId: "turn-main", prompt: "Restored question", reply: "Mounted reply." },
+  ]);
+  expect(fake.client.readTurnReply("chat-preview", "turn-main")).toBeUndefined();
+
+  // Standalone side-channel message does not expose a turn reply preview.
+  let standaloneSideTurnId!: string;
+  act(() => {
+    standaloneSideTurnId = result.current.send("/status", undefined, { sideChannel: true })!.turnId;
+    fake.emit("chat-preview", { event: "message", chat_id: "chat-preview", turn_id: standaloneSideTurnId, side_channel: true, text: "Side reply" });
+  });
+  expect(fake.client.readTurnReply("chat-preview", standaloneSideTurnId)).toBeUndefined();
+  act(() => {
+    fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: standaloneSideTurnId, outcome: "completed" });
+  });
+
+  // 2. Mounted stream missing its first chunk (projectionStartSeq > text_from_seq) falls back.
+  const partial = { chat_id: "chat-preview", turn_id: "turn-partial", stream_id: "answer-partial" };
+  act(() => {
+    fake.emit("chat-preview", { ...partial, event: "delta", turn_seq: 4, text: "tail only" });
+    fake.emit("chat-preview", { ...partial, event: "stream_end", text_from_seq: 2, turn_seq: 5 });
+    fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-partial", outcome: "completed" });
+  });
+  expect(observed.at(-1)).toEqual({ turnId: "turn-partial", prompt: undefined, reply: undefined });
+
+  // 3. Mounted stream spanning a disconnect falls back unless stream_end carries authoritative text.
+  const disconnected = { chat_id: "chat-preview", turn_id: "turn-dc", stream_id: "answer-dc" };
+  act(() => {
+    fake.emit("chat-preview", { ...disconnected, event: "delta", turn_seq: 1, text: "Do " });
+    fake.emitStatus("reconnecting");
+    fake.emitStatus("open");
+    fake.emit("chat-preview", { ...disconnected, event: "delta", turn_seq: 3, text: "delete." });
+    fake.emit("chat-preview", { ...disconnected, event: "stream_end", text_from_seq: 1, turn_seq: 4 });
+    fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-dc", outcome: "completed" });
+  });
+  expect(observed.at(-1)).toEqual({ turnId: "turn-dc", prompt: undefined, reply: undefined });
+
+  const recovered = { chat_id: "chat-preview", turn_id: "turn-dc-text", stream_id: "answer-dc-text" };
+  act(() => {
+    fake.emit("chat-preview", { ...recovered, event: "delta", turn_seq: 1, text: "Do " });
+    fake.emitStatus("reconnecting");
+    fake.emitStatus("open");
+    fake.emit("chat-preview", { ...recovered, event: "stream_end", text: "Do not delete.", text_from_seq: 1, turn_seq: 4 });
+    fake.emit("chat-preview", { event: "turn_end", chat_id: "chat-preview", turn_id: "turn-dc-text", outcome: "completed" });
+  });
+  expect(observed.at(-1)).toEqual({ turnId: "turn-dc-text", prompt: undefined, reply: "Do not delete." });
+
+  unsubNotice();
 });

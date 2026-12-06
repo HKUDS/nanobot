@@ -7,7 +7,7 @@ import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import typer
 from pydantic import ValidationError
@@ -49,6 +49,7 @@ __all__ = [
     "_print_foreground_port_conflict",
     "_print_webui_ready",
     "_ready_home_webui",
+    "_release_stops_gateway",
     "_resolve_webui_config_path",
     "_start_gateway_log_cursor",
     "_tcp_endpoint_reachable",
@@ -59,6 +60,7 @@ __all__ = [
     "webui_bootstrap_secret",
     "_webui_build_mode_for_interactive",
     "_webui_channel_enabled",
+    "_webui_config_dict",
     "_webui_display_url",
     "_webui_endpoint_reachable",
 ]
@@ -405,7 +407,13 @@ def _ensure_local_webui_channel(
     if not model.enabled:
         model.enabled = True
         changed = True
-    if model.host != "127.0.0.1":
+    raw_host: object = (
+        cast(dict[str, Any], current).get("host")
+        if isinstance(current, dict)
+        else getattr(current, "host", None)
+    )
+    has_explicit_host = isinstance(raw_host, str) and bool(raw_host.strip())
+    if not has_explicit_host and model.host != "127.0.0.1":
         model.host = "127.0.0.1"
         changed = True
     if port is not None and model.port != port:
@@ -510,20 +518,87 @@ def _print_foreground_port_conflict(
     webui_url: str,
     gateway_host: str,
     gateway_port: int,
+    webui_port_taken: bool | None = None,
+    gateway_port_taken: bool | None = None,
+    existing_nanobot_gateway: bool | None = None,
 ) -> None:
-    console.print("[red]Cannot open this WebUI: the address is already in use.[/red]")
+    from urllib.parse import urlparse
+
+    webui_display = _webui_display_url(webui_url)
+    parsed_webui = urlparse(webui_display)
+    webui_port = parsed_webui.port or (443 if parsed_webui.scheme == "https" else 80)
+    health_url = _gateway_health_url(gateway_host, gateway_port)
+
+    both_unspecified = webui_port_taken is None and gateway_port_taken is None
+    webui_busy = True if both_unspecified else bool(webui_port_taken)
+    gateway_busy = True if both_unspecified else bool(gateway_port_taken)
+
+    if webui_busy and gateway_busy:
+        console.print(
+            f"[red]Cannot open this WebUI: address is already in use on "
+            f"WebUI port {webui_port} and Gateway health port {gateway_port}.[/red]"
+        )
+    elif webui_busy:
+        console.print(
+            f"[red]Cannot open this WebUI: WebUI port {webui_port} address is already in use.[/red]"
+        )
+    else:
+        console.print(
+            f"[red]Cannot open this WebUI: Gateway health port {gateway_port} address is already in use.[/red]"
+        )
     console.print()
-    console.print(Text(f"Page: {_webui_display_url(webui_url)}", style="cyan"), soft_wrap=True)
     console.print(
-        Text(f"Service: {_gateway_health_url(gateway_host, gateway_port)}", style="dim"),
+        Text(
+            f"WebUI Endpoint: {webui_display}" + (" (in use)" if webui_busy else ""),
+            style="cyan" if webui_busy else "dim",
+        ),
+        soft_wrap=True,
+    )
+    console.print(
+        Text(
+            f"Health Endpoint: {health_url}" + (" (in use)" if gateway_busy else ""),
+            style="cyan" if gateway_busy else "dim",
+        ),
         soft_wrap=True,
     )
     console.print()
-    console.print("Stop the existing instance from the terminal where you started it.")
-    console.print(
-        "To run another instance, choose unused ports with "
-        "[cyan]--port[/cyan] and [cyan]--gateway-port[/cyan]."
-    )
+    if webui_busy and gateway_busy:
+        if existing_nanobot_gateway:
+            console.print(
+                "Another nanobot instance is already running on these ports. "
+                "Stop it from the terminal where you started it."
+            )
+        else:
+            console.print(
+                f"Another process is already listening on ports {webui_port} and {gateway_port}."
+            )
+        console.print(
+            "To run another instance, choose unused ports with "
+            "[cyan]--port[/cyan] (WebUI) and [cyan]--gateway-port[/cyan] (Gateway health)."
+        )
+    elif webui_busy:
+        console.print(f"Another process is already listening on WebUI port {webui_port}.")
+        console.print(
+            "Stop that process, or choose another WebUI port with [cyan]--port[/cyan]."
+        )
+    else:
+        if existing_nanobot_gateway:
+            console.print(
+                f"Another nanobot gateway is already listening on health port {gateway_port}. "
+                "Stop it from the terminal where you started it."
+            )
+            console.print(
+                "To run another instance, choose another Gateway health port with "
+                "[cyan]--gateway-port[/cyan]."
+            )
+        else:
+            console.print(
+                f"Another process is already listening on Gateway health port {gateway_port}."
+            )
+            console.print(
+                "Stop that process, or choose another Gateway health port with "
+                "[cyan]--gateway-port[/cyan]."
+            )
 
 
 def _open_webui_browser(url: str, *, wait: bool = True) -> bool:
@@ -557,6 +632,7 @@ def _print_webui_ready(
     managed: bool,
     provider_error: str | None = None,
     detached: bool = False,
+    stops_on_exit: bool | None = None,
 ) -> None:
     ws_cfg = _webui_config_dict(config)
     console.print()
@@ -587,14 +663,26 @@ def _print_webui_ready(
         lifecycle = "Running in the background. Closing the browser or terminal does not stop nanobot.\n"
         lifecycle += f"Stop nanobot: {stop_command}"
     elif managed:
-        lifecycle = "Keep this terminal open while using WebUI.\n"
-        lifecycle += "Ctrl+C stops development mode." if dev else "Press Ctrl+C to exit."
+        if stops_on_exit is False:
+            lifecycle = "Gateway is running in the background.\n"
+            lifecycle += (
+                "Ctrl+C stops development mode and detaches (gateway keeps running)."
+                if dev
+                else "Press Ctrl+C to detach (gateway keeps running)."
+            )
+        else:
+            lifecycle = "Keep this terminal open while using WebUI.\n"
+            lifecycle += (
+                "Ctrl+C stops development mode and the gateway."
+                if dev
+                else "Press Ctrl+C to stop WebUI and the gateway."
+            )
     else:
         lifecycle = "WebUI is already running. To stop it, use the terminal where it was started."
         if dev:
             lifecycle += "\nCtrl+C stops development mode."
     console.print()
-    console.print(Text(lifecycle, style="dim"))
+    console.print(Text(lifecycle, style="dim"), soft_wrap=True)
     console.print()
 
 
@@ -662,12 +750,20 @@ def _read_new_gateway_logs(
     return [part.removesuffix(b"\r").decode("utf-8", errors="replace") for part in parts]
 
 
+def _release_stops_gateway(status: object) -> bool:
+    return (
+        getattr(status, "lifetime", None) == "on_demand"
+        and getattr(status, "clients", 0) <= 1
+    )
+
+
 def _attach_to_background_gateway(
     runtime: "GatewayRuntime",
     *,
     log_cursor: _GatewayLogCursor | None = None,
     poll_hook: Callable[[], None] | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    stops_gateway_on_exit: bool | None = None,
 ) -> None:
     status = runtime.status()
     log_path = status.log_path
@@ -698,11 +794,44 @@ def _attach_to_background_gateway(
             status = runtime.status()
     except KeyboardInterrupt:
         print_logs(flush=True)
-        console.print("\n[dim]WebUI launcher detached.[/dim]")
+        live_status = runtime.status()
+        stops_gateway = (
+            _release_stops_gateway(live_status)
+            if getattr(live_status, "lifetime", None) is not None
+            else bool(stops_gateway_on_exit)
+        )
+        if stops_gateway:
+            console.print("\n[dim]Stopping WebUI and gateway…[/dim]")
+        else:
+            console.print(
+                "\n[dim]WebUI launcher detached. Gateway continues running in the background.[/dim]"
+            )
         return
 
     print_logs(flush=True)
     console.print("[yellow]Gateway stopped.[/yellow]")
+
+
+def _nanobot_cli_prefix() -> list[str]:
+    """Return a directly runnable CLI prefix, avoiding bare `nanobot` when off PATH."""
+    if shutil.which("nanobot"):
+        return ["nanobot"]
+    executable = Path(sys.executable)
+    script_name = "nanobot.exe" if sys.platform == "win32" else "nanobot"
+    sibling = executable.parent / script_name
+    if sibling.is_file() and (sys.platform == "win32" or os.access(sibling, os.X_OK)):
+        return [str(sibling)]
+    return [str(executable), "-m", "nanobot"]
+
+
+def _format_cli_command(parts: list[str]) -> str:
+    if sys.platform == "win32":
+        import subprocess
+
+        return subprocess.list2cmdline(parts)
+    import shlex
+
+    return shlex.join(parts)
 
 
 def _gateway_instance_command(
@@ -711,15 +840,14 @@ def _gateway_instance_command(
     config_path: Path,
     workspace: str | None,
 ) -> str:
-    import shlex
-
     from nanobot.config.home import get_selected_home_path
 
+    cli_prefix = _nanobot_cli_prefix()
     home = get_selected_home_path()
     if home is not None:
-        return shlex.join(["nanobot", "--home", str(home), "gateway", subcommand])
-    parts = ["nanobot", "gateway", subcommand, "--config", str(config_path)]
+        return _format_cli_command([*cli_prefix, "--home", str(home), "gateway", subcommand])
+    parts = [*cli_prefix, "gateway", subcommand, "--config", str(config_path)]
     if workspace:
         workspace_path = str(Path(workspace).expanduser().resolve(strict=False))
         parts.extend(["--workspace", workspace_path])
-    return shlex.join(parts)
+    return _format_cli_command(parts)

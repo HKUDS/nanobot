@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -28,11 +28,27 @@ function collectFiles() {
   return { rootDir: report.config.rootDir, files: [...new Set(tests.map((test) => test.file))], tests };
 }
 
+function selectTargetFiles(discoveredFiles, impactFile) {
+  if (!impactFile) return { mode: "full", targetFiles: discoveredFiles };
+  const impact = JSON.parse(readFileSync(impactFile, "utf8"));
+  if (impact.browser_mode !== "affected") {
+    return { mode: "full", targetFiles: discoveredFiles };
+  }
+  const discoveredSet = new Set(discoveredFiles);
+  const requested = Array.isArray(impact.browser_specs) ? impact.browser_specs : [];
+  const missing = requested.filter((file) => !discoveredSet.has(file));
+  if (missing.length > 0) {
+    throw new Error(`Affected browser specs missing from Playwright discovery: ${missing.join(", ")}`);
+  }
+  return { mode: "affected", targetFiles: requested };
+}
+
 const { values } = parseArgs({
   options: {
     shard: { type: "string" },
     list: { type: "boolean", default: false },
     trace: { type: "string", default: "retain-on-failure" },
+    "impact-file": { type: "string" },
   },
 });
 const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(values.shard ?? "");
@@ -42,18 +58,52 @@ const index = Number(indexText);
 const count = Number(countText);
 if (index > count) throw new Error("Shard index exceeds shard count");
 
+const impactFile = values["impact-file"];
+if (impactFile) {
+  const precheck = JSON.parse(readFileSync(impactFile, "utf8"));
+  if (precheck.browser_mode === "affected" && Array.isArray(precheck.browser_specs) && precheck.browser_specs.length === 0) {
+    if (values.list) {
+      console.log(JSON.stringify({ shard: index, count, mode: "affected", files: [] }, null, 2));
+    } else {
+      const reportFile = path.resolve(`test-results/browser/results-${index}-of-${count}.json`);
+      mkdirSync(path.dirname(reportFile), { recursive: true });
+      writeFileSync(reportFile, `${JSON.stringify({
+        config: { rootDir: path.resolve("browser") },
+        suites: [],
+        stats: { expected: 0, unexpected: 0, skipped: 0, flaky: 0 },
+      }, null, 2)}\n`);
+      console.log(`Browser shard ${index}/${count} (affected): 0/0 affected files (skipped cleanly)`);
+    }
+    process.exit(0);
+  }
+}
+
 const { rootDir, files, tests } = collectFiles();
-const shards = partitionFiles(files, count, loadDurations());
+const { mode, targetFiles } = selectTargetFiles(files, impactFile);
+const shards = partitionFiles(targetFiles, count, loadDurations());
 const selected = shards[index - 1];
-if (!selected.length) throw new Error("Browser shard is empty");
-if (values.list) {
-  console.log(JSON.stringify({ shard: index, count, files: selected }, null, 2));
+if (!selected.length) {
+  if (mode === "full") throw new Error("Browser shard is empty");
+  if (values.list) {
+    console.log(JSON.stringify({ shard: index, count, mode, files: [] }, null, 2));
+  } else {
+    const reportFile = path.resolve(`test-results/browser/results-${index}-of-${count}.json`);
+    mkdirSync(path.dirname(reportFile), { recursive: true });
+    writeFileSync(reportFile, `${JSON.stringify({
+      config: { rootDir },
+      suites: [],
+      stats: { expected: 0, unexpected: 0, skipped: 0, flaky: 0 },
+    }, null, 2)}\n`);
+    console.log(`Browser shard ${index}/${count} (affected): 0/${targetFiles.length} affected files (skipped cleanly)`);
+  }
+} else if (values.list) {
+  console.log(JSON.stringify({ shard: index, count, mode, files: selected }, null, 2));
 } else {
   const directory = mkdtempSync(path.join(tmpdir(), "nanobot-browser-shard-"));
   try {
     const list = path.join(directory, "tests.txt");
     writeFileSync(list, selected.map((file) => path.relative(rootDir, path.resolve(file)).replaceAll("\\", "/")).join("\n"));
-    console.log(`Browser shard ${index}/${count}: ${selected.length}/${files.length} files`);
+    console.log(`Browser shard ${index}/${count} (${mode}): ${selected.length}/${targetFiles.length} files (of ${files.length} total)`);
     const reportFile = path.resolve(`test-results/browser/results-${index}-of-${count}.json`);
     rmSync(reportFile, { force: true });
     const result = spawnSync("node", [
