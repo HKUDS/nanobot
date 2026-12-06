@@ -199,7 +199,7 @@ export function SettingsRow({
 }) {
   const titleId = useId();
   return (
-    <div className="settings-row rounded-xl transition-colors settings-hover focus-within:bg-sidebar-accent/60">
+    <div className="settings-row">
       <div className="min-w-0">
         <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}

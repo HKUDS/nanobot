@@ -464,7 +464,7 @@ function CliAppsCatalogRow({
   const description = app.description || app.requires || app.entry_point || app.name;
 
   return (
-    <article className="apps-catalog-row group flex min-w-0 items-center gap-3 rounded-control px-3 py-3 transition-colors settings-hover">
+    <article className="apps-catalog-row flex min-w-0 items-center gap-3 px-3 py-3">
       <CliAppLogo app={app} showBrandLogos={showBrandLogos} defer={deferLogo} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-2">
