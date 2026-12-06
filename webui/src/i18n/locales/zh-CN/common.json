@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "工作区访问权限",
         "projectAria": "选择项目",
-        "default": "默认权限",
+        "default": "仅限当前目录",
         "defaultShort": "默认",
         "full": "完全访问",
         "fullShort": "完全",
-        "defaultDescription": "仅在当前工作目录内读写和执行命令",
-        "fullDescription": "可读写目录外文件并执行命令"
+        "defaultDescription": "仅读写当前目录，只读引用技能与记忆",
+        "fullDescription": "可访问本机任意目录与命令"
       },
       "waitingForConnection": "正在等待连接恢复…",
       "offlineBeforeSending": "网关已断开，正在等待重新连接…"

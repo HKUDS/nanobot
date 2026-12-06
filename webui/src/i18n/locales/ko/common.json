@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "작업공간 접근 모드",
         "projectAria": "프로젝트 선택",
-        "default": "기본 권한",
+        "default": "현재 디렉터리만",
         "defaultShort": "기본",
-        "full": "전체 접근 권한",
+        "full": "전체 접근",
         "fullShort": "전체",
-        "defaultDescription": "작업 디렉터리 안에서만 파일을 읽고 쓰며 명령을 실행합니다.",
-        "fullDescription": "작업 디렉터리 밖의 파일 접근과 명령 실행을 허용합니다."
+        "defaultDescription": "현재 디렉터리만 읽고 쓰며, 스킬과 메모리는 읽기 전용입니다.",
+        "fullDescription": "이 기기의 모든 디렉터리와 명령에 접근할 수 있습니다."
       },
       "waitingForConnection": "연결이 복구되기를 기다리는 중…",
       "offlineBeforeSending": "게이트웨이 연결이 끊겼습니다. 다시 연결을 기다리는 중…"

@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "Mode d’accès à l’espace de travail",
         "projectAria": "Choisir un projet",
-        "default": "Autorisation par défaut",
+        "default": "Dossier uniquement",
         "defaultShort": "Par défaut",
         "full": "Accès complet",
         "fullShort": "Complet",
-        "defaultDescription": "Lisez et modifiez les fichiers et exécutez les commandes seulement dans le dossier de travail.",
-        "fullDescription": "Autorisez l’accès aux fichiers et les commandes hors du dossier de travail."
+        "defaultDescription": "Lecture et écriture dans ce dossier ; compétences et mémoire en lecture seule.",
+        "fullDescription": "Accès à tout dossier et aux commandes de cette machine."
       },
       "waitingForConnection": "En attente du rétablissement de la connexion…",
       "offlineBeforeSending": "Passerelle déconnectée. En attente de reconnexion…"

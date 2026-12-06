@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "Modo de acesso ao espaço de trabalho",
         "projectAria": "Escolher projeto",
-        "default": "Permissão padrão",
+        "default": "Somente esta pasta",
         "defaultShort": "Padrão",
         "full": "Acesso total",
         "fullShort": "Total",
-        "defaultDescription": "Leia e edite arquivos e execute comandos apenas no diretório de trabalho.",
-        "fullDescription": "Permita acesso a arquivos e comandos fora do diretório de trabalho."
+        "defaultDescription": "Lê e edita apenas esta pasta; habilidades e memória ficam somente leitura.",
+        "fullDescription": "Acessa qualquer pasta e executa comandos nesta máquina."
       },
       "waitingForConnection": "Aguardando a conexão ser restaurada…",
       "offlineBeforeSending": "Gateway desconectado. Aguardando reconexão…"

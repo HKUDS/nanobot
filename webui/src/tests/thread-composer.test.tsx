@@ -1242,7 +1242,7 @@ describe("ThreadComposer", () => {
     );
     const form = container.querySelector("form")!;
     const input = screen.getByRole("textbox");
-    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full access" });
     const meta = container.querySelector(".thread-composer-meta")!;
     const primary = container.querySelector(".thread-composer-footer-primary")!;
     expect(form).toHaveAttribute("data-compact-controls", "true");
@@ -1262,7 +1262,7 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("textbox")).toBe(input);
     expect(input).toHaveValue("keep this draft");
     expect(container.querySelector(".thread-composer-footer-actions")).toContainElement(screen.getByLabelText("codex"));
-    expect(screen.getAllByRole("button", { name: "Workspace access mode: Full Access" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Workspace access mode: Full access" })).toHaveLength(1);
 
     width = 320;
     fireEvent(window, new Event("resize"));
@@ -1290,7 +1290,7 @@ describe("ThreadComposer", () => {
     </ComposerUsagePopover>);
     const meta = container.querySelector(".thread-composer-meta")!;
     const workspace = screen.getByRole("button", { name: "Switch directory" });
-    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full access" });
     expect(container.querySelector(".thread-composer-surface")!.nextElementSibling).toBe(meta);
     expect(meta.querySelector(".thread-composer-workspace-group")).toContainElement(workspace);
     expect(meta).toContainElement(access);
@@ -1301,7 +1301,7 @@ describe("ThreadComposer", () => {
     expect(access.closest(".thread-composer-footer-primary")).toBeNull();
     const user = userEvent.setup();
     await user.click(access);
-    await user.click(screen.getByRole("menuitemradio", { name: "Default Permission" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Workspace only" }));
     expect(onWorkspaceScopeChange).toHaveBeenCalledWith(expect.objectContaining({ access_mode: "restricted" }));
   });
 
@@ -1361,8 +1361,8 @@ describe("ThreadComposer", () => {
   });
 
   it.each([
-    ["restricted", "Default Permission", "Read files, edit files, and run commands only inside the working directory."],
-    ["full", "Full Access", "Allow file access and commands outside the working directory."],
+    ["restricted", "Workspace only", "Read and edit only this directory; skills and memory stay read-only."],
+    ["full", "Full access", "Access any directory and run commands on this machine."],
   ] as const)("explains the current %s permission on hover", async (mode, label, description) => {
     const user = userEvent.setup();
     render(<ThreadComposer onSend={vi.fn()} workspaceScope={{ project_path: "/tmp/project", project_name: "project", access_mode: mode, restrict_to_workspace: mode === "restricted" }} onWorkspaceScopeChange={vi.fn()} />);
@@ -1386,23 +1386,23 @@ describe("ThreadComposer", () => {
         onWorkspaceScopeChange={onWorkspaceScopeChange} />
     );
     const { rerender } = render(composer(restricted));
-    const access = screen.getByRole("button", { name: "Workspace access mode: Default Permission" });
+    const access = screen.getByRole("button", { name: "Workspace access mode: Workspace only" });
     const full = { ...restricted, access_mode: "full" as const, restrict_to_workspace: false };
     await user.click(access);
-    expect(screen.getByRole("menuitemradio", { name: "Default Permission" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("menuitemradio", { name: "Full Access" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("menuitemradio", { name: "Workspace only" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Full access" })).toHaveAttribute("aria-checked", "false");
     expect(onWorkspaceScopeChange).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("menuitemradio", { name: "Default Permission" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Workspace only" }));
     expect(onWorkspaceScopeChange).not.toHaveBeenCalled();
     await user.click(access);
-    await user.click(screen.getByRole("menuitemradio", { name: "Full Access" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Full access" }));
     expect(onWorkspaceScopeChange).toHaveBeenCalledTimes(1);
     expect(onWorkspaceScopeChange).toHaveBeenCalledWith(full);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     rerender(composer(full));
-    expect(access).toHaveAccessibleName("Workspace access mode: Full Access");
+    expect(access).toHaveAccessibleName("Workspace access mode: Full access");
     await user.click(access);
-    expect(screen.getByRole("menuitemradio", { name: "Full Access" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Full access" })).toHaveAttribute("aria-checked", "true");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(onWorkspaceScopeChange).toHaveBeenCalledTimes(1);
@@ -1414,6 +1414,21 @@ describe("ThreadComposer", () => {
     await user.click(access);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(onWorkspaceScopeChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows inline option descriptions in the permission dropdown", async () => {
+    const user = userEvent.setup();
+    render(
+      <ThreadComposer
+        onSend={vi.fn()}
+        workspaceScope={{ project_path: "/tmp/project", project_name: "project", access_mode: "restricted", restrict_to_workspace: true }}
+        onWorkspaceScopeChange={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Workspace access mode: Workspace only" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Read and edit only this directory; skills and memory stay read-only.")).toBeVisible();
+    expect(within(menu).getByText("Access any directory and run commands on this machine.")).toBeVisible();
   });
 
   it("opens project selection in a searchable dialog", async () => {
@@ -1541,7 +1556,7 @@ describe("ThreadComposer", () => {
     const { container, rerender } = render(composer(false));
     const trigger = screen.getByRole("button", { name: "Switch directory" });
     expect(trigger).toHaveTextContent("workspace");
-    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full access" });
     const footer = container.querySelector(".thread-composer-footer-primary")!;
     expect(Array.from(footer.querySelectorAll("button"))).toEqual([
       screen.getByRole("button", { name: "Attach files" }), access,
@@ -1551,16 +1566,16 @@ describe("ThreadComposer", () => {
     expect(container.querySelector(".thread-composer-surface")!.nextElementSibling).toBe(meta);
     rerender(composer(true));
     expect(screen.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Workspace access mode: Full Access" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Workspace access mode: Full access" })).not.toBeInTheDocument();
     rerender(composer(false));
     expect(screen.getByRole("button", { name: "Switch directory" })).toBeEnabled();
     rerender(composer(false, "thread"));
     expect(screen.getByRole("button", { name: "Switch directory" })).toBeEnabled();
     rerender(composer(false, "thread", true));
     expect(screen.queryByRole("button", { name: "Switch directory" })).not.toBeInTheDocument();
-    const accessAfterLock = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const accessAfterLock = screen.getByRole("button", { name: "Workspace access mode: Full access" });
     await user.click(accessAfterLock);
-    await user.click(screen.getByRole("menuitemradio", { name: "Default Permission" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Workspace only" }));
     expect(onWorkspaceScopeChange).toHaveBeenCalledWith({
       ...defaultScope, access_mode: "restricted", restrict_to_workspace: true,
     });
@@ -1579,7 +1594,7 @@ describe("ThreadComposer", () => {
     const input = screen.getByRole("textbox");
     const row = container.querySelector(".thread-composer-meta")!;
     const trigger = screen.getByRole("button", { name: "Switch directory" });
-    const access = screen.getByRole("button", { name: "Workspace access mode: Full Access" });
+    const access = screen.getByRole("button", { name: "Workspace access mode: Full access" });
     expect(row.querySelector(".thread-composer-workspace-group")).toContainElement(trigger);
     expect(container.querySelector(".thread-composer-footer-primary")).toContainElement(access);
     width = 800;
@@ -1587,7 +1602,7 @@ describe("ThreadComposer", () => {
     fireEvent(window, new Event("resize"));
     expect(container.querySelector(".thread-composer-meta")).toBe(row);
     expect(screen.getByRole("button", { name: "Switch directory" })).toBe(trigger);
-    expect(screen.getByRole("button", { name: "Workspace access mode: Full Access" })).toBe(access);
+    expect(screen.getByRole("button", { name: "Workspace access mode: Full access" })).toBe(access);
     expect(screen.getByRole("textbox")).toBe(input);
   });
 

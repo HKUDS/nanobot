@@ -895,18 +895,27 @@ export function WorkspaceAccessMenu({
         onEscapeKeyDown={() => { restoreTriggerFocus.current = true; }}
         onPointerDownOutside={() => { restoreTriggerFocus.current = false; }}
         onCloseAutoFocus={event => { if (!restoreTriggerFocus.current) event.preventDefault(); }}
-        className="w-max min-w-[13rem] max-w-[calc(100vw-2rem)]">
+        className="w-72 max-w-[calc(100vw-2rem)]">
         {(["restricted", "full"] as const).map(mode => {
           const full = mode === "full";
           const optionLabel = t(full ? "thread.composer.workspace.full" : "thread.composer.workspace.default");
+          const optionDescription = t(full ? "thread.composer.workspace.fullDescription" : "thread.composer.workspace.defaultDescription");
+          const optionDescriptionId = `${descriptionId}-${mode}`;
           const OptionIcon = full ? FullAccessIcon : RestrictedAccessIcon;
-          return <DropdownMenuItem key={mode} role="menuitemradio" aria-checked={scope.access_mode === mode} aria-label={optionLabel}
-            className="touch-target gap-2.5"
+          const selected = scope.access_mode === mode;
+          return <DropdownMenuItem key={mode} role="menuitemradio" aria-checked={selected} aria-label={optionLabel}
+            aria-describedby={optionDescriptionId}
+            className="touch-target flex-col items-stretch gap-0.5 py-2"
             onSelect={() => { if (!disabled && scope.access_mode !== mode) onChange?.(scopeWithAccessMode(scope, mode)); }}>
-            <OptionIcon className={full ? "text-orange-600 dark:text-orange-300" : undefined} />
-            <span className="min-w-0 flex-1">{optionLabel}</span>
-            <span aria-hidden className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-              {scope.access_mode === mode && <Check className={cn("h-3.5 w-3.5", full && "text-orange-600 dark:text-orange-300")} />}
+            <span className="flex items-center gap-2">
+              <OptionIcon className={cn("h-3.5 w-3.5 shrink-0", full && "text-orange-600 dark:text-orange-300")} aria-hidden />
+              <span className={cn("min-w-0 flex-1 font-medium", selected && "text-foreground")}>{optionLabel}</span>
+              <span aria-hidden className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                {selected && <Check className={cn("h-3.5 w-3.5", full && "text-orange-600 dark:text-orange-300")} />}
+              </span>
+            </span>
+            <span id={optionDescriptionId} className="ps-[1.375rem] text-caption leading-4 text-muted-foreground">
+              {optionDescription}
             </span>
           </DropdownMenuItem>;
         })}

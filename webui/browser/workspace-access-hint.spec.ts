@@ -6,14 +6,14 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
 });
 
-for (const width of [1280, 390]) for (const variant of ["hero", "thread", "locked-thread"]) for (const permission of ["Full Access", "Default Permission"]) {
+for (const width of [1280, 390]) for (const variant of ["hero", "thread", "locked-thread"]) for (const permission of ["Full access", "Workspace only"]) {
   test(`${variant} ${permission} hint avoids short and multiline drafts at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/browser/fixture.html?case=${variant === "hero" ? "new-chat-skeleton" : variant === "thread" ? "mobile-chat-layout&project" : "mobile-chat-layout&no-context"}`);
     const input = page.getByRole("textbox", { name: "Message input" });
     const access = page.locator(".thread-composer-access");
     const hint = page.locator("[data-radix-popper-content-wrapper] > [data-state]");
-    if (permission === "Default Permission") {
+    if (permission === "Workspace only") {
       await access.click();
       await page.getByRole("menuitemradio", { name: permission }).click();
     }
@@ -63,3 +63,19 @@ test("a visible permission hint stays above the composer as a locked-thread draf
   const bounds = (await hint.boundingBox())!;
   expect(bounds.y).toBeGreaterThanOrEqual(0);
 });
+
+for (const width of [1280, 390]) {
+  test(`permission dropdown shows inline descriptions within viewport at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/browser/fixture.html?case=new-chat-skeleton");
+    const access = page.locator(".thread-composer-access");
+    await access.click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText("Read and edit only this directory; skills and memory stay read-only.")).toBeVisible();
+    await expect(menu.getByText("Access any directory and run commands on this machine.")).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  });
+}

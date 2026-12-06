@@ -223,6 +223,8 @@ const LOCALIZED_WORKSPACE_COPY_KEYS = [
   "thread.composer.workspace.accessAria",
   "thread.composer.workspace.default",
   "thread.composer.workspace.full",
+  "thread.composer.workspace.defaultDescription",
+  "thread.composer.workspace.fullDescription",
   "errors.workspaceScopeRejected.title",
   "errors.workspaceScopeRejected.body",
 ];

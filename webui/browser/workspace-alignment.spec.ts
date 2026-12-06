@@ -37,7 +37,7 @@ for (const variant of ["hero", "thread"]) for (const width of [280, 320, 390, 60
       await page.goto(`/browser/fixture.html?case=workspace-alignment&composerVariant=${variant}${width === 1024 ? "&containerWidth=480" : ""}`);
       if ([390, 1024, 1280].includes(width)) await expectAlignedWorkspaceGlyph(page);
       const workspace = page.getByRole("button", { name: "Switch directory" });
-      const access = page.getByRole("button", { name: "Workspace access mode: Full Access" });
+      const access = page.getByRole("button", { name: "Workspace access mode: Full access" });
       await expect(access).toBeVisible();
       const surface = (await page.locator(".thread-composer-surface").boundingBox())!;
       const accessBox = (await access.boundingBox())!;
@@ -54,8 +54,8 @@ for (const variant of ["hero", "thread"]) for (const width of [280, 320, 390, 60
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
       await access.click();
-      await page.getByRole("menuitemradio", { name: "Default Permission" }).click();
-      await expect(page.getByRole("button", { name: "Workspace access mode: Default Permission" })).toBeVisible();
+      await page.getByRole("menuitemradio", { name: "Workspace only" }).click();
+      await expect(page.getByRole("button", { name: "Workspace access mode: Workspace only" })).toBeVisible();
     });
   });
 }
@@ -68,7 +68,7 @@ for (const variant of ["hero", "thread"]) for (const width of [320, 600]) {
       await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
       await page.goto(`/browser/fixture.html?case=workspace-alignment&composerVariant=${variant}&usage=1`);
       const workspace = (await page.getByRole("button", { name: "Switch directory" }).boundingBox())!;
-      const access = (await page.getByRole("button", { name: "Workspace access mode: Full Access" }).boundingBox())!;
+      const access = (await page.getByRole("button", { name: "Workspace access mode: Full access" }).boundingBox())!;
       const usage = (await page.getByTestId("composer-context-usage").boundingBox())!;
       expect(Math.abs(access.y - workspace.y)).toBeLessThan(1);
       expect(Math.abs(usage.y - access.y)).toBeLessThan(1);
@@ -80,7 +80,7 @@ for (const variant of ["hero", "thread"]) for (const width of [320, 600]) {
       await page.keyboard.press("Tab");
       await expect(page.getByTestId("composer-context-usage")).toBeFocused();
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("button", { name: "Workspace access mode: Full Access" })).toBeFocused();
+      await expect(page.getByRole("button", { name: "Workspace access mode: Full access" })).toBeFocused();
     });
   });
 }
@@ -96,11 +96,11 @@ test.describe("permission across phone and desktop widths", () => {
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(input).toHaveValue("keep this draft");
-      const access = page.getByRole("button", { name: "Workspace access mode: Full Access" });
+      const access = page.getByRole("button", { name: "Workspace access mode: Full access" });
       await expect(access).toHaveCount(1);
       await expect.poll(() => access.evaluate((element, mobile) => !!element.closest(mobile ? ".thread-composer-meta" : ".thread-composer-footer-primary"), width < 640)).toBe(true);
     }
-    await page.getByRole("button", { name: "Workspace access mode: Full Access" }).click();
-    await expect(page.getByRole("menuitemradio", { name: "Default Permission" })).toBeVisible();
+    await page.getByRole("button", { name: "Workspace access mode: Full access" }).click();
+    await expect(page.getByRole("menuitemradio", { name: "Workspace only" })).toBeVisible();
   });
 });

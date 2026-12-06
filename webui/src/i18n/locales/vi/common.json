@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "Chế độ truy cập không gian làm việc",
         "projectAria": "Chọn dự án",
-        "default": "Quyền mặc định",
+        "default": "Chỉ thư mục này",
         "defaultShort": "Mặc định",
         "full": "Toàn quyền truy cập",
         "fullShort": "Toàn quyền",
-        "defaultDescription": "Chỉ đọc, sửa tệp và chạy lệnh trong thư mục làm việc.",
-        "fullDescription": "Cho phép truy cập tệp và chạy lệnh ngoài thư mục làm việc."
+        "defaultDescription": "Chỉ đọc và sửa trong thư mục này; kỹ năng và bộ nhớ ở chế độ chỉ đọc.",
+        "fullDescription": "Truy cập mọi thư mục và chạy lệnh trên máy này."
       },
       "waitingForConnection": "Đang chờ khôi phục kết nối…",
       "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…"

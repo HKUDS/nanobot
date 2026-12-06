@@ -2305,12 +2305,12 @@
       "workspace": {
         "accessAria": "工作區存取模式",
         "projectAria": "選擇專案",
-        "default": "預設權限",
+        "default": "僅限目前目錄",
         "defaultShort": "預設",
-        "full": "完整存取權",
+        "full": "完全存取",
         "fullShort": "完整",
-        "defaultDescription": "僅在當前工作目錄內讀寫和執行命令",
-        "fullDescription": "可讀寫目錄外檔案並執行命令"
+        "defaultDescription": "僅讀寫目前目錄，唯讀引用技能與記憶",
+        "fullDescription": "可存取本機任意目錄與命令"
       },
       "waitingForConnection": "正在等待連線恢復…",
       "offlineBeforeSending": "閘道已中斷連線，正在等待重新連線…"
