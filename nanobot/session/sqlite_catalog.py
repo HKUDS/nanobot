@@ -17,8 +17,8 @@ from nanobot.webui.session_identity import WEBUI_SESSION_STORAGE_PREFIX
 
 # Expressions and field order are persisted in the indexes. Replace the index
 # when changing its definition; an IF NOT EXISTS alone would leave old data.
-_WEBUI_INDEX = "sessions_webui_catalog"
-_HANDLE_INDEX = "sessions_handle_catalog"
+_WEBUI_INDEX = "sessions_webui_catalog_text"
+_HANDLE_INDEX = "sessions_handle_catalog_text"
 _WEBUI_NAMESPACE = f"key GLOB '{WEBUI_SESSION_STORAGE_PREFIX}*'"
 _WEBUI_FIELDS = (
     SESSION_TYPE_KEY, WEBUI_PRESET_DRAFT_KEY, *SESSION_MODEL_KEYS, RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
@@ -28,7 +28,16 @@ _PATHS = [f"'$.{field}'" for field in _WEBUI_FIELDS]
 # arbitrary-size integers), not SQLite scalars. Preserve explicit JSON nulls
 # with a bit per field: absent and null otherwise both become array nulls.
 _NULL_BITS = " | ".join(f"((json_type(metadata, {path}) IS 'null') << {i})" for i, path in enumerate(_PATHS))
-_WEBUI_METADATA = f"json_array(json_extract(metadata, {', '.join(_PATHS)}), {_NULL_BITS})"
+
+
+def _indexed_text(expression: str) -> str:
+    # Indexes persist SQL values, not SQLite's transient JSON subtype. Without
+    # an explicitly subtype-free expression some SQLite planners re-read the
+    # full metadata blob. Concatenation preserves both the JSON text and NULL.
+    return f"({expression} || '')"
+
+
+_WEBUI_METADATA = _indexed_text(f"json_array(json_extract(metadata, {', '.join(_PATHS)}), {_NULL_BITS})")
 
 
 def _string_field(field: str, *, missing: str | None = None) -> str:
@@ -39,8 +48,8 @@ def _string_field(field: str, *, missing: str | None = None) -> str:
     return f"CASE WHEN json_type(metadata, {path})='text' THEN json_extract(metadata, {path}, '$[0]') {legacy} END"
 
 
-_HANDLE = _string_field(SESSION_HANDLE_METADATA_KEY)
-_KIND = _string_field(SESSION_TYPE_KEY, missing=CONVERSATION.name)
+_HANDLE = _indexed_text(_string_field(SESSION_HANDLE_METADATA_KEY))
+_KIND = _indexed_text(_string_field(SESSION_TYPE_KEY, missing=CONVERSATION.name))
 _HANDLE_SOURCE = f"FROM sessions INDEXED BY {_HANDLE_INDEX}"
 
 
@@ -55,20 +64,24 @@ def ensure_indexes(db: sqlite3.Connection) -> None:
     )""")
 
 
+def _decode_string(encoded: str | None) -> str | None:
+    return cast(str, json.loads(encoded)[0]) if encoded is not None else None
+
+
 def list_handle_metadata(db: sqlite3.Connection) -> list[dict[str, Any]]:
-    encoded = db.execute(f"""SELECT json_group_array(json_array(key, created_at, json({_HANDLE}), json({_KIND})))
-                             {_HANDLE_SOURCE}""").fetchone()[0]
+    # Select index values directly: nesting them in a JSON aggregate can make
+    # SQLite recompute the expressions from the underlying session instead.
+    rows = db.execute(f"SELECT key, created_at, {_HANDLE}, {_KIND} {_HANDLE_SOURCE}")
     return [{"key": key, "created_at": created, "metadata": {
-        SESSION_HANDLE_METADATA_KEY: name[0] if name else None, SESSION_TYPE_KEY: kind[0] if kind else None,
-    }} for key, created, name, kind in json.loads(encoded)]
+        SESSION_HANDLE_METADATA_KEY: _decode_string(name), SESSION_TYPE_KEY: _decode_string(kind),
+    }} for key, created, name, kind in rows]
 
 
 def list_webui_key_types(db: sqlite3.Connection) -> list[tuple[str, dict[str, Any]]]:
     # Key-first index: one namespace range, no sidebar data or joins. A missing
     # legacy kind resolves to conversation, an explicit non-string to no kind.
-    encoded = db.execute(f"""SELECT json_group_array(json_array(key, json({_KIND})))
-                             {_HANDLE_SOURCE} WHERE {_WEBUI_NAMESPACE}""").fetchone()[0]
-    return [(key, {SESSION_TYPE_KEY: kind[0] if kind else None}) for key, kind in json.loads(encoded)]
+    rows = db.execute(f"SELECT key, {_KIND} {_HANDLE_SOURCE} WHERE {_WEBUI_NAMESPACE}")
+    return [(key, {SESSION_TYPE_KEY: _decode_string(kind)}) for key, kind in rows]
 
 
 def list_metadata(
