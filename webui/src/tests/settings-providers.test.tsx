@@ -949,6 +949,8 @@ describe("Settings providers", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "xAI Grok" }));
     const xSearch = screen.getByRole("switch", { name: "X Search" });
+    expect(xSearch.parentElement).not.toHaveClass("settings-hover");
+    expect(xSearch.parentElement).not.toHaveClass("focus-within:bg-sidebar-accent/60");
     expect(xSearch).toHaveAttribute("aria-checked", "true");
     fireEvent.click(xSearch);
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));

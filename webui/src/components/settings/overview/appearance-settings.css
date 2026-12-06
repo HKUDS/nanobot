@@ -50,7 +50,6 @@
 .appearance-reading-preview .markdown-content > :first-child { margin-top: 0; }
 .appearance-reading-preview .markdown-content > :last-child { margin-bottom: 0; }
 .appearance-page .settings-section-title { margin-bottom: 12px; }
-.appearance-page .settings-row { border-radius: 0; }
 .appearance-page .settings-group-divider { border-top: 1px solid hsl(var(--border) / 0.65); }
 @container appearance (max-width: 420px) {
   .appearance-theme-grid { gap: 8px; }

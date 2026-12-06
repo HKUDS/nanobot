@@ -64,10 +64,14 @@ describe("Apps default filter", () => {
     }));
     renderSettingsView({ initialSettings: settingsPayload() });
 
-    expect(await screen.findByRole("heading", { name: "Example App" })).toBeInTheDocument();
+    const appHeading = await screen.findByRole("heading", { name: "Example App" });
+    expect(appHeading).toBeInTheDocument();
+    expect(appHeading.closest("article")).not.toHaveClass("settings-hover");
     expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Ready only" })).not.toBeChecked();
-    expect(screen.getByRole("heading", { name: "Docs MCP" })).toBeInTheDocument();
+    const mcpHeading = screen.getByRole("heading", { name: "Docs MCP" });
+    expect(mcpHeading).toBeInTheDocument();
+    expect(mcpHeading.closest("article")).toHaveClass("settings-hover");
     expect(screen.getByRole("heading", { name: "Example Plugin" })).toBeInTheDocument();
   });
 
