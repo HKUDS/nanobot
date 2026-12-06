@@ -545,86 +545,41 @@ def maybe_persist_tool_result(
 
 
 def split_message(content: str, max_len: int = 2000) -> list[str]:
-    """
-    Split content into chunks within max_len, preferring line breaks.
-
-    Args:
-        content: The text content to split.
-        max_len: Maximum length per chunk (default 2000 for Discord compatibility).
-
-    Returns:
-        List of message chunks, each within max_len.
-    """
+    """Split at newlines, then words, then the channel limit; keep next-line indentation."""
     if not content:
         return []
-    # Non-positive max_len cannot advance the cut pointer; return unsplit.
-    if max_len <= 0:
+    size = len(content)
+    if size <= max_len or max_len <= 0:
         return [content]
-    if len(content) <= max_len:
-        return [content]
-    original_content = content
+
     chunks: list[str] = []
-    while content:
-        if len(content) <= max_len:
-            if content.strip():
-                chunks.append(content)
-            break
-        cut = content[:max_len]
-        # Consume only the newline itself so indentation starts the next chunk.
-        newline_pos = cut.rfind("\n")
-        if newline_pos >= 0:
-            # Exclude both bytes of a CRLF boundary from the emitted chunk.
-            line_end = newline_pos
-            if line_end > 0 and content[line_end - 1] == "\r":
-                line_end -= 1
-            chunk = content[:line_end]
-            if chunk.strip():
-                chunks.append(chunk)
-            content = content[newline_pos + 1 :]
-            continue
-
-        # Keep the existing word-boundary behavior, but avoid emitting a
-        # whitespace-only chunk when an indented line exceeds max_len.
-        space_pos = cut.rfind(" ")
-        if space_pos > 0 and cut[:space_pos].strip():
-            chunks.append(content[:space_pos])
-            content = content[space_pos:].lstrip(" \t")
-            # A space boundary may sit immediately before a line break. Drop
-            # that delimiter too, without stripping the next line's indent.
-            if content.startswith("\r\n"):
-                content = content[2:]
-            elif content.startswith("\n"):
-                content = content[1:]
-            continue
-
-        # Do not split between the two code points of a CRLF delimiter.
-        if cut.endswith("\r") and content[max_len : max_len + 1] == "\n":
-            chunk = cut[:-1]
-            if chunk.strip():
-                chunks.append(chunk)
-            content = content[max_len + 1 :]
-            continue
-
-        chunk = content[:max_len]
-        if chunk.strip():
+    start = 0
+    while start + max_len < size:
+        end = start + max_len
+        newline = content.rfind("\n", start, end)
+        if newline < 0:
+            space = content.rfind(" ", start, end)
+            if space > start and not content[start:space].isspace():
+                end = space
+            if not content.startswith("\r\n", end - 1):
+                chunk = content[start:end]
+                start = end
+                if not chunk.isspace():
+                    chunks.append(chunk)
+                    if gap := re.compile(r"[ \t]+(?:\r?\n)?|\r?\n").match(content, start):
+                        start = gap.end()
+                continue
+            newline = end  # A hard cut between CR and LF consumes the whole delimiter.
+        end = newline - 1 if newline > start and content[newline - 1] == "\r" else newline
+        chunk = content[start:end]
+        if chunk and not chunk.isspace():
             chunks.append(chunk)
-        content = content[max_len:]
-        if not chunk.strip():
-            # Keep any remaining indentation so the final non-blank chunk can
-            # retain as much of it as the channel limit permits.
-            continue
-        # A delimiter can sit immediately after the hard-break boundary. Keep
-        # ordinary space trimming, but consume only the newline so indentation
-        # on the following line is preserved.
-        content = content.lstrip(" \t")
-        if content.startswith("\r\n"):
-            content = content[2:]
-        elif content.startswith("\n"):
-            content = content[1:]
-    # Preserve the historical non-empty-input contract for callers that take
-    # the first chunk directly. This fallback is only reachable for content
-    # made entirely of whitespace.
-    return chunks or [original_content[:max_len]]
+        start = newline + 1
+
+    tail = content[start:]
+    if tail and not tail.isspace():
+        chunks.append(tail)
+    return chunks or [content[:max_len]]
 
 
 def build_assistant_message(
