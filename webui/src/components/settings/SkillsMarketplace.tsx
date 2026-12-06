@@ -194,9 +194,9 @@ export function SkillsMarketplace({
       {loading ? <span className="sr-only" role="status">{t("settings.skills.marketplaceSearching")}</span> : null}
 
       {error || installError ? (
-        <div role="alert" className="rounded-control bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive">
+        <p role="alert" className="px-1 text-[13px] leading-5 text-destructive">
           {installError || error}
-        </div>
+        </p>
       ) : null}
 
       {(query.trim().length < 2 ? visibleTrending : visibleResults).some((skill) =>

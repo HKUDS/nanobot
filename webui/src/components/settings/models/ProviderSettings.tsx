@@ -214,13 +214,13 @@ function ProviderConnectionResultBanner({
   result: { ok: boolean; message: string };
 }) {
   return (
-    <div
+    <p
       role={result.ok ? "status" : "alert"}
       className={cn(
-        "flex items-start gap-2.5 rounded-floating border px-3.5 py-2.5 text-[12px] leading-5",
+        "flex items-start gap-2 text-[12px] leading-5",
         result.ok
-          ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-200"
-          : "border-destructive/20 bg-destructive/5 text-destructive",
+          ? "text-emerald-700 dark:text-emerald-300"
+          : "text-destructive",
       )}
     >
       {result.ok ? (
@@ -229,7 +229,7 @@ function ProviderConnectionResultBanner({
         <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
       )}
       <span className="min-w-0 flex-1 break-words">{result.message}</span>
-    </div>
+    </p>
   );
 }
 
@@ -369,7 +369,7 @@ export function ProviderOAuthLoginDialog({
           {error ? (
             <p
               role="alert"
-              className="rounded-control border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-[12px] text-destructive"
+              className="text-xs leading-5 text-destructive"
             >
               {error}
             </p>

@@ -17,34 +17,34 @@
 .toast-recovery-actions > :first-child { padding-inline: 0.75rem 0.5rem; }
 .toast-recovery-actions > :last-child { padding-inline: 0.5rem 0.75rem; }
 
-/* A recovery decision must not truncate the reason or push actions offscreen. */
-.toast-card[data-toast-timed="false"][data-toast-tone="error"] [role="alert"] {
+/* A persistent notice must not truncate the reason or push actions offscreen. */
+.toast-card[data-toast-timed="false"] :is([role="alert"], [role="status"]) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 @container thread-toast (max-width: 32rem) {
-  .toast-card[data-toast-timed="false"][data-toast-tone="error"]:has([aria-haspopup], .toast-recovery-actions) {
+  .toast-card[data-toast-timed="false"]:has([aria-haspopup], .toast-recovery-actions) {
     flex-wrap: wrap;
     border-radius: var(--radius-panel);
   }
-  .toast-card[data-toast-timed="false"][data-toast-tone="error"]:has([aria-haspopup], .toast-recovery-actions) [role="alert"] {
+  .toast-card[data-toast-timed="false"]:has([aria-haspopup], .toast-recovery-actions) :is([role="alert"], [role="status"]) {
     flex: 1 0 calc(100% - 2rem);
   }
-  .toast-card[data-toast-timed="false"][data-toast-tone="error"] :is([aria-haspopup], .toast-recovery-actions) {
+  .toast-card[data-toast-timed="false"] :is([aria-haspopup], .toast-recovery-actions) {
     margin-inline-start: auto;
   }
 }
 
 @media (max-width: 32rem) {
-  .toast-card[data-toast-timed="false"][data-toast-tone="error"]:has([aria-haspopup], .toast-recovery-actions) {
+  .toast-card[data-toast-timed="false"]:has([aria-haspopup], .toast-recovery-actions) {
     flex-wrap: wrap;
     border-radius: var(--radius-panel);
   }
-  .toast-card[data-toast-timed="false"][data-toast-tone="error"]:has([aria-haspopup], .toast-recovery-actions) [role="alert"] {
+  .toast-card[data-toast-timed="false"]:has([aria-haspopup], .toast-recovery-actions) :is([role="alert"], [role="status"]) {
     flex: 1 0 calc(100% - 2rem);
   }
-  .toast-card[data-toast-timed="false"][data-toast-tone="error"] :is([aria-haspopup], .toast-recovery-actions) {
+  .toast-card[data-toast-timed="false"] :is([aria-haspopup], .toast-recovery-actions) {
     margin-inline-start: auto;
   }
 }
