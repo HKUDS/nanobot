@@ -420,7 +420,10 @@
       "matched": "הקוד שויך לערוץ {{channel}}. מתחבר",
       "expiresInline": "הקוד בתוקף עד {{expires}}.",
       "queueCount": "{{count}} בהמתנה",
-      "noMatch": "אין בקשה ממתינה שתואמת את הקוד הזה."
+      "noMatch": "אין בקשה ממתינה שתואמת את הקוד הזה.",
+      "deny": "דחייה",
+      "snooze": "טיפול מאוחר יותר",
+      "pendingBadge": "צימוד ממתין ({{count}})"
     }
   },
   "temporaryChat": {
@@ -1578,7 +1581,12 @@
       "install": "התקנה",
       "installChannel": "התקנת {{name}}",
       "noInstallNeeded": "אין צורך בהתקנה",
-      "installNeeded": "נדרשים רכיבים נוספים"
+      "installNeeded": "נדרשים רכיבים נוספים",
+      "installDependencies": "התקנת רכיבים נדרשים",
+      "requiredPackages": "חבילות להתקנה",
+      "installDependenciesHint": "יש להתקין את הרכיבים הנדרשים כדי להגדיר ולחבר את {{name}}.",
+      "restartAfterInstall": "הרכיבים הנדרשים של הערוץ הותקנו. הפעל מחדש את nanobot כדי להמשיך בהגדרה.",
+      "restartShort": "הפעלה מחדש"
     },
     "nanobotFeatures": {
       "enabled": "פעיל",
@@ -2771,7 +2779,8 @@
     "retry": "ניסיון חוזר",
     "dismiss": "סגירה",
     "close": "סגירה",
-    "cancel": "ביטול"
+    "cancel": "ביטול",
+    "refresh": "רענון"
   },
   "errors": {
     "messageTooBig": {

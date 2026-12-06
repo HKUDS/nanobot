@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "Kode QR login WeChat",
     "scanTitle": "Pindai dengan WeChat",
+    "scanDescription": "Pindai dengan WeChat untuk menghubungkan.",
     "waiting": "Menunggu Anda memindai kode dengan WeChat…",
     "connected": "WeChat sudah terhubung.",
     "stopped": "Login WeChat dihentikan.",

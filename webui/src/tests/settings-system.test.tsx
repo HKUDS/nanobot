@@ -833,12 +833,16 @@ describe("Settings system domains", () => {
     renderSettingsView({ initialSection: "channels" });
 
     const matrixRow = await screen.findByRole("button", { name: "View Matrix settings" });
-    fireEvent.click(matrixRow);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Matrix channel" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Install Matrix" })).toHaveFocus();
+    fireEvent.click(matrixRow);
+    const previewDialog = await screen.findByRole("dialog");
+    expect(within(previewDialog).getByRole("button", { name: "Install dependencies" })).toBeEnabled();
     expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(within(previewDialog).getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("button", { name: "Install Matrix" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "Install support for Matrix?" });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
 
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith(

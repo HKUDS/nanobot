@@ -420,7 +420,10 @@
       "matched": "Đã khớp với {{channel}}. Đang kết nối",
       "expiresInline": "Mã hết hạn {{expires}}.",
       "queueCount": "{{count}} đang chờ",
-      "noMatch": "Không có yêu cầu đang chờ nào khớp với mã này."
+      "noMatch": "Không có yêu cầu đang chờ nào khớp với mã này.",
+      "deny": "Từ chối",
+      "snooze": "Xử lý sau",
+      "pendingBadge": "Chờ ghép nối ({{count}})"
     }
   },
   "temporaryChat": {
@@ -1576,7 +1579,12 @@
       "install": "Cài đặt",
       "installChannel": "Cài đặt {{name}}",
       "noInstallNeeded": "Không cần cài đặt",
-      "installNeeded": "Cần phần phụ thuộc"
+      "installNeeded": "Cần phần phụ thuộc",
+      "installDependencies": "Cài đặt phần phụ thuộc",
+      "requiredPackages": "Các gói sẽ cài đặt",
+      "installDependenciesHint": "Cài đặt các phần phụ thuộc cần thiết để cấu hình và kết nối {{name}}.",
+      "restartAfterInstall": "Đã cài đặt phần phụ thuộc của kênh. Khởi động lại nanobot để tiếp tục thiết lập.",
+      "restartShort": "Khởi động lại"
     },
     "nanobotFeatures": {
       "enabled": "Đã bật",
@@ -2763,7 +2771,8 @@
     "retry": "Thử lại",
     "dismiss": "Đóng",
     "close": "Đóng",
-    "cancel": "Hủy"
+    "cancel": "Hủy",
+    "refresh": "Làm mới"
   },
   "errors": {
     "messageTooBig": {

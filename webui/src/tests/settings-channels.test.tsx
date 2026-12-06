@@ -353,9 +353,10 @@ describe("Settings channels", () => {
     fireEvent.click(await screen.findByRole("button", { name: `View ${displayName} settings` }));
 
     const checkButton = screen.getByRole("button", { name: "Check connection" });
-    expect(checkButton.parentElement).toBe(
-      screen.getByRole("switch", { name: "Enable channel" }).parentElement,
+    expect(checkButton.parentElement).toContainElement(
+      screen.getByRole("switch", { name: "Enable channel" }),
     );
+    expect(within(checkButton.parentElement!).getByText("Enabled")).toBeVisible();
     vi.useFakeTimers();
     try {
       fireEvent.click(checkButton);
@@ -509,6 +510,9 @@ describe("Settings channels", () => {
     expect(screen.queryByRole("switch", { name: "WhatsApp channel" })).not.toBeInTheDocument();
     const installationGroup = await screen.findByRole("region", { name: "Requires dependencies" });
     fireEvent.click(within(installationGroup).getByRole("button", { name: "Install WhatsApp" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "Install support for WhatsApp?" });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
     const secondInstall = within(installationGroup).getByRole("button", { name: "Install WeChat" });
     expect(secondInstall).toBeDisabled();
     fireEvent.click(secondInstall);
@@ -524,6 +528,10 @@ describe("Settings channels", () => {
     finishInstall(installedPayload);
     expect(requestMutationMock).not.toHaveBeenCalledWith("settings.channel.connect.start", expect.anything(), expect.anything());
     const restartButton = await within(installationGroup).findByRole("button", { name: "Restart nanobot" });
+    expect(restartButton).toHaveTextContent("Restart");
+    const restartToast = await screen.findByText("Channel dependencies installed. Restart nanobot to continue setup.");
+    expect(restartToast).toBeVisible();
+    expect(restartToast.closest("[data-toast-viewport='catalog']")).not.toBeNull();
     expect(secondInstall).toBeEnabled();
     expect(restartButton).toBeEnabled();
     await act(async () => { restartButton.focus(); });
@@ -575,12 +583,28 @@ describe("Settings channels", () => {
   });
 
   it.each([
-    ["feishu", "Feishu"],
-    ["weixin", "WeChat"],
+    ["feishu", "Feishu", ["lark-oapi>=1.4.0"]],
+    ["weixin", "WeChat", ["qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]],
   ] as const)(
-    "installs %s support before mounting its custom connect panel",
-    async (name, displayName) => {
-      const feature = uninstalledConnectFeature(name);
+    "previews %s dependencies and installs support before mounting its custom connect panel",
+    async (name, displayName, dependencies) => {
+      const feature: NanobotFeatureInfo = {
+        ...uninstalledConnectFeature(name),
+        dependencies: [...dependencies],
+        ...(name === "feishu" ? {
+          setup: {
+            fields: [
+              channelSetupField("feishu", "appId", "string", { required: true }),
+              channelSetupField("feishu", "appSecret", "secret", { required: true }),
+            ],
+            requirements: [
+              { alternatives: [["channels.feishu.appId"]] },
+              { alternatives: [["channels.feishu.appSecret"]] },
+            ],
+            official_url: "https://open.feishu.cn/app",
+          },
+        } : {}),
+      };
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
@@ -615,11 +639,19 @@ describe("Settings channels", () => {
       renderSettingsView({ initialSection: "channels" });
 
       fireEvent.click(await screen.findByRole("button", { name: `View ${displayName} settings` }));
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      const installButton = screen.getByRole("button", { name: `Install ${displayName}` });
-      expect(installButton).toHaveFocus();
-      expect(installButton).toBeEnabled();
+      const previewDialog = await screen.findByRole("dialog");
+      expect(within(previewDialog).getByRole("heading", { name: displayName })).toBeVisible();
+      expect(within(previewDialog).getByRole("button", { name: "Help" })).toBeVisible();
+      for (const pkg of dependencies) {
+        expect(within(previewDialog).getByText(pkg)).toBeVisible();
+      }
+      if (name === "feishu") {
+        expect(within(previewDialog).getByText("App ID")).toBeVisible();
+        expect(within(previewDialog).getByText("App Secret")).toBeVisible();
+      }
 
+      const installButton = within(previewDialog).getByRole("button", { name: "Install dependencies" });
+      expect(installButton).toBeEnabled();
       fireEvent.click(installButton);
 
       await waitFor(() =>
@@ -629,13 +661,15 @@ describe("Settings channels", () => {
           150_000,
         ),
       );
-      await screen.findByRole("switch", { name: `${displayName} channel` });
-      fireEvent.click(screen.getByRole("button", { name: `View ${displayName} settings` }));
       if (name === "weixin") {
         await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
           "settings.channel.connect.start", { channel: "weixin" }, 150_000,
         ));
         expect(await screen.findByRole("img", { name: "WeChat login QR code" })).toBeInTheDocument();
+        expect(screen.getByText("Scan with WeChat")).toBeVisible();
+        expect(screen.getByText("Scan with WeChat to connect.")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Refresh" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
         expect(requestMutationMock.mock.calls.filter(([action]) => action === "settings.channel.connect.start")).toHaveLength(1);
       } else {
         expect(await screen.findByRole("button", { name: "Connect" })).toBeInTheDocument();
@@ -768,6 +802,8 @@ describe("Settings channels", () => {
       renderSettingsView({ initialSection: "channels" });
 
       fireEvent.click(await screen.findByRole("button", { name: "Install WhatsApp" }));
+      const confirmDialog = await screen.findByRole("dialog", { name: "Install support for WhatsApp?" });
+      fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent("Package install failed");
       expect(screen.getByRole("button", { name: "Install WhatsApp" })).toBeEnabled();
@@ -836,6 +872,8 @@ describe("Settings channels", () => {
     expect((await screen.findAllByText("Failed")).length).toBeGreaterThan(0);
     expect(screen.getByRole("switch", { name: "Matrix channel" })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Install Matrix" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "Install support for Matrix?" });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
 
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith(
@@ -1188,8 +1226,11 @@ describe("Settings channels", () => {
     fireEvent.click(await screen.findByRole("button", { name: "View WeChat settings" }));
 
     const advanced = await screen.findByRole("button", { name: "Advanced" });
+    expect(screen.getByRole("heading", { name: "WeChat" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Send progress" })).not.toBeInTheDocument();
     advanced.focus();
     await userEvent.setup().keyboard("[Enter]");
+    expect(screen.getByRole("group", { name: "Send progress" })).toBeVisible();
     const apiUrl = screen.getByRole("textbox", { name: "API URL" });
     expect(apiUrl).toBeVisible();
     expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
@@ -1708,9 +1749,12 @@ describe("Settings channels", () => {
     fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
     expect(screen.getByText("Receiving mail")).toBeInTheDocument();
     expect(screen.getByText("Sending mail")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Gmail" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByText("Quick fill")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Gmail" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Outlook" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "iCloud" })).toBeVisible();
+    expect(screen.getByText("Enable channel", { selector: "label > span" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     const trustedServices = screen.getByLabelText("Trusted authentication services");
     expect(trustedServices).toBeVisible();
     fireEvent.change(trustedServices, { target: { value: "mx.receiver.example" } });
@@ -2283,6 +2327,43 @@ describe("Settings channels", () => {
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
     expect(requestMutationMock).toHaveBeenCalledWith("settings.channel.connect.start", { channel: "qq" }, 150_000);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("groups already-installed channels under No installation needed even when they declare dependencies", async () => {
+    const installedWeixin: NanobotFeatureInfo = {
+      ...uninstalledConnectFeature("weixin"),
+      installed: true,
+      requires_dependencies: true,
+    };
+    const uninstalledTelegram: NanobotFeatureInfo = {
+      name: "telegram",
+      display_name: "Telegram",
+      type: "channel",
+      enabled: false,
+      configured: false,
+      installed: false,
+      requires_dependencies: true,
+      dependencies: ["python-telegram-bot>=21.0"],
+      ready: false,
+      status: "missing_dependency",
+      install_supported: true,
+      requires_restart: true,
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+      if (String(input) === "/api/settings/nanobot-features") {
+        return jsonResponse({ features: [installedWeixin, uninstalledTelegram], enabled_count: 0 });
+      }
+      return jsonResponse({});
+    }));
+
+    renderSettingsView({ initialSection: "channels" });
+
+    const readyGroup = await screen.findByRole("region", { name: "No installation needed" });
+    const depsGroup = await screen.findByRole("region", { name: "Requires dependencies" });
+    expect(within(readyGroup).getByRole("button", { name: "View WeChat settings" })).toBeVisible();
+    expect(within(depsGroup).queryByRole("button", { name: "View WeChat settings" })).not.toBeInTheDocument();
+    expect(within(depsGroup).getByRole("button", { name: "View Telegram settings" })).toBeVisible();
   });
 
   it("keeps the WebUI websocket channel enabled without opening a setup dialog", async () => {

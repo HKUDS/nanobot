@@ -366,9 +366,15 @@ test("keeps channel names, local marks and click focus on a narrow viewport", as
   const telegram = page.getByRole("button", { name: /View Telegram/ });
   const install = page.getByRole("button", { name: "Install Telegram" });
   await telegram.click();
+  await expect(dialog).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Install dependencies" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(telegram).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(install).toBeFocused();
+  await install.click();
+  const confirmDialog = page.getByRole("dialog", { name: "Install support for Telegram?" });
+  await expect(confirmDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirmDialog).toBeHidden();
 
   const skills = page.getByRole("group", { name: "Apps" }).getByRole("button", { name: "Skills" });
   await skills.click();

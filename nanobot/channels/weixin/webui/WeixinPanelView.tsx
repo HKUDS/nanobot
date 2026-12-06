@@ -50,7 +50,7 @@ export function WeixinPanelView({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pe-20">
         <div className="flex min-w-0 max-w-full items-center gap-3">
           <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
-          <h3 className="sr-only">{displayName}</h3>
+          <h3 className="text-ui-heading">{displayName}</h3>
           {missingSupport && feature.install_supported ? (
             <Button
               type="button"

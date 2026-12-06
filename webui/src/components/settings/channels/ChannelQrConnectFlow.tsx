@@ -220,7 +220,7 @@ export function ChannelQrConnectFlow({
     busy,
     error: error?.message ?? null,
     errorAction: error?.action,
-    onStart: () => void start(forceOnRepeat && !pending && (connected || connect?.status === "succeeded")),
+    onStart: () => void start(forceOnRepeat && (pending || connected || connect?.status === "succeeded")),
     onCancel: () => void cancel(),
     onPoll: submitPoll,
     idleLabel,

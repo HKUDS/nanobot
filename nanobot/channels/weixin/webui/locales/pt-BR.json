@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "QR code de login do WeChat",
     "scanTitle": "Escaneie com o WeChat",
+    "scanDescription": "Escaneie com o WeChat para conectar.",
     "waiting": "Aguardando você escanear o código com o WeChat…",
     "connected": "WeChat está conectado.",
     "stopped": "Login do WeChat interrompido.",

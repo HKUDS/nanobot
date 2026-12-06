@@ -420,7 +420,10 @@
       "matched": "Cocok dengan {{channel}}. Menghubungkan",
       "expiresInline": "Kode kedaluwarsa {{expires}}.",
       "queueCount": "{{count}} menunggu",
-      "noMatch": "Tidak ada permintaan tertunda yang cocok dengan kode ini."
+      "noMatch": "Tidak ada permintaan tertunda yang cocok dengan kode ini.",
+      "deny": "Tolak",
+      "snooze": "Tangani nanti",
+      "pendingBadge": "Menunggu pemasangan ({{count}})"
     }
   },
   "temporaryChat": {
@@ -1576,7 +1579,12 @@
       "install": "Pasang",
       "installChannel": "Pasang {{name}}",
       "noInstallNeeded": "Tidak perlu dipasang",
-      "installNeeded": "Memerlukan dependensi"
+      "installNeeded": "Memerlukan dependensi",
+      "installDependencies": "Pasang dependensi",
+      "requiredPackages": "Paket yang akan dipasang",
+      "installDependenciesHint": "Pasang dependensi yang diperlukan untuk mengonfigurasi dan menghubungkan {{name}}.",
+      "restartAfterInstall": "Dependensi kanal telah dipasang. Mulai ulang nanobot untuk melanjutkan pengaturan.",
+      "restartShort": "Mulai ulang"
     },
     "nanobotFeatures": {
       "enabled": "Aktif",
@@ -2763,7 +2771,8 @@
     "retry": "Coba lagi",
     "dismiss": "Tutup",
     "close": "Tutup",
-    "cancel": "Batal"
+    "cancel": "Batal",
+    "refresh": "Muat ulang"
   },
   "errors": {
     "messageTooBig": {

@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "קוד QR לכניסה ל־WeChat",
     "scanTitle": "סריקה באפליקציית WeChat",
+    "scanDescription": "סרוק באמצעות WeChat כדי להתחבר.",
     "waiting": "בהמתנה לסריקה באפליקציית WeChat…",
     "connected": "החיבור ל־WeChat פעיל.",
     "stopped": "הכניסה ל־WeChat הופסקה.",

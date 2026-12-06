@@ -1209,6 +1209,7 @@ export interface NanobotFeatureInfo {
   instances?: NanobotChannelInstanceInfo[];
     installed: boolean;
     requires_dependencies?: boolean;
+    dependencies?: string[];
     ready: boolean;
   status: "enabled" | "missing_dependency" | "not_enabled" | string;
   install_supported: boolean;

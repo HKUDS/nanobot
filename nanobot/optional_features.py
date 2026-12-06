@@ -457,6 +457,8 @@ def optional_features_payload(
             "install_supported": has_dependencies or is_channel,
             "requires_restart": _feature_requires_restart(name, is_channel=is_channel),
         }
+        if dependencies:
+            feature["dependencies"] = list(dependencies)
         if channel_plugin is not None:
             feature["capabilities"] = sorted(channel_plugin.capabilities)
             feature["settings_visible"] = channel_plugin.settings_visible

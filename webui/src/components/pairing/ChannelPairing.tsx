@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { fetchPairingRequests, runPairingAction } from "@/lib/api";
@@ -10,7 +10,23 @@ const PAIRING_POLL_INTERVAL_MS = 5_000;
 const PAIRING_IDLE_POLL_INTERVAL_MS = 15_000;
 const PAIRING_DISMISS_SNOOZE_MS = 30_000;
 
-export function ChannelPairing() {
+export type ChannelPairingContextValue = {
+  pendingCount: number;
+  snoozedPendingCount: number;
+  reopenPairing: () => void;
+};
+
+const ChannelPairingContext = createContext<ChannelPairingContextValue>({
+  pendingCount: 0,
+  snoozedPendingCount: 0,
+  reopenPairing: () => {},
+});
+
+export function useChannelPairing() {
+  return useContext(ChannelPairingContext);
+}
+
+export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
   const { client, getToken } = useClient();
   const pageVisible = usePageVisibility();
   const [pairingRequests, setPairingRequests] = useState<PairingRequestInfo[]>([]);
@@ -143,16 +159,36 @@ export function ChannelPairing() {
     });
   }, []);
 
-  if (visiblePairingRequests.length === 0) return null;
+  const reopenPairing = useCallback(() => {
+    setSnoozedPairingCodes((current) => (current.size === 0 ? current : new Map()));
+    setPairingError(null);
+  }, []);
+
+  const snoozedPendingCount = visiblePairingRequests.length === 0 ? pairingRequests.length : 0;
+  const contextValue = useMemo<ChannelPairingContextValue>(() => ({
+    pendingCount: pairingRequests.length,
+    snoozedPendingCount,
+    reopenPairing,
+  }), [pairingRequests.length, reopenPairing, snoozedPendingCount]);
 
   return (
-    <PairingCodePopup
-      requests={visiblePairingRequests}
-      total={visiblePairingRequests.length}
-      busyCode={pairingBusyCode}
-      error={pairingError}
-      onApprove={(code) => void onPairingAction("approve", code)}
-      onDismiss={onDismissPairingRequest}
-    />
+    <ChannelPairingContext.Provider value={contextValue}>
+      {children}
+      {visiblePairingRequests.length > 0 ? (
+        <PairingCodePopup
+          requests={visiblePairingRequests}
+          total={visiblePairingRequests.length}
+          busyCode={pairingBusyCode}
+          error={pairingError}
+          onApprove={(code) => void onPairingAction("approve", code)}
+          onDeny={(code) => void onPairingAction("deny", code)}
+          onDismiss={onDismissPairingRequest}
+        />
+      ) : null}
+    </ChannelPairingContext.Provider>
   );
+}
+
+export function ChannelPairing() {
+  return <ChannelPairingProvider />;
 }

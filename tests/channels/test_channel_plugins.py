@@ -2098,6 +2098,7 @@ def test_optional_features_payload_counts_enabled_channel_with_missing_dependenc
     assert matrix["enabled"] is True
     assert matrix["installed"] is False
     assert matrix["requires_dependencies"] is True
+    assert any(dep.startswith("matrix-nio") for dep in matrix["dependencies"])
     assert matrix["ready"] is False
     assert payload["enabled_count"] == 1
 

@@ -50,7 +50,7 @@ export function weixinConnectLabels(t: Parameters<typeof channelTranslator>[0]):
   return {
     qrAlt: tx("custom.qrAlt", "WeChat login QR code"),
     scanTitle: tx("custom.scanTitle", "Scan with WeChat"),
-    scanDescription: "",
+    scanDescription: tx("custom.scanDescription", "Scan with WeChat to connect."),
     waiting: tx("custom.waiting", "Waiting for WeChat scan..."),
     connected: tx("custom.connected", "WeChat is connected."),
     stopped: tx("custom.stopped", "WeChat login stopped."),

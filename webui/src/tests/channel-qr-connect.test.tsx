@@ -167,6 +167,25 @@ describe("channel QR connect parameters", () => {
     );
   });
 
+  it("exposes Refresh while QR scan is pending and forces a fresh QR session", async () => {
+    vi.spyOn(QRCode, "toDataURL").mockImplementation(async () => "data:image/png;base64,preview");
+    requestMutation
+      .mockResolvedValueOnce({ session_id: "qr-1", status: "pending", qr_url: "https://example.com/qr-1" })
+      .mockResolvedValueOnce({ session_id: "qr-2", status: "pending", qr_url: "https://example.com/qr-2" });
+    render(<ChannelQrConnectFlow channelName="weixin" autoStart forceOnRepeat
+      labels={labels} onFeaturesUpdate={vi.fn()} />);
+    expect(await screen.findByText("Scan to connect")).toBeVisible();
+    expect(screen.getByText("Scan with your app")).toBeVisible();
+    expect(screen.getByText("Waiting")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledTimes(2));
+    expect(requestMutation).toHaveBeenLastCalledWith(
+      "settings.channel.connect.start",
+      { channel: "weixin", force: true },
+      150_000,
+    );
+  });
+
   it("preserves the Feishu-owned registration domain and instance creation mode", async () => {
     render(
       <FeishuConnectFlow

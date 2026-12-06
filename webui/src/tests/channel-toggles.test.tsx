@@ -173,6 +173,9 @@ describe("optimistic channel switches", () => {
     const channel = { ...feature(false), installed: false, requires_dependencies: true };
     renderChannel(channel);
     fireEvent.click(await screen.findByRole("button", { name: "Install Test Chat" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "Install support for Test Chat?" });
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
     expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.feature.enable", { name: "test-chat", install_only: true }, 150_000,
     );

@@ -420,7 +420,10 @@
       "matched": "Correspondência com {{channel}}. Conectando",
       "expiresInline": "O código expira {{expires}}.",
       "queueCount": "{{count}} pendentes",
-      "noMatch": "Nenhuma solicitação pendente corresponde a este código."
+      "noMatch": "Nenhuma solicitação pendente corresponde a este código.",
+      "deny": "Recusar",
+      "snooze": "Resolver depois",
+      "pendingBadge": "Pareamento pendente ({{count}})"
     }
   },
   "temporaryChat": {
@@ -1576,7 +1579,12 @@
       "install": "Instalar",
       "installChannel": "Instalar {{name}}",
       "noInstallNeeded": "Não requer instalação",
-      "installNeeded": "Requer dependências"
+      "installNeeded": "Requer dependências",
+      "installDependencies": "Instalar dependências",
+      "requiredPackages": "Pacotes a instalar",
+      "installDependenciesHint": "Instale as dependências necessárias para configurar e conectar {{name}}.",
+      "restartAfterInstall": "Dependências do canal instaladas. Reinicie o nanobot para continuar a configuração.",
+      "restartShort": "Reiniciar"
     },
     "nanobotFeatures": {
       "enabled": "Habilitado",
@@ -2763,7 +2771,8 @@
     "retry": "Tentar novamente",
     "dismiss": "Descartar",
     "close": "Fechar",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "refresh": "Atualizar"
   },
   "errors": {
     "messageTooBig": {
