@@ -48,11 +48,9 @@ async def test_mcp_discovery_and_concurrent_dispatch_use_each_originating_chat(g
     async def rename(ctx, title):
         view = tool_view(registry)
         with request_context(ctx):
-            blocks = await resolve_runtime_context(view.get_runtime_context_providers(), ctx)
-            server, = mcp_server_directory(view, blocks)
-            assert server.name == "nanobot_op"
-            assert server.instructions and _RENAME in server.instructions
-            assert blocks[0].content.splitlines()[1:-1] == ["auto_title: null"]
+            assert [s.name for s in mcp_server_directory(view)] == ["nanobot_op"]
+            hint, = await resolve_runtime_context(view.get_runtime_context_providers(), ctx)
+            assert _RENAME in hint.content
             found, = json.loads(await view.execute("tool_search", {"query": "rename"}))["tools"]
             assert found["name"] == _RENAME
             assert set(found["parameters"]["properties"]) == {"title"}

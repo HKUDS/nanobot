@@ -23,8 +23,6 @@ class MCPServerInfo:
     name: str
     description: str | None = None
     instructions: str | None = None
-    # A gateway-owned prompt entry may depend on context resolved for this turn.
-    required_context_source: str | None = None
 
 
 class MCPIcon(TypedDict):

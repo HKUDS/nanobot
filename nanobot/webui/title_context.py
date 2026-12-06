@@ -14,7 +14,6 @@ from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
 from nanobot.webui.session_identity import webui_session_key
 from nanobot.webui.sidebar_state import has_webui_title_override
 
-WEBUI_TITLE_CONTEXT_SOURCE = "webui_title"
 WEBUI_TITLE_MAX_CHARS = 60
 _FORBIDDEN_TITLE_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
 _BIDI_CONTROL_CHARS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
@@ -53,8 +52,17 @@ async def webui_title_context(sessions: SessionManager, request: RequestContext)
         return None
     if await asyncio.to_thread(has_webui_title_override, request.session_key):
         return None
-    title = metadata_title(header.metadata)[:WEBUI_TITLE_MAX_CHARS] or None
-    label = json.dumps(title, ensure_ascii=False).replace("[", "\\u005b").replace("]", "\\u005d")
-    return RuntimeContextBlock(
-        source=WEBUI_TITLE_CONTEXT_SOURCE, content=wrap_runtime_context_lines([f"auto_title: {label}"]),
-    )
+    title = metadata_title(header.metadata)
+    if title:
+        # Older sessions may contain arbitrary text; keep it bounded and inside a JSON string.
+        label = json.dumps(title[:WEBUI_TITLE_MAX_CHARS], ensure_ascii=False).replace("[", "\\u005b").replace("]", "\\u005d")
+        guidance = (
+            f"Current title: {label}\n"
+            "If it doesn't describe the main task, rename this chat before your final reply."
+        )
+    else:
+        guidance = "Once the main task is clear, name this untitled chat before your final reply."
+    return RuntimeContextBlock(source="webui_title", content=wrap_runtime_context_lines([
+        guidance,
+        "Use mcp_nanobot_op_rename_session with a short title in the user's language.",
+    ]))

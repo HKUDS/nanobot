@@ -23,7 +23,6 @@ from nanobot.session.webui_turns import WebuiTurnCoordinator, clear_websocket_tu
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.mcp import register_nanobot_op_tools
 from nanobot.webui.session_list_index import list_webui_sessions
-from nanobot.webui.sidebar_state import write_webui_sidebar_state
 from nanobot.webui.transcript import build_webui_thread_response
 
 
@@ -208,10 +207,7 @@ async def test_agent_can_name_its_chat_via_builtin_mcp(runtime: _Runtime, monkey
         ToolCallRequest(id="rename", name="call_tool", arguments={"name": tool, "arguments": {"title": "Book exchange"}}),
     ])
 
-    system_prompts = []
-
     async def chat(messages, **kwargs):
-        system_prompts.append(messages[0]["content"])
         if call := next(calls, None):
             return LLMResponse(content=None, tool_calls=[call], finish_reason="tool_calls")
         return LLMResponse(content="Here is an invitation.", finish_reason="stop")
@@ -224,14 +220,9 @@ async def test_agent_can_name_its_chat_via_builtin_mcp(runtime: _Runtime, monkey
     assert session is not None
     first, follow_up = [row for row in session.messages if row["role"] == "user"]
     assert session.metadata["title"] == "Book exchange"
-    assert all(tool in prompt and "before your final reply" in prompt for prompt in system_prompts)
-    assert "auto_title: null" in first["content"] and tool not in first["content"]
-    assert 'auto_title: "Book exchange"' in follow_up["content"]
+    assert tool in first["content"]
+    assert '"Book exchange"' in follow_up["content"]
     assert public_history_message(follow_up)["content"] == "Shorten the invitation"
-
-    write_webui_sidebar_state({"title_overrides": {key: "My notes"}})
-    await runtime.execute(await runtime.message("books", "Now plan a hike"))
-    assert tool not in system_prompts[-1]
 
 
 async def test_preset_draft_appears_in_history_only_after_the_first_prompt(runtime: _Runtime) -> None:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -14,7 +14,7 @@ from nanobot.providers.base import ToolCallRequest, parse_tool_arguments
 
 if TYPE_CHECKING:
     from nanobot.agent.tools.mcp_metadata import MCPServerInfo
-    from nanobot.runtime_context import RuntimeContextBlock, RuntimeContextProvider
+    from nanobot.runtime_context import RuntimeContextProvider
 
 _PAGE = 5
 DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
@@ -28,15 +28,9 @@ def tool_view(registry: ToolRegistry, *, disabled: frozenset[str] = frozenset())
     return source
 
 
-def mcp_server_directory(tools: ToolRegistry, context: Iterable[RuntimeContextBlock] = ()) -> tuple[MCPServerInfo, ...]:
-    """Advertise reachable servers whose guidance applies to this turn."""
-    if not isinstance(tools, _RunTools):
-        return ()
-    sources = {block.source for block in context}
-    return tuple(
-        info for info in tools.server_directory()
-        if info.required_context_source is None or info.required_context_source in sources
-    )
+def mcp_server_directory(tools: ToolRegistry) -> tuple[MCPServerInfo, ...]:
+    """Describe only servers reachable through this view's discovery bridge."""
+    return tools.server_directory() if isinstance(tools, _RunTools) else ()
 
 
 class _SearchTool(Tool):
