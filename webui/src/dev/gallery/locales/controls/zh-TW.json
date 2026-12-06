@@ -501,9 +501,7 @@
     "error": "無法取得版本資訊，請重試。",
     "state": "版本狀態",
     "selectedLink": "已選取 GitHub 連結",
-    "preferenceSaved": "已儲存範例偏好；不會安裝或重新啟動。",
-    "updateRequested": "已選擇查看更新；元件預覽不會安裝或重新啟動。",
-    "dismissed": "已收起更新提示"
+    "updateRequested": "已選擇查看更新；元件預覽不會安裝或重新啟動。"
   },
   "appearance": {
     "title": "外觀選項",

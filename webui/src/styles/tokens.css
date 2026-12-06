@@ -44,11 +44,9 @@
     --diff-added-foreground: #047857;
     --diff-deleted: rgb(244 63 94 / 0.09);
     --diff-deleted-foreground: #be123c;
-    --usage-token: 29 86% 56%;
     --session-handle-lightness: 0.5;
     --session-handle-chroma: 0.12;
     --temporary-control-active: #ef8e30;
-    --temporary-foreground: 17 88% 32%;
     --radius: 0.4375rem;
     --radius-mark: 0.25rem;
     --radius-compact: 0.5rem;
@@ -134,7 +132,6 @@
     --session-handle-lightness: 0.75;
     --session-handle-chroma: 0.11;
     --temporary-control-active: #ef8e30;
-    --temporary-foreground: 32 98% 73%;
     --sidebar: var(--card);
     --sidebar-foreground: 0 0% 98%;
     --sidebar-content: 240 3% 84%;

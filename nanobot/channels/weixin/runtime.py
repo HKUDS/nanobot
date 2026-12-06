@@ -420,9 +420,8 @@ class WeixinChannel(BaseChannel):
         state_file = self._get_state_dir() / "account.json"
         with suppress(Exception):
             if not force and state_file.exists():
-                persisted: object = None
                 try:
-                    persisted = json.loads(state_file.read_text())
+                    persisted: object = json.loads(state_file.read_text())
                 except Exception:
                     persisted = None
                 persisted_token = ""
@@ -1727,15 +1726,12 @@ class WeixinChannel(BaseChannel):
         self._raise_for_api_error("sendtyping", data)
 
     async def _typing_keepalive_loop(self, user_id: str, typing_ticket: str, stop_event: asyncio.Event) -> None:
-        try:
-            while not stop_event.is_set():
-                await asyncio.sleep(TYPING_KEEPALIVE_INTERVAL_S)
-                if stop_event.is_set():
-                    break
-                with suppress(Exception):
-                    await self._send_typing(user_id, typing_ticket, TYPING_STATUS_TYPING)
-        finally:
-            pass
+        while not stop_event.is_set():
+            await asyncio.sleep(TYPING_KEEPALIVE_INTERVAL_S)
+            if stop_event.is_set():
+                break
+            with suppress(Exception):
+                await self._send_typing(user_id, typing_ticket, TYPING_STATUS_TYPING)
 
     async def _send_structured_progress(
         self,
@@ -1848,18 +1844,14 @@ class WeixinChannel(BaseChannel):
                 )
                 self._delivery_states.pop(delivery_id, None)
                 return
-            try:
-                await self._send_structured_progress(
-                    msg,
-                    progress_event,
-                    ctx_token,
-                    delivery_id,
-                    delivery_state,
-                )
-            except Exception:
-                raise
-            else:
-                self._delivery_states.pop(delivery_id, None)
+            await self._send_structured_progress(
+                msg,
+                progress_event,
+                ctx_token,
+                delivery_id,
+                delivery_state,
+            )
+            self._delivery_states.pop(delivery_id, None)
             return
 
         # Buffer tool hints to coalesce consecutive ones and avoid burning
@@ -2196,19 +2188,7 @@ class WeixinChannel(BaseChannel):
             return
 
         stop_event = asyncio.Event()
-
-        async def keepalive() -> None:
-            try:
-                while not stop_event.is_set():
-                    await asyncio.sleep(TYPING_KEEPALIVE_INTERVAL_S)
-                    if stop_event.is_set():
-                        break
-                    with suppress(Exception):
-                        await self._send_typing(chat_id, ticket, TYPING_STATUS_TYPING)
-            finally:
-                pass
-
-        task = asyncio.create_task(keepalive())
+        task = asyncio.create_task(self._typing_keepalive_loop(chat_id, ticket, stop_event))
         task._typing_stop_event = stop_event  # type: ignore[attr-defined]
         self._typing_tasks[chat_id] = task
 

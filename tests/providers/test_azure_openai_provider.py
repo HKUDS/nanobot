@@ -485,7 +485,6 @@ async def test_chat_stream_success():
         api_key="test-key", api_base="https://test.openai.azure.com", default_model="gpt-4o",
     )
 
-    events = []
     ev1 = MagicMock(type="response.output_text.delta", delta="Hello")
     ev2 = MagicMock(type="response.output_text.delta", delta=" world")
     resp_obj = MagicMock(status="completed")

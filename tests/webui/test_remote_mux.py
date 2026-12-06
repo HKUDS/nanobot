@@ -38,7 +38,6 @@ async def test_parallel_channels_share_only_owned_master_and_close_cleans_it(mas
     _, children, commands = master_child
     master = SSHMaster(["ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none"], "pinned-host")
     channel = ["ssh", "-o", "ControlPath=none", "-W", "127.0.0.1:8765", "pinned-host"]
-    paths = []
     try:
         results = await asyncio.gather(*(master.arguments(channel) for _ in range(8)))
         assert len(children) == 1

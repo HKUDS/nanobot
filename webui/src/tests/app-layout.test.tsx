@@ -26,7 +26,6 @@ let clientOptions: NanobotClientOptions | undefined;
 const archiveSessionsSpy = vi.fn<(keys: string[], archived: boolean) => Promise<{ ok: true }>>();
 const createChatSpy = vi.fn().mockResolvedValue("chat-1");
 const deleteChatSpy = vi.fn();
-const getSessionAutomationsSpy = vi.fn<(key: string) => Promise<SessionAutomationJob[]>>().mockResolvedValue([]);
 const toggleThemeSpy = vi.fn();
 const updateUrlSpy = vi.fn();
 const attachSpy = vi.fn();
@@ -267,7 +266,6 @@ vi.mock("@/hooks/useSessions", async (importOriginal) => {
           setSessions((prev: ChatSummary[]) => prev.filter((s) => s.key !== key));
           return { deleted: true };
         },
-        getSessionAutomations: (key: string) => getSessionAutomationsSpy(key),
       };
     }),
   };
@@ -418,7 +416,6 @@ describe("App layout", () => {
     });
     createChatSpy.mockClear();
     deleteChatSpy.mockReset();
-    getSessionAutomationsSpy.mockReset().mockResolvedValue([]);
     toggleThemeSpy.mockReset();
     attachSpy.mockReset();
     setSidebarStateSpy.mockReset().mockImplementation(

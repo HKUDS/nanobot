@@ -18,12 +18,9 @@ import {
   supportedLocales,
 } from "@/i18n/config";
 
-const QUICK_ACTION_KEYS = ["plan", "analyze", "brainstorm", "code", "summarize", "more"];
-
 beforeAll(async () => {
   await loadAllLocaleResources();
 });
-const IMAGE_QUICK_ACTION_KEYS = ["icon", "sticker", "poster", "product", "portrait", "edit"];
 const SETTINGS_NAV_KEYS = [
   "overview",
   "appearance",
@@ -563,22 +560,6 @@ describe("webui i18n", () => {
     expect(option).toHaveTextContent("/compact");
     expect(option).toHaveTextContent("压缩上下文");
     expect(option).toHaveTextContent("压缩上下文后继续对话");
-  });
-
-  it("keeps empty landing resources localized for every registered locale", () => {
-    for (const resource of Object.values(resources)) {
-      const empty = resource.common.thread.empty;
-      for (const key of QUICK_ACTION_KEYS) {
-        const action = empty.quickActions[key as keyof typeof empty.quickActions];
-        expect(action.title).toBeTruthy();
-        expect(action.prompt).toBeTruthy();
-      }
-      for (const key of IMAGE_QUICK_ACTION_KEYS) {
-        const action = empty.imageQuickActions[key as keyof typeof empty.imageQuickActions];
-        expect(action.title).toBeTruthy();
-        expect(action.prompt).toBeTruthy();
-      }
-    }
   });
 
   it("keeps every locale aligned with the English resource shape", () => {

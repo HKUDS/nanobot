@@ -934,9 +934,7 @@ class OpenAICompatProvider(LLMProvider):
                 wire_effort = mapped or None
                 semantic_effort = mapped or "none"
 
-        if strip_effort:
-            wire_effort = None
-        elif wire_effort and semantic_effort != "none":
+        if not strip_effort and wire_effort and semantic_effort != "none":
             kwargs["reasoning_effort"] = wire_effort
 
         # Only send thinking controls when reasoning_effort is explicit so

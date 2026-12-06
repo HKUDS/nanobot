@@ -148,13 +148,9 @@
       "otherWays": "Cách khác",
       "helpTitle": "Yêu cầu và trợ giúp",
       "validityHint": "Lệnh hết hạn sau 10 phút. Kiểm tra quyền truy cập trước khi cấp quyền.",
-      "linkDescription": "Chạy lệnh trên máy chủ rồi mở liên kết quay lại.",
       "preparing": "Đang chuẩn bị kết nối",
-      "linkRunHint": "Dán lệnh vào terminal đám mây và cấp quyền cho máy tính này. Lệnh có hiệu lực trong 10 phút.",
       "showCommand": "Xem lệnh",
       "checkingLink": "Đang kiểm tra liên kết",
-      "returnTitle": "2. Quay lại nanobot",
-      "returnHint": "Sau khi cấp quyền, mở liên kết trong terminal trên máy tính này. Thông tin kết nối sẽ được điền tự động.",
       "pasteInstead": "Mã kết nối",
       "confirmLinkDescription": "Xác nhận liên kết hoặc mã đến từ terminal máy chủ đáng tin cậy của bạn.",
       "route": "Đường mạng",
@@ -162,17 +158,8 @@
       "savedRoute": "Đường đã lưu",
       "routeDescription": "Dành cho VPN hoặc đường SSH tùy chỉnh.",
       "routeHint": "Dùng lại đường mạng SSH đã lưu.\n\nDùng lại đường truyền của kết nối SSH đã lưu tới cùng máy chủ, không sao chép khóa hay thông tin đăng nhập.",
-      "title": "Ghép máy chủ",
-      "description": "Chạy lệnh trên máy chủ rồi dán mã kết nối vào đây.",
-      "steps": {
-        "run": "Sao chép lệnh ghép nối vào terminal máy chủ.",
-        "paste": "Dán mã do máy chủ cung cấp.",
-        "connect": "Xác nhận máy chủ và mở nanobot."
-      },
       "requirements": "Cần Linux và nanobot.\n\nDành cho máy chủ Linux đã cài nanobot. SSH vẫn phải truy cập được; không cần máy chủ trung gian hay WebUI công khai.",
       "useSSH": "Kết nối SSH",
-      "start": "Lấy lệnh",
-      "runTitle": "1. Chạy trên máy chủ",
       "runHint": "Dán lệnh vào terminal đám mây và làm theo hướng dẫn. Nếu được yêu cầu, xác nhận quyền quản trị để tiếp tục. Máy chủ cần phiên bản nanobot này.",
       "command": "Lệnh ghép nối",
       "copy": "Sao chép lệnh",
@@ -184,7 +171,6 @@
       "restart": "Lấy lệnh mới",
       "review": "Kiểm tra kết nối",
       "confirmTitle": "Mở nanobot này?",
-      "confirmDescription": "Chỉ tiếp tục với mã được sao chép từ terminal máy chủ đáng tin cậy của chính bạn.",
       "access": "Máy tính này sẽ có toàn quyền truy cập trò chuyện, cài đặt và công cụ đã bật của nanobot này.",
       "expiry": "Quyền thiết bị hết hạn vào {{date}}. Phạm vi mở cổng SSH và nanobot hiện có không thay đổi.",
       "security": "Quản lý quyền",
@@ -221,7 +207,6 @@
     "commandImported": "Đã điền các tùy chọn SSH. Bạn có thể xem lại trong Tùy chọn kết nối.",
     "hostPlaceholder": "Host alias or user@server",
     "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "manualAddress": "No matching alias. You can connect with the address above.",
     "connectionOptions": "Connection options",
     "editDescription": "Lưu thiết lập kết nối, rồi kết nối khi sẵn sàng.",
     "save": "Save changes",
@@ -230,10 +215,8 @@
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
     "disconnectDescription": "Ngắt kết nối dùng chung; nanobot vẫn chạy.\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "hostBar": "Current connection",
     "switchHost": "Switch host",
     "manageConnections": "Quản lý kết nối",
-    "ready": "Ready",
     "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
@@ -252,10 +235,8 @@
     "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
     "verifyConnect": "Connect to verified host",
     "title": "Remote connections",
-    "description": "Kết nối nanobot từ xa; cuộc trò chuyện và thiết lập ở lại máy chủ.",
     "local": "Local nanobot",
     "current": "Currently using",
-    "remote": "Remote",
     "returnLocal": "Về máy cục bộ",
     "add": "Kết nối với nanobot từ xa",
     "addTitle": "Thêm kết nối",
@@ -364,7 +345,6 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "Đang kết nối tới nanobot",
       "boot": "Đang tải nanobot",
       "failed": "Không thể tải trang này.",
       "reloadPage": "Tải lại trang"
@@ -387,13 +367,9 @@
       "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:"
     },
     "account": {
-      "section": "Tài khoản",
-      "logoutHint": "Ngắt kết nối trình duyệt này với gateway.",
       "logout": "Đăng xuất"
     },
     "system": {
-      "section": "Hệ thống",
-      "restartHint": "Khởi động lại nanobot để áp dụng thay đổi thời gian chạy.",
       "restartAction": "Khởi động lại",
       "restart": "Khởi động lại nanobot",
       "restarting": "Đang khởi động lại",
@@ -431,7 +407,6 @@
     "retention": "Không lưu vào lịch sử hoặc bộ nhớ.",
     "expiration": "Kết thúc khi tải lại, đóng trang hoặc mất kết nối.",
     "externalEffects": "Yêu cầu vẫn gửi đến nhà cung cấp; thao tác công cụ có thể để lại thay đổi.",
-    "clear": "Xóa cuộc trò chuyện",
     "sectionTitle": "Trò chuyện tạm thời",
     "closeAction": "Đóng trò chuyện tạm thời: {{title}}",
     "disconnectedToast": "Kết nối bị gián đoạn. Cuộc trò chuyện tạm thời được giữ ở chế độ chỉ đọc để bạn sao chép nội dung.",
@@ -445,7 +420,6 @@
     "noSearchResults": "Không có chủ đề phù hợp",
     "settings": "Cài đặt",
     "language": {
-      "label": "Ngôn ngữ",
       "ariaLabel": "Đổi ngôn ngữ"
     },
     "apps": "Ứng dụng",
@@ -455,9 +429,6 @@
     "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp",
     "configure": "Cấu hình",
     "exit": {
-      "title": "Khởi động lại nanobot trước khi rời phần cài đặt?",
-      "description": "Thay đổi đã được lưu. Khởi động lại để áp dụng.",
-      "later": "Khởi động lại sau",
       "unsavedTitle": "Có thay đổi chưa lưu",
       "unsavedDescription": "Hãy lưu hoặc hủy các thay đổi chưa lưu trước khi rời đi."
     },
@@ -826,18 +797,12 @@
       "ai": "AI",
       "system": "Hệ thống",
       "about": "Giới thiệu",
-      "status": "Trạng thái",
       "localPreferences": "Tùy chọn giao diện",
-      "presets": "Cấu hình đặt trước",
       "imageGeneration": "Tạo hình ảnh",
-      "imageDefaults": "Mặc định ảnh",
       "webSearch": "Tìm kiếm web",
       "webBehavior": "Truy cập web",
-      "regional": "Khu vực và múi giờ",
       "webuiSafety": "An toàn WebUI",
       "capabilities": "Tính năng",
-      "cliApps": "Ứng dụng CLI",
-      "mcp": "Dịch vụ MCP",
       "apps": "Ứng dụng",
       "nativeHost": "Ứng dụng trên máy tính",
       "hostSafety": "An toàn ứng dụng",
@@ -888,9 +853,6 @@
       "customSize": "Cỡ chữ tùy chỉnh",
       "customRange": "Nhập số nguyên từ {{min}} đến {{max}} px.\nMã thay đổi theo cỡ chữ; ô nhập liệu luôn giữ tối thiểu 16px.",
       "customInvalid": "Hãy dùng số nguyên từ {{min}} đến {{max}} px.\nCỡ chữ vẫn giữ ở {{size}} px.",
-      "small": "Nhỏ",
-      "standard": "Tiêu chuẩn",
-      "large": "Lớn",
       "previewText": "Câu chữ rõ ràng, đọc thật thoải mái. Biến không gian này thành của riêng bạn.",
       "previewPlaceholder": "Chúng ta nên bắt đầu từ đâu?",
       "process": "Hiển thị hoạt động",
@@ -913,12 +875,7 @@
       "model": "Mô hình",
       "restart": "Khởi động lại nanobot",
       "configPath": "Đường dẫn cấu hình",
-      "activePreset": "Cấu hình đặt trước đang dùng",
       "gateway": "Gateway",
-      "restartState": "Trạng thái khởi động lại",
-      "pendingChanges": "Thay đổi chờ áp dụng",
-      "selectedPreset": "Bộ thiết lập đã chọn",
-      "presetModel": "Mô hình của cấu hình đặt trước",
       "readingTextSize": "Cỡ chữ đọc",
       "activityMode": "Chi tiết xử lý",
       "fileEditDisplay": "Xem trước thay đổi",
@@ -944,8 +901,6 @@
       "browserNotifications": "Thông báo trình duyệt",
       "notificationReplyPreview": "Hiển thị bản xem trước phản hồi",
       "notificationSound": "Âm báo hoàn thành",
-      "cliAppsCatalog": "Danh mục",
-      "cliAppsFilter": "Bộ lọc",
       "engine": "Bộ máy",
       "logs": "Nhật ký",
       "diagnostics": "Chẩn đoán",
@@ -956,17 +911,14 @@
       "transcriptionModel": "Mô hình chuyển giọng nói",
       "transcriptionLanguage": "Ngôn ngữ",
       "voiceDuration": "Thời lượng tối đa (giây)",
-      "voiceUpload": "Kích thước tải lên tối đa (MB)",
-      "voiceLimits": "Giới hạn"
+      "voiceUpload": "Kích thước tải lên tối đa (MB)"
     },
     "help": {
       "theme": "Chuyển giữa giao diện sáng và tối.",
       "language": "Chọn ngôn ngữ giao diện.",
       "provider": "Chọn nhà cung cấp cho yêu cầu mới.",
-      "model": "Chọn mô hình cho bộ thiết lập này.",
       "configPath": "Tệp cấu hình gateway hiện tại đang dùng.",
       "selectedPreset": "Sửa bộ thiết lập đã lưu trong Mô hình.",
-      "presetModel": "Đổi mô hình và nhà cung cấp trong Mô hình.",
       "activityMode": "Chọn cách mặc định hiển thị chi tiết xử lý.",
       "fileEditDisplay": "Mặc định hiện số dòng sửa hoặc nội dung thay đổi.",
       "codeWrap": "Ngắt dòng mã dài để dễ đọc.",
@@ -978,8 +930,6 @@
       "imageProviderStatus": "Dùng thông tin xác thực đã lưu trong Nhà cung cấp.",
       "imageModel": "Chọn mô hình ảnh nhà cung cấp hỗ trợ.",
       "defaultAspectRatio": "Dùng khi chưa chỉ định tỷ lệ.",
-      "defaultImageSize": "Kích thước ảnh mặc định, nếu được hỗ trợ.\n\nGợi ý kích thước gửi tới nhà cung cấp hỗ trợ.",
-      "maxImagesPerTurn": "Số ảnh tối đa mỗi yêu cầu.",
       "timezone": "Dùng cho lịch và câu trả lời liên quan thời gian.",
       "localServiceAccess": "Lệnh Shell có toàn quyền có thể kết nối dịch vụ cục bộ.\n\nCho phép lệnh shell có quyền truy cập đầy đủ truy cập các dịch vụ cục bộ.",
       "webuiDefaultAccess": "Dùng khi dự án chưa có quyền riêng.\n\nDùng cho chat web không có quyền riêng theo dự án.",
@@ -997,9 +947,7 @@
       "diagnostics": "Xuất báo cáo để chẩn đoán vấn đề.",
       "localServiceAccessNative": "Lệnh Shell có toàn quyền có thể kết nối dịch vụ trên Mac này.\n\nCho phép lệnh shell có quyền truy cập đầy đủ truy cập các dịch vụ trên máy Mac này.",
       "webuiDefaultAccessNative": "Mặc định cho trò chuyện máy tính chưa có quyền dự án.\n\nDùng cho cuộc trò chuyện trong ứng dụng khi dự án chưa có quyền riêng.",
-      "contextWindow": "Số Token ngữ cảnh cho mô hình này.",
       "transcription": "Chuyển âm thanh thành văn bản trước; các nền tảng trò chuyện dùng chung thiết lập.\n\nChuyển giọng nói từ micrô thành văn bản trước khi gửi. Tin nhắn thoại từ các kênh chat cũng dùng cùng cài đặt.",
-      "transcriptionProvider": "Dùng thông tin xác thực đã lưu trong Nhà cung cấp.",
       "transcriptionProviderStatus": "Khóa API được lưu trong Nhà cung cấp.\n\nKhóa API nằm trong mục nhà cung cấp, không nằm trong cài đặt chuyển giọng nói.",
       "transcriptionModel": "Dùng mặc định hoặc nhập ID mô hình cần thiết.\n\nDùng mô hình mặc định, trừ khi nhà cung cấp yêu cầu một ID mô hình cụ thể.",
       "transcriptionLanguage": "Mã ngôn ngữ, như zh hoặc en.\n\nMã ngôn ngữ ISO-639 tùy chọn, như en, zh, ja hoặc ko. Để trống để tự động nhận diện ngôn ngữ."
@@ -1010,11 +958,7 @@
       "notAvailable": "Không khả dụng",
       "enabled": "Đã bật",
       "disabled": "Đã tắt",
-      "restartPending": "Chờ khởi động lại",
       "ready": "Sẵn sàng",
-      "privateEngine": "Bộ máy riêng",
-      "unixSocket": "Socket Unix",
-      "defaultWorkspace": "Không gian làm việc mặc định",
       "auto": "Tự động",
       "collapsed": "Thu gọn",
       "expanded": "Mở rộng",
@@ -1030,8 +974,6 @@
       "notConfigured": "Chưa cấu hình",
       "pending": "Đang chờ",
       "restartingEngine": "Đang khởi động lại",
-      "checking": "Đang kiểm tra",
-      "running": "Đang chạy",
       "needsSetup": "Cần thiết lập"
     },
     "status": {
@@ -1055,26 +997,20 @@
     "actions": {
       "save": "Lưu",
       "saving": "Đang lưu",
-      "saveOrder": "Lưu thứ tự",
       "savePreset": "Lưu",
       "delete": "Xóa",
       "deleting": "Đang xóa",
       "edit": "Sửa",
       "cancel": "Hủy",
-      "dismiss": "Bỏ qua",
       "open": "Mở",
       "export": "Xuất",
       "opening": "Đang mở",
       "exporting": "Đang xuất"
     },
     "byok": {
-      "description": "Thêm thông tin xác thực nhà cung cấp cho bộ thiết lập mô hình.",
       "configured": "Đã cấu hình",
-      "notConfigured": "Chưa cấu hình",
       "configuredSection": "Đã cấu hình",
-      "notConfiguredSection": "Chưa cấu hình",
       "showMore": "Hiển thị thêm {{count}}",
-      "showLess": "Thu gọn",
       "apiKey": "Khóa API",
       "apiBase": "URL API",
       "apiKeyPlaceholder": "Nhập khóa API",
@@ -1085,35 +1021,24 @@
       "showApiKey": "Hiển thị khóa API",
       "hideApiKey": "Ẩn khóa API",
       "noConfiguredProviders": "Chưa có nhà cung cấp nào được cấu hình",
-      "configureFirst": "Hãy thiết lập nhà cung cấp trong mục Nhà cung cấp trước.",
-      "openByok": "Thiết lập nhà cung cấp",
       "tabs": {
-        "ariaLabel": "Loại thông tin xác thực BYOK",
-        "llm": "LLM",
         "webSearch": "Tìm kiếm web"
       },
       "webSearch": {
         "provider": "Nhà cung cấp tìm kiếm",
-        "providerHelp": "Chọn dịch vụ tìm kiếm web.",
         "selectProvider": "Chọn nhà cung cấp",
         "credentials": "Thông tin xác thực",
         "noCredentialRequired": "Không cần khóa",
-        "noCredentialHelp": "DuckDuckGo hoạt động mà không cần lưu khóa API.",
         "apiKeyHelp": "Khóa được lưu trong cấu hình và ẩn sau khi lưu.",
         "baseUrl": "URL cơ sở",
         "baseUrlHelp": "Nhập URL phiên bản SearXNG của bạn.",
         "baseUrlPlaceholder": "https://search.example.com",
-        "apiKeyRequired": "Nhà cung cấp tìm kiếm này cần khóa API.",
-        "baseUrlRequired": "SearXNG cần URL cơ sở.",
         "missingCredential": "Thêm thông tin bắt buộc trước khi lưu.",
         "saveHint": "Thay đổi áp dụng cho các yêu cầu tìm kiếm trên web mới."
       }
     },
     "overview": {
       "model": "Mô hình hiện tại",
-      "providers": "Nhà cung cấp",
-      "configuredCount": "{{count}} đã cấu hình",
-      "totalProviders": "{{count}} khả dụng",
       "webSearch": "Tìm kiếm web",
       "imageGeneration": "Tạo hình ảnh",
       "voiceInput": "Chép lời",
@@ -1155,7 +1080,6 @@
     "providers": {
       "manageProviders": "Quản lý nhà cung cấp",
       "configureProvider": "Cấu hình {{provider}}",
-      "sharedProviderHelp": "Thay đổi sẽ ảnh hưởng đến tất cả cấu hình đặt trước sử dụng nhà cung cấp này.",
       "parameterCount": "{{count}} mục",
       "useProviderSettings": "Dùng thiết lập nhà cung cấp",
       "applyToDraft": "Thêm vào cấu hình mẫu",
@@ -1166,10 +1090,8 @@
       "providerGroupOAuth": "OAuth",
       "providerGroupApiKey": "API Key",
       "providerGroupLocal": "Cục bộ",
-      "title": "Nhà cung cấp",
       "searchPlaceholder": "Tìm nhà cung cấp",
       "noMatches": "Không có nhà cung cấp phù hợp",
-      "addOwnProvider": "Thêm nhà cung cấp",
       "addProvider": "Thêm nhà cung cấp",
       "backToProviders": "Quay lại danh sách nhà cung cấp",
       "customProvider": "Tùy chỉnh",
@@ -1185,7 +1107,6 @@
       "supportedAPIsDescription": "Chọn các API mà dịch vụ hỗ trợ. Cấu hình sẵn chỉ có thể dùng các API này; xem tài liệu của dịch vụ nếu chưa rõ.",
       "defaultAPI": "API mặc định",
       "defaultAPIDescription": "Cấu hình sẵn đặt ở Tự động sẽ dùng API này. Mỗi cấu hình sẵn có thể chọn API khác trong danh sách được hỗ trợ.",
-      "declareAPIs": "Đặt API được hỗ trợ",
       "openaiDefaultAPIDescription": "Đặt API mặc định cho cấu hình sẵn dùng Tự động. Chọn Tự động tại đây sẽ áp dụng quy tắc đã biết của mô hình. Mỗi cấu hình sẵn có thể thay đổi lựa chọn này.",
       "thinkingStyle": "Định dạng suy luận",
       "region": "Khu vực",
@@ -1268,7 +1189,6 @@
       "dragToReorder": "Kéo để sắp xếp lại",
       "removeFromOrder": "Tắt cấu hình đặt trước",
       "disabled": "Đã tắt",
-      "noPresets": "Chưa có cấu hình mô hình đặt trước",
       "removeBeforeDelete": "Không thể xóa mô hình chính",
       "checkPresetFields": "Kiểm tra tên cấu hình đặt trước, nhà cung cấp, mô hình, giới hạn token và nhiệt độ.",
       "providerSetupRequired": "Cần cấu hình nhà cung cấp",
@@ -1287,9 +1207,7 @@
       "presetCreated": "Đã lưu cấu hình mẫu"
     },
     "timezone": {
-      "select": "Chọn múi giờ",
-      "search": "Tìm múi giờ",
-      "empty": "Không có múi giờ phù hợp"
+      "select": "Chọn múi giờ"
     },
     "cliApps": {
       "statusInstalled": "Đã cài",
@@ -1321,16 +1239,8 @@
       "updateAvailable": "Có bản cập nhật v{{version}}"
     },
     "mcp": {
-      "allCategories": "Tất cả danh mục",
-      "summary": "Đã bật {{installed}} / {{total}} cấu hình đặt trước",
-      "filterAll": "Tất cả",
-      "filterInstalled": "Đã bật",
-      "filterNotInstalled": "Chưa bật",
-      "searchPlaceholder": "Tìm cấu hình đặt trước MCP",
       "moreOptions": "Thêm MCP",
       "moreOptionsSubtitle": "Kết nối MCP tùy chỉnh hoặc nhập cấu hình.",
-      "customTitle": "MCP tùy chỉnh",
-      "customSubtitle": "Hỗ trợ stdio, HTTP và SSE.",
       "customAction": "Tùy chỉnh",
       "importAction": "Nhập",
       "serverName": "Tên máy chủ",
@@ -1354,26 +1264,16 @@
       "saveCustom": "Lưu máy chủ",
       "configImport": "Nhập mcp.json",
       "importConfig": "Nhập",
-      "restartRequired": "Khởi động lại nanobot để kết nối các công cụ MCP đã cập nhật.",
       "toolsFound_one": "{{count}} công cụ",
       "toolsFound_other": "{{count}} công cụ",
-      "toolsFound": "{{count}} công cụ",
-      "loading": "Đang tải cấu hình đặt trước MCP",
-      "empty": "Không có cấu hình đặt trước MCP nào khớp bộ lọc này",
       "openDocs": "Mở tài liệu",
       "test": "Kiểm tra",
       "remove": "Xóa",
       "enable": "Bật",
-      "enabled": "Đã bật",
       "setup": "Kết nối",
       "configure": "Kết nối",
       "reconnect": "Kết nối lại",
       "connectTitle": "Kết nối {{name}}",
-      "reconnectTitle": "Kết nối lại {{name}}",
-      "actionsTitle": "Thao tác cho {{name}}",
-      "connectHint": "Nhập khóa dịch vụ, rồi lưu để bật.",
-      "saveAndEnable": "Bật dịch vụ",
-      "updateSetup": "Cập nhật thiết lập",
       "configured": "đã cấu hình",
       "keepExisting": "Để trống để giữ giá trị hiện tại",
       "statusConfigured": "Đã cấu hình",
@@ -1460,13 +1360,10 @@
       "description": "Quản lý CLI Apps, Agent Plugins và công cụ MCP.",
       "cliLabel": "CLI App",
       "mcpLabel": "MCP",
-      "channelLabel": "Kênh",
-      "featureLabel": "Tính năng",
       "readyOnly": "Chỉ mục sẵn sàng",
       "filterPlugins": "Agent Plugins",
       "filterCli": "CLI Apps",
       "filterMcp": "MCP",
-      "enabledSummary": "{{count}} sẵn sàng",
       "searchPlaceholder": "Tìm ứng dụng",
       "featured": "Công cụ",
       "mcpTools": "Công cụ MCP",
@@ -1475,7 +1372,6 @@
       "emptyApps": "Không có công cụ nào",
       "emptyIntegrations": "Không có công cụ MCP nào",
       "emptyReady": "Chưa có công cụ nào sẵn sàng",
-      "clearSearch": "Xóa tìm kiếm",
       "emptyIntegrationsHint": "Thêm máy chủ MCP tùy chỉnh ở bên dưới",
       "restartRequired": "Khởi động lại nanobot để áp dụng ứng dụng và công cụ MCP đã cập nhật.",
       "emptyPlugins": "Chưa cài đặt Agent Plugin nào",
@@ -1487,24 +1383,14 @@
       "pluginDisabled": "Agent Plugin đã tắt"
     },
     "channels": {
-      "description": "Kết nối ứng dụng trò chuyện, email và WebUI.",
-      "searchPlaceholder": "Tìm kênh",
-      "backToChannels": "Tất cả kênh",
-      "catalog": "Kênh",
       "help": "Trợ giúp",
       "loading": "Đang tải kênh",
       "empty": "Không có kênh nào phù hợp",
       "restartRequired": "Khởi động lại nanobot để áp dụng hỗ trợ kênh đã cập nhật.",
       "restartBeforeInstall": "Khởi động lại nanobot trước khi cài đặt kênh khác.",
-      "requires": "Yêu cầu: {{requirements}}",
-      "setUp": "Thiết lập",
-      "setupGuide": "Hướng dẫn thiết lập",
-      "configKeys": "Khóa cấu hình",
       "enable": "Bật kênh",
-      "disable": "Tắt kênh",
       "needsConfig": "Cần cấu hình",
       "connect": "Kết nối",
-      "reconnect": "Kết nối lại",
       "advanced": "Nâng cao",
       "checkAndEnable": "Bật kênh",
       "checkConnection": "Kiểm tra kết nối",
@@ -1543,7 +1429,6 @@
       "toggleChannel": "Bật {{name}}",
       "toggleInstance": "Bật cấu hình {{name}}",
       "validationFailed": "Hãy kiểm tra thiết lập bắt buộc trước khi bật.",
-      "completeSetupToEnable": "Hoàn tất thiết lập bắt buộc bên dưới để bật kênh này.",
       "chooseCredentialMethod": "Cách xác thực",
       "or": "hoặc",
       "fieldRequired": "Bắt buộc để hoàn tất thiết lập.",
@@ -1600,7 +1485,6 @@
       "installOnlyConfirmDescription": "Cài gói hỗ trợ rồi kết nối.\n\nnanobot sẽ cài đặt gói hỗ trợ mà {{name}} cần. Bạn có thể kết nối sau khi cài đặt.",
       "installConfirmAction": "Cài và bật",
       "installOnlyConfirmAction": "Cài gói hỗ trợ",
-      "websocketRequired": "Bắt buộc cho WebUI",
       "channelDisabled": "Kênh đang tắt",
       "notEnabled": "Chưa bật"
     },
@@ -1655,11 +1539,8 @@
         "planned": "Đã lên lịch",
         "recorded": "Đã ghi nhận",
         "more": "+{{count}} mục khác",
-        "less": "Thu gọn",
         "noEntries": "Không có lần chạy nào trong tháng này."
       },
-      "yourTasks": "Tác vụ của tôi",
-      "systemTasks": "Tác vụ hệ thống",
       "views": {
         "label": "Chế độ tác vụ",
         "tasks": "Tác vụ",
@@ -1668,9 +1549,6 @@
       "filter": "Lọc",
       "filteredBy": "Lọc: {{status}}",
       "commandCondition": "Kích hoạt bằng lệnh",
-      "instructions": "Hướng dẫn tác vụ",
-      "done": "Xong",
-      "moreDetails": "Chi tiết khác",
       "moreActions": "Thao tác khác",
       "neverRun": "Chưa chạy",
       "skipped": "Đã bỏ qua",
@@ -1684,23 +1562,17 @@
       },
       "sort": {
         "next": "Lần chạy tiếp theo",
-        "last": "Lần chạy trước",
-        "updated": "Đã cập nhật",
-        "name": "Tên"
+        "last": "Lần chạy trước"
       },
       "queue": "Hàng đợi",
       "loading": "Đang tải tự động hóa",
       "noMatches": "Không có tự động hóa phù hợp với chế độ xem này.",
       "empty": "Chưa có tự động hóa.",
-      "emptyHint": "Cho nanobot biết việc cần làm theo lịch.",
       "emptyAction": "Mở cuộc trò chuyện",
-      "clearFilters": "Xóa bộ lọc",
       "oneShot": "Một lần",
       "systemTask": "Tự động hóa do hệ thống quản lý",
-      "localTrigger": "Kích hoạt CLI",
       "labels": {
         "schedule": "Lịch",
-        "next": "Tiếp theo",
         "origin": "Cuộc trò chuyện liên kết",
         "created": "Đã tạo",
         "updated": "Đã cập nhật"
@@ -1710,7 +1582,6 @@
       "resume": "Bật",
       "edit": "Sửa",
       "delete": "Xóa",
-      "protected": "Được bảo vệ",
       "editTitle": "Sửa tác vụ",
       "save": "Lưu",
       "commandCopied": "Đã sao chép",
@@ -1719,17 +1590,11 @@
       "deleteDescription": "Xóa tác vụ; giữ lịch sử trò chuyện.\n\nTác vụ tự động “{{name}}” sẽ bị xóa. Các tin nhắn trước đó vẫn được giữ trong cuộc trò chuyện.",
       "cancel": "Hủy",
       "status": {
-        "system": "Hệ thống",
         "running": "Đang chạy",
         "paused": "Đã tắt",
         "failed": "Thất bại",
         "completed": "Hoàn tất",
-        "noSchedule": "Không có lịch",
         "active": "Đã bật"
-      },
-      "origin": {
-        "system": "Hệ thống",
-        "unknown": "Chưa liên kết cuộc trò chuyện"
       },
       "channels": {
         "api": "API",
@@ -1739,15 +1604,11 @@
         "weeklyAt": "Mỗi {{day}} lúc {{time}}",
         "at": "Vào {{time}}",
         "every": "Mỗi {{duration}}",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}} ({{tz}})",
-        "withTz": "{{summary}} ({{tz}})",
         "dailyAt": "Hằng ngày lúc {{time}}",
         "monthlyAt": "Ngày {{day}} hằng tháng lúc {{time}}",
         "weekdaysAt": "Thứ Hai đến thứ Sáu lúc {{time}}",
         "hourlyAt": "Vào phút {{minute}} mỗi giờ",
         "hourlyWindow": "Vào phút {{minute}} mỗi giờ, từ {{start}} đến {{end}}",
-        "local": "Trình kích hoạt cục bộ",
         "custom": "Lịch tùy chỉnh"
       },
       "next": {
@@ -1808,14 +1669,12 @@
       "signingIn": "Đang đăng nhập",
       "signInAgain": "Đăng nhập lại",
       "signOut": "Đăng xuất",
-      "signedInAs": "Đã đăng nhập bằng {{account}}",
       "signInHelp": "Đăng nhập từ thiết bị này. Khóa API không được lưu trong cấu hình.",
       "remoteSignInHelp": "Chọn Đăng nhập để mở xAI trên máy tính của bạn, sau đó dán mã ủy quyền được hiển thị sau khi đăng nhập.",
       "codexRemoteSignInHelp": "Đăng nhập trong trình duyệt này, sau đó dán lại URL callback localhost đầy đủ vào nanobot.",
       "signInRequired": "Cần đăng nhập",
       "signInBeforeSaving": "Hãy đăng nhập nhà cung cấp này trước khi lưu cấu hình đặt trước.",
       "signedIn": "Đã đăng nhập",
-      "notSignedIn": "Chưa đăng nhập",
       "localCodeHelp": "Hoàn tất đăng nhập trong trình duyệt. nanobot thường tự động hoàn tất; nếu không, hãy dán mã ủy quyền bên dưới.",
       "remoteCodeHelp": "Chọn Đăng nhập để mở xAI trên máy tính của bạn. Sau khi đăng nhập, hãy dán mã ủy quyền do xAI hiển thị bên dưới.",
       "localCallbackHelp": "Hoàn tất đăng nhập trong trình duyệt. Nếu nanobot không tự động kết nối, hãy sao chép URL đầy đủ từ thanh địa chỉ của trang localhost, ngay cả khi trang không tải được, dán vào bên dưới rồi chọn “Hoàn tất đăng nhập”.",
@@ -1829,7 +1688,6 @@
       "finishSignIn": "Hoàn tất đăng nhập"
     },
     "skills": {
-      "description": "Chọn kỹ năng có thể dùng trong trò chuyện.",
       "views": "Chế độ xem kỹ năng",
       "installedTab": "Đã cài đặt",
       "discoverTab": "Chợ kỹ năng",
@@ -1899,23 +1757,11 @@
       "empty": "Không có kỹ năng nào khả dụng",
       "sourceWorkspace": "Tùy chỉnh",
       "sourceBuiltin": "Tích hợp",
-      "statusAvailable": "Khả dụng",
-      "statusUnavailable": "Không khả dụng",
-      "unavailableReason": "Thiếu: {{reason}}",
       "openDetails": "Mở chi tiết {{name}}",
       "loadingDetail": "Đang tải chi tiết kỹ năng",
       "loadFailed": "Không tải được chi tiết kỹ năng.",
-      "descriptionTitle": "Chi tiết",
-      "source": "Nguồn",
-      "status": "Trạng thái",
-      "requirements": "Yêu cầu",
-      "noRequirements": "Không có yêu cầu cụ thể.",
-      "commands": "Lệnh",
-      "environment": "Biến môi trường",
       "missingCommands": "Thiếu công cụ",
       "missingEnvironment": "Chưa đặt biến môi trường",
-      "unavailableReasonLabel": "Còn thiếu gì",
-      "rawInstructions": "Nội dung SKILL.md",
       "rawInstructionsEmpty": "Không có hướng dẫn.",
       "detailDescription": "Chi tiết cho {{name}}."
     },
@@ -1931,8 +1777,6 @@
     "loading": "Đang tải",
     "noSessions": "Chưa có phiên nào",
     "showMore": "Hiển thị thêm {{count}}",
-    "collapsed": "Đã thu gọn {{count}} chủ đề",
-    "showLess": "Thu gọn",
     "actions": "Tác vụ cho chủ đề {{title}}",
     "newInProject": "Bắt đầu chủ đề mới trong {{project}}",
     "activePanel": {
@@ -1969,7 +1813,6 @@
     "renameFailed": "Không thể lưu tên. Vui lòng thử lại.",
     "archive": "Lưu trữ",
     "unarchive": "Bỏ lưu trữ",
-    "select": "Chọn",
     "selectedCount": "Đã chọn {{count}} mục",
     "delete": "Xóa",
     "newChat": "Chủ đề mới",
@@ -2001,14 +1844,6 @@
     "removeFromGroupNamed": "Gỡ khỏi nhóm: {{title}}",
     "group": "Tạo nhóm",
     "groupNamed": "Tạo nhóm: {{title}}"
-  },
-  "archiveConfirm": {
-    "title": "Lưu trữ chủ đề này?",
-    "titleMany": "Lưu trữ {{count}} chủ đề?",
-    "unarchiveTitle": "Bỏ lưu trữ chủ đề này?",
-    "unarchiveTitleMany": "Bỏ lưu trữ {{count}} chủ đề?",
-    "description": "Lịch sử trò chuyện vẫn được giữ lại. Bạn có thể bỏ lưu trữ bất cứ lúc nào.",
-    "unarchiveDescription": "Các chủ đề này sẽ xuất hiện lại trên thanh bên."
   },
   "connection": {
     "idle": "Rảnh",
@@ -2076,65 +1911,9 @@
       "succeeded": "Đã nén ngữ cảnh"
     },
     "loadingConversation": "Đang tải cuộc trò chuyện",
-    "empty": {
-      "quickActions": {
-        "plan": {
-          "title": "Lập kế hoạch",
-          "prompt": "Tạo một kế hoạch dự án ngắn gọn cho việc tôi nên xây dựng tiếp theo."
-        },
-        "analyze": {
-          "title": "Phân tích dữ liệu",
-          "prompt": "Giúp tôi phân tích dữ liệu này và chỉ ra các mẫu quan trọng nhất."
-        },
-        "brainstorm": {
-          "title": "Khám phá ý tưởng",
-          "prompt": "Động não vài ý tưởng thực tế và các đánh đổi cho vấn đề này."
-        },
-        "code": {
-          "title": "Viết mã",
-          "prompt": "Giúp tôi viết mã cho nhiệm vụ này, bắt đầu từ thay đổi hữu ích nhỏ nhất."
-        },
-        "summarize": {
-          "title": "Tóm tắt tài liệu",
-          "prompt": "Tóm tắt tài liệu này và liệt kê các ý chính."
-        },
-        "more": {
-          "title": "Thêm",
-          "prompt": "Cho tôi xem vài cách hữu ích mà bạn có thể giúp trong không gian làm việc này."
-        }
-      },
-      "imageQuickActions": {
-        "icon": {
-          "title": "Thiết kế biểu tượng",
-          "prompt": "Tạo một biểu tượng ứng dụng 1:1 gọn gàng cho nanobot: robot thân thiện, phong cách vector đơn giản, bảng màu xanh trắng dịu, không có chữ."
-        },
-        "sticker": {
-          "title": "Tạo nhãn dán",
-          "prompt": "Tạo một hình kiểu nhãn dán dễ thương của trợ lý robot nhỏ, nền trông như trong suốt, biểu cảm và vui nhộn."
-        },
-        "poster": {
-          "title": "Tạo áp phích",
-          "prompt": "Tạo một ý tưởng poster chỉn chu cho trợ lý AI cá nhân, bố cục hiện đại, phân cấp thị giác rõ, phù hợp cho trang đích."
-        },
-        "product": {
-          "title": "Mô hình mẫu sản phẩm",
-          "prompt": "Tạo một hình mô hình mẫu sản phẩm gọn gàng cho ứng dụng web AI hội thoại, giao diện tối giản, ánh sáng cao cấp, khung thiết bị chân thực."
-        },
-        "portrait": {
-          "title": "Tạo ảnh đại diện",
-          "prompt": "Tạo chân dung cách điệu của một người bạn đồng hành AI thân thiện, ánh sáng mềm, chi tiết nhưng dễ gần, phong cách minh họa hiện đại."
-        },
-        "edit": {
-          "title": "Chỉnh sửa ảnh",
-          "prompt": "Giúp tôi chỉnh sửa một ảnh. Trước tiên hãy yêu cầu tôi tải lên hoặc chỉ định ảnh, rồi tạo kết quả đã chỉnh sửa."
-        }
-      }
-    },
     "header": {
       "toggleSidebar": "Bật/tắt thanh bên",
-      "newChat": "Bắt đầu chủ đề mới",
       "toggleTheme": "Chuyển chủ đề từ header",
-      "settings": "Mở cài đặt",
       "sessionInfo": "Tác vụ tự động của cuộc trò chuyện này"
     },
     "sessionInfo": {
@@ -2144,15 +1923,6 @@
       "loadFailed": "Không thể tải tự động hóa.",
       "empty": "Phiên này chưa có tự động hóa.",
       "openCalendar": "Xem tất cả trong lịch",
-      "disabled": "Tắt",
-      "schedule": {
-        "at": "Lúc {{time}}",
-        "every": "Mỗi {{duration}}",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}} ({{tz}})",
-        "local": "Trình kích hoạt cục bộ",
-        "unknown": "Lịch tùy chỉnh"
-      },
       "next": {
         "label": "Tiếp theo {{time}}",
         "pending": "Sắp chạy",
@@ -2180,7 +1950,6 @@
       "stop": "Dừng phản hồi",
       "quotedContext": "Ngữ cảnh được trích dẫn",
       "removeQuotedContext": "Xóa trích dẫn",
-      "modelNotConfigured": "Chưa cấu hình mô hình",
       "configureModel": "Cấu hình mô hình",
       "setupBeforeSending": "Hãy thiết lập mô hình trước khi gửi tin nhắn.",
       "shell": {
@@ -2188,9 +1957,6 @@
         "removeContext": "Xóa tệp đính kèm và văn bản trích dẫn trước khi chạy lệnh."
       },
       "modelOptions": {
-        "title": "Cho cuộc trò chuyện này",
-        "on": "Bật",
-        "off": "Tắt",
         "codexFast": "Fast",
         "ultrafast": "Siêu nhanh"
       },
@@ -2227,25 +1993,7 @@
         "tooManyMentions": "Mỗi tin nhắn có thể nhắc đến tối đa {{max}} cuộc trò chuyện"
       },
       "attachImage": "Đính kèm tệp",
-      "imageMode": {
-        "label": "Tạo ảnh",
-        "toggle": "Chế độ ảnh",
-        "placeholder": "Mô tả hoặc chỉnh sửa ảnh",
-        "aspectAria": "Tỷ lệ khung hình ảnh",
-        "aspectLabel": "Tỷ lệ ảnh",
-        "aspect": {
-          "auto": "Tự động",
-          "1_1": "Vuông 1:1",
-          "3_4": "Dọc 3:4",
-          "9_16": "Tin 9:16",
-          "4_3": "Ngang 4:3",
-          "16_9": "Rộng 16:9"
-        }
-      },
       "tools": {
-        "search": "Tìm kiếm",
-        "reason": "Suy nghĩ",
-        "deepResearch": "Nghiên cứu sâu",
         "voice": "Nhập bằng giọng nói"
       },
       "voice": {
@@ -2267,7 +2015,6 @@
       },
       "slash": {
         "ariaLabel": "Lệnh slash",
-        "label": "lệnh",
         "navigateHint": "↑↓ Chọn",
         "selectHint": "Enter/Tab Chèn",
         "closeHint": "Esc Đóng",
@@ -2316,9 +2063,7 @@
         "accessAria": "Chế độ truy cập không gian làm việc",
         "projectAria": "Chọn dự án",
         "default": "Chỉ thư mục này",
-        "defaultShort": "Mặc định",
         "full": "Toàn quyền truy cập",
-        "fullShort": "Toàn quyền",
         "defaultDescription": "Chỉ đọc và sửa trong thư mục này; kỹ năng và bộ nhớ ở chế độ chỉ đọc.",
         "fullDescription": "Truy cập mọi thư mục và chạy lệnh trên máy này."
       },
@@ -2327,7 +2072,6 @@
       "pasteOutsideWorkspace": "Đường dẫn nằm ngoài thư mục làm việc hiện tại; đã giữ nguyên dạng văn bản thuần."
     },
     "scrollToBottom": "Cuộn xuống cuối",
-    "loadEarlier": "Tải tin nhắn trước đó",
     "history": {
       "loading": "Đang tải tin nhắn trước đó",
       "exhausted": "Không có tin nhắn trước đó",
@@ -2345,7 +2089,6 @@
   },
   "message": {
     "actions": "Thao tác tin nhắn",
-    "streaming": "đang truyền",
     "delivery": {
       "waiting": "Đang chờ xử lý",
       "sending": "Đang gửi",
@@ -2354,12 +2097,8 @@
     "assistantTyping": "Trợ lý đang nhập",
     "toolSingle": "Đang dùng một công cụ",
     "toolMany": "Đã dùng {{count}} công cụ",
-    "toolSummary": "{{count}} công cụ",
-    "toolSummaryMany": "{{count}} công cụ",
     "reasoning": "Suy luận",
     "reasoningStreaming": "Đang suy nghĩ",
-    "reasoningSummary": "Suy nghĩ",
-    "agentActivityToolsOnly": "{{tools}} lần gọi công cụ",
     "imageAttachment": "Tệp hình ảnh đính kèm",
     "videoAttachment": "Tệp video đính kèm",
     "fileAttachment": "Tệp đính kèm",
@@ -2395,7 +2134,6 @@
     "copiedReply": "Đã sao chép",
     "expandUserMessage": "Hiển thị thêm",
     "collapseUserMessage": "Thu gọn",
-    "turnLatencyTitle": "Thời gian phản hồi (end-to-end)",
     "fileEditDiffUnavailable": "Không thể hiển thị thay đổi tổng hợp",
     "fileEditNoNetChanges": "Không có thay đổi sau cùng",
     "fileEditViewDiff": "Xem thay đổi",
@@ -2405,13 +2143,6 @@
     "fileEditShowFewerLines": "Hiển thị ít dòng hơn",
     "fileEditOpenFile": "Mở tệp",
     "fileEditDiffTruncated": "Chỉ hiển thị một phần thay đổi. Mở tệp để xem nội dung đầy đủ.",
-    "usage": {
-      "context": "Ngữ cảnh gần nhất: {{tokens}}{{capacity}} token",
-      "requests": "{{count}} yêu cầu mô hình"
-    },
-    "activityThinkingFor": "Đang suy nghĩ trong {{duration}}",
-    "activityThought": "Đã suy nghĩ",
-    "activityThoughtFor": "Đã suy nghĩ trong {{duration}}",
     "activityWorkingFor": "Đang xử lý trong {{duration}}",
     "activityWorked": "Đã xử lý",
     "activityWorkedFor": "Đã xử lý trong {{duration}}",
@@ -2591,7 +2322,6 @@
       "editedFileShort": "Đã chỉnh sửa"
     },
     "collapseActivity": "Thu gọn chi tiết hoạt động",
-    "activityShow": "Xem quá trình",
     "activityShowFor": "Xem quá trình {{duration}}",
     "activityHide": "Ẩn quá trình",
     "traceDetailsLoadFailed": "Không thể tải đầy đủ chi tiết hoạt động.",
@@ -2607,12 +2337,6 @@
     "cliActivityRunningOne": "Đang dùng {{name}}",
     "cliActivityRanOne": "Đã dùng {{name}}",
     "cliActivityFailedOne": "Không thể dùng {{name}}",
-    "cliActivityRunningMany": "Đang dùng {{count}} ứng dụng CLI",
-    "cliActivityRanMany": "Đã dùng {{count}} ứng dụng CLI",
-    "cliActivityFailedMany": "{{count}} ứng dụng CLI thất bại",
-    "cliRunRunning": "Đang dùng",
-    "cliRunRan": "Đã dùng",
-    "cliRunFailed": "Thất bại",
     "automationSourceFallback": "Tự động hóa",
     "automationTriggered": "Tự động kích hoạt"
   },
@@ -2669,23 +2393,18 @@
   "fileActions": {
     "menu": "Thao tác tệp {{name}}",
     "title": "Thao tác tệp",
-    "preview": "Xem trước",
     "copyAbsolute": "Sao chép đường dẫn tuyệt đối",
     "copyRelative": "Sao chép đường dẫn tương đối",
     "copyReference": "Sao chép tham chiếu",
     "copied": "Đã sao chép",
     "failed": "Không thể sao chép. Vui lòng thử lại.",
     "unavailable": "Không thể xác định tệp. Bạn có thể sao chép tham chiếu gốc.",
-    "loading": "Đang xác định tệp",
-    "gatewayPath": "Đường dẫn thuộc máy chạy gateway."
+    "loading": "Đang xác định tệp"
   },
   "filePreview": {
-    "displayMode": "Chế độ hiển thị",
     "preview": "Xem trước",
     "source": "Mã nguồn",
     "aria": "Xem trước tệp",
-    "breadcrumb": "Đường dẫn tệp",
-    "close": "Đóng xem trước tệp",
     "loading": "Đang tải bản xem trước",
     "failed": "Không thể xem trước tệp này.",
     "routeMissing": "Xem trước tệp cần gateway mới nhất. Hãy khởi động lại nanobot gateway rồi thử lại.",
@@ -2703,7 +2422,6 @@
     "paneCount_other": "{{count}} khung",
     "splitNamed": "Chia khung: {{title}}",
     "aria": "Bàn làm việc",
-    "panes": "Khung",
     "tabAria": "Nhóm: {{title}}",
     "panesInTab": "Các khung trong {{title}}",
     "collapseTabGroup": "Thu gọn các khung trong {{title}}",
@@ -2722,7 +2440,6 @@
     "movePane": "Di chuyển khung {{title}}",
     "movePaneHint": "Kéo để di chuyển. Cũng có thể dùng các phím mũi tên",
     "resizePaneBoundary": "Đổi kích thước ranh giới khung {{index}}",
-    "promotePane": "Đặt {{title}} làm khung chính",
     "paneActions": "Thao tác cho khung {{title}}",
     "detachPane": "Gỡ",
     "composerAria": "Nhắn tin cho {{title}}",
@@ -2744,9 +2461,7 @@
     "pendingDelete": "Sắp xóa {{count}} cuộc trò chuyện",
     "archived": "Đã lưu trữ {{count}} cuộc trò chuyện",
     "unarchived": "Đã bỏ lưu trữ {{count}} cuộc trò chuyện",
-    "deleteFailed": "Không thể xóa {{count}} cuộc trò chuyện",
     "confirmDeleteAutomationsSingle": "Xóa cuộc trò chuyện và các tác vụ tự động?",
-    "confirmDeleteAutomations": "Xóa {{count}} cuộc trò chuyện và các tác vụ tự động?",
     "automationCountSingle": "1 tác vụ",
     "automationCount": "{{count}} tác vụ",
     "excludeSession": "Giữ lại",

@@ -93,7 +93,6 @@ html[data-custom-background].dark {
     --lg-gain: var(--liquid-glass-capsule-gain);
     --lg-saturate: var(--liquid-glass-capsule-saturate);
     --lg-rim-shine: var(--liquid-glass-capsule-shine);
-    --lg-rim-lit: along;
     --lg-edge: var(--liquid-glass-edge);
     --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
     background-color: var(--liquid-glass-capsule-bg);
@@ -126,7 +125,6 @@ html[data-custom-background].dark {
     --lg-gain: var(--liquid-glass-gain);
     --lg-saturate: var(--liquid-glass-saturate);
     --lg-rim-shine: var(--liquid-glass-rim-shine);
-    --lg-rim-lit: diagonal;
     --lg-edge: var(--liquid-glass-edge);
     --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
     background-color: var(--liquid-glass-panel-bg);
@@ -155,7 +153,6 @@ html[data-custom-background].dark {
     --lg-gain: var(--liquid-glass-gain);
     --lg-saturate: var(--liquid-glass-saturate);
     --lg-rim-shine: var(--liquid-glass-rim-shine);
-    --lg-rim-lit: diagonal;
     --lg-edge: var(--liquid-glass-edge);
     --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
     background-color: var(--liquid-glass-surface-bg);

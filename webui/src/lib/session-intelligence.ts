@@ -5,15 +5,15 @@ import { normalizeWorkspacePath, projectNameFromPath, sameWorkspacePath } from "
 export type SessionAttentionState = "recovery" | "running" | "updated" | "idle";
 export type CleanupReason = "stale" | "quick_chat";
 
-export const STALE_CLEANUP_DAYS = 7;
-export const QUICK_CHAT_IDLE_HOURS = 24;
-export const QUICK_CHAT_SPAN_MINUTES = 5;
+const STALE_CLEANUP_DAYS = 7;
+const QUICK_CHAT_IDLE_HOURS = 24;
+const QUICK_CHAT_SPAN_MINUTES = 5;
 
 const STALE_THRESHOLD_MS = STALE_CLEANUP_DAYS * 24 * 60 * 60 * 1000;
 const QUICK_CHAT_IDLE_MS = QUICK_CHAT_IDLE_HOURS * 60 * 60 * 1000;
 const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
 
-export const GENERAL_PROJECT_ID = "workspace:general";
+const GENERAL_PROJECT_ID = "workspace:general";
 
 export interface ProjectIdentity {
   id: string;
@@ -180,7 +180,7 @@ const ATTENTION_PRIORITY: Record<SessionAttentionState, number> = {
   idle: 3,
 };
 
-export function compareByAttentionAndRecency(a: EnrichedSession, b: EnrichedSession): number {
+function compareByAttentionAndRecency(a: EnrichedSession, b: EnrichedSession): number {
   const attentionDelta = ATTENTION_PRIORITY[a.attention] - ATTENTION_PRIORITY[b.attention];
   if (attentionDelta !== 0) return attentionDelta;
   const pinDelta = Number(b.pinned) - Number(a.pinned);

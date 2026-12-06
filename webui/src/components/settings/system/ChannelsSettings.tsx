@@ -23,7 +23,6 @@ export function ChannelsSettings({
   token, nanobotFeatures, loading, actionKey, chatAppsDocsUrl, showBrandLogos, query, searchPending,
   error, restartReasons, onAction, onFeaturesUpdate, onDismissStatus,
   onRestart, isRestarting, onConfigureMcp, onBeforeCloseChange,
-  pendingPairingCount, onOpenPairing,
 }: {
   token: string;
   nanobotFeatures: NanobotFeaturesPayload | null;
@@ -42,13 +41,9 @@ export function ChannelsSettings({
   onBeforeCloseChange?: (handler: (() => Promise<boolean>) | null) => void;
   onRestart?: () => void;
   isRestarting?: boolean;
-  pendingPairingCount?: number;
-  onOpenPairing?: () => void;
 }) {
   const { t } = useTranslation();
-  const pairing = useChannelPairing();
-  const snoozedPairingCount = pendingPairingCount ?? pairing.snoozedPendingCount;
-  const openPairing = onOpenPairing ?? pairing.reopenPairing;
+  const { snoozedPendingCount: snoozedPairingCount, reopenPairing: openPairing } = useChannelPairing();
   const [selectedChannelName, setSelectedChannelName] = useState<string | null>(null);
   const [filter, setFilter] = useState<ChannelFilter>("enabled");
   const [connectRequestId, setConnectRequestId] = useState(0);

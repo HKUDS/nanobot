@@ -42,9 +42,6 @@ function makeClient() {
   const { client: lifecycle, receive } = createStreamClient();
   const errorHandlers = new Set<(err: StreamError) => void>();
   const statusHandlers = new Set<(status: ConnectionStatus) => void>();
-  const runtimeModelHandlers = new Set<
-    (modelName: string | null, modelPreset?: string | null) => void
-  >();
   const sessionUpdateHandlers = new Set<(chatId: string, scope?: string) => void>();
   let status: ConnectionStatus = "open";
   const sendMessage = vi.fn(lifecycle.sendMessage.bind(lifecycle));
@@ -80,14 +77,7 @@ function makeClient() {
     },
     onRunStatus: lifecycle.onRunStatus.bind(lifecycle),
     onRunCompletion: lifecycle.onRunCompletion.bind(lifecycle),
-    onRuntimeModelUpdate: (
-      handler: (modelName: string | null, modelPreset?: string | null) => void,
-    ) => {
-      runtimeModelHandlers.add(handler);
-      return () => {
-        runtimeModelHandlers.delete(handler);
-      };
-    },
+    onRuntimeModelUpdate: () => () => {},
     getRunState: lifecycle.getRunState.bind(lifecycle),
     restorePendingRun: lifecycle.restorePendingRun.bind(lifecycle),
     getRunTurnId: lifecycle.getRunTurnId.bind(lifecycle),
@@ -126,9 +116,6 @@ function makeClient() {
       for (const h of statusHandlers) h(status);
     },
     _emitChat(_chatId: string, ev: import("@/lib/types").InboundEvent) { receive(ev); },
-    _emitRuntimeModelUpdate(modelName: string | null, modelPreset?: string | null) {
-      for (const h of runtimeModelHandlers) h(modelName, modelPreset);
-    },
     _emitSessionUpdate(chatId: string, scope?: string) {
       for (const h of sessionUpdateHandlers) h(chatId, scope);
     },
@@ -168,12 +155,11 @@ function expectSendMessageWithTurn(
   client: ReturnType<typeof makeClient>,
   chatId: string,
   content: string,
-  options: unknown = undefined,
 ) {
   expect(client.sendMessage).toHaveBeenCalledWith(
     chatId,
     content,
-    options,
+    undefined,
     expect.objectContaining({ turnId: expect.any(String) }),
   );
 }

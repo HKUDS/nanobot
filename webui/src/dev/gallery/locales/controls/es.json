@@ -501,9 +501,7 @@
     "error": "No se pudo obtener la versión. Inténtalo de nuevo.",
     "state": "Estado de versión",
     "selectedLink": "Enlace de GitHub seleccionado",
-    "preferenceSaved": "Preferencia de ejemplo guardada; no se instalará ni reiniciará nada.",
-    "updateRequested": "Revisión de la actualización seleccionada; esta vista previa no instala ni reinicia nada.",
-    "dismissed": "Aviso de actualización ocultado"
+    "updateRequested": "Revisión de la actualización seleccionada; esta vista previa no instala ni reinicia nada."
   },
   "appearance": {
     "title": "Preferencias de apariencia",

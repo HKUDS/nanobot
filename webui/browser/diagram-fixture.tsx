@@ -4,7 +4,7 @@ import { MessageBubble } from "@/components/MessageBubble";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 
-export const diagramExamples = {
+const diagramExamples = {
   flowchart: 'flowchart LR\nA[开始：接收用户请求] --> B{检查权限}\nB -->|允许| C[执行任务 ✅]\nB -->|拒绝| D[返回说明]',
   sequence: 'sequenceDiagram\nparticipant 用户\nparticipant 助手\n用户->>助手: 分析这个问题\n助手-->>用户: 返回结果 ✅',
   state: 'stateDiagram-v2\n[*] --> 等待\n等待 --> 处理中: 收到请求\n处理中 --> 完成: 成功\n完成 --> [*]',

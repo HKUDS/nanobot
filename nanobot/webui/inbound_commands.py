@@ -734,7 +734,6 @@ class WebUICommandRouter:
             return
 
         raw_media = envelope.get("media", [])
-        media_paths: list[str] = []
         upload_owner = self._uploads.owner(connection) if raw_media else ""
         try:
             references, local_paths, media_names, attachment_order = (
@@ -867,7 +866,7 @@ class WebUICommandRouter:
                 [item["mime"] for item in local] + [item.mime for item in uploaded],
                 limits=self._uploads.store.limits,
             )
-            media_paths = [
+            media_paths: list[str] = [
                 local[index]["path"] if is_local else str(uploaded[index].path)
                 for is_local, index in attachment_order
             ]

@@ -159,7 +159,7 @@ export function readShellRoute(): ShellRoute {
   return defaultShellRoute();
 }
 
-export function shellRouteHash(route: ShellRoute): string {
+function shellRouteHash(route: ShellRoute): string {
   if (route.view === "overview") {
     return "#/overview";
   }

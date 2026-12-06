@@ -28,11 +28,9 @@ interface ThreadMessagesProps {
   historyComplete?: boolean;
   historyRows?: WeakMap<HTMLElement, HistoryRowIdentity>;
   messages: UIMessage[];
-  beforeMessages?: ReactNode;
   beforeUnit?: { key: string; content: ReactNode };
   topInset?: number;
   afterUserMessage?: (message: UIMessage) => ReactNode;
-  afterMessages?: ReactNode;
   temporary?: boolean;
   isStreaming?: boolean;
   activeTurnId?: string | null;
@@ -90,11 +88,9 @@ export function ThreadMessages({
   historyComplete = false,
   historyRows,
   messages,
-  beforeMessages,
   beforeUnit,
   topInset = 0,
   afterUserMessage,
-  afterMessages,
   temporary = false,
   isStreaming = false,
   activeTurnId = null,
@@ -270,8 +266,8 @@ export function ThreadMessages({
   const preludeIndex = Math.max(0, beforeUnit ? unitKeys.indexOf(beforeUnit.key) : 0);
   const inset = topInset > 0 ? <div aria-hidden style={{ height: topInset }} /> : null;
   const preludeInset = preludeIndex === 0 ? inset : null;
-  const renderPrelude = (prefix: ReactNode, marginTop?: string) => prefix || preludeInset || beforeMessages
-    ? <div key="thread-prelude" className={cn("flow-root", marginTop)}>{prefix}{preludeInset}{beforeMessages}</div> : null;
+  const renderPrelude = (prefix: ReactNode, marginTop?: string) => prefix || preludeInset
+    ? <div key="thread-prelude" className={cn("flow-root", marginTop)}>{prefix}{preludeInset}</div> : null;
 
   return (
     <div ref={messageListRef} data-compact-message-actions={mobileActions || undefined} className="flex w-full flex-col">
@@ -400,7 +396,6 @@ export function ThreadMessages({
       {selected && !editSourceVisible ? <div className={cn("thread-message-row", units.length > 0 && "mt-5")}>
         <MessageBubble message={selected} editor={messageEditorSlots(historyComplete)} />
       </div> : null}
-      {afterMessages}
       {pendingActivity ? (
         <div className={cn("thread-message-row", units.length > 0 && "mt-5")}>
           <AgentActivityCluster

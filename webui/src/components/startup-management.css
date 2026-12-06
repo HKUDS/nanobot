@@ -3,8 +3,6 @@
 .startup-back { display: flex; align-items: center; height: 30px; margin-bottom: 16px; padding-left: 10px; }
 @media (pointer: coarse) { .startup-back { height: 44px; } }
 .startup-back .startup-block { width: 96px; height: 12px; }
-.startup-title { display: flex; align-items: center; height: 30px; margin-bottom: 28px; }
-.startup-title .startup-block { width: 112px; height: 24px; }
 .startup-tabs { display: flex; gap: 4px; width: 208px; height: 36px; padding: 4px; border-radius: 12px; background: var(--startup-surface); }
 .startup-tabs .startup-block { flex: 1; height: 28px; border-radius: 8px; }
 .startup-search { height: 36px; border-radius: 12px; }
@@ -84,7 +82,6 @@
 @media (min-width: 640px) {
   .startup-page { --startup-page-gutter: 1rem; padding-block: 32px; }
   .startup-shell:is([data-startup-surface="apps"], [data-startup-surface="skills"], [data-startup-surface="channels"], [data-startup-surface="automations"]) .startup-scroll { scrollbar-gutter: stable both-edges; }
-  .startup-title { height: 35px; }
   .startup-shell[data-startup-surface="apps"] .startup-catalog-frame { padding-inline: 16px; }
   .startup-shell[data-startup-surface="skills"] .startup-catalog { padding-inline: 16px; }
   .startup-shell[data-startup-surface="skills"] .startup-catalog-action { display: block; flex-basis: 80px; height: 12px; margin-left: 12px; }

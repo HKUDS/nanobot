@@ -1,22 +1,17 @@
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useToast } from "@/components/ui/toast";
-import {
-  GATEWAY_OFFLINE_BANNER_DELAY_MS,
-  useGatewayOfflineState,
-} from "@/hooks/useGatewayOfflineState";
+import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import type { NanobotClient } from "@/lib/nanobot-client";
 
 export function GatewayOfflineBanner({
   client,
-  delayMs = GATEWAY_OFFLINE_BANNER_DELAY_MS,
 }: {
   client: Pick<NanobotClient, "status" | "onStatus"> & Partial<Pick<NanobotClient, "reconnectNow" | "connect">>;
-  delayMs?: number;
 }) {
   const { t } = useTranslation();
   const showToast = useToast();
-  const { showBanner } = useGatewayOfflineState(client, delayMs);
+  const { showBanner } = useGatewayOfflineState(client);
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {

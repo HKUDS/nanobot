@@ -10,10 +10,10 @@ import {
   settingsPayload,
 } from "@/tests/settings-test-utils";
 
-function mockMobileMedia(initial = true) {
+function mockMobileMedia() {
   const target = new EventTarget();
   const media = {
-    matches: initial,
+    matches: true,
     media: "(max-width: 1023px)",
     onchange: null,
     addListener: vi.fn(),
