@@ -23,8 +23,10 @@ describe("NanobotTui with a Herdr pane title reporter", () => {
     const setup = await createTestRenderer({ width: 80, height: 22, screenMode: "alternate-screen" })
     const titles: string[] = []
     const states: string[] = []
+    const sessions: Array<string | null> = []
     let released = false
     const host: TuiHost = {
+      reportSession(chatId) { sessions.push(chatId) },
       reportStatus(state) { states.push(state) },
       reportTitle(title) { titles.push(title) },
       release() { released = true },
@@ -101,7 +103,10 @@ describe("NanobotTui with a Herdr pane title reporter", () => {
     app.accept({ event: "goal_status", chat_id: "chat", status: "idle" })
     expect(states).toEqual(["idle", "working", "blocked", "working", "done"])
 
+    app.accept({ event: "attached", chat_id: "other" })
+    await setup.flush()
     app.stop()
+    expect(sessions).toEqual(["chat", "other"]) // Host shutdown preserves the latest chat.
     expect(released).toBe(true)
   })
 })
@@ -110,7 +115,7 @@ test("reports recovery and cancellation without erasing the preceding turn outco
   const setup = await createTestRenderer({ width: 72, height: 20 })
   const states: string[] = []
   const app = NanobotTui.mount(setup.renderer, options, client(), new MockTreeSitterClient(), {
-    reportStatus: (state) => states.push(state), reportTitle() {}, release() {},
+    reportStatus: (state) => states.push(state), reportTitle() {}, reportSession() {}, release() {},
   })
   try {
     app.accept({ event: "turn_end", chat_id: "chat", outcome: "failed" })
@@ -124,6 +129,19 @@ test("reports recovery and cancellation without erasing the preceding turn outco
   } finally {
     app.stop()
   }
+})
+
+test.each(["exit", "/detach"])("%s withdraws the pane's resume request", async command => {
+  const setup = await createTestRenderer({ width: 72, height: 20 })
+  const sessions: Array<string | null> = []
+  const app = NanobotTui.mount(setup.renderer, options, client(), new MockTreeSitterClient(), {
+    reportSession: id => sessions.push(id), reportStatus() {}, reportTitle() {}, release() {},
+  })
+  app.accept({ event: "attached", chat_id: "chat" })
+  await setup.mockInput.typeText(command)
+  setup.mockInput.pressEnter()
+  await waitUntil(() => sessions.length === 2)
+  expect(sessions).toEqual(["chat", null])
 })
 
 if (process.platform !== "win32") {

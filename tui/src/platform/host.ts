@@ -1,8 +1,11 @@
+import { programResume } from "./program-resume"
+
 export type ProgramStatus = "idle" | "working" | "blocked" | "done" | "error"
 
 type TerminalOutput = { isTTY?: boolean; write(frame: string): void }
 
 export interface TuiHost {
+  reportSession(chatId: string | null): void
   reportStatus(status: ProgramStatus): void
   reportTitle(title: string): void
   release(): void
@@ -80,9 +83,13 @@ export function createTuiHost(
   const pane = environment.HERDR_ENV === "1" && paneId
     ? new HerdrPaneTitle(paneId, environment.HERDR_BIN_PATH?.trim() || "herdr", run)
     : undefined
+  const resume = programResume(environment, output)
   let released = false
   let reported = false
   return {
+    reportSession(chatId) {
+      if (!released) resume(chatId)
+    },
     reportTitle(title) {
       if (!released) pane?.reportTitle(title)
     },

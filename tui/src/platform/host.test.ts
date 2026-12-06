@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 
 import {
   configureOpenTuiEnvironment,
@@ -59,6 +60,39 @@ describe("TUI host integration", () => {
       "\x1b]7501;state=error:app=nanobot\x1b\\",
       "\x1b]7501;state=clear\x1b\\",
     ])
+  })
+
+  test("signs local resume argv and clears an obsolete record when its replacement cannot fit", () => {
+    const frames: string[] = []
+    const token = "test-pane-token"
+    const args = ["agent", "--workspace", "/work/项目 A"]
+    const env = { NANOBOT_TUI_RESUME_ARGS: JSON.stringify(args), OSC7577_TOKEN: token }
+    const host = createTuiHost(env, undefined, { isTTY: true, write: frame => frames.push(frame) })
+    expect(env.OSC7577_TOKEN).toBeUndefined()
+    host.reportSession("chat-1")
+    host.reportSession("x".repeat(2048))
+    host.reportSession(null)
+    expect(frames).toHaveLength(2)
+    const encode = (text: string) => Buffer.from(text).toString("base64")
+    const argv = ["nanobot", ...args, "--session", "websocket:chat-1"].map(encode).join(",")
+    const expected = [`argv=${argv}:cwd=${encode(process.cwd())}`, "clear=1"]
+    frames.forEach((raw, index) => {
+      const time = Number(/:time=(\d+):/.exec(raw)?.[1])
+      expect(Math.abs(Date.now() / 1000 - time)).toBeLessThan(3)
+      const body = `pid=${process.ppid}:time=${time}:${expected[index]}`
+      const mac = createHash("sha256").update(`${body}:${token}`).digest("hex")
+      expect(raw).toBe(`\x1b]7577;${body}:mac=${mac}\x1b\\`)
+    })
+  })
+
+  test("reports nothing without a terminal, a pane token, or local launcher selectors", () => {
+    const env = { OSC7577_TOKEN: "pane", NANOBOT_TUI_RESUME_ARGS: '["agent"]' }
+    for (const [environment, isTTY] of [[env, false], [{ OSC7577_TOKEN: "pane" }, true],
+      [{ NANOBOT_TUI_RESUME_ARGS: '["agent"]' }, true]] as const) {
+      const host = createTuiHost({ ...environment }, undefined, { isTTY, write: () => { throw Error("unexpected report") } })
+      host.reportSession("chat")
+      host.reportSession(null)
+    }
   })
 
   test("reports only normalized pane title changes and clears the title on release", async () => {
