@@ -161,16 +161,17 @@ export function SettingsPage({
     : undefined;
 
   const restartInProgress = isRestarting || hostEngineApplying;
-  const restartReasonKey = settings?.requires_restart ? settings.restart_required_reasons.join("|") : null;
+  const restartReasons = settings?.restart_required_reasons ?? [];
+  const restartReasonKey = settings?.requires_restart ? restartReasons.join("|") : null;
   useEffect(() => { if (!settings?.requires_restart) setDismissedRestartKey(null); }, [settings?.requires_restart]);
   const hasPendingChannelRestart = Boolean(
-    settings?.restart_required_reasons.length
+    restartReasons.length
     && featureCatalog.some((feature) => (
       feature.type === "channel"
       && feature.settings_visible !== false
       && (
-        settings.restart_required_reasons.includes(`feature:${feature.name}`)
-        || settings.restart_required_reasons.includes(`channel:${feature.name}`)
+        restartReasons.includes(`feature:${feature.name}`)
+        || restartReasons.includes(`channel:${feature.name}`)
       )
     )),
   );
