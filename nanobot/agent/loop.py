@@ -1136,7 +1136,7 @@ class AgentLoop:
                 workspace=effective_scope.project_path,
                 include_memory=include_memory,
                 has_cron=has_cron,
-                mcp_servers=mcp_server_directory(effective_tools),
+                mcp_servers=mcp_server_directory(effective_tools, transcript_input.runtime_context_blocks or ()),
             )
             if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata):
                 build_transcript = transcript_builder

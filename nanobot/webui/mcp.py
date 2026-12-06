@@ -16,6 +16,7 @@ from nanobot.runtime_context import RuntimeContextProvider
 from nanobot.session.manager import SessionManager
 from nanobot.session.webui_titles import set_webui_title
 from nanobot.webui.title_context import (
+    WEBUI_TITLE_CONTEXT_SOURCE,
     WEBUI_TITLE_MAX_CHARS,
     normalize_webui_title,
     webui_rename_allowed,
@@ -25,8 +26,11 @@ from nanobot.webui.title_context import (
 if TYPE_CHECKING:
     from mcp.server import Server
 
-_SERVER_INSTRUCTIONS = "Operations on the current saved WebUI chat."
 _RENAME_TOOL_NAME = "rename_session"
+_SERVER_INSTRUCTIONS = (
+    f"Once the main task is clear, call mcp_{NANOBOT_OP_SERVER}_{_RENAME_TOOL_NAME} before your final reply "
+    "if the chat has no title or the current title no longer describes the task. Use a short title in the user's language."
+)
 _RENAME_DESCRIPTION = "Set a short sidebar title for the current saved WebUI chat."
 _RENAME_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -71,7 +75,9 @@ def create_nanobot_op_server(sessions: SessionManager, bus: MessageBus) -> Serve
 
 class _RenameSessionTool(MCPTool):
     def __init__(self, sessions: SessionManager, bus: MessageBus, provider: RuntimeContextProvider) -> None:
-        self.server_info = MCPServerInfo(NANOBOT_OP_SERVER, instructions=_SERVER_INSTRUCTIONS)
+        self.server_info = MCPServerInfo(
+            NANOBOT_OP_SERVER, instructions=_SERVER_INSTRUCTIONS, required_context_source=WEBUI_TITLE_CONTEXT_SOURCE,
+        )
         self._sessions = sessions
         self._bus = bus
         self._server: Server | None = None
