@@ -11,7 +11,6 @@ CONSTANTS NChats, NTurns, MaxOutages, MaxSwitches
 Chats == 1..NChats
 Turns == 1..NTurns
 Readers == {"H", "R"}
-None == 0
 EmptyRead == [phase |-> 0, generation |-> 0, turn |-> 0,
               completed |-> {}, observed |-> {}, pending |-> FALSE, active |-> 0]
 EmptyLedger == [open |-> {}, closed |-> {}, fenced |-> {}, latest |-> 0,
