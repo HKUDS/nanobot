@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import platform
 import shutil
@@ -83,18 +84,31 @@ def launch_tui(
     """Run the native TUI against the shared local gateway."""
     chat_id = _initial_tui_chat_id(session_id)
     tui_workspace = _initial_tui_workspace(workspace_override)
+    # Only the interactive client may report to this pane, not build helpers or the shared gateway.
+    resume_token = os.environ.pop("OSC7577_TOKEN", None)
     command = resolve_tui_command()
     base_url, bootstrap_secret = _tui_gateway_connection(config)
     gateway: _GatewayHandle | None = None
     process: subprocess.Popen[Any] | None = None
     try:
-        from nanobot.config.home import get_selected_home_path
+        from nanobot.config.home import get_home_path, get_selected_home_path
 
-        if get_selected_home_path() is not None:
+        home = get_selected_home_path()
+        if home is not None:
             # A named home's addresses are not known until its gateway owns the sockets.
             gateway = _ensure_gateway(config, config_path=config_path, workspace_override=workspace_override)
             base_url = gateway.base_url
         env = os.environ.copy()
+        if resume_token:
+            args = ["--home", str(home), "agent"] if home is not None else ["agent"]
+            if config_path != get_home_path() / "config.json":
+                args.extend(["--config", str(config_path)])
+            if workspace_override:
+                args.extend(["--workspace", str(tui_workspace)])
+            if theme != "auto":
+                args.extend(["--theme", theme])
+            env["NANOBOT_TUI_RESUME_ARGS"] = json.dumps(args)
+            env["OSC7577_TOKEN"] = resume_token
         env.pop("NANOBOT_TUI_WS_URL", None)
         env.pop("NANOBOT_TUI_API_TOKEN", None)
         env.pop("NANOBOT_TUI_DESKTOP_RESOLVER", None)

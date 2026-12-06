@@ -1,5 +1,7 @@
 import hashlib
 import io
+import json
+import os
 import subprocess
 import zipfile
 from pathlib import Path
@@ -303,6 +305,7 @@ def test_launcher_promotes_the_gateway_when_the_tui_detaches(
     )
     config_path = tmp_path / "custom config" / "config.json"
     workspace = tmp_path / "custom workspace"
+    monkeypatch.setenv("OSC7577_TOKEN", "test-pane-token")
     result = launch_tui(
         config,
         config_path=config_path,
@@ -319,6 +322,11 @@ def test_launcher_promotes_the_gateway_when_the_tui_detaches(
         else f"nanobot gateway stop --config '{config_path}' --workspace '{workspace.resolve()}'"
     )
     assert captured["NANOBOT_TUI_GATEWAY_STOP_COMMAND"] == expected_stop
+    assert captured["OSC7577_TOKEN"] == "test-pane-token"
+    assert "OSC7577_TOKEN" not in os.environ  # The gateway and tool children must not inherit it.
+    assert json.loads(captured["NANOBOT_TUI_RESUME_ARGS"]) == [
+        "agent", "--config", str(config_path), "--workspace", str(workspace.resolve()),
+    ]
 
 
 def test_explicit_tui_binary_must_exist(

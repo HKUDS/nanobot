@@ -511,7 +511,8 @@ export class NanobotTui {
   }
 
   stop(): void {
-    this.quit()
+    // Terminal shutdown must preserve the last resume report.
+    this.quit("shutdown")
   }
 
   private deferSubmit(): void {
@@ -609,7 +610,7 @@ export class NanobotTui {
       else if (command.command.action === "diff") this.openDiff()
       else if (command.command.action === "diagrams") { this.clearComposer(); this.transcript.diagrams.open() }
       else if (command.command.action === "branch") void this.openBranch()
-      else if (command.command.action === "detach") this.quit(true)
+      else if (command.command.action === "detach") this.quit("detach")
       else if (command.command.action === "exit") this.quit()
       else this.startNewChat()
       return
@@ -721,6 +722,7 @@ export class NanobotTui {
       if (switchedSession || this.historyEditor.phase === "select") this.historyEditor.close()
       this.historyEditor.disarm()
       this.currentChatId = event.chat_id
+      this.host.reportSession(event.chat_id)
       this.closeUsage()
       if (event.usage) this.lastUsage = event.usage
       if (event.model_preset !== undefined) {
@@ -2724,17 +2726,18 @@ export class NanobotTui {
     }
   }
 
-  private quit(detach = false): void {
+  private quit(reason: "exit" | "detach" | "shutdown" = "exit"): void {
     if (this.quitting) return
     this.quitting = true
     this.submitGeneration += 1
     this.submitPending = false
     this.stopSessionRefresh()
+    if (reason !== "shutdown") this.host.reportSession(null)
     this.host.release()
     this.client.close()
     this.renderer.destroy()
     const chatId = this.client.activeChatId || this.options.chatId
-    if (detach) this.options.onDetach?.(chatId)
+    if (reason === "detach") this.options.onDetach?.(chatId)
     else if (chatId) this.options.onExit?.(chatId)
   }
 
