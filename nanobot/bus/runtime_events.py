@@ -72,6 +72,8 @@ class TurnCompleted(AgentEvent):
     failure_error_kind: str | None = None
     failure_attempts: int | None = None
     failure_message: str | None = None
+    # Final public reply, not the model transcript or tool output.
+    response_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -252,6 +254,7 @@ class RuntimeEventPublisher:
         failure_error_kind: str | None = None,
         failure_attempts: int | None = None,
         failure_message: str | None = None,
+        response_text: str | None = None,
         run_id: str | None = None,
     ) -> None:
         context = self._context(channel=channel, chat_id=chat_id, session_key=session_key, metadata=metadata)
@@ -268,6 +271,7 @@ class RuntimeEventPublisher:
                 failure_error_kind=failure_error_kind,
                 failure_attempts=failure_attempts,
                 failure_message=failure_message,
+                response_text=response_text,
             )
         )
 

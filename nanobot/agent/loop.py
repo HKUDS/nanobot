@@ -1439,6 +1439,13 @@ class AgentLoop:
         )
         return pending_msg
 
+    async def run_when_session_idle(self, key: str, operation: Callable[[], Awaitable[None]]) -> bool:
+        """Do not retire a session while its inbox, worker, or background tools are busy."""
+        return await self._pending_queues.run_when_idle(
+            key, operation, background_busy=lambda owner: bool(self.subagents.get_running_count_by_session(owner))
+            or self._exec_session_manager.has_pending_work_for(owner),
+        )
+
     async def enqueue_if_idle(self, message: InboundMessage, prepare: Callable[[], Awaitable[bool]]) -> bool:
         """If idle, run prepare and enqueue the input iff requested. Return False only if busy."""
         key = message.session_key
