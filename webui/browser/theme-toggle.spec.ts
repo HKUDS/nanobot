@@ -2,9 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const themeActionName = /^Switch to (dark|light) mode$/;
 
-async function workspaceThemeAction(page: Page, width: number) {
-  if (width >= 640) return page.getByRole("button", { name: themeActionName });
-  await page.getByRole("button", { name: "More", exact: true }).click();
+async function workspaceThemeAction(page: Page) {
+  await page.getByTestId("topbar-global-menu").click();
   return page.getByRole("menuitem", { name: themeActionName });
 }
 
@@ -13,7 +12,7 @@ test("morphs in place, ignores rapid reversals, and stays keyboard accessible", 
     localStorage.setItem("nanobot.locale", "en");
     if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
   });
-  await page.goto("/browser/fixture.html?case=theme-toggle");
+  await page.goto("/browser/fixture.html?case=theme-toggle&standalone");
   const toggle = page.getByRole("button", { name: themeActionName });
   const icon = toggle.locator("svg");
   await expect(icon).toHaveAttribute("data-theme", "light");
@@ -83,7 +82,7 @@ test("reduced motion keeps the canvas fade but switches the icon directly", asyn
     localStorage.setItem("nanobot.locale", "en");
     localStorage.setItem("nanobot-webui.theme", "dark");
   });
-  await page.goto("/browser/fixture.html?case=theme-toggle");
+  await page.goto("/browser/fixture.html?case=theme-toggle&standalone");
   const toggle = page.getByRole("button", { name: themeActionName });
   const icon = toggle.locator("svg");
   const moon = icon.locator(".theme-toggle-moon");
@@ -149,7 +148,7 @@ for (const width of [1440, 390]) {
       const readPaint = () => page.evaluate((targets) => targets.map(selector =>
         getComputedStyle(document.querySelector(selector)!).backgroundColor), selectors);
       const before = await readPaint();
-      await (await workspaceThemeAction(page, width)).click();
+      await (await workspaceThemeAction(page)).click();
       const middle = await page.evaluate(async (targets) => {
         await new Promise(requestAnimationFrame);
         const transitions = document.getAnimations().filter(animation => animation instanceof CSSTransition);
@@ -218,7 +217,7 @@ for (const width of [1440, 390]) {
         };
         return sample;
       });
-      const toggle = await workspaceThemeAction(page, width);
+      const toggle = await workspaceThemeAction(page);
       await toggle.focus();
       await page.keyboard.press("Space");
       expect(await capture.evaluate(sample => sample.ready)).toBeNull();
@@ -259,10 +258,9 @@ for (const width of [1440, 390]) {
       // The new snapshot owns the palette; the button must not start a second
       // color fade underneath it or lose its normal hover feedback afterwards.
       await expect(attach).toHaveCSS("transition-duration", "0s");
-      await expect(width >= 640 ? toggle : page.getByRole("button", { name: "More", exact: true })).toBeFocused();
+      await expect(page.getByTestId("topbar-global-menu")).toBeFocused();
       expect(await input.boundingBox()).toEqual(box);
       await page.screenshot({ path: test.info().outputPath(`crossfade-${width}-${initial}-mid.png`), animations: "allow" });
-      if (width >= 640) await page.keyboard.press("Space");
       for (let step = 0; step < 20 && !await input.evaluate(node => node === document.activeElement); step++) {
         await page.keyboard.press("Tab");
       }
@@ -279,7 +277,7 @@ for (const width of [1440, 390]) {
       await expect(attach).toHaveCSS("transition-duration", hoverFade);
       await expect(page.locator("html")).toHaveClass(initial === "light" ? /dark/ : /^(?!.*dark)/);
       await page.reload();
-      await expect((await workspaceThemeAction(page, width)).locator("svg")).toHaveAttribute("data-theme", initial === "light" ? "dark" : "light");
+      await expect((await workspaceThemeAction(page)).locator("svg")).toHaveAttribute("data-theme", initial === "light" ? "dark" : "light");
       expect(await page.evaluate(() => document.getAnimations().some(animation => animation instanceof CSSAnimation
         && animation.animationName.startsWith("theme-crossfade-")))).toBe(false);
     });
@@ -315,7 +313,7 @@ test("browsers without View Transitions keep a working palette fade", async ({ p
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return sample;
   });
-  await page.getByRole("button", { name: themeActionName }).click();
+  await (await workspaceThemeAction(page)).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   const sample = await sampleHandle.jsonValue();
   await sampleHandle.dispose();
@@ -344,12 +342,11 @@ test("a browser-skipped transition still applies the theme and releases the togg
     };
   });
   await page.goto("/browser/fixture.html?case=theme-toggle");
-  const toggle = page.getByRole("button", { name: themeActionName });
-  await toggle.click();
+  await (await workspaceThemeAction(page)).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await expect.poll(() => page.locator("html").getAttribute("data-theme-snapshot")).toBeNull();
   await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-  await toggle.click();
+  await (await workspaceThemeAction(page)).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
 });
 

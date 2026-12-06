@@ -47,8 +47,8 @@
     --sidebar-top-inset: 3.125rem;
   }
   .workbench-split-clear {
-    padding-top: var(--topbar-overlay-inset, 0px);
-    --sidebar-top-inset: 0.5rem;
+    --pane-topbar-inset: var(--topbar-overlay-inset, 0px);
+    --sidebar-top-inset: var(--topbar-overlay-inset, 0px);
   }
   .context-expanded-overlay[data-state="open"] {
     animation: context-backdrop-in 250ms ease-out;

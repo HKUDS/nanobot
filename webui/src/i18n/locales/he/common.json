@@ -2450,6 +2450,13 @@
     "resizePaneBoundary": "הזזת הגבול של חלונית {{index}}",
     "paneActions": "פעולות בחלונית {{title}}",
     "detachPane": "הסרה",
+    "detachPaneHint": "הסר מהפיצול (שומר על הנושא)",
+    "detachPaneNamed": "הסר את {{title}} מהפיצול",
+    "openInSplit": "פתח בתצוגה מפוצלת",
+    "newBlankPane": "חלונית ריקה חדשה",
+    "attachExisting": "הוסף נושא קיים",
+    "switchSendTarget": "החלף חלונית יעד: {{title}}",
+    "switchPane": "החלף חלונית מפוצלת ({{current}} מתוך {{total}})",
     "composerAria": "שליחת הודעה אל {{title}}",
     "layouts": {
       "columns": "עמודות",

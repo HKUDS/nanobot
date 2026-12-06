@@ -74,6 +74,7 @@ import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
+import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { buildSessionIntelligence } from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
@@ -1406,10 +1407,14 @@ function Shell({
 
   const onOpenOverview = useCallback((projectId?: string | null, tab: "open" | "done" = "open") => {
     setSessionSearchOpen(false);
+    if (projectId == null && !sidebarStateLoading && topicSessions.length === 0 && temporarySessionList.length === 0) {
+      navigate({ view: "chat", activeKey: null, settingsSection: "overview" });
+      return;
+    }
     if (projectId !== undefined) setOverviewProjectId(projectId);
     setOverviewTab(tab);
     navigate(overviewShellRoute(activeKey));
-  }, [activeKey, navigate]);
+  }, [activeKey, navigate, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
 
   const onOpenSessionSearch = useCallback(() => {
     setSessionSearchOpen(true);
@@ -1474,6 +1479,50 @@ function Shell({
     t,
     updateWorkbenchState,
   ]);
+
+  const onAttachExistingPane = useCallback((paneKey: string) => {
+    if (
+      !activeKey
+      || !activeSession
+      || paneKey === activeKey
+      || (activeTabState?.paneKeys.length ?? 0) >= MAX_WORKBENCH_PANES
+      || temporarySessionsRef.current[activeKey]
+      || !sessionsByKey.has(paneKey)
+      || archivedPaneKeys.has(paneKey)
+    ) return;
+    setSessionSearchOpen(false);
+    updateWorkbenchState((current) => addWorkbenchPane(current, activeKey, paneKey));
+    navigate({
+      view: "chat",
+      activeKey: paneKey,
+      settingsSection: "overview",
+    }, { animate: false });
+  }, [
+    activeKey,
+    activeSession,
+    activeTabState,
+    archivedPaneKeys,
+    navigate,
+    sessionsByKey,
+    updateWorkbenchState,
+  ]);
+
+  const onDetachActiveWorkbenchPane = useCallback((paneKey: string) => {
+    if (!activeTabKey || !activeTabState || !activeTabState.paneKeys.includes(paneKey)) return;
+    const remaining = activeTabState.paneKeys.filter((key) => key !== paneKey && sessionsByKey.has(key));
+    updateWorkbenchState((current) => (
+      remaining.length <= 1
+        ? dissolveWorkbenchTab(current, activeTabKey)
+        : detachWorkbenchPane(current, activeTabKey, paneKey)
+    ));
+    if (paneKey === activeKey && remaining[0]) {
+      navigate({
+        view: "chat",
+        activeKey: remaining[0],
+        settingsSection: "overview",
+      }, { animate: false });
+    }
+  }, [activeKey, activeTabKey, activeTabState, navigate, sessionsByKey, updateWorkbenchState]);
 
   const onSelectSearchResult = useCallback(
     (key: string) => {
@@ -1555,6 +1604,32 @@ function Shell({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeKey, localActive, onBackToChat, onNewChat, onOpenApps, onOpenAutomations, onOpenOverview, onOpenSessionSearch, onOpenSettings, view]);
+
+  // Allow Escape to return to chat from secondary surfaces (Settings, Apps, Automations).
+  useEffect(() => {
+    if (!localActive || managingConnections || view === "chat" || view === "overview" || view === "remote") return;
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.key !== "Escape"
+        || event.defaultPrevented
+        || event.isComposing
+        || event.repeat
+        || event.altKey
+        || event.ctrlKey
+        || event.metaKey
+        || event.shiftKey
+        || hasAnyOverlayMounted()
+      ) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      event.preventDefault();
+      onBackToChat();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [localActive, managingConnections, onBackToChat, view]);
 
   const onSettingsSectionChange = useCallback(
     (section: SettingsSectionKey) => {
@@ -1817,15 +1892,18 @@ function Shell({
           ? "tab-root"
           : `pane:${session.key}`,
         title: titleForSession(session),
+        handle: session.handle,
       }));
     }
     return [{
       key: activeKey ?? "new-topic",
       reactKey: activeKey && activeKey === openingPaneKey ? `pane:${activeKey}` : "tab-root",
       title: headerTitle,
+      handle: activeSession?.handle ?? null,
     }];
   }, [
     activeKey,
+    activeSession?.handle,
     activeTabState?.paneKeys,
     openingPaneKey,
     headerTitle,
@@ -1865,13 +1943,34 @@ function Shell({
     if (paneKey) onSelectChat(paneKey);
   }, [sessionsByKey, onSelectChat, workbenchState]);
 
-  const onCreateWorkbenchTab = useCallback((paneKey: string) => {
-    updateWorkbenchState((current) => createWorkbenchTab(current, paneKey));
-  }, [updateWorkbenchState]);
+  const onCreateWorkbenchTab = useCallback(async (paneKey: string) => {
+    const anchor = sessionsByKey.get(paneKey);
+    if (!anchor || creatingPane) return;
+    const visit = ++creationNavigation.current;
+    setCreatingPaneKey(paneKey);
+    try {
+      const scope = workspaceOverrides[anchor.chatId] ?? anchor.workspaceScope ?? workspaces?.default_scope ?? null;
+      const chatId = await createChat(scope);
+      const newPaneKey = `websocket:${chatId}`;
+      updateWorkbenchState((current) => addWorkbenchPane(current, paneKey, newPaneKey));
+      if (visit !== creationNavigation.current) return;
+      pendingCreatedSessionKeyRef.current = newPaneKey;
+      navigate({ view: "chat", activeKey: newPaneKey, settingsSection: "overview" }, { animate: false });
+      if (scope) {
+        setWorkspaceOverrides((current) => ({ ...current, [chatId]: normalizeWorkspaceScope(scope) }));
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      showToast({ message: t("workbench.addPane"), tone: "error",
+        detail: detail.startsWith("workspace_scope_rejected:") ? t("errors.workspaceScopeRejected.body") : detail });
+    } finally {
+      setCreatingPaneKey(null);
+    }
+  }, [createChat, creatingPane, navigate, sessionsByKey, showToast, t, updateWorkbenchState, workspaceOverrides, workspaces?.default_scope]);
 
   const onCreateWorkbenchGroup = useCallback((paneKeys: string[]) => {
     const valid = paneKeys.slice(0, MAX_WORKBENCH_PANES);
-    if (valid.length === 0) return;
+    if (valid.length < 2) return;
     updateWorkbenchState((current) => {
       let next = createWorkbenchTab(current, valid[0]);
       const tabKey = workbenchTabForPane(next, valid[0]).tabKey;
@@ -1880,7 +1979,8 @@ function Shell({
       }
       return next;
     });
-  }, [updateWorkbenchState]);
+    onSelectChat(valid[0]);
+  }, [onSelectChat, updateWorkbenchState]);
 
   const onAttachPanesToTab = useCallback((tabKey: string, paneKeys: string[]) => {
     updateWorkbenchState((current) => {
@@ -2032,6 +2132,7 @@ function Shell({
       >
         <WorkspaceTopBar
           view={managingConnections ? "remote" : view}
+          activeSettingsSection={settingsInitialSection}
           intelligence={sessionIntelligence}
           activeDialogues={activeDialogues}
           mobile={mobileWorkbench}
@@ -2040,18 +2141,23 @@ function Shell({
           activeTemporaryTitle={temporaryChatActive ? headerTitle : null}
           activeTemporaryKey={activeTemporarySession?.key}
           visibleSessionKeys={visibleSessionKeys}
+          groupPanes={workbenchPaneSessions.flatMap(session => sessionIntelligence.byKey.get(session.key) ?? [])}
           theme={theme}
           hostChromeInset={showHostChrome}
           availableUpdate={availableUpdate}
           onOpenOverview={(projectId) => onOpenOverview(projectId, "open")}
+          onBackToChat={managingConnections ? () => remoteConnections?.closeManagement() : onBackToChat}
           onSelectSession={onSelectChat}
+          onDetachPane={onDetachActiveWorkbenchPane}
           onCloseTemporaryChat={onCloseTemporaryChat}
           onRequestRename={onRequestRename}
           onNewChat={onNewChat}
           onArchiveSession={(key, archive) => onArchiveMany([key], archive)}
-          onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections ? onDismissNewChat : undefined}
+          onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections && draftWorkspaceScope !== null ? onDismissNewChat : undefined}
           onOpenSearch={onOpenSessionSearch}
-          onOpenApps={() => (!managingConnections && view === "apps" ? onBackToChat() : onOpenApps())}
+          onOpenApps={() => (!managingConnections && view === "apps" && settingsInitialSection === "apps" ? onBackToChat() : onOpenApps())}
+          onOpenSkills={() => (!managingConnections && view === "apps" && settingsInitialSection === "skills" ? onBackToChat() : onOpenSettings("skills"))}
+          onOpenChannels={() => (!managingConnections && view === "apps" && settingsInitialSection === "channels" ? onBackToChat() : onOpenSettings("channels"))}
           onOpenAutomations={() => (!managingConnections && view === "automations" ? onBackToChat() : onOpenAutomations())}
           onOpenSettings={() => (!managingConnections && view === "settings" ? onBackToChat() : onOpenSettings())}
           onOpenUpdates={() => onOpenSettings("about")}
@@ -2118,7 +2224,7 @@ function Shell({
                     onRequestRename={onRequestRename}
                     onRequestRenameProject={onRequestRenameProject}
                     onRequestRenameTab={onRequestRenameTab}
-                    onCreateTab={mobileWorkbench ? undefined : onCreateWorkbenchTab}
+                    onCreateTab={mobileWorkbench ? undefined : (paneKey) => { void onCreateWorkbenchTab(paneKey); }}
                     onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
                     onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
                     onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
@@ -2157,8 +2263,20 @@ function Shell({
                             count: MAX_WORKBENCH_PANES,
                           })
                         : undefined}
+                      attachableTopics={paneChromeEnabled
+                        ? sessionIntelligence.open
+                            .filter((item) => !activeTabState?.paneKeys.includes(item.session.key) && item.session.key !== activeKey)
+                            .map((item) => ({
+                              key: item.session.key,
+                              title: item.title,
+                              projectName: item.project.name,
+                              handle: item.session.handle,
+                            }))
+                        : undefined}
                       onActivatePane={onActivateWorkbenchPane}
                       onAddPane={onAddPane}
+                      onAttachPane={onAttachExistingPane}
+                      onDetachPane={onDetachActiveWorkbenchPane}
                       onLayoutChange={(layout) => {
                         if (!activeTabKey) return;
                         updateWorkbenchState((current) => (
@@ -2268,6 +2386,7 @@ function Shell({
                             goalPortalTarget={topBarGoalHost}
                             headerActive={chatVisible && context.active}
                             composerPortalTarget={context.composerPortalTarget}
+                            composerTargetControl={context.composerTargetControl}
                             navigationFrame={context.navigationFrame}
                             composerActive={context.active}
                             onNavigationFocus={chatVisible && context.active && composerFocusTarget === pane.key ? consumeComposerFocus : undefined}

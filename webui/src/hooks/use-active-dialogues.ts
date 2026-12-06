@@ -10,6 +10,8 @@ export interface ActiveDialogue {
   handle?: EnrichedSession["session"]["handle"];
   projectName?: string;
   reason: "running" | "queued" | "recovery" | "updated" | "recent" | "viewed";
+  workbenchTabKey?: string | null;
+  workbenchTabTitle?: string | null;
 }
 
 export const RECENT_CONVERSATION_MS = 30 * 60_000;
@@ -61,7 +63,11 @@ export function useDialogueFeed(client: DialogueClient) {
 }
 
 export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention">;
-type Catalogue = ReadonlyMap<string, Pick<EnrichedSession, "session" | "title" | "project">>;
+type Catalogue = ReadonlyMap<
+  string,
+  Pick<EnrichedSession, "session" | "title" | "project">
+  & Partial<Pick<EnrichedSession, "workbenchTabKey" | "workbenchTabTitle">>
+>;
 interface Inputs {
   catalog: Catalogue;
   temporary: readonly TemporaryDialogue[];
@@ -168,8 +174,15 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
       if (reason === "recent") expiresAt = Math.min(expiresAt, row.active_until_ms);
       if (reason === "viewed") expiresAt = Math.min(expiresAt, row.viewed_until_ms);
       const info = catalog.get(row.key);
-      rows.push({ key: row.key, title: info?.title ?? row.key, handle: info?.session.handle,
-        projectName: info && !info.project.isGeneral ? info.project.name : undefined, reason });
+      rows.push({
+        key: row.key,
+        title: info?.title ?? row.key,
+        handle: info?.session.handle,
+        projectName: info && !info.project.isGeneral ? info.project.name : undefined,
+        reason,
+        workbenchTabKey: info?.workbenchTabKey ?? null,
+        workbenchTabTitle: info?.workbenchTabTitle ?? null,
+      });
     }
     emitLocalBefore(Infinity);
     return { rows, anchors, expiresAt };

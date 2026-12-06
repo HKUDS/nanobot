@@ -2442,6 +2442,13 @@
     "resizePaneBoundary": "Đổi kích thước ranh giới khung {{index}}",
     "paneActions": "Thao tác cho khung {{title}}",
     "detachPane": "Gỡ",
+    "detachPaneHint": "Bỏ khỏi chế độ chia đôi (giữ lại chủ đề)",
+    "detachPaneNamed": "Bỏ {{title}} khỏi chế độ chia đôi",
+    "openInSplit": "Mở trong khung chia đôi",
+    "newBlankPane": "Khung trống mới",
+    "attachExisting": "Thêm chủ đề có sẵn",
+    "switchSendTarget": "Đổi khung đích: {{title}}",
+    "switchPane": "Chuyển khung chia đôi ({{current}}/{{total}})",
     "composerAria": "Nhắn tin cho {{title}}",
     "layouts": {
       "columns": "Xếp ngang",

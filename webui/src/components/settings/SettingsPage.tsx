@@ -869,7 +869,7 @@ export function SettingsPage({
           data-main-navigation-expanded={mainNavigationExpanded}
           className={cn(
             "zen-settings-section-enter w-full min-w-0 py-6",
-            showSidebar ? "flex-1 sm:py-8 lg:py-10" : "mx-auto sm:py-8 lg:py-12",
+            showSidebar ? "mx-auto flex-1 sm:py-8 lg:mx-0 lg:py-10" : "mx-auto sm:py-8 lg:py-12",
             "settings-grid",
             !showSidebar && "settings-feature-page",
             breadcrumbPage && "settings-breadcrumb-page",
@@ -878,14 +878,16 @@ export function SettingsPage({
         >
           {!showSidebar ? (
             <div className={activeSection === "automations" ? "lg:hidden" : "settings-feature-header mb-7"}>
-              <button
-                type="button"
-                onClick={backToChat}
-                className="touch-target mb-4 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors settings-hover hover:text-foreground lg:hidden"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
-                {t("settings.backToChat")}
-              </button>
+              {!hideBackButton ? (
+                <button
+                  type="button"
+                  onClick={backToChat}
+                  className="touch-target mb-4 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors settings-hover hover:text-foreground lg:hidden"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
+                  {t("settings.backToChat")}
+                </button>
+              ) : null}
               {activeSection !== "automations" ? <h1 className="text-[24px] font-normal leading-tight tracking-normal text-foreground sm:text-[28px]">
                 {t(`settings.nav.${appsSection ? "apps" : activeSection}`, {
                   defaultValue: standaloneSectionTitle(activeSection),

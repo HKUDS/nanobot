@@ -76,6 +76,16 @@ function getTopBar(): HTMLElement {
   return screen.getByTestId("workspace-top-bar");
 }
 
+async function openTopBarGlobalMenu(topBar: HTMLElement = getTopBar()): Promise<HTMLElement> {
+  fireEvent.pointerDown(within(topBar).getByTestId("topbar-global-menu"), { button: 0, ctrlKey: false });
+  return await screen.findByRole("menu");
+}
+
+async function clickTopBarMenuItem(name: string | RegExp, topBar: HTMLElement = getTopBar()): Promise<void> {
+  const menu = await openTopBarGlobalMenu(topBar);
+  fireEvent.click(within(menu).getByRole("menuitem", { name }));
+}
+
 function queryDrawerButton(drawer: HTMLElement, name: string): HTMLElement | null {
   return within(drawer).queryByRole("button", { name })
     ?? within(drawer).queryByRole("button", { name: new RegExp(`^${escapeRegExp(name)}(?:\\b|\\s|$)`) });
@@ -774,6 +784,14 @@ describe("App layout", () => {
   });
 
   it("keeps sidebar layout out of the main thread width contract", async () => {
+    mockSessions = [{
+      key: "websocket:chat-a",
+      channel: "websocket",
+      chatId: "chat-a",
+      createdAt: "2026-04-16T10:00:00Z",
+      updatedAt: "2026-04-16T10:00:00Z",
+      preview: "First chat",
+    }];
     vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
       matches: query.includes("1024px"), media: query, onchange: null,
       addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(),
@@ -801,7 +819,7 @@ describe("App layout", () => {
     expect(await screen.findByText("Token usage")).toBeInTheDocument();
     const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/settings");
     expect(reads()).toHaveLength(1);
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(getTopBar()).getByTestId("topbar-back-to-chat"));
     await screen.findByTestId("thread-welcome-mark");
     expect(reads()).toHaveLength(1);
   });
@@ -817,9 +835,9 @@ describe("App layout", () => {
     });
     const notice = screen.getByText("Empty files cannot be attached");
     expect(notice).toBeVisible();
-    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    await clickTopBarMenuItem(/^Settings/, topBar);
     await act(async () => { await import("@/components/settings/SettingsView"); });
-    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));
     await waitFor(() => expect(notice).toBeVisible());
     fireEvent.click(within(notice.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Dismiss" }));
     expect(notice).not.toBeInTheDocument();
@@ -830,7 +848,7 @@ describe("App layout", () => {
     const { container } = render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
+    await clickTopBarMenuItem(/^Settings/);
 
     await act(async () => {
       await import("@/components/settings/SettingsView");
@@ -838,7 +856,8 @@ describe("App layout", () => {
 
     const settingsNav = screen.getByRole("navigation", { name: "Settings sections" });
     expect(settingsNav).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Back to chat" })).not.toBeInTheDocument();
+    expect(within(getTopBar()).getByTestId("topbar-back-to-chat")).toBeInTheDocument();
+    expect(within(container.querySelector("main")!).queryByRole("button", { name: "Back to chat" })).not.toBeInTheDocument();
     expect(container.querySelectorAll("main")).toHaveLength(1);
   });
 
@@ -888,10 +907,11 @@ describe("App layout", () => {
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     const topBar = getTopBar();
     await within(topBar).findByRole("button", { name: "Switch host" });
-    expect(within(topBar).getByRole("button", { name: "Apps" })).toBeInTheDocument();
-    expect(within(topBar).getByRole("button", { name: "Automations" })).toBeInTheDocument();
-    expect(within(topBar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
-    fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
+    const menu = await openTopBarGlobalMenu(topBar);
+    expect(within(menu).getByRole("menuitem", { name: /^Apps/ })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /^Automations/ })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /^Settings/ })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Apps/ }));
     await act(async () => { await import("@/components/settings/SettingsView"); });
     const sections = await screen.findByRole("group", { name: "Apps" });
     expect(within(sections).getAllByRole("button").map((button) => button.textContent)).toEqual(["Tools", "Skills", "Channels"]);
@@ -908,8 +928,7 @@ describe("App layout", () => {
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     const topBar = getTopBar();
-    const apps = within(topBar).getByRole("button", { name: "Apps" });
-    fireEvent.click(apps);
+    await clickTopBarMenuItem(/^Apps/, topBar);
     await act(async () => { await import("@/components/settings/SettingsView"); });
     await screen.findByRole("button", { name: "Tools", pressed: true });
     const search = screen.getByLabelText("Search tools");
@@ -918,7 +937,7 @@ describe("App layout", () => {
     expect(await screen.findByRole("searchbox", { name: "Search channels" })).toBe(search);
     expect(search).toHaveValue("");
     expect(window.location.hash).toBe("#/apps?section=channels");
-    expect(apps).toHaveAttribute("aria-current", "page");
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Channels");
     expect(document.title).toBe("Apps");
     fireEvent.change(search, { target: { value: "telegram" } });
     search.focus();
@@ -981,7 +1000,7 @@ describe("App layout", () => {
     });
     render(<App />);
     const topBar = await screen.findByTestId("workspace-top-bar");
-    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    await clickTopBarMenuItem(/^Settings/, topBar);
     const switchView = await within(topBar).findByRole("button", { name: "Switch view" });
     fireEvent.pointerDown(switchView, { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remote connections" }));
@@ -1224,13 +1243,11 @@ describe("App layout", () => {
     const heroTemporaryToggle = await within(topBar).findByRole("button", {
       name: "Temporary chat",
     });
-    const themeToggle = within(topBar).getByRole("button", {
-      name: "Switch to dark mode",
-    });
+    const globalMenu = within(topBar).getByTestId("topbar-global-menu");
     expect(within(screen.getByTestId("thread-composer-motion")).queryByRole("button", {
       name: "Temporary chat",
     })).not.toBeInTheDocument();
-    expect(heroTemporaryToggle.compareDocumentPosition(themeToggle)
+    expect(heroTemporaryToggle.compareDocumentPosition(globalMenu)
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const user = userEvent.setup();
@@ -1595,7 +1612,7 @@ describe("App layout", () => {
       await screen.findByRole("heading", { name: "Apps" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Channels" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(getTopBar()).getByRole("button", { name: "Apps" })).toHaveAttribute("aria-current", "page");
+    expect(within(getTopBar()).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Channels");
     expect(window.location.hash).toBe("#/settings?section=channels");
   });
 
@@ -1662,7 +1679,7 @@ describe("App layout", () => {
       releaseRefreshedSettings();
       await refreshedSettingsReady;
     });
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(getTopBar()).getByTestId("topbar-back-to-chat"));
     await waitFor(() => expect(window.location.hash).toBe("#/new"));
     expect(await screen.findByTestId("thread-welcome-mark", {}, { timeout: 10_000 })).toBeInTheDocument();
   }, 30_000);
@@ -1765,7 +1782,7 @@ describe("App layout", () => {
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     const topBar = getTopBar();
-    fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
+    await clickTopBarMenuItem(/^Apps/, topBar);
     fireEvent.click(await screen.findByRole("button", { name: "Skills" }));
 
     expect(await screen.findByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
@@ -1777,17 +1794,13 @@ describe("App layout", () => {
     expect(screen.getByText("Needs setup")).toBeInTheDocument();
     expect(topBar).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
-    expect(within(topBar).getByRole("button", { name: "Apps" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Skills");
     expect(document.title).toBe("Apps");
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));
     expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
 
-    fireEvent.click(within(topBar).getByRole("button", { name: "Apps" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Skills" }));
+    await clickTopBarMenuItem(/^Skills/, topBar);
     expect(await screen.findByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "Open details for github" }));
@@ -2007,8 +2020,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Apps" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Skills" }));
+    await clickTopBarMenuItem(/^Skills/);
     const selectView = async (view: string) => {
       const views = await screen.findByRole("radiogroup", { name: "Skills views" });
       await userEvent.click(within(views).getByRole("radio", { name: view }));
@@ -2158,11 +2170,7 @@ describe("App layout", () => {
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     const topBar = getTopBar();
-    const automationsButton = within(topBar).getByRole("button", {
-      name: "Automations",
-    });
-
-    fireEvent.click(automationsButton);
+    await clickTopBarMenuItem(/^Automations/, topBar);
 
     const heading = await screen.findByRole(
       "heading",
@@ -2201,10 +2209,7 @@ describe("App layout", () => {
     expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "System tasks 1" })).not.toBeInTheDocument();
     expect(screen.queryByText("heartbeat")).not.toBeInTheDocument();
-    expect(within(topBar).getByRole("button", { name: "Automations" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Automations");
     expect(document.title).toBe("Automations");
 
   });
@@ -2237,7 +2242,7 @@ describe("App layout", () => {
     const topBar = await screen.findByTestId("workspace-top-bar");
     const drawer = await openOverview();
     await findDrawerButton(drawer, "推特大战场");
-    fireEvent.click(within(topBar).getByRole("button", { name: "Automations" }));
+    await clickTopBarMenuItem(/^Automations/, topBar);
     fireEvent.click(await screen.findByRole("button", { name: /Drink water/ }));
     const dialog = screen.getByRole("dialog", { name: "Drink water" });
     expect(within(dialog).queryByText("推特大战场")).not.toBeInTheDocument();
@@ -2305,7 +2310,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Automations" }));
+    await clickTopBarMenuItem(/^Automations/);
 
     expect((await screen.findAllByText("Past one-shot")).length).toBeGreaterThanOrEqual(1);
     fireEvent.click(screen.getByRole("button", { name: /Past one-shot/ }));
@@ -2399,7 +2404,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Automations" }));
+    await clickTopBarMenuItem(/^Automations/);
 
     fireEvent.click(await screen.findByRole(
       "button",
@@ -2470,7 +2475,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "任务" }));
+    await clickTopBarMenuItem(/^任务/);
 
     const heading = await screen.findByRole("heading", { name: "任务" });
     expect(heading).toBeInTheDocument();
@@ -2510,7 +2515,7 @@ describe("App layout", () => {
     expect(topBar).toHaveClass("host-drag-region");
     expect(document.documentElement).toHaveClass("native-host");
 
-    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    await clickTopBarMenuItem(/^Settings/, topBar);
     const settingsNav = await screen.findByRole("navigation", { name: "Settings sections" });
     expect(settingsNav.closest("aside")).not.toHaveClass("pt-[4.25rem]");
   });
@@ -2970,7 +2975,7 @@ describe("App layout", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
     expect(getDrawerButton(drawer, "First chat")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    const toast = screen.getByText("删除会话及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
+    const toast = screen.getByText("删除话题及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
     expect(toast).toHaveAttribute("data-toast-timed", "false");
     expect(within(toast).getByRole("status")).not.toHaveAttribute("title");
     expect(toast.textContent).not.toContain("·");
@@ -2985,7 +2990,7 @@ describe("App layout", () => {
     expect(deleteChatSpy.mock.calls).toEqual([["websocket:chat-a"]]);
 
     await clickDeleteAction(within(details).getByRole("button", { name: "从本次删除中移除「First chat」" }));
-    expect(screen.queryByText("删除会话及关联自动任务？")).not.toBeInTheDocument();
+    expect(screen.queryByText("删除话题及关联自动任务？")).not.toBeInTheDocument();
     expect(deleteChatSpy).toHaveBeenCalledTimes(1);
 
     vi.useRealTimers();
@@ -2996,13 +3001,13 @@ describe("App layout", () => {
     await clickDeleteAction(deleteAgain);
     await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
 
-    const confirmToast = screen.getByText("删除会话及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
+    const confirmToast = screen.getByText("删除话题及关联自动任务？").closest<HTMLElement>("[data-toast-tone]")!;
     expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
     await clickDeleteAction(within(confirmToast).getByRole("button", { name: "删除" }));
 
     expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
     expect(confirmToast).toHaveAttribute("data-toast-timed", "true");
-    expect(within(confirmToast).getByText("即将删除会话")).toBeVisible();
+    expect(within(confirmToast).getByText("即将删除话题")).toBeVisible();
     expect(within(confirmToast).getByRole("button", { name: "撤销" })).toBeVisible();
     expect(deleteChatSpy).toHaveBeenCalledTimes(2);
 
@@ -3620,7 +3625,7 @@ describe("App layout", () => {
       expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
-      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      await clickTopBarMenuItem(/^Settings/);
       expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
       expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
 
@@ -3728,7 +3733,7 @@ describe("App layout", () => {
     });
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
+    await clickTopBarMenuItem(/^Settings/);
     await act(async () => { await import("@/components/settings/SettingsView"); });
     const nav = await screen.findByRole("navigation", { name: "Settings sections" });
     for (const name of ["Overview", "Appearance", "Models", "Capabilities", "System", "Advanced", "About"]) {
@@ -3904,7 +3909,7 @@ describe("App layout", () => {
     render(<App />);
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Settings" }));
+    await clickTopBarMenuItem(/^Settings/);
     expect(
       await screen.findByRole("navigation", { name: "Settings sections" }),
     ).toBeInTheDocument();
@@ -3959,7 +3964,7 @@ describe("App layout", () => {
     });
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    fireEvent.click(within(getTopBar()).getByRole("button", { name: "Apps" }));
+    await clickTopBarMenuItem(/^Apps/);
     await act(async () => { await import("@/components/settings/SettingsView"); });
     expect(await screen.findByRole("heading", { name: "Example App" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
@@ -3985,15 +3990,13 @@ describe("App layout", () => {
 
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     const topBar = getTopBar();
-    const appsButton = within(topBar).getByRole("button", { name: "Apps" });
-
-    fireEvent.click(appsButton);
+    await clickTopBarMenuItem(/^Apps/, topBar);
 
     expect(await screen.findByRole("heading", { name: "Apps" })).toBeInTheDocument();
     expect(screen.queryByText("Add tools to nanobot, then @ them in chat.")).not.toBeInTheDocument();
     expect(topBar).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Settings sections" })).not.toBeInTheDocument();
-    expect(appsButton).toHaveAttribute("aria-current", "page");
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Apps");
     expect(screen.getByTestId("settings-section-transition")).toHaveAttribute(
       "data-settings-section",
       "apps",
@@ -4015,7 +4018,7 @@ describe("App layout", () => {
         "skills",
       );
     });
-    expect(appsButton).toHaveAttribute("aria-current", "page");
+    expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Skills");
     expect(document.title).toBe("Apps");
   });
 
@@ -4152,11 +4155,11 @@ describe("App layout", () => {
     fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     await waitFor(() => expect(document.title).toBe("nanobot"));
 
-    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    await clickTopBarMenuItem(/^Settings/, topBar);
     expect(
       await screen.findByRole("navigation", { name: "Settings sections" }),
     ).toBeInTheDocument();
-    fireEvent.click(within(topBar).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));
 
     await waitFor(() => expect(window.location.hash).toBe("#/overview"));
     expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
@@ -4464,13 +4467,15 @@ describe("App layout", () => {
     fireEvent.pointerDown(within(drawer).getByRole("button", {
       name: "Topic actions for Solo pane",
     }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Create group" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open in split" }));
 
     await waitFor(() => expect(setSidebarStateSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         workbench: expect.objectContaining({
           tabs: expect.objectContaining({
-            "tab:websocket:solo": expect.objectContaining({ explicit: true }),
+            "tab:websocket:solo": expect.objectContaining({
+              paneKeys: expect.arrayContaining(["websocket:solo", "websocket:chat-1"]),
+            }),
           }),
         }),
       }),
@@ -4523,16 +4528,18 @@ describe("App layout", () => {
     fireEvent.pointerDown(within(firstDrawer).getByRole("button", {
       name: "Topic actions for Solo pane",
     }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Create group" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open in split" }));
     await waitFor(() => expect(persistedState?.workbench.tabs["tab:websocket:solo"])
-      .toEqual(expect.objectContaining({ explicit: true })));
+      .toEqual(expect.objectContaining({
+        paneKeys: expect.arrayContaining(["websocket:solo", "websocket:chat-1"]),
+      })));
 
     firstRender.unmount();
     connectSpy.mockClear();
 
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
-    const overview = await screen.findByTestId("mission-control-view");
+    const overview = await openOverview();
     expect((await within(overview).findAllByRole("button", { name: /Solo pane/ })).length)
       .toBeGreaterThanOrEqual(1);
   });
@@ -4591,7 +4598,11 @@ describe("App layout", () => {
     });
     expect(within(await screen.findByTestId("composer-chip")).getByRole("button", { name: "alpha-notes.txt" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add pane" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Add pane" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New blank pane" }));
     expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
     await waitFor(() => expect(createChatSpy).toHaveBeenCalledTimes(1));
 
@@ -4762,7 +4773,9 @@ describe("App layout", () => {
     render(<App />);
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     const topBar = getTopBar();
-    expect(within(topBar).getByRole("button", { name })).toHaveAttribute("aria-keyshortcuts", ariaShortcut);
+    const menu = await openTopBarGlobalMenu(topBar);
+    expect(within(menu).getByRole("menuitem", { name: new RegExp(`^${name}`) })).toHaveAttribute("aria-keyshortcuts", ariaShortcut);
+    fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.keyDown(window, { key, code, shiftKey: code !== "Comma", ctrlKey: true });
     await waitFor(() => expect(window.location.hash).toBe(hash));
   });
@@ -4910,13 +4923,14 @@ describe("App layout", () => {
     await waitFor(() => expect(connectSpy).toHaveBeenCalled());
     const topBar = getTopBar();
 
-    fireEvent.click(within(topBar).getByRole("button", { name: "Switch to dark mode" }));
+    const menu = await openTopBarGlobalMenu(topBar);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Switch to dark mode" }));
     expect(toggleThemeSpy).toHaveBeenCalledTimes(1);
 
     fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
     expect(createChatSpy).not.toHaveBeenCalled();
     expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
-    expect(within(topBar).getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    expect(within(topBar).getByTestId("topbar-global-menu")).toBeInTheDocument();
 
     const drawer = await openOverview();
     expect(within(drawer).getByText("Existing chat")).toBeInTheDocument();

@@ -9,18 +9,18 @@
 .appearance-theme-option input:checked + .appearance-theme-card .appearance-theme-check { opacity: 1; }
 .appearance-theme-option input:checked + .appearance-theme-card { border-color: hsl(var(--foreground) / 0.5); }
 .appearance-theme-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 4px 2px; min-height: 36px; }
-.appearance-theme-miniature { --mini-paper: var(--media-paper); --mini-sidebar: color-mix(in srgb, var(--media-paper) 95%, var(--sample-night)); --mini-line: color-mix(in srgb, var(--media-paper) 82%, var(--sample-night)); position: relative; display: flex; height: 84px; overflow: hidden; border-radius: calc(var(--radius-panel) - var(--appearance-theme-inset) - 1px); background: var(--mini-paper); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.04); }
-.appearance-theme-miniature[data-mode="dark"] { --mini-paper: var(--sample-night); --mini-sidebar: color-mix(in srgb, var(--sample-night) 96%, var(--media-paper)); --mini-line: color-mix(in srgb, var(--sample-night) 75%, var(--media-paper)); }
-.appearance-theme-miniature[data-mode="system"] { --mini-paper: linear-gradient(110deg, var(--media-paper) 50%, var(--sample-night) 50%); --mini-line: color-mix(in srgb, var(--sample-night) 50%, var(--media-paper)); }
-.appearance-mini-sidebar { width: 24%; display: flex; flex-direction: column; gap: 6px; padding: 11px 7px; background: var(--mini-sidebar); }
-.appearance-mini-sidebar::before { content: ""; width: 11px; height: 11px; background: url('/brand/nanobot_mark.svg') center / contain no-repeat; margin-bottom: 3px; }
-.appearance-mini-sidebar span { height: 3px; border-radius: 3px; background: var(--mini-line); }
-.appearance-mini-main { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: flex-start; gap: 5px; padding: 16px 12px 10px; }
-.appearance-mini-main span { height: 3px; width: 80%; border-radius: 3px; background: var(--mini-line); }
-.appearance-mini-main span:first-child { width: 46%; height: 5px; margin-bottom: 4px; }
-.appearance-mini-main span:last-child { width: 100%; height: 13px; margin-top: auto; border: 1px solid var(--mini-line); background: transparent; border-radius: 5px; }
-.appearance-mini-sky { position: absolute; inset: 0 0 0 24%; pointer-events: none; }
-.appearance-mini-sky svg { position: absolute; top: 10px; right: 10px; width: 12px; height: 12px; color: var(--inline-token-highlight); stroke-width: 1.5; }
+.appearance-theme-miniature { --mini-paper: var(--media-paper); --mini-capsule: color-mix(in srgb, var(--media-paper) 92%, var(--sample-night)); --mini-line: color-mix(in srgb, var(--media-paper) 82%, var(--sample-night)); position: relative; display: flex; flex-direction: column; height: 84px; overflow: hidden; border-radius: calc(var(--radius-panel) - var(--appearance-theme-inset) - 1px); background: var(--mini-paper); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.04); }
+.appearance-theme-miniature[data-mode="dark"] { --mini-paper: var(--sample-night); --mini-capsule: color-mix(in srgb, var(--sample-night) 90%, var(--media-paper)); --mini-line: color-mix(in srgb, var(--sample-night) 75%, var(--media-paper)); }
+.appearance-theme-miniature[data-mode="system"] { --mini-paper: linear-gradient(110deg, var(--media-paper) 50%, var(--sample-night) 50%); --mini-capsule: color-mix(in srgb, var(--sample-night) 30%, var(--media-paper)); --mini-line: color-mix(in srgb, var(--sample-night) 50%, var(--media-paper)); }
+.appearance-mini-topbar { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px 0; }
+.appearance-mini-brand { width: 10px; height: 10px; background: url('/brand/nanobot_mark.svg') center / contain no-repeat; }
+.appearance-mini-pill { width: 22px; height: 7px; border-radius: 999px; background: var(--mini-capsule); opacity: 0.85; }
+.appearance-mini-main { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: flex-start; gap: 5px; padding: 9px 12px 9px; }
+.appearance-mini-main span { height: 3px; width: 76%; border-radius: 3px; background: var(--mini-line); }
+.appearance-mini-main span:first-child { width: 42%; height: 4.5px; margin-bottom: 2px; }
+.appearance-mini-main span:last-child { width: 100%; height: 12px; margin-top: auto; border: 1px solid var(--mini-line); background: transparent; border-radius: 5px; }
+.appearance-mini-sky { position: absolute; inset: 0; pointer-events: none; }
+.appearance-mini-sky svg { position: absolute; top: 20px; right: 12px; width: 12px; height: 12px; color: var(--inline-token-highlight); stroke-width: 1.5; }
 .appearance-mini-sky svg + svg { display: none; color: var(--media-paper); }
 .appearance-theme-miniature[data-mode="dark"] .appearance-mini-sky svg:first-child { display: none; }
 .appearance-theme-miniature[data-mode="dark"] .appearance-mini-sky svg + svg { display: block; }

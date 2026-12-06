@@ -11,7 +11,8 @@ test("the home mark stays visible and in place when switching themes", async ({ 
   const logo = page.getByRole("button", { name: "Home", exact: true }).locator("img");
   await expect(logo).toBeVisible();
   const before = await logo.boundingBox();
-  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await page.getByTestId("topbar-global-menu").click();
+  await page.getByRole("menuitem", { name: "Switch to dark mode" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await expect(logo).toHaveAttribute("src", "/brand/nanobot_mark.svg");
   await expect(logo).toHaveCSS("opacity", "1");

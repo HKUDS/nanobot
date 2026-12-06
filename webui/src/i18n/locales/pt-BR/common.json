@@ -2442,6 +2442,13 @@
     "resizePaneBoundary": "Redimensionar limite do painel {{index}}",
     "paneActions": "Ações do painel {{title}}",
     "detachPane": "Remover",
+    "detachPaneHint": "Remover da divisão (mantém o tópico)",
+    "detachPaneNamed": "Remover {{title}} da divisão",
+    "openInSplit": "Abrir em tela dividida",
+    "newBlankPane": "Novo painel vazio",
+    "attachExisting": "Adicionar tópico existente",
+    "switchSendTarget": "Alterar painel de destino: {{title}}",
+    "switchPane": "Alternar painel dividido ({{current}} de {{total}})",
     "composerAria": "Mensagem para {{title}}",
     "layouts": {
       "columns": "Colunas",

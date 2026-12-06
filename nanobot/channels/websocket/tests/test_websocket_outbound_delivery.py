@@ -1186,3 +1186,58 @@ async def test_next_turn_replaces_restored_system_sources_without_losing_reads(h
     )
     assert {"source": str(soul), "target": str(tmp_path / "new.md")} in graph["edges"]
     assert {"source": str(soul), "target": str(tmp_path / "post.md")} in graph["edges"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["idle", "manual"])
+async def test_out_of_turn_compaction_retains_bootstrap_system_graph_and_clears_reads(history, tmp_path, reason) -> None:
+    from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
+    from nanobot.context_sources import PromptSource, PromptSourcesEvent
+    from nanobot.events import ContextCompactionEvent, ModelRequestEvent
+
+    channel = _channel(history.sessions)
+    chat = f"{reason}-compact-graph"
+    turn_meta = await history.metadata(chat, {"webui_turn_id": "turn-1"})
+    compact_meta = await history.metadata(chat, {} if reason == "idle" else {"webui_turn_id": "turn-2"})
+    soul = tmp_path / "SOUL.md"
+    read_file = tmp_path / "notes.py"
+
+    await channel.send(OutboundMessage(
+        "websocket", chat, "", metadata=turn_meta,
+        event=PromptSourcesEvent((), (PromptSource(soul, "Be concise. [Guide](guide.md)"),)),
+    ))
+    await channel.send(OutboundMessage(
+        "websocket", chat, "", metadata=turn_meta,
+        event=ProgressEvent(tool_events=[{
+            "name": "read_file", "phase": "end", "call_id": "read-1",
+            "arguments": {"path": str(read_file)}, "result": "1| print('hi')",
+        }]),
+    ))
+    await channel.send(OutboundMessage(
+        "websocket", chat, "", metadata=turn_meta,
+        event=ModelRequestEvent("req-1", "run-1", 1, "completed", context_window_tokens=128000),
+    ))
+    await channel.send(OutboundMessage("websocket", chat, "", metadata=turn_meta, event=TurnEndEvent()))
+
+    await channel.send(OutboundMessage(
+        "websocket", chat, "", metadata=compact_meta,
+        event=ContextCompactionEvent(f"{reason}-1", "succeeded", reason=reason),
+    ))
+
+    records = history.read(f"websocket:{chat}")
+    boundary = next(row for row in records if row.get("event") == "context_compaction" and row.get("phase") == "succeeded")
+    names = {node["name"] for node in boundary["context_graph"]["nodes"]}
+    assert {"SOUL.md", "guide.md"} <= names
+    assert "notes.py" not in names
+    expected_tokens = sum(node["tokens"] for node in boundary["context_graph"]["nodes"] if node["state"] == "loaded")
+    assert expected_tokens > 0
+    assert boundary["context_snapshot"] == {
+        "graph": boundary["context_graph"],
+        "estimated_tokens": expected_tokens,
+        "context_window_tokens": 128000,
+    }
+
+    replay = history.build(f"websocket:{chat}", include_model_requests=True)
+    replay_boundary = next(row for row in replay["events"] if row.get("event") == "context_compaction")
+    assert replay_boundary["context_graph"] == boundary["context_graph"]
+    assert replay_boundary["context_snapshot"] == boundary["context_snapshot"]

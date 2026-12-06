@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ErrorTaskIcon, GripVertical, Pin, PinOff, QueuedTaskIcon } from "@/icons";
+import { Check, ChevronRight, Columns2, ErrorTaskIcon, GripVertical, Pin, PinOff, QueuedTaskIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -68,11 +68,272 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   );
 }
 
-function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverview, tabIndex }: Actions & { tabIndex?: 0 }) {
+const REASON_PRIORITY: Record<ActiveDialogue["reason"], number> = {
+  recovery: 5,
+  running: 4,
+  queued: 3,
+  updated: 2,
+  recent: 1,
+  viewed: 0,
+};
+
+type PanelEntry =
+  | { kind: "single"; item: ActiveDialogue }
+  | { kind: "group"; tabKey: string; title: string; items: ActiveDialogue[]; reason: ActiveDialogue["reason"] };
+
+/**
+ * Fold split-pane siblings into the slot of the earliest-joined session in the group,
+ * preserving append-only order stability for all top-level rows.
+ */
+function groupActiveDialogues(items: readonly ActiveDialogue[]): PanelEntry[] {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (item.workbenchTabKey) counts.set(item.workbenchTabKey, (counts.get(item.workbenchTabKey) ?? 0) + 1);
+  }
+  const entries: PanelEntry[] = [];
+  const groups = new Map<string, Extract<PanelEntry, { kind: "group" }>>();
+  for (const item of items) {
+    const tabKey = item.workbenchTabKey;
+    if (!tabKey || (counts.get(tabKey) ?? 0) < 2) {
+      entries.push({ kind: "single", item });
+      continue;
+    }
+    const existing = groups.get(tabKey);
+    if (existing) {
+      existing.items.push(item);
+      if (REASON_PRIORITY[item.reason] > REASON_PRIORITY[existing.reason]) {
+        existing.reason = item.reason;
+      }
+      continue;
+    }
+    const group: Extract<PanelEntry, { kind: "group" }> = {
+      kind: "group",
+      tabKey,
+      title: item.workbenchTabTitle || item.title,
+      items: [item],
+      reason: item.reason,
+    };
+    groups.set(tabKey, group);
+    entries.push(group);
+  }
+  return entries;
+}
+
+function GroupCascadingRow({
+  entry,
+  activeKey,
+  visibleKeys,
+  onSelectSession,
+  tabIndex,
+  mobile,
+}: {
+  entry: Extract<PanelEntry, { kind: "group" }>;
+  activeKey?: string | null;
+  visibleKeys?: ReadonlySet<string>;
+  onSelectSession(key: string): void;
+  tabIndex?: 0;
+  mobile: boolean;
+}) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  useLiquidGlass(submenuRef, { rim: "diagonal", refract: true, enabled: !mobile && open });
+  const closeTimer = useRef<number | null>(null);
+  const cancelClose = () => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setOpen(false), 120);
+  };
+  useEffect(() => cancelClose, []);
+
+  const anchor = entry.items[0];
+  const activeChild = entry.items.find((item) => item.key === activeKey);
+  const isVisible = entry.items.some((item) => Boolean(visibleKeys?.has(item.key)));
+  const isActive = Boolean(activeChild);
+  const targetKey = activeChild?.key ?? anchor.key;
+  const paneCountLabel = t("workbench.paneCount", { count: entry.items.length });
+
+  const renderChildButton = (child: ActiveDialogue) => {
+    const childActive = activeKey !== undefined ? child.key === activeKey : false;
+    const childVisible = Boolean(visibleKeys?.has(child.key));
+    return (
+      <button
+        key={child.key}
+        type="button"
+        aria-current={childActive ? "page" : undefined}
+        data-pane-state={childActive ? "active" : childVisible ? "visible" : undefined}
+        className={cn(
+          "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] leading-[1.35] transition-colors hover:bg-foreground/[0.055] focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
+          childActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/80 hover:text-foreground",
+        )}
+        onClick={() => {
+          setOpen(false);
+          onSelectSession(child.key);
+        }}
+      >
+        {child.handle ? (
+          <span className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal text-muted-foreground/60">
+            @{child.handle.name}
+          </span>
+        ) : null}
+        <span className="min-w-0 flex-1 truncate">{child.title}</span>
+        <StatusGlyph reason={child.reason} />
+        {childActive ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
+      </button>
+    );
+  };
+
+  if (mobile) {
+    return (
+      <li>
+        <div className={cn(
+          "flex items-center rounded-control transition-colors",
+          isActive && !open ? "bg-foreground/[0.055] text-foreground" : "text-foreground/85",
+        )}>
+          <button
+            type="button"
+            tabIndex={tabIndex}
+            aria-current={isActive ? "page" : undefined}
+            data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
+            className="host-no-drag flex min-w-0 flex-1 items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-start focus-visible:outline-none"
+            onClick={() => onSelectSession(targetKey)}
+          >
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className={cn("block truncate text-[13px] leading-[1.35]", isActive ? "font-medium text-foreground" : "font-normal")}>
+                {entry.title}
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
+                <span>{paneCountLabel}</span>
+              </span>
+            </span>
+            <StatusGlyph reason={entry.reason} />
+          </button>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={t("workbench.panesInTab", { title: entry.title })}
+            onClick={() => setOpen((current) => !current)}
+            className="host-no-drag mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted-foreground/75 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
+          </button>
+        </div>
+        {open ? (
+          <div className="mt-0.5 mb-1 ml-3.5 space-y-0.5 pl-2">
+            {entry.items.map(renderChildButton)}
+          </div>
+        ) : null}
+      </li>
+    );
+  }
+
+  return (
+    <li>
+      <Popover modal={false} open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            tabIndex={tabIndex}
+            data-testid={`active-dialogue-group-${entry.tabKey}`}
+            aria-current={isActive ? "page" : undefined}
+            data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
+            className={cn(
+              panelRow,
+              isActive ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 hover:text-foreground",
+              open && !isActive && "bg-foreground/[0.045]",
+            )}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") {
+                cancelClose();
+                setOpen(true);
+              }
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === "mouse") scheduleClose();
+            }}
+            onClick={() => {
+              setOpen(false);
+              onSelectSession(targetKey);
+            }}
+          >
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span
+                className={cn(
+                  "block truncate text-[13px] leading-[1.35]",
+                  isActive ? "font-medium text-foreground" : "font-normal",
+                )}
+              >
+                {entry.title}
+              </span>
+              <span className={cn("flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65", metaEmphasis)}>
+                <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
+                <span className="shrink-0">{paneCountLabel}</span>
+                {anchor.handle ? <span className="min-w-0 truncate">@{anchor.handle.name}</span> : null}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <StatusGlyph reason={entry.reason} />
+              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65" aria-hidden />
+            </span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          ref={submenuRef}
+          side="right"
+          align="start"
+          alignOffset={-6}
+          sideOffset={14}
+          collisionPadding={8}
+          data-active-dialogue-submenu=""
+          data-testid={`active-dialogue-group-menu-${entry.tabKey}`}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") cancelClose();
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") scheduleClose();
+          }}
+          className={cn(
+            "liquid-glass-panel host-no-drag relative z-50 w-[16.5rem] overflow-visible rounded-floating p-1.5 text-popover-foreground",
+            "before:absolute before:inset-y-0 before:w-[14px] data-[side=right]:before:right-full data-[side=left]:before:left-full",
+          )}
+        >
+          <div className="space-y-0.5">
+            {entry.items.map(renderChildButton)}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </li>
+  );
+}
+
+function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverview, tabIndex, mobile = false }: Actions & { tabIndex?: 0; mobile?: boolean }) {
+  const { t } = useTranslation();
+  const entries = useMemo(() => groupActiveDialogues(items), [items]);
   return <>
     <ul className={floatingPanelListClassName}>
-      {items.map(({ key, title, handle, projectName, reason }) => {
+      {entries.map((entry) => {
+        if (entry.kind === "group") {
+          return (
+            <GroupCascadingRow
+              key={entry.tabKey}
+              entry={entry}
+              activeKey={activeKey}
+              visibleKeys={visibleKeys}
+              onSelectSession={onSelectSession}
+              tabIndex={tabIndex}
+              mobile={mobile}
+            />
+          );
+        }
+        const { key, title, handle, projectName, reason } = entry.item;
         const isVisible = Boolean(visibleKeys?.has(key));
         const isActive = activeKey !== undefined
           ? key === activeKey
@@ -215,7 +476,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
   </button>;
 
   // Explicit tab stops keep the desktop popover's actions reachable in WebKit.
-  const list = <PanelList items={items} activeKey={activeKey} visibleKeys={visibleKeys} tabIndex={mobile ? undefined : 0}
+  const list = <PanelList items={items} activeKey={activeKey} visibleKeys={visibleKeys} mobile={mobile} tabIndex={mobile ? undefined : 0}
     onSelectSession={key => { setOpen(false); onSelectSession(key); }}
     onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />;
 
@@ -240,7 +501,10 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
 
   return <Popover modal={false} open={open} onOpenChange={setOpen}>
     <div className="contents" onPointerLeave={event => {
-      if (event.pointerType === "mouse" && preview) setOpen(false);
+      if (event.pointerType === "mouse" && preview) {
+        if (event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-active-dialogue-submenu]")) return;
+        setOpen(false);
+      }
     }}>
       <PopoverTrigger asChild onPointerEnter={event => {
         if (event.pointerType === "mouse" && !open) setPanel({ open: true, preview: true });

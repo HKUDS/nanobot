@@ -39,7 +39,7 @@ from nanobot.bus.outbound_events import (
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import SubagentTaskChanged
 from nanobot.command.results import message_text
-from nanobot.context_graph import ContextGraph, ContextGraphParts, graph_from_parts
+from nanobot.context_graph import ContextGraph, ContextGraphParts, ContextSnapshot, graph_from_parts
 from nanobot.context_sources import PromptSourcesEvent
 from nanobot.events import ModelRequestEvent
 from nanobot.pairing.events import PairingChanged
@@ -160,18 +160,36 @@ class WebUIOutboundDelivery:
         persistent = self._temporary_chats.should_persist_transcript(msg.chat_id)
         parts: ContextGraphParts | None = None
         graph: ContextGraph | None = None
+        snapshot: ContextSnapshot | None = None
         try:
             if isinstance(event, ModelRequestEvent):
-                parts = await self._context_graph.snapshot_parts(msg.chat_id, msg.metadata, persistent=persistent)
+                parts = await self._context_graph.snapshot_parts(
+                    msg.chat_id, msg.metadata, persistent=persistent,
+                    context_window_tokens=event.context_window_tokens,
+                )
             elif event.phase == "succeeded":
-                parts = await self._context_graph.reset(msg.chat_id, msg.metadata, persistent=persistent)
-            if parts is not None:
+                parts, window_tokens = await self._context_graph.reset_with_window(
+                    msg.chat_id, msg.metadata, persistent=persistent,
+                )
+                if parts is not None:
+                    graph = graph_from_parts(parts)
+                    if window_tokens is not None:
+                        snapshot = {
+                            "graph": graph,
+                            "estimated_tokens": sum(
+                                node["tokens"] for node in graph["nodes"] if node["state"] == "loaded"
+                            ),
+                            "context_window_tokens": window_tokens,
+                        }
+            if parts is not None and graph is None:
                 graph = graph_from_parts(parts)
         except Exception:
             logger.exception("Unable to observe context graph")
         if graph is None and isinstance(event, ModelRequestEvent):
             graph = {"nodes": [], "edges": []}
-        notification = project_notification(msg.chat_id, event, msg.metadata, context_graph=graph)
+        notification = project_notification(
+            msg.chat_id, event, msg.metadata, context_graph=graph, context_snapshot=snapshot,
+        )
         assert notification is not None
         return replace(notification, context_graph_parts=parts)
 

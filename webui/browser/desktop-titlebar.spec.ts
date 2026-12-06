@@ -27,7 +27,9 @@ for (const overlay of [false, true]) {
       await page.routeWebSocket("**/window-events*", () => {});
       await page.route("**/api/**", route => {
         const { pathname, searchParams } = new URL(route.request().url());
-        if (pathname === "/api/sessions") return route.fulfill({ json: searchParams.has("view") ? { keys: [] } : { sessions: [] } });
+        if (pathname === "/api/sessions") return route.fulfill({ json: searchParams.has("view")
+          ? { keys: ["websocket:demo"] }
+          : { sessions: searchParams.get("archived") === "true" ? [] : [{ key: "websocket:demo", title: "Demo topic", preview: "Demo topic" }] } });
         if (pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
         return route.fulfill({ status: 404, json: {} });
       });

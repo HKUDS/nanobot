@@ -9,6 +9,7 @@ import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import type { ChatSummary, UIMessage } from "@/lib/types";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
+import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { StarPromptView } from "@/components/StarPromptView";
 import { Button } from "@/components/ui/button";
 
@@ -47,11 +48,27 @@ const messages: UIMessage[] = [
 const noop = () => {};
 
 function ThemeChatFixture({ theme, toggle }: { theme: "light" | "dark"; toggle: () => void }) {
-  const split = new URLSearchParams(location.search).has("split");
+  const params = new URLSearchParams(location.search);
+  const split = params.has("split");
+  const standalone = params.has("standalone");
   const composer = <ThreadComposer onSend={noop} />;
   const panes = (split ? sessions : sessions.slice(0, 1)).map(session => ({ key: session.key, title: session.title! }));
   return <main data-theme-surface className="flex flex-col bg-background" style={{ height: "100vh" }}>
     <WorkspaceTopBar {...chatTopBar} theme={theme} onToggleTheme={toggle} visibleSessionKeys={new Set(panes.map(pane => pane.key))} />
+    {standalone ? (
+      <div className="fixed right-16 top-2 z-50">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={toggle}
+          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          className="icon-action h-8 w-8 rounded-full"
+        >
+          <ThemeToggleIcon theme={theme} />
+        </Button>
+      </div>
+    ) : null}
     <div className="min-h-0 min-w-0 flex-1">
       <PaneWorkbench panes={panes} activePaneKey={panes[0].key} layout="columns"
         showLayoutControl={false} onActivatePane={noop} onAddPane={noop} onLayoutChange={noop} onPaneOrderChange={noop}

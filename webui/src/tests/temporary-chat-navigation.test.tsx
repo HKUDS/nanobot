@@ -254,7 +254,8 @@ describe("temporary chat navigation", () => {
     await screen.findByTestId("workspace-top-bar");
     act(() => TestSocket.current.open());
     await selectTopic("Regular topic");
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.pointerDown(screen.getByTestId("topbar-global-menu"), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Settings/ }));
     await screen.findByRole("navigation", { name: "Settings sections" });
     expect(window.location.hash).toBe("#/settings");
     first.unmount();
@@ -263,7 +264,7 @@ describe("temporary chat navigation", () => {
     await screen.findByRole("navigation", { name: "Settings sections" });
     act(() => TestSocket.current.open());
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/webui-thread"))).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByTestId("topbar-back-to-chat"));
     await waitFor(() => expect(window.location.hash).toBe("#/chat/websocket%3Aregular"));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/webui-thread"))).toBe(true));
   });
@@ -273,11 +274,12 @@ describe("temporary chat navigation", () => {
     await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Temporary navigation check");
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.pointerDown(screen.getByTestId("topbar-global-menu"), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Settings/ }));
     await screen.findByRole("navigation", { name: "Settings sections" });
     expect(window.location.hash).toBe("#/settings");
     act(() => TestSocket.current.receive({ event: "message", chat_id: chatId, text: "Reply while in settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByTestId("topbar-back-to-chat"));
     await waitFor(() => expect(window.location.hash).toBe(`#/temporary/${chatId}`));
     await screen.findByText("Reply while in settings");
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes(chatId))).toEqual([]);

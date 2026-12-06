@@ -99,7 +99,8 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   expect(await activePanel.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
 
   // Settings view also keeps the top bar transparent and masks the scrollport edge.
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByTestId("topbar-global-menu").click();
+  await page.getByRole("menuitem", { name: /^Settings/ }).click();
   const settingsScrollport = page.locator("[data-settings-scrollport]");
   await expect(settingsScrollport).toBeVisible();
   await expect(topBar).toHaveCSS("background-image", "none");

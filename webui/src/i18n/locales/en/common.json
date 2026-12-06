@@ -2442,6 +2442,13 @@
     "resizePaneBoundary": "Resize pane boundary {{index}}",
     "paneActions": "{{title}} pane actions",
     "detachPane": "Remove",
+    "detachPaneHint": "Remove from split (keeps topic)",
+    "detachPaneNamed": "Remove {{title}} from split",
+    "openInSplit": "Open in split",
+    "newBlankPane": "New blank pane",
+    "attachExisting": "Add existing topic",
+    "switchSendTarget": "Switch target pane: {{title}}",
+    "switchPane": "Switch split pane ({{current}} of {{total}})",
     "composerAria": "Message {{title}}",
     "layouts": {
       "columns": "Columns",

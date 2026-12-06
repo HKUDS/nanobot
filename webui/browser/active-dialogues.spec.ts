@@ -162,7 +162,8 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
   await expect(floatingPanel).toHaveCount(0);
   await expect(trigger).toBeVisible();
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByTestId("topbar-global-menu").click();
+  await page.getByRole("menuitem", { name: /^Settings/ }).click();
   await expect(page.locator("[data-settings-scrollport]")).toBeVisible();
   await expect(floatingPanel).toHaveCount(0);
   await expect(trigger).toBeVisible();
@@ -179,7 +180,8 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
   await trigger.click();
   await page.getByRole("button", { name: "Pin panel" }).click();
   await expect(floatingPanel).toBeVisible();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByTestId("topbar-global-menu").click();
+  await page.getByRole("menuitem", { name: /^Settings/ }).click();
   await expect(page.locator("[data-settings-scrollport]")).toBeVisible();
   await expect(floatingPanel).toBeVisible();
 });

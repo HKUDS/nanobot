@@ -243,6 +243,7 @@ interface ThreadShellProps {
   goalPortalTarget?: HTMLElement | null;
   headerActive?: boolean;
   composerPortalTarget?: HTMLElement | null;
+  composerTargetControl?: ReactNode;
   navigationFrame?: HTMLElement | null;
   composerActive?: boolean;
   onNavigationFocus?: () => void;
@@ -394,6 +395,7 @@ function ThreadShellContent({
   goalPortalTarget,
   headerActive = true,
   composerPortalTarget,
+  composerTargetControl,
   navigationFrame,
   composerActive = true,
   onNavigationFocus,
@@ -511,7 +513,7 @@ function ThreadShellContent({
   const sidebarOpen = previewOpen || contextSidebarOpen;
   const [localComposerHost, setLocalComposerHost] = useState<HTMLDivElement | null>(null);
   const [composerMount] = useState(() => document.createElement("div"));
-  const inlineComposer = composerPortalTarget === undefined || (sidebarOpen && composerActive);
+  const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
   const composerDestination = inlineComposer ? localComposerHost : composerPortalTarget;
   useLayoutEffect(() => {
     // The inline host ref arrives on the next render. Keep the focused input
@@ -1321,6 +1323,7 @@ function ThreadShellContent({
             ? t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening")
             : undefined}
         inputAriaLabel={composerInputAriaLabel}
+        targetPaneControl={composerTargetControl}
         isStreaming={turnActive}
         modelLabel={modelBadgeLabel}
         modelDetail={modelBadge.model}
@@ -1513,11 +1516,13 @@ function ThreadShellContent({
         {hideHeaderTitle && multiplePanes && !temporary && session?.handle ? (
           <div
             aria-label={`Session @${session.handle.name}`}
-            className="flex h-8 shrink-0 items-center justify-end px-3 text-[11px]"
+            className="flex shrink-0 items-center justify-end px-3 pt-[var(--pane-topbar-inset,0px)] text-[11px]"
           >
-            <SessionHandleLabel id={session.handle.id}>
-              @{session.handle.name}
-            </SessionHandleLabel>
+            <span className="flex h-8 items-center">
+              <SessionHandleLabel id={session.handle.id}>
+                @{session.handle.name}
+              </SessionHandleLabel>
+            </span>
           </div>
         ) : null}
         {headerPortalTarget === undefined ? threadHeader : null}
@@ -1625,6 +1630,8 @@ function ThreadShellContent({
         context={composerContextUsage}
         rounds={composerRoundUsage}
         snapshots={contextGraphSnapshots}
+        hasHistory={usageSnapshots.length > 0}
+        forceDrawer={multiplePanes}
         sidebarHost={contextSidebarHost}
         open={contextSidebarOpen}
         onOpenChange={handleContextSidebarOpenChange}

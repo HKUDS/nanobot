@@ -68,6 +68,7 @@ class _State:
     reads: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     system_graph: ContextGraph = field(default_factory=lambda: {"nodes": [], "edges": []})
     system_turn_id: str | None = None
+    context_window_tokens: int | None = None
     calls: set[tuple[str | None, str]] = field(default_factory=set)
 
     def request_parts(self, turn_id: object) -> ContextGraphParts:
@@ -86,6 +87,10 @@ class _State:
         self.calls.add((turn_id, call_id))
 
 
+def _positive_window(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
 def _restore(history: HistoryReader, generation: str | None) -> _State:
     state = _State()
     revision = history.revision
@@ -97,6 +102,12 @@ def _restore(history: HistoryReader, generation: str | None) -> _State:
         value = fact.content.get("context_graph")
         parts = decode_graph_parts(value) if fact.kind is HistoryKind.MODEL_REQUEST or boundary else None
         graph = decode_graph(value) if parts is None and (fact.kind is HistoryKind.MODEL_REQUEST or boundary) else None
+        if fact.kind is HistoryKind.MODEL_REQUEST or boundary:
+            window = _positive_window(fact.content.get("context_window_tokens"))
+            if window is None and isinstance(raw_snapshot := fact.content.get("context_snapshot"), Mapping):
+                window = _positive_window(cast(Mapping[str, object], raw_snapshot).get("context_window_tokens"))
+            if window is not None:
+                state.context_window_tokens = window
         if boundary or parts is not None or graph is not None:
             if parts is not None:
                 state.graph = parts["stage"]
@@ -183,8 +194,11 @@ class ContextGraphObserver:
 
     async def snapshot_parts(
         self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
+        context_window_tokens: int | None = None,
     ) -> ContextGraphParts:
         state = await self._state(chat_id, metadata, persistent=persistent)
+        if (window := _positive_window(context_window_tokens)) is not None:
+            state.context_window_tokens = window
         return state.request_parts(metadata.get(WEBUI_TURN_METADATA_KEY))
 
     async def snapshot(
@@ -195,11 +209,24 @@ class ContextGraphObserver:
     async def reset(
         self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
     ) -> ContextGraphParts | None:
+        parts, _ = await self.reset_with_window(chat_id, metadata, persistent=persistent)
+        return parts
+
+    async def reset_with_window(
+        self, chat_id: str, metadata: Mapping[str, Any], *, persistent: bool,
+    ) -> tuple[ContextGraphParts | None, int | None]:
         state = await self._state(chat_id, metadata, persistent=persistent)
         state.graph = {"nodes": [], "edges": []}
         state.reads = {"nodes": [], "edges": []}
         state.calls.clear()
         turn_id = metadata.get(WEBUI_TURN_METADATA_KEY)
         if isinstance(turn_id, str) and turn_id and state.system_turn_id == turn_id:
-            return state.request_parts(turn_id)
-        return None
+            return state.request_parts(turn_id), state.context_window_tokens
+        if state.system_graph["nodes"]:
+            return {
+                "kind": "context_graph_parts",
+                "stage": state.graph,
+                "system": state.system_graph,
+                "reads": state.reads,
+            }, state.context_window_tokens
+        return None, state.context_window_tokens

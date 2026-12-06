@@ -220,9 +220,11 @@ html[data-custom-background].dark {
       var(--liquid-glass-panel-shadow);
   }
 
-  /* Transparent wrappers (e.g. GoalIsland morphing panel, expanded ContextGraph) must not gain glass paint. */
-  .liquid-glass-panel.bg-transparent,
-  .liquid-glass-modal.bg-transparent {
+  /* Transparent wrappers (e.g. GoalIsland morphing panel, expanded ContextGraph) must not gain glass paint.
+   * Match the class via attribute selector so Tailwind v3 does not generate responsive ancestor variants
+   * like `.sm\:bg-transparent .liquid-glass-modal` that strip blur from nested modals. */
+  .liquid-glass-panel[class~="bg-transparent"],
+  .liquid-glass-modal[class~="bg-transparent"] {
     background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -243,8 +245,8 @@ html[data-custom-background].dark {
     backdrop-filter: none;
   }
 
-  .liquid-glass-panel.bg-transparent,
-  .liquid-glass-modal.bg-transparent {
+  .liquid-glass-panel[class~="bg-transparent"],
+  .liquid-glass-modal[class~="bg-transparent"] {
     background-color: transparent;
   }
 

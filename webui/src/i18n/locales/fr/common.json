@@ -2442,6 +2442,13 @@
     "resizePaneBoundary": "Redimensionner la séparation {{index}}",
     "paneActions": "Actions du volet {{title}}",
     "detachPane": "Retirer",
+    "detachPaneHint": "Retirer de la vue partagée (conserve le sujet)",
+    "detachPaneNamed": "Retirer {{title}} de la vue partagée",
+    "openInSplit": "Ouvrir en vue partagée",
+    "newBlankPane": "Nouveau volet vide",
+    "attachExisting": "Ajouter un sujet existant",
+    "switchSendTarget": "Changer le volet cible : {{title}}",
+    "switchPane": "Changer de volet ({{current}} sur {{total}})",
     "composerAria": "Message à {{title}}",
     "layouts": {
       "columns": "Colonnes",
