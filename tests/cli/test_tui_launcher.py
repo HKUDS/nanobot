@@ -353,7 +353,8 @@ def test_source_checkout_does_not_fall_back_to_a_release_tui_without_bun(
         "nanobot.cli.tui_launcher._source_checkout_tui_dir",
         lambda: source_dir,
     )
-    def unavailable():
+    def unavailable(*, source_tui):
+        assert source_tui
         raise tui_launcher.BunUnavailableError("Bun download failed")
 
     monkeypatch.setattr(tui_launcher, "ensure_bun", unavailable)

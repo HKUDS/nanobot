@@ -4,6 +4,7 @@ import hashlib
 import io
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -72,13 +73,18 @@ def _cleanup_bun_alias(temporary: tempfile.TemporaryDirectory[str]) -> None:
     logger.warning("Leaving locked Bun alias in {}", temporary.name)
 
 
-def _matches_version(executable: str) -> bool:
+def _matches_version(executable: str, *, source_tui: bool = False) -> bool:
     try:
         result = subprocess.run(
             [executable, "--version"], capture_output=True, text=True, timeout=10,
         )
-        return result.returncode == 0 and result.stdout.strip() == BUN_VERSION
-    except (OSError, subprocess.TimeoutExpired):
+        if result.returncode != 0:
+            return False
+        version = result.stdout.strip()
+        if source_tui:
+            return re.fullmatch(r"1\.[34]\.(?:0|[1-9][0-9]*)", version) is not None
+        return version == BUN_VERSION
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
         return False
 
 
@@ -101,11 +107,11 @@ def _target() -> str:
 
 
 def ensure_bun(
-    *, cache_dir: Path | None = None, output: Callable[[str], None] = print,
+    *, cache_dir: Path | None = None, output: Callable[[str], None] = print, source_tui: bool = False,
 ) -> str:
-    """Return the pinned runtime, downloading a verified executable when missing."""
+    """Reuse a compatible system Bun for the source TUI; always provision the exact pin otherwise."""
     existing = shutil.which("bun")
-    if existing and _matches_version(existing):
+    if existing and _matches_version(existing, source_tui=source_tui):
         return existing
     target = _target()
     root = cache_dir or Path.home() / ".nanobot" / "tools" / "bun"
