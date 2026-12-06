@@ -433,7 +433,9 @@
     "externalEffects": "Las solicitudes llegan al proveedor; las herramientas pueden dejar cambios.",
     "clear": "Vaciar chat",
     "sectionTitle": "Chats temporales",
-    "closeAction": "Cerrar chat temporal: {{title}}"
+    "closeAction": "Cerrar chat temporal: {{title}}",
+    "disconnectedToast": "Conexión interrumpida. El chat temporal se mantiene en modo de solo lectura para que puedas copiar el contenido.",
+    "disconnectedPlaceholder": "Conexión interrumpida. Copia el contenido que necesites o cierra este chat temporal."
   },
   "sidebar": {
     "resize": "Cambiar el ancho de la barra lateral",
@@ -2321,7 +2323,8 @@
         "fullDescription": "Accede a cualquier directorio y ejecuta comandos en este equipo."
       },
       "waitingForConnection": "Esperando a que se restablezca la conexión…",
-      "offlineBeforeSending": "Gateway desconectado. Esperando reconexión…"
+      "offlineBeforeSending": "Gateway desconectado. Esperando reconexión…",
+      "pasteOutsideWorkspace": "La ruta está fuera del directorio de trabajo actual; se mantuvo como texto plano."
     },
     "scrollToBottom": "Desplazarse al final",
     "loadEarlier": "Cargar mensajes anteriores",

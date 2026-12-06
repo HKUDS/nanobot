@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "Giao diện web nanobot — trò chuyện với không gian làm việc nanobot của bạn."
+      "description": "Giao diện web nanobot: trò chuyện với không gian làm việc nanobot của bạn."
     },
     "pairing": {
       "haveCode": "Bạn đã nhận được mã?",
@@ -433,7 +433,9 @@
     "externalEffects": "Yêu cầu vẫn gửi đến nhà cung cấp; thao tác công cụ có thể để lại thay đổi.",
     "clear": "Xóa cuộc trò chuyện",
     "sectionTitle": "Trò chuyện tạm thời",
-    "closeAction": "Đóng trò chuyện tạm thời: {{title}}"
+    "closeAction": "Đóng trò chuyện tạm thời: {{title}}",
+    "disconnectedToast": "Kết nối bị gián đoạn. Cuộc trò chuyện tạm thời được giữ ở chế độ chỉ đọc để bạn sao chép nội dung.",
+    "disconnectedPlaceholder": "Kết nối bị gián đoạn. Hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này."
   },
   "sidebar": {
     "resize": "Điều chỉnh độ rộng thanh bên",
@@ -2321,7 +2323,8 @@
         "fullDescription": "Truy cập mọi thư mục và chạy lệnh trên máy này."
       },
       "waitingForConnection": "Đang chờ khôi phục kết nối…",
-      "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…"
+      "offlineBeforeSending": "Gateway đã ngắt kết nối. Đang chờ kết nối lại…",
+      "pasteOutsideWorkspace": "Đường dẫn nằm ngoài thư mục làm việc hiện tại; đã giữ nguyên dạng văn bản thuần."
     },
     "scrollToBottom": "Cuộn xuống cuối",
     "loadEarlier": "Tải tin nhắn trước đó",

@@ -200,7 +200,7 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
     </p>
   );
 
-  const countText = loading && jobs.length === 0 ? "—" : t("thread.sessionInfo.count", { count: jobs.length });
+  const countText = loading && jobs.length === 0 ? "-" : t("thread.sessionInfo.count", { count: jobs.length });
   const footerLink = (
     <div className={floatingPanelFooterClassName}>
       {calendarHref ? (

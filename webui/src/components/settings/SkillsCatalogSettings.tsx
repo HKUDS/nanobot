@@ -145,7 +145,7 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
                 ["disabled", t("settings.skills.filterDisabled"), disabledCount],
               ] as const).map(([value, label, count]) => ({
                 value,
-                label: <><span>{label}</span><span className="tabular-nums opacity-65">{loading || error ? "—" : count}</span></>,
+                label: <><span>{label}</span><span className="tabular-nums opacity-65">{loading || error ? "-" : count}</span></>,
               }))} />
           ) : <MarketplaceProviderFilter value={marketplaceProvider} onChange={setMarketplaceProvider} />}
         </CatalogControls>

@@ -120,7 +120,7 @@ describe("Token usage card", () => {
   it("does not misrepresent unavailable usage as zero", () => {
     render(<TokenUsageCard />);
     expect(screen.getByRole("status")).toHaveTextContent("Usage data is unavailable.");
-    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.getByText("-")).toBeInTheDocument();
   });
 
   it("merges one model recorded under a provider prefix and a bare id", () => {

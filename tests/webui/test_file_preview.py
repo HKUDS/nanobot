@@ -153,3 +153,39 @@ def test_restricted_preview_rejects_other_root(tmp_path: Path, monkeypatch: pyte
         file_preview_payload(str(outside), scope=scope)
 
     assert exc_info.value.status == 403
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("spec.pdf", b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"),
+        ("disguised.txt", b"%PDF-1.7\nno nul bytes here\n"),
+        ("proposal.docx", b"PK\x03\x04no nul bytes in prefix"),
+        ("legacy.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
+        ("program.exe", b"MZ\x90\x00\x03\x00\x00\x00"),
+        ("binary.elf", b"\x7fELF\x02\x01\x01"),
+        ("archive.gz", b"\x1f\x8b\x08"),
+    ],
+)
+def test_binary_and_non_text_content_is_rejected_by_signature(
+    tmp_path: Path, name: str, content: bytes,
+) -> None:
+    target = tmp_path / name
+    target.write_bytes(content)
+    scope = default_workspace_scope(tmp_path, restrict_to_workspace=True)
+
+    with pytest.raises(WebUIFilePreviewError) as preview_err:
+        file_preview_payload(name, scope=scope)
+    assert preview_err.value.status == 415
+
+    with pytest.raises(WebUIFilePreviewError) as probe_err:
+        file_preview_availability_payload(name, scope=scope)
+    assert probe_err.value.status == 415
+
+
+def test_utf8_and_ansi_log_text_is_not_mistaken_for_binary(tmp_path: Path) -> None:
+    content = "中文说明\t\r\n\x1b[32mPASS\x1b[0m\n"
+    (tmp_path / "run.log").write_bytes(content.encode("utf-8"))
+    scope = default_workspace_scope(tmp_path, restrict_to_workspace=True)
+    assert file_preview_availability_payload("run.log", scope=scope) == {"available": True}
+    assert file_preview_payload("run.log", scope=scope)["content"] == content

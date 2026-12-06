@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "nanobot Web UI — nanobot ワークスペースと会話します。"
+      "description": "nanobot Web UI：nanobot ワークスペースと会話します。"
     },
     "pairing": {
       "haveCode": "コードを受け取りましたか？",
@@ -433,7 +433,9 @@
     "externalEffects": "リクエストはプロバイダーに送られ、ツールの操作による変更が残る場合があります。",
     "clear": "チャットを消去",
     "sectionTitle": "一時チャット",
-    "closeAction": "一時チャット「{{title}}」を閉じる"
+    "closeAction": "一時チャット「{{title}}」を閉じる",
+    "disconnectedToast": "接続が中断されました。内容をコピーできるよう、一時チャットを読み取り専用で保持しています。",
+    "disconnectedPlaceholder": "接続が中断されました。必要な内容をコピーするか、この一時チャットを閉じてください。"
   },
   "sidebar": {
     "resize": "サイドバーの幅を変更",
@@ -2321,7 +2323,8 @@
         "fullDescription": "この端末の任意のディレクトリとコマンドにアクセスできます。"
       },
       "waitingForConnection": "接続の回復を待っています…",
-      "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…"
+      "offlineBeforeSending": "ゲートウェイが切断されました。再接続を待っています…",
+      "pasteOutsideWorkspace": "パスが現在の作業ディレクトリ外のため、プレーンテキストとして保持しました。"
     },
     "scrollToBottom": "一番下へスクロール",
     "loadEarlier": "以前のメッセージを読み込む",

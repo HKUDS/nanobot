@@ -172,7 +172,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
       onTransitionEnd={event => {
         if (event.target === event.currentTarget && event.propertyName === "transform") setRelease(null);
       }}>
-      <HoverHint enabled={!open && dragHeight === null} content={`${title} · ${summary}`}>
+      <HoverHint enabled={!open && dragHeight === null} content={`${title}: ${summary}`}>
         <button ref={trigger} type="button" data-testid="subagent-task-dock-trigger"
           aria-expanded={open} aria-controls={panelId}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
@@ -231,8 +231,8 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
           }}
           className="group relative flex h-6 w-full touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors before:absolute before:inset-x-0 before:-top-2.5 before:bottom-0 hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab sm:before:hidden">
           <span aria-hidden className="h-1 w-8 rounded-full bg-current opacity-30 transition-opacity group-hover:opacity-60 motion-reduce:transition-none" />
-          <span className="sr-only">{title} · {summary}
-            {attention ? ` · ${t("thread.subagents.needsReview", { count: attention })}` : ""}
+          <span className="sr-only">{title}: {summary}
+            {attention ? `, ${t("thread.subagents.needsReview", { count: attention })}` : ""}
           </span>
         </button>
       </HoverHint>

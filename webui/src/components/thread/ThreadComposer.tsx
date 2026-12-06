@@ -48,6 +48,7 @@ import { useTranslation } from "react-i18next";
 import { commandLabel } from "../../../../packages/client-events/command-result";
 
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { AttachmentCard, AttachmentTypeFace, attachmentCardActionClassName } from "@/components/AttachmentCard";
 import { ComposerActionIcon, type ComposerActionState } from "@/components/thread/ComposerActionIcon";
@@ -546,6 +547,7 @@ export function ThreadComposer({
   const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, []);
+  const showToast = useToast();
   const beginError = useToastAttempt(`${draftKey}:${scopeIdentity}`);
   const beginPresetError = useToastAttempt(onInspectImagePreset);
   const reportError = useCallback((message: string) => {
@@ -1062,12 +1064,19 @@ export function ThreadComposer({
     void onInspectAttachment(path).then((attachment) => {
       if (generation !== pathCheckGeneration.current) return;
       setPathInspection((current) => current?.generation === generation ? { ...current, attachment } : current);
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (generation !== pathCheckGeneration.current || pathCheckScope.current !== scopeIdentity) return;
       // Attachment recognition is optional; the pasted text is already in the draft.
       setPathInspection(null);
+      if (error && typeof error === "object" && (error as { status?: unknown }).status === 403) {
+        showToast?.({
+          message: t("thread.composer.pasteOutsideWorkspace"),
+          tone: "info",
+          dedupeKey: "composer-paste-outside-workspace",
+        });
+      }
     });
-  }, [draft, interactionDisabled, isUserShell, onAttachmentPaste, onInspectAttachment, rawSelection, replaceMentionInput, scopeIdentity]);
+  }, [draft, interactionDisabled, isUserShell, onAttachmentPaste, onInspectAttachment, rawSelection, replaceMentionInput, scopeIdentity, showToast, t]);
 
   useLayoutEffect(() => {
     if (!pathInspection) return;
@@ -2568,11 +2577,12 @@ function AttachmentChip({
       ? normalizedHint(image.file.size, image.encodedBytes)
       : formatBytes(image.file.size);
   const isThumbnail = image.kind === "image" && image.status !== "error";
+  const isCompact = image.kind === "file";
   const error = image.status === "error" && image.error ? formatError(image.error) : null;
 
   return (
-    <div className="flex w-24 max-w-full shrink-0 flex-col gap-1" data-testid="composer-chip">
-      <AttachmentCard buttonId={`attachment-info-${image.id}`} name={image.file.name} description={sizeLabel} invalid={!!error}
+    <div className={cn("flex max-w-full shrink-0 flex-col gap-1", isCompact ? "w-44" : "w-24")} data-testid="composer-chip">
+      <AttachmentCard buttonId={`attachment-info-${image.id}`} name={image.file.name} description={sizeLabel} invalid={!!error} layout={isCompact ? "compact" : "square"}
         action={<button type="button" ref={registerRef} onClick={onRemove} onKeyDown={onKeyDown}
           aria-label={labelRemove} aria-description={image.file.name} title={labelRemove}
           className={cn(attachmentCardActionClassName, "group/remove focus-visible:bg-black/50 focus-visible:ring-white")}>
@@ -2581,7 +2591,7 @@ function AttachmentChip({
           </span>
         </button>}>
         {isThumbnail && image.previewUrl ? <img src={image.previewUrl} alt={image.file.name} loading="eager" draggable={false}
-          className="h-full w-full object-cover" /> : <AttachmentTypeFace name={image.file.name} kind={image.kind} />}
+          className="h-full w-full object-cover" /> : <AttachmentTypeFace name={image.file.name} kind={image.kind} layout={isCompact ? "compact" : "square"} displayName={image.file.name} subtitle={sizeLabel} />}
         {image.status === "encoding" ? <span className="absolute inset-0 flex items-center justify-center bg-background/60" aria-label={labelEncoding}>
           <LoadingRing className="h-4 w-4" />
         </span> : null}

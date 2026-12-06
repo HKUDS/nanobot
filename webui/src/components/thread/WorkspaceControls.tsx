@@ -702,7 +702,7 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
             {(!compact || showLocations || !canBrowse) && <nav aria-label={t("workspace.picker.shortcuts")}
               className={cn("sidebar-scrollbar flex shrink-0 flex-col overflow-auto bg-muted p-2", compact && canBrowse ? "w-full px-[var(--picker-toolbar-inset)]" : compact && !canBrowse ? "max-h-[45%] w-full px-[var(--picker-toolbar-inset)]" : "w-[var(--picker-sidebar-width)]")}>
               {hostName && (browseHostRoot
-                ? <Button size="sm" variant="ghost" title={`${hostName} · /`} disabled={pickingFolder} aria-current={currentPath === "/" ? "location" : undefined}
+                ? <Button size="sm" variant="ghost" title={`${hostName} (/)`} disabled={pickingFolder} aria-current={currentPath === "/" ? "location" : undefined}
                     onClick={() => navigate("/")} className={cn(PLACE_BUTTON_CLASS, "font-medium")}>
                     {hostLabel}<ChevronRight className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
                   </Button>

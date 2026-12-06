@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "nanobot 웹 UI — nanobot 작업공간과 대화하세요."
+      "description": "nanobot 웹 UI: nanobot 작업공간과 대화하세요."
     },
     "pairing": {
       "haveCode": "이미 코드를 받으셨나요?",
@@ -433,7 +433,9 @@
     "externalEffects": "요청은 제공업체에 전송되며 도구 작업의 변경 사항은 남을 수 있습니다.",
     "clear": "채팅 지우기",
     "sectionTitle": "임시 채팅",
-    "closeAction": "임시 채팅 닫기: {{title}}"
+    "closeAction": "임시 채팅 닫기: {{title}}",
+    "disconnectedToast": "연결이 끊어졌습니다. 내용을 복사할 수 있도록 임시 채팅을 읽기 전용으로 유지했습니다.",
+    "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요."
   },
   "sidebar": {
     "resize": "사이드바 너비 조절",
@@ -2321,7 +2323,8 @@
         "fullDescription": "이 기기의 모든 디렉터리와 명령에 접근할 수 있습니다."
       },
       "waitingForConnection": "연결이 복구되기를 기다리는 중…",
-      "offlineBeforeSending": "게이트웨이 연결이 끊겼습니다. 다시 연결을 기다리는 중…"
+      "offlineBeforeSending": "게이트웨이 연결이 끊겼습니다. 다시 연결을 기다리는 중…",
+      "pasteOutsideWorkspace": "경로가 현재 작업 디렉터리 밖에 있어 일반 텍스트로 유지했습니다."
     },
     "scrollToBottom": "맨 아래로 스크롤",
     "loadEarlier": "이전 메시지 불러오기",

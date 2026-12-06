@@ -141,11 +141,14 @@ for (const { width, dark, variant } of [
       await expect(notes).toBeFocused();
       await expect(notes).toHaveCSS("outline-style", "solid");
       const document = chips.filter({ has: page.getByRole("button", { name: "report.pdf", exact: true }) });
-      await expect(document).toHaveText("pdf");
+      await expect(document).toContainText("report.pdf");
+      await expect(document).toContainText("pdf");
+      await expect(document).toContainText(`${files[3].buffer.byteLength} B`);
+      await expect(document).not.toContainText("·");
       await expect(document.getByRole("button", { name: "report.pdf", exact: true })).toHaveAccessibleDescription(`${files[3].buffer.byteLength} B`);
       const documentBox = (await document.boundingBox())!;
-      expect(documentBox.width).toBe(96);
-      expect(documentBox.height).toBe(96);
+      expect(documentBox.width).toBe(176);
+      expect(documentBox.height).toBe(56);
       await expectAttachmentDetails(page, document, "report.pdf", width < 640);
       expect(await page.evaluate(() => window.document.documentElement.scrollWidth)).toBe(width);
       await page.getByRole("textbox").fill("Compare these images with the report.");

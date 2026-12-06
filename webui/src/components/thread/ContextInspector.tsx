@@ -74,12 +74,12 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
           <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform duration-150 motion-reduce:transition-none ease-out" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
         </div>
       </div>
-      <span className="text-sm tabular-nums">{used === null ? "—" : `${estimated ? "≈" : ""}${Math.round(used)}%`}</span>
+      <span className="text-sm tabular-nums">{used === null ? "-" : `${estimated ? "≈" : ""}${Math.round(used)}%`}</span>
       {meterHover && (hasTokenUsage || cached !== undefined || duration !== undefined || replay !== null) && <div className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 min-w-48 rounded-xl bg-popover px-3 py-2.5 font-sans text-xs font-normal leading-5 shadow-lg">
         <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-6 gap-y-1">
           {hasTokenUsage && <><dt className="whitespace-nowrap text-muted-foreground">{t("thread.composer.context.panelTitle")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{t("thread.composer.context.tokenUsage", {
-            used: tokens === undefined ? "—" : `${estimated ? "≈" : ""}${tokenNumbers.format(tokens / 1000)}k`,
-            limit: windowTokens ? `${tokenNumbers.format(windowTokens / 1000)}k` : "—",
+            used: tokens === undefined ? "-" : `${estimated ? "≈" : ""}${tokenNumbers.format(tokens / 1000)}k`,
+            limit: windowTokens ? `${tokenNumbers.format(windowTokens / 1000)}k` : "-",
           })}</dd></>}
           {cached !== undefined && !!input && <><dt className="text-muted-foreground">{t("thread.composer.context.cacheHitRate")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{Math.round(cached / input * 100)}%</dd></>}
           {duration !== undefined && <><dt className="text-muted-foreground">{t("thread.composer.context.duration")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{formatTurnLatency(duration)}</dd></>}

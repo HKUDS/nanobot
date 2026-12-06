@@ -80,7 +80,7 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
   const chatTitle = (chat: AutomationChat) => {
     const title = baseTitle(chat);
     const name = chatNames?.get(chat.id);
-    return name && (counts.get(title) ?? 0) > 1 ? `${title} · @${name.handle}` : title;
+    return name && (counts.get(title) ?? 0) > 1 ? `${title} (@${name.handle})` : title;
   };
   const identity = (chat: AutomationChat) => <ChatIdentity chat={chat} title={chatTitle(chat)} showBrandLogos={showBrandLogos} />;
   const targetUnavailable = Boolean(draft && data && !data.chats.some(chat => chat.id === draft.target.id && !chat.unavailable));

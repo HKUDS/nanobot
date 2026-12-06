@@ -378,7 +378,7 @@ describe("MarkdownTextRenderer", () => {
 
     expect(
       screen.getByRole("link", {
-        name: "Open link: Polymarket — When will GPT-5.6 be released?",
+        name: "Open link: Polymarket - When will GPT-5.6 be released?",
       }),
     ).toHaveAttribute(
       "href",
@@ -386,10 +386,10 @@ describe("MarkdownTextRenderer", () => {
     );
     expect(
       screen.getByRole("link", {
-        name: "Open link: Polymarket — GPT-5.6 released by...?",
+        name: "Open link: Polymarket - GPT-5.6 released by...?",
       }),
     ).toHaveAttribute("href", "https://polymarket.com/event/gpt-5pt6-released-by");
-    expect(screen.getByRole("link", { name: "Open link: Polymarket — GPT-5.6 released by...?" })).toHaveClass("text-content-link");
+    expect(screen.getByRole("link", { name: "Open link: Polymarket - GPT-5.6 released by...?" })).toHaveClass("text-content-link");
     expect(screen.queryByText("Polymarket · polymarket.com")).not.toBeInTheDocument();
   });
 
@@ -404,7 +404,7 @@ describe("MarkdownTextRenderer", () => {
 
     expect(
       screen.getByRole("link", {
-        name: "Open link: Polymarket — When will GPT-5.6 be released?",
+        name: "Open link: Polymarket - When will GPT-5.6 be released?",
       }),
     ).toHaveAttribute("href", "https://polymarket.com/event/when-will-gpt-5pt6-be-released");
   });
@@ -432,7 +432,7 @@ describe("MarkdownTextRenderer", () => {
       </MarkdownTextRenderer>,
     );
     const link = screen.getByRole("link", {
-      name: "Open link: Savills Hong Kong Corporate Relocation — Corporate relocation services",
+      name: "Open link: Savills Hong Kong Corporate Relocation - Corporate relocation services",
     });
     const favicon = () => link.querySelector("img");
 
@@ -626,7 +626,7 @@ describe("MarkdownTextRenderer", () => {
           </MarkdownTextRenderer>,
         );
 
-        expect(screen.getByRole("link", { name: "Open link: Example — A useful title" }))
+        expect(screen.getByRole("link", { name: "Open link: Example - A useful title" }))
           .toHaveAttribute("href", "https://example.com/title");
         expect(screen.getByRole("link", { name: "Open link: Another useful title" }))
           .toHaveAttribute("href", "https://example.org/another");

@@ -123,7 +123,7 @@ describe("Workspace update entry", () => {
         availableUpdate={{ version: "0.3.6", installationMethod: "uv", onDismiss: vi.fn(), onRequestUpdate: requestUpdate }} />
     </ClientProvider>);
     expect(requestUpdate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6 · Update via uv" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6, Update via uv" }));
     expect(requestUpdate).toHaveBeenCalledOnce();
     expect(openDetails).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "View details" })).toBeNull();

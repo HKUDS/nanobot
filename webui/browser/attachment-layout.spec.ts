@@ -73,8 +73,8 @@ for (const width of [1024, 360]) {
           return { bottom: rect.bottom, left: rect.left, right: rect.right, naturalWidth, naturalHeight };
         }));
         await testInfo.attach(`${role} geometry`, { body: JSON.stringify({ file, region: regionBox, images: imageBoxes }, null, 2), contentType: "application/json" });
-        expect(file.width, `${role} file card keeps its compact width`).toBe(96);
-        expect(file.height, `${role} file card must not stretch to the image row height`).toBe(96);
+        expect(file.width, `${role} file card keeps its compact horizontal width`).toBe(176);
+        expect(file.height, `${role} file card stays compact and must not stretch to the image row height`).toBe(56);
         for (const image of imageBoxes) expect(image).toMatchObject({ naturalWidth: 320, naturalHeight: 200 });
         expect(file.y, `${role} file belongs below all images`).toBeGreaterThanOrEqual(Math.max(...imageBoxes.map((image) => image.bottom)));
         if (role === "Assistant") {
@@ -107,8 +107,8 @@ for (const width of [1024, 360]) {
       const availableCards = page.locator("[data-file-attachment]").filter({ has: page.locator("a[download]") });
       for (const card of await availableCards.all()) {
         const box = await bounds(card);
-        expect(box.width).toBe(96);
-        expect(box.height).toBe(96);
+        expect(box.width).toBe(176);
+        expect(box.height).toBe(56);
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width);
         const download = card.locator("a[download]");
@@ -133,7 +133,9 @@ for (const width of [1024, 360]) {
         [1, "项目交付资料与详细验收记录包含中英文的超长文件名称-final-review.pdf", "pdf"],
       ] as const) {
         const card = files.nth(index);
-        await expect(card.getByRole("button", { name: filename, exact: true })).toHaveText(type);
+        const button = card.getByRole("button", { name: filename, exact: true });
+        await expect(button).toContainText(filename);
+        await expect(button).toContainText(type);
         await expectFileDetails(page, card, filename, width);
       }
       await expect(files.nth(2).getByRole("link")).toHaveAccessibleName(chinese ? "下载 文件附件" : "Download File attachment");
@@ -168,7 +170,7 @@ test("attachment-only pending messages keep static dashed edges in forced colors
   await expect(card).toHaveCSS("border-top-style", "dashed");
   await expect(card.locator("[data-pending-edge-overlay]")).toBeHidden();
   const box = await bounds(card);
-  expect({ width: box.width, height: box.height }).toEqual({ width: 96, height: 96 });
+  expect({ width: box.width, height: box.height }).toEqual({ width: 176, height: 56 });
   const mediaEdges = region.locator('[data-solid-tone="media"] > .pending-edge-layer-dashed');
   await expect(mediaEdges).toHaveCount(2);
   for (const edge of await mediaEdges.all()) {

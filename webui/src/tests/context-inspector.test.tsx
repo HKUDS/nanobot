@@ -93,5 +93,5 @@ it("keeps the latest measured usage while the live graph advances and updates on
   expect(screen.queryByText("4s")).not.toBeInTheDocument();
   rerender(<ContextInspector context={null} rounds={[]} snapshots={[pending]} />);
   expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
-  expect(screen.getByText("— / 20k")).toBeVisible();
+  expect(screen.getByText("- / 20k")).toBeVisible();
 });

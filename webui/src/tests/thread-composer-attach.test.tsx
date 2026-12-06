@@ -184,7 +184,12 @@ describe("ThreadComposer — attachments", () => {
     const input = textarea.closest("form")!.querySelector('input[type="file"]')!;
     await act(async () => fireEvent.change(input, { target: { files: [first, second] } }));
     const cards = screen.getAllByTestId("composer-chip");
-    expect(cards.map((card) => card.textContent)).toEqual(["json", "json"]);
+    expect(cards.map((card) => card.textContent)).toEqual([
+      `render-config.jsonjson${first.size} B`,
+      `another-config.jsonjson${second.size} B`,
+    ]);
+    expect(cards[0].textContent).not.toContain("·");
+    expect(cards[0]).toHaveClass("w-44");
     const firstInfo = within(cards[0]).getByRole("button", { name: first.name });
     act(() => firstInfo.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(first.name);
@@ -736,7 +741,6 @@ describe("local attachment paths and video ingress", () => {
   it.each([
     [400, "Unsupported attachment MIME"],
     [404, "file not found"],
-    [403, "file is outside the current workspace"],
     [null, "gateway request timed out"],
   ] as const)("silently retains pasted text when inspection fails (%s)", async (status, message) => {
     let reject!: (error: Error) => void;
@@ -776,6 +780,22 @@ describe("local attachment paths and video ingress", () => {
     expect(inspect).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
     expect(encodeImage).not.toHaveBeenCalled();
+  });
+
+  it("shows a lightweight info toast and retains plain text when a pasted path is outside the workspace (403)", async () => {
+    const inspect = vi.fn().mockRejectedValue(Object.assign(new Error("file is outside the current workspace"), { status: 403 }));
+    const onSend = vi.fn();
+    const path = "/etc/hosts";
+    render(<ThreadComposer onSend={onSend} onInspectAttachment={inspect} />, { wrapper: ToastProvider });
+    const input = screen.getByLabelText(/message input/i) as HTMLTextAreaElement;
+    fireEvent.paste(input, { clipboardData: { items: [], getData: () => path } });
+    expect(inspect).toHaveBeenCalledWith(path);
+    expect(input).toHaveValue(path);
+    const toast = await screen.findByRole("status");
+    expect(toast).toHaveTextContent("Path is outside the current workspace; kept as plain text.");
+    expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith(path, undefined, undefined);
   });
 
   it("keeps the path as text when the local attachment quota is full", async () => {

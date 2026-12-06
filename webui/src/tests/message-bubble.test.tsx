@@ -342,7 +342,7 @@ describe("MessageBubble", () => {
     }} />);
     const second = screen.getAllByRole("button", { name: "[Image #2: chart.png]" });
     expect(second).toHaveLength(2);
-    expect(second[0].parentElement).toHaveTextContent("/goal 改chart.png · 2，保留chart.png · 1，复查chart.png · 2。普通 chart.png。");
+    expect(second[0].parentElement).toHaveTextContent("/goal 改chart.png #2，保留chart.png #1，复查chart.png #2。普通 chart.png。");
     for (const ref of second) {
       fireEvent.click(ref);
       expect(document.activeElement?.querySelector("img")).toHaveAttribute("src", "/api/media/signed/second");

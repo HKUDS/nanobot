@@ -63,7 +63,7 @@ test("blocked goal remains visible until cleared and survives session switching"
   expect(await body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
   // Emit a live goal event without an outside pointer click dismissing the open panel.
   await page.getByRole("button", { name: "Block goal" }).evaluate(button => (button as HTMLButtonElement).click());
-  await expect(page.getByRole("status", { name: "Blocked · Waiting for a workspace permission decision." })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Blocked: Waiting for a workspace permission decision." })).toBeVisible();
   await expect.poll(() => body.evaluate(el => el.scrollTop)).toBe(0);
   await expect(dialog.locator(".goal-island-status-icon")).toBeVisible();
   await expect(body.getByText("Waiting for a workspace permission decision.", { exact: true })).toBeVisible();

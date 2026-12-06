@@ -79,7 +79,7 @@ it("keeps replay usage frame-local and restores the latest measurement when play
   act(() => vi.advanceTimersByTime(200));
   expect(progress()).toBeNull();
   fireEvent.pointerEnter(screen.getByRole("progressbar").parentElement!.parentElement!);
-  expect(screen.getByText("— / 20k")).toBeVisible();
+  expect(screen.getByText("- / 20k")).toBeVisible();
   expect(screen.queryByText("50%")).not.toBeInTheDocument();
   paint();
   act(() => vi.advanceTimersByTime(200));

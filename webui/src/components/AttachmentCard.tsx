@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 export const attachmentCardActionClassName = "absolute right-0 top-0 grid h-11 w-11 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 /** The card owns only its information surface; callers own removal, download, and status. */
-export function AttachmentCard({ name, description, children, action, buttonId, invalid = false, edgeState = "solid", onSealEnd }: {
+export function AttachmentCard({ name, description, children, action, buttonId, invalid = false, edgeState = "solid", layout = "square", onSealEnd }: {
   name: string;
   buttonId?: string;
   description?: string;
@@ -20,6 +20,7 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
   action?: ReactNode;
   invalid?: boolean;
   edgeState?: PendingEdgeState;
+  layout?: "square" | "compact";
   onSealEnd?: () => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -31,7 +32,8 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
   </>;
 
   return <span className={cn(
-    "relative block h-24 w-24 max-w-full shrink-0 rounded-control border transition-colors motion-reduce:transition-none",
+    "relative block max-w-full shrink-0 rounded-control border transition-colors motion-reduce:transition-none",
+    layout === "compact" ? "h-14 w-44" : "h-24 w-24",
     invalid ? "border-destructive/40 bg-destructive/5 text-destructive" : "border-border/70 bg-muted/35",
     edgeState !== "solid" && "border-transparent",
   )}>
@@ -70,10 +72,29 @@ export function AttachmentCard({ name, description, children, action, buttonId, 
   </span>;
 }
 
-export function AttachmentTypeFace({ name, kind = "file" }: { name: string; kind?: UIMediaKind }) {
+export function AttachmentTypeFace({ name, kind = "file", layout = "square", displayName, subtitle }: {
+  name: string;
+  kind?: UIMediaKind;
+  layout?: "square" | "compact";
+  displayName?: string;
+  subtitle?: string;
+}) {
   const { t } = useTranslation();
   const type = name.match(/\.(tar\.(?:gz|bz2|xz)|[a-z0-9]{1,12})$/i)?.[1].toLowerCase()
     || t(kind === "image" ? "message.imageAttachment" : kind === "video" ? "message.videoAttachment" : "message.fileAttachment");
+  if (layout === "compact" && kind === "file") {
+    const title = displayName || name || type;
+    return <span className="flex h-full w-full items-center gap-2.5 pl-2.5 pr-11 text-left" aria-hidden>
+      <FileTextLargeIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-ui-label font-medium text-foreground">{title}</span>
+        <span className="flex items-center gap-1.5 text-caption text-muted-foreground">
+          <span className="shrink-0">{type}</span>
+          {subtitle ? <span className="min-w-0 truncate">{subtitle}</span> : null}
+        </span>
+      </span>
+    </span>;
+  }
   const Icon = kind === "image" ? ImageLargeIcon : kind === "video" ? VideoLargeIcon : FileTextLargeIcon;
   return <span className="flex h-full w-full flex-col items-center justify-center gap-2" aria-hidden>
     <Icon className="h-7 w-7 text-muted-foreground" />

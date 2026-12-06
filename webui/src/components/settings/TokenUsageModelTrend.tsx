@@ -86,9 +86,9 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
   // Missing telemetry reads as `—`; 0 tok/s would look like a stall. Value and
   // unit stay in separate columns so both line up down the tooltip.
   const speed = (value: number | null): [string, string] =>
-    value == null ? ["—", ""] : [display(Math.round(value)), "tok/s"];
+    value == null ? ["-", ""] : [display(Math.round(value)), "tok/s"];
   const firstToken = (value: number | null): [string, string] =>
-    value == null ? ["—", ""] : [seconds(value), "s"];
+    value == null ? ["-", ""] : [seconds(value), "s"];
   const spoken = (stats: { speed: number | null; ttft: number | null; hit: number | null }) =>
     `${stats.speed == null ? "" : `, ${Math.round(stats.speed)} tok/s`}${stats.ttft == null ? "" : `, ${seconds(stats.ttft)}s to first token`}${stats.hit == null ? "" : `, ${percent(stats.hit)} cache hit`}`;
   return <section className="mt-2">
@@ -121,7 +121,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                   const [ttftValue, ttftUnit] = firstToken(column.stats[index].ttft);
                   const hit = column.stats[index].hit;
                   return <Fragment key={index}>
-                    <dt className="flex min-w-0 items-start gap-2"><span aria-hidden className={cn("mt-0.5 h-3 w-1 shrink-0 rounded-full", color(index))} /><span className="break-words">{labels[index]}</span></dt><dd className="text-right tabular-nums">{speedValue}</dd><dd className="w-8 tabular-nums">{speedUnit}</dd><dd className="text-right tabular-nums">{ttftValue}</dd><dd className="w-2 tabular-nums">{ttftUnit}</dd><dd className="text-right tabular-nums">{hit == null ? "—" : percent(hit)}</dd><dd className="text-right tabular-nums">{display(value)}</dd>
+                    <dt className="flex min-w-0 items-start gap-2"><span aria-hidden className={cn("mt-0.5 h-3 w-1 shrink-0 rounded-full", color(index))} /><span className="break-words">{labels[index]}</span></dt><dd className="text-right tabular-nums">{speedValue}</dd><dd className="w-8 tabular-nums">{speedUnit}</dd><dd className="text-right tabular-nums">{ttftValue}</dd><dd className="w-2 tabular-nums">{ttftUnit}</dd><dd className="text-right tabular-nums">{hit == null ? "-" : percent(hit)}</dd><dd className="text-right tabular-nums">{display(value)}</dd>
                   </Fragment>;
                 })}
                 <dt className="col-span-6 border-t border-border/50 pt-2 font-medium">{t("settings.usage.totalTokens", { defaultValue: "Total tokens" })}</dt><dd className="border-t border-border/50 pt-2 text-right font-medium tabular-nums">{display(column.total)}</dd>
@@ -140,7 +140,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
           if (index === series.length && !hasOther) return null;
           const model = index < series.length ? modelUsage.get(series[index][0]) : undefined;
           const tokens = columns.reduce((sum, column) => sum + column.values[index], 0);
-          const rate = model?.cache_read_observed_input_tokens ? percent(model.cache_read_tokens / model.cache_read_observed_input_tokens) : "—";
+          const rate = model?.cache_read_observed_input_tokens ? percent(model.cache_read_tokens / model.cache_read_observed_input_tokens) : "-";
           const parts = [
             [t("settings.usage.totalTokens"), `${display(tokens)} (${percent(tokens / total)})`],
             [t("settings.usage.cacheHitRate"), rate],
