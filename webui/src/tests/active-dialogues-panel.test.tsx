@@ -3,14 +3,20 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ActiveDialoguesPanel, type ActiveDialoguesPanelProps } from "@/components/session/ActiveDialoguesPanel";
+import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import i18n from "@/i18n";
 
 const label = (key: string) => i18n.t(`chat.activePanel.${key}`);
 const button = (name: string) => screen.getByRole("button", { name });
 const trigger = () => screen.getByTestId("live-pulse-trigger");
 const panel = () => screen.getByRole("region", { name: label("title") });
+const queryPanel = () => screen.queryByRole("region", { name: label("title") });
 function preferPopover() {
   localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: false }));
+}
+function setViewport(width: number, height = 800) {
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("innerHeight", height);
 }
 function props(): ActiveDialoguesPanelProps {
   return { items: [{ key: "a", title: "Report", reason: "running" }, { key: "b", title: "Review", reason: "queued" }],
@@ -82,8 +88,7 @@ it("keeps pinned rows and scroll position stable as activity changes, and surviv
 it("moves with captured pointer or arrow keys, clamps to panel dimensions, and restores preferences", async () => {
   const user = userEvent.setup();
   const p = props();
-  vi.stubGlobal("innerWidth", 800);
-  vi.stubGlobal("innerHeight", 600);
+  setViewport(800, 600);
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
     if (this.getAttribute("role") === "dialog") return new DOMRect(305, 60, 272, 200);
@@ -101,15 +106,13 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
   fireEvent.pointerUp(grip, { pointerId: 1, clientX: 177, clientY: 188 });
   await user.keyboard("{ArrowRight}{ArrowDown}");
   expect(panel()).toHaveStyle({ left: "175px", top: "186px" });
-  vi.stubGlobal("innerWidth", 400);
-  vi.stubGlobal("innerHeight", 360);
+  setViewport(400, 360);
   fireEvent(window, new Event("resize"));
   expect(panel()).toHaveStyle({ left: "120px", top: "152px" });
   view.unmount();
   const restored = render(<ActiveDialoguesPanel {...p} />);
   expect(panel()).toHaveStyle({ left: "120px", top: "152px" });
-  vi.stubGlobal("innerWidth", 800);
-  vi.stubGlobal("innerHeight", 600);
+  setViewport(800, 600);
   fireEvent(window, new Event("resize"));
   expect(panel()).toHaveStyle({ left: "175px", top: "186px" });
   await user.click(button(label("unpin")));
@@ -130,24 +133,74 @@ it("moves with captured pointer or arrow keys, clamps to panel dimensions, and r
   expect(button(label("pin"))).toBeVisible();
 });
 
-it("marks visible conversations and omits View all when onOpenOverview is omitted", async () => {
+it("highlights only the focused pane in split view and omits View all when onOpenOverview is omitted", async () => {
   const user = userEvent.setup();
   const p = props();
   preferPopover();
-  render(<ActiveDialoguesPanel {...p} visibleKeys={new Set(["a"])} onOpenOverview={undefined} />);
+  render(
+    <ActiveDialoguesPanel
+      {...p}
+      items={[...p.items, { key: "c", title: "Background", reason: "recent" }]}
+      activeKey="a"
+      visibleKeys={new Set(["a", "b"])}
+      onOpenOverview={undefined}
+    />,
+  );
   await user.click(trigger());
   const dialog = screen.getByRole("dialog", { name: label("title") });
-  expect(within(dialog).getByRole("button", { name: /Report/ })).toHaveAttribute("aria-current", "page");
-  expect(within(dialog).getByRole("button", { name: /Review/ })).not.toHaveAttribute("aria-current");
+  const activeRow = within(dialog).getByRole("button", { name: /Report/ });
+  const visibleRow = within(dialog).getByRole("button", { name: /Review/ });
+  const backgroundRow = within(dialog).getByRole("button", { name: /Background/ });
+  expect(activeRow).toHaveAttribute("aria-current", "page");
+  expect(activeRow).toHaveAttribute("data-pane-state", "active");
+  expect(activeRow).toHaveClass("bg-foreground/[0.06]");
+  expect(visibleRow).not.toHaveAttribute("aria-current");
+  expect(visibleRow).toHaveAttribute("data-pane-state", "visible");
+  expect(visibleRow).not.toHaveClass("bg-foreground/[0.06]");
+  expect(backgroundRow).not.toHaveAttribute("aria-current");
+  expect(backgroundRow).not.toHaveAttribute("data-pane-state");
   expect(within(dialog).queryByRole("button", { name: i18n.t("common.viewAll") })).toBeNull();
 });
 
-it("uses only a transient popover on mobile without erasing the desktop pin", async () => {
+it("yields automatic pinning on constrained contexts, while honoring an explicit user pin across views and mobile", async () => {
   const user = userEvent.setup();
   const p = props();
-  const view = render(<ActiveDialoguesPanel {...p} />);
+  setViewport(1440);
+  const view = render(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
+  // Wide desktop single-pane chat auto-pins by default.
   expect(panel()).toBeVisible();
-  view.rerender(<ActiveDialoguesPanel {...p} mobile />);
+
+  // Untouched default yields on non-chat/split views, narrow desktop (<1360px), and open right drawers.
+  view.rerender(<><ActiveDialoguesPanel {...p} allowAutoPin={false} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
+  expect(queryPanel()).toBeNull();
+  expect(trigger()).toBeVisible();
+
+  view.rerender(<><ActiveDialoguesPanel {...p} allowAutoPin /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
+  expect(panel()).toBeVisible();
+
+  setViewport(1200);
+  fireEvent(window, new Event("resize"));
+  expect(queryPanel()).toBeNull();
+  expect(trigger()).toBeVisible();
+
+  setViewport(1440);
+  fireEvent(window, new Event("resize"));
+  expect(panel()).toBeVisible();
+
+  view.rerender(<><ActiveDialoguesPanel {...p} allowAutoPin /><SidebarPanel open width={420} aria-label="Context" /></>);
+  expect(queryPanel()).toBeNull();
+  expect(trigger()).toBeVisible();
+
+  // Clicking Pin explicitly keeps the panel pinned everywhere, even when constrained.
+  await pin(user);
+  expect(panel()).toBeVisible();
+  view.rerender(<><ActiveDialoguesPanel {...p} allowAutoPin={false} /><SidebarPanel open width={420} aria-label="Context" /></>);
+  setViewport(900);
+  fireEvent(window, new Event("resize"));
+  expect(panel()).toBeVisible();
+
+  // Mobile still uses a transient bottom sheet without erasing the desktop pin.
+  view.rerender(<><ActiveDialoguesPanel {...p} mobile /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
   await user.click(trigger());
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).queryByRole("button", { name: label("pin") })).toBeNull();
@@ -155,6 +208,6 @@ it("uses only a transient popover on mobile without erasing the desktop pin", as
   await user.click(button(i18n.t("common.viewAll")));
   expect(p.onOpenOverview).toHaveBeenCalledOnce();
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
-  view.rerender(<ActiveDialoguesPanel {...p} />);
+  view.rerender(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
   expect(within(panel()).getByRole("button", { name: label("move") })).toBeVisible();
 });
