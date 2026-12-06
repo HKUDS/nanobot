@@ -11,8 +11,9 @@ from nanobot.bus.queue import MessageBus
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import request_origin_from_metadata
 from nanobot.session.sqlite_store import SessionConflictError
+from nanobot.webui.metadata import webui_session_ops_allowed
 from nanobot.webui.sidebar_state import has_webui_title_override
-from nanobot.webui.title_context import normalize_webui_title, webui_rename_allowed
+from nanobot.webui.title_context import normalize_webui_title
 
 
 async def set_webui_title(
@@ -20,7 +21,7 @@ async def set_webui_title(
 ) -> bool:
     """Set a validated title for this turn only; notify clients after a visible change."""
     normalized = normalize_webui_title(title)
-    if normalized is None or not webui_rename_allowed(context) or context.session_key is None or not context.turn_id:
+    if normalized is None or not webui_session_ops_allowed(context) or context.session_key is None or not context.turn_id:
         return False
     if await asyncio.to_thread(has_webui_title_override, context.session_key):
         return False

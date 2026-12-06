@@ -2534,6 +2534,31 @@ async def test_send_delivers_json_message_with_media_and_reply() -> None:
 
 
 @pytest.mark.asyncio
+async def test_workbench_invalidation_reads_latest_layout_for_authenticated_clients(tmp_path, monkeypatch) -> None:
+    from nanobot.webui.sidebar_state import write_webui_sidebar_state
+    from nanobot.webui.workbench_panes import WorkbenchChanged
+
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
+    bus = MessageBus()
+    channel = _ch(bus)
+    webui, ordinary = AsyncMock(), AsyncMock()
+    channel._attach(webui, "not-the-origin")
+    channel._attach(ordinary, "not-the-origin")
+    channel._webui_connections.add(webui)
+    channel._outbound._dialogues = AsyncMock()
+    await bus.publish_event(WorkbenchChanged("websocket:child", archived=True), channel="websocket", chat_id="*")
+    state = write_webui_sidebar_state({"workbench": {"version": 1, "tabs": {"group": {
+        "paneKeys": ["websocket:parent", "websocket:next"],
+    }}}})
+    await channel.send(await bus.consume_outbound())
+    assert [json.loads(call.args[0]) for call in webui.send.await_args_list] == [
+        {"event": "sidebar_state_updated", "state": state}, {"event": "sessions_changed"},
+    ]
+    channel._outbound._dialogues.changed.assert_awaited_once_with(["websocket:child"], confirmed_removal=True)
+    ordinary.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_pairing_invalidation_reaches_only_authenticated_webui_connections() -> None:
     bus = MessageBus()
     channel = _ch(bus)

@@ -88,20 +88,25 @@ class SessionInboxes(Mapping[str, SessionInbox]):
 
     async def enqueue_if_idle(self, message: InboundMessage, prepare: Callable[[], Awaitable[bool]]) -> bool:
         """Return False if busy; otherwise prepare under exclusion and enqueue on True."""
-        key = message.session_key
+        async def prepare_and_put() -> None:
+            if await prepare():
+                self._put(message)
+
+        return await self.run_when_idle(message.session_key, prepare_and_put)
+
+    async def run_when_idle(
+        self, key: str, operation: Callable[[], Awaitable[None]], *,
+        background_busy: Callable[[str], bool] | None = None,
+    ) -> bool:
         async with self._admission_lock(key):
             self.check_admission()
             with self._admission.activity():
                 lock = self._session_lock(key)
-                if key in self or key in self._controls or lock.locked():
+                if key in self or key in self._controls or lock.locked() or (background_busy and background_busy(key)):
                     return False
                 async with lock:
-                    await shield_and_drain(self._prepare_and_put(message, prepare))
+                    await shield_and_drain(operation())
                     return True
-
-    async def _prepare_and_put(self, message: InboundMessage, prepare: Callable[[], Awaitable[bool]]) -> None:
-        if await prepare():
-            self._put(message)
 
     def __getitem__(self, key: str) -> SessionInbox:
         return self._active[key]

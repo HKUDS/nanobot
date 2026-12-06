@@ -409,6 +409,7 @@ class TurnDelivery:
                     self._retry_status.attempt if failure and failure.failure_kind == "model" and self._retry_status else None
                 ),
                 failure_message=self._failure_message if failure else None,
+                response_text=response.content if response is not None and not failure else None,
             )
 
         return (failure.failure_error_kind or self._stop_reason or failure.failure_kind) if failure else None
@@ -423,6 +424,7 @@ class TurnDelivery:
         self, *, outcome: str, channel: str | None = None, chat_id: str | None = None,
         failure_kind: str | None = None, failure_error_kind: str | None = None,
         failure_attempts: int | None = None, failure_message: str | None = None,
+        response_text: str | None = None,
     ) -> None:
         if self.completed:
             return
@@ -438,6 +440,7 @@ class TurnDelivery:
                 failure_error_kind=failure_error_kind,
                 failure_attempts=failure_attempts,
                 failure_message=failure_message,
+                response_text=response_text,
                 run_id=self.run_id,
             )
             self.completed = True

@@ -448,6 +448,13 @@ class ExecSessionManager:
             or any(s.has_pending_work for s in self._sessions.values())
         )
 
+    def has_pending_work_for(self, owner: str) -> bool:
+        return (owner in self._starting.values()
+                or any(key == owner for key, _ in self._cancelling.values())
+                or any(s.owner_session_key == owner for s in self._foreground.values())
+                or any(s.owner_session_key == owner and (s.has_pending_work or sid in self._retiring)
+                       for sid, s in self._sessions.items()))
+
     async def start(
         self,
         *,

@@ -88,6 +88,8 @@ Open a topic's menu and choose **Create group** to arrange up to four topics sid
 
 Selecting a pane targets the composer at that topic. Grouping only arranges panes—it does not merge topic histories. To pull context from another topic, mention it with `@`.
 
+You can also ask a saved chat to split up work: “Open two panes. Have one check the tests and the other review the docs.” Each assignment starts a normal conversation in the same project. Select its pane to follow up directly, or ask the original chat to hide the pane, archive a finished assignment, or restore it beside you. Restoring reopens the same history; it does not rerun the task.
+
 <a id="active-conversations"></a>
 
 ### Chats
