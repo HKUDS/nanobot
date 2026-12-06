@@ -216,7 +216,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
           aria-hidden="true"
           data-host-connection-indicator
           className={cn(
-            "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none",
+            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium leading-none",
             failed
               ? "bg-destructive/15 text-destructive"
               : "bg-amber-500/15 text-amber-700 dark:text-amber-400",

@@ -469,7 +469,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
     : reasons.has("updated") && !reasons.has("running") && !reasons.has("queued") ? "bg-[#d97742]/85 dark:bg-[#ea8c55]/85"
     : "bg-foreground/45 dark:bg-foreground/50";
   const trigger = <button type="button" ref={triggerRef} data-testid="live-pulse-trigger" aria-label={count}
-    className="liquid-glass-capsule host-no-drag inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium leading-none text-foreground/80 transition-colors duration-150 hover:text-foreground data-[state=open]:text-foreground">
+    className="liquid-glass-capsule host-no-drag inline-flex h-9 items-center gap-1.5 rounded-full ps-2.5 pe-3 text-[12px] font-medium leading-[1.25] text-foreground/80 transition-colors duration-150 hover:text-foreground data-[state=open]:text-foreground lg:ps-3 lg:pe-4">
     <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
     <span className={cn("tabular-nums", !mobile && "lg:hidden")}>{items.length}</span>
     {!mobile && <span className="hidden max-w-[14rem] truncate tabular-nums lg:inline">{count}</span>}

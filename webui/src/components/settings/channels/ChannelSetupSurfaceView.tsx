@@ -87,7 +87,7 @@ export function ChannelSetupSurfaceView({
           type="button"
           size="sm"
           variant="secondary"
-          className="h-10 rounded-full px-3 text-[12px] font-semibold sm:h-9"
+          className="h-10 rounded-full px-4 text-[12px] font-semibold sm:h-9"
           onClick={() => void checkCurrentSettings()}
           disabled={actionPending}
         >
@@ -170,7 +170,7 @@ export function ChannelSetupSurfaceView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex max-w-full flex-wrap justify-end gap-2">
               {mode === "webui" ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-200">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 ps-2.5 pe-3 py-1 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-200">
                   <Check className="h-3.5 w-3.5" aria-hidden />
                   {tx("settings.channels.managedByWebui", "Managed by WebUI")}
                 </span>
@@ -188,7 +188,7 @@ export function ChannelSetupSurfaceView({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  className="h-8 rounded-full bg-background/80 px-3 text-[12px] font-semibold settings-hover"
+                  className="h-8 rounded-full bg-background/80 px-3.5 text-[12px] font-semibold settings-hover"
                   onClick={() =>
                     setNotice(
                       tx(
@@ -205,7 +205,7 @@ export function ChannelSetupSurfaceView({
                     type="button"
                     size="sm"
                     variant="secondary"
-                    className="h-8 rounded-full px-3 text-[12px] font-semibold"
+                    className="h-8 rounded-full px-3.5 text-[12px] font-semibold"
                     onClick={copyCommand}
                   >
                     <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden />

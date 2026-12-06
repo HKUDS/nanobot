@@ -29,7 +29,7 @@ export function ChannelSetupActions({
           type="button"
           size="sm"
           variant="secondary"
-          className="h-8 rounded-full bg-background/80 px-3 text-[12px] font-semibold settings-hover"
+          className="h-8 rounded-full bg-background/80 px-3.5 text-[12px] font-semibold settings-hover"
           onClick={() => {
             if (action.copyText) {
               void copyTextToClipboard(action.copyText).then((ok) =>
@@ -84,7 +84,7 @@ export function ChannelProviderPresets({
             size="sm"
             variant="outline"
             disabled={disabled}
-            className="h-8 rounded-full px-3 text-[12px] font-medium"
+            className="h-8 rounded-full px-3.5 text-[12px] font-medium"
             onClick={() => onApply(preset)}
           >
             {preset.label}

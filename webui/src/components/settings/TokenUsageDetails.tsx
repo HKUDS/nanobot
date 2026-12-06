@@ -26,7 +26,7 @@ export function TokenUsageDetails({ days, models, modelDays, onOpenChange, loadi
     <DialogLayoutContext.Provider value={null}>
       <Dialog onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
-          <button type="button" className="settings-hover flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <button type="button" className="settings-hover flex shrink-0 items-center gap-1 rounded-full ps-3 pe-2 py-1 text-xs text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             {t("settings.usage.viewDetails")}<ChevronRight className="size-3.5" aria-hidden />
           </button>
         </DialogTrigger>

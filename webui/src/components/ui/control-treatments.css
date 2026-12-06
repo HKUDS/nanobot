@@ -8,6 +8,10 @@
     padding-inline: 0.75rem;
   }
 
+  .control-layout.rounded-full {
+    padding-inline: 1rem 0.75rem;
+  }
+
   .icon-action[aria-pressed="true"],
   .icon-action[data-state="open"],
   .icon-action[aria-current="page"] {
