@@ -129,6 +129,12 @@ class GoalStateSyncEvent(AgentEvent):
 
 
 @dataclass(frozen=True)
+class SavedChatCatalogChanged(AgentEvent):
+    session_key: str
+    archived: bool = False
+
+
+@dataclass(frozen=True)
 class SessionUpdatedEvent(AgentEvent):
     scope: str | None = None
 

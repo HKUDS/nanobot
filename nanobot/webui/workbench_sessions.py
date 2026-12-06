@@ -3,22 +3,31 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 from uuid import uuid4
 
 from nanobot.agent.tools.context import RequestContext
 from nanobot.bus.events import InboundMessage
+from nanobot.bus.outbound_events import SavedChatCatalogChanged
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.manager import Session, SessionManager, SessionPolicy
+from nanobot.session.recovery import (
+    PENDING_FOLLOWUPS_KEY,
+    PENDING_USER_TURN_KEY,
+    RECOVERY_METADATA_KEY,
+    RUNTIME_CHECKPOINT_KEY,
+    recovery_state_from_metadata,
+)
 from nanobot.session.session_handles import SESSION_HANDLE_METADATA_KEY, SessionHandleResolver
 from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY, SessionMessageEnvelope
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.webui_turns import (
     clear_websocket_turn_if_current,
+    latest_live_websocket_turn,
     register_queued_websocket_turn_if_idle,
 )
 from nanobot.utils.helpers import strip_think
@@ -27,9 +36,12 @@ from nanobot.webui.metadata import (
     WEBUI_TURN_METADATA_KEY,
     webui_session_ops_allowed,
 )
-from nanobot.webui.session_identity import webui_session_key
+from nanobot.webui.session_identity import webui_chat_id, webui_session_key
+from nanobot.webui.sidebar_state import ensure_webui_archives_imported
 from nanobot.webui.title_context import normalize_webui_title
 from nanobot.webui.transcript import WebUITranscriptRecorder
+
+ArchiveIfIdle = Callable[[str, Callable[[], Awaitable[None]]], Awaitable[bool]]
 
 _ASSIGNMENT = "_workbench_assignment"
 _LAUNCH = "_workbench_launch"  # Server-minted; a client-chosen turn_id is not proof of dispatch.
@@ -122,21 +134,43 @@ async def start_workbench_session(
                 except SessionConflictError:
                     pass  # A concurrent delete or reset already retired our draft.
             raise
+    await bus.publish_event(SavedChatCatalogChanged(key), channel="websocket", chat_id="*")
     return key, f"@{handle.name}"
 
 
-async def resolve_workbench_child(sessions: SessionManager, request: RequestContext, handle: object) -> str:
-    """Resolve only an assigned child of the current parent generation, archived or not."""
-    parent = await _parent(sessions, request)
-    if isinstance(handle, str) and handle.startswith("@"):
-        target = await SessionHandleResolver(sessions).aresolve(handle)
-        if target and handle == f"@{target.name}":
-            child = await sessions.state.read_header(target.session_key)
-            if child and child.metadata.get(SESSION_HANDLE_METADATA_KEY) == target.name:
-                link = _assignment(child)
-                if (link.get("parent_key"), link.get("parent_generation")) == (parent.key, parent.generation):
-                    return child.key
-    raise ValueError("No assigned work session with that @handle.")
+async def archive_saved_session(
+    sessions: SessionManager, bus: MessageBus, request: RequestContext, handle: object, archive_if_idle: ArchiveIfIdle | None,
+) -> None:
+    """Archive a specifically addressed idle chat, without stopping work or modifying layout."""
+    origin = await _parent(sessions, request)
+    if archive_if_idle is None or request.workspace_scope is None:
+        raise ValueError("Cannot verify that this chat is idle and in the same project.")
+    target = await SessionHandleResolver(sessions).aresolve(handle) if isinstance(handle, str) and handle.startswith("@") else None
+    if not target or handle != f"@{target.name}" or target.session_key == origin.key:
+        raise ValueError("Use the exact @handle of another saved chat.")
+    chat_id = webui_chat_id(target.session_key)
+    if chat_id is None:
+        raise ValueError("Only saved WebUI chats can be archived.")
+    scope = request.workspace_scope.metadata()
+    snapshot = await sessions.state.read_header(target.session_key)
+    if (not snapshot or not snapshot.policy.persist or snapshot.metadata.get("webui") is not True
+            or snapshot.metadata.get(SESSION_HANDLE_METADATA_KEY) != target.name
+            or snapshot.metadata.get(WORKSPACE_SCOPE_METADATA_KEY) != scope):
+        raise ValueError("No saved chat with that handle in the current project and access scope.")
+
+    async def archive() -> None:
+        await _parent(sessions, request)
+        recovery = recovery_state_from_metadata(snapshot.metadata)
+        if (latest_live_websocket_turn(chat_id) or snapshot.metadata.keys() & {
+                PENDING_FOLLOWUPS_KEY, PENDING_USER_TURN_KEY, RUNTIME_CHECKPOINT_KEY,
+        } or (RECOVERY_METADATA_KEY in snapshot.metadata and (not recovery or recovery['status'] != 'recovered'))):
+            raise ValueError("This chat has pending or interrupted work; archive refused.")
+        await sessions.state.archive_snapshot(snapshot)
+        await bus.publish_event(SavedChatCatalogChanged(target.session_key, archived=True), channel="websocket", chat_id="*")
+
+    await ensure_webui_archives_imported(sessions.state)
+    if not await archive_if_idle(target.session_key, archive):
+        raise ValueError("This chat is busy; archive refused.")
 
 
 async def handoff_workbench_result(sessions: SessionManager, bus: MessageBus, event: TurnCompleted) -> None:

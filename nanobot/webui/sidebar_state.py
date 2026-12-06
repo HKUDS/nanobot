@@ -8,8 +8,7 @@ import json
 import math
 import os
 import threading
-from collections.abc import Callable
-from datetime import UTC, datetime
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -28,7 +27,7 @@ _MAX_MAP_ITEMS = 2_000
 _MAX_KEY_LEN = 512
 _MAX_TITLE_LEN = 160
 _MAX_TAG_LEN = 40
-MAX_WORKBENCH_PANES = 4
+_MAX_WORKBENCH_PANES = 4
 _ALLOWED_DENSITIES = {"comfortable", "compact"}
 _ALLOWED_SORTS = {"updated_desc", "created_desc", "title_asc", "manual"}
 _ALLOWED_WORKBENCH_LAYOUTS = {"columns", "rows", "grid", "bsp", "main-stack"}
@@ -85,7 +84,7 @@ def _clean_split_ratios(value: Any) -> list[float]:
     if not isinstance(value, list):
         return []
     ratios: list[float] = []
-    for raw_ratio in cast(list[Any], value)[: MAX_WORKBENCH_PANES - 1]:
+    for raw_ratio in cast(list[Any], value)[: _MAX_WORKBENCH_PANES - 1]:
         if isinstance(raw_ratio, bool) or not isinstance(raw_ratio, (int, float)):
             continue
         ratio = float(raw_ratio)
@@ -169,7 +168,7 @@ def _clean_workbench(value: Any) -> dict[str, Any]:
             key
             for key in _clean_string_list(tab.get("paneKeys"))
             if key not in claimed_panes
-        ][:MAX_WORKBENCH_PANES]
+        ][:_MAX_WORKBENCH_PANES]
         if not pane_keys:
             continue
         explicit = tab.get("explicit") is True
@@ -221,40 +220,26 @@ _SIDEBAR_STATE_CACHE_LOCK = threading.Lock()
 _sidebar_state_cache: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
 
 
-def read_webui_sidebar_state(*, strict: bool = False) -> dict[str, Any]:
+def read_webui_sidebar_state() -> dict[str, Any]:
     global _sidebar_state_cache
     path = webui_sidebar_state_path()
     try:
         stat = path.stat()
-    except FileNotFoundError:
-        return default_webui_sidebar_state()
     except OSError:
-        if strict:
-            raise
         return default_webui_sidebar_state()
     if stat.st_size > _MAX_STATE_FILE_BYTES:
-        if strict:
-            raise ValueError("sidebar state is too large")
         logger.warning("webui sidebar state too large, ignoring: {}", path)
         return default_webui_sidebar_state()
     cache_key = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_size)
     with _SIDEBAR_STATE_CACHE_LOCK:
-        if not strict and _sidebar_state_cache is not None and _sidebar_state_cache[0] == cache_key:
+        if _sidebar_state_cache is not None and _sidebar_state_cache[0] == cache_key:
             return copy.deepcopy(_sidebar_state_cache[1])
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
-        if strict:
-            raise
         logger.warning("read webui sidebar state failed {}: {}", path, e)
         return default_webui_sidebar_state()
-    if strict:
-        if not isinstance(raw, dict):
-            raise ValueError("sidebar state must be an object")
-        workbench = cast(dict[str, object], raw).get("workbench")
-        if workbench is not None and (not isinstance(workbench, dict) or cast(dict[str, object], workbench).get("version") != 1):
-            raise ValueError("unsupported workbench state")
     normalized = normalize_webui_sidebar_state(raw)
     with _SIDEBAR_STATE_CACHE_LOCK:
         _sidebar_state_cache = (cache_key, copy.deepcopy(normalized))
@@ -292,17 +277,6 @@ def remove_legacy_archived_keys() -> None:
             _persist_webui_sidebar_state(normalize_webui_sidebar_state(raw))
 
 
-def mutate_workbench_tabs(change: Callable[[dict[str, dict[str, Any]]], bool]) -> None:
-    """Read and patch just the workbench under the lock shared by all preference writers."""
-    with _SIDEBAR_STATE_WRITE_LOCK:
-        state = read_webui_sidebar_state(strict=True)
-        tabs = state["workbench"]["tabs"]
-        if change(tabs):
-            if len(tabs) > _MAX_MAP_ITEMS:
-                raise ValueError("Too many workbench groups.")
-            _persist_webui_sidebar_state(state)
-
-
 def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
     """Archive-only changes must not rewrite the unchanged preference file."""
     with _SIDEBAR_STATE_WRITE_LOCK:
@@ -318,14 +292,7 @@ def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
             # reports errors, and can replace a missing or damaged file.
             pass
         if isinstance(current, dict) and "archived_keys" not in current:
-            previous = cast(dict[str, Any], current)
-            previous_timestamp = previous.get("updated_at")
-            if ("updated_at" in raw and previous_timestamp != raw["updated_at"]
-                    and isinstance(previous.get("workbench"), dict)):
-                # Clients save whole preference snapshots. A pin/rename from a
-                # stale snapshot must not undo a concurrent launch. Return the
-                # authoritative layout with the acknowledgement instead.
-                target["workbench"] = _clean_workbench(previous["workbench"])
+            previous_timestamp = cast(dict[str, Any], current).get("updated_at")
             if previous_timestamp is None or isinstance(previous_timestamp, str):
                 target["updated_at"] = previous_timestamp
                 if target == current:
@@ -334,7 +301,7 @@ def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _persist_webui_sidebar_state(state: dict[str, Any]) -> dict[str, Any]:
-    state["updated_at"] = datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     encoded = json.dumps(
         state,
         ensure_ascii=False,
