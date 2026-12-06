@@ -1015,7 +1015,7 @@ const AppsActionButton = forwardRef<HTMLButtonElement, AppsActionButtonProps>(
         className={cn(
           "rounded-full text-muted-foreground transition-colors",
           visibleLabel
-            ? "h-8 w-auto gap-1.5 px-3 text-[12px] font-semibold"
+            ? "h-8 w-auto gap-1.5 ps-3 pe-3.5 text-[12px] font-semibold"
             : "h-9 w-9",
           tone === "installed" && "bg-transparent hover:text-foreground",
           tone === "danger" && "bg-transparent hover:text-destructive",
