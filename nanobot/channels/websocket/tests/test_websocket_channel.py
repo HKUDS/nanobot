@@ -6124,7 +6124,9 @@ def test_sessions_list_reports_only_live_runs(monkeypatch, retired: bool) -> Non
         },
     ]
     session_manager.state.archives_imported = AsyncMock(return_value=True)
-    session_manager.state.query_metadata = AsyncMock(side_effect=lambda project, **filters: project([]))
+    session_manager.state.query_webui_catalog = AsyncMock(
+        side_effect=lambda project, *, archived=None: project([], []),
+    )
     monkeypatch.setattr(ws_http_module, "list_webui_sessions", lambda _session_manager, _stored: sessions)
     handle = session_handle_for_name("websocket:chat-1", "luma")
     monkeypatch.setattr(

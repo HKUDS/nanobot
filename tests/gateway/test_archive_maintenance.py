@@ -151,12 +151,12 @@ async def test_maintenance_yields_to_an_already_admitted_sidebar_read(tmp_path):
     cutoff = (datetime.now() + timedelta(hours=1)).isoformat()
     started, release = threading.Event(), threading.Event()
 
-    def project(rows):
+    def project(rows, _headers):
         started.set()
         assert release.wait(5)
         return [row['key'] for row in rows]
 
-    sidebar = asyncio.create_task(state.query_metadata(project, archived=True))
+    sidebar = asyncio.create_task(state.query_webui_catalog(project, archived=True))
     try:
         assert await asyncio.to_thread(started.wait, 3)
         assert not await asyncio.wait_for(state.compress_archived(key, cutoff), 1)

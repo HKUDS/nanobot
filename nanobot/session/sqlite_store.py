@@ -13,7 +13,7 @@ from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from nanobot.providers.base import ProviderConversationState
-from nanobot.session import sqlite_archive
+from nanobot.session import sqlite_archive, sqlite_catalog
 from nanobot.session.display_history import HistoryFact, HistoryImport, HistoryKind, HistoryReader
 from nanobot.session.history_graph import history_record_size
 from nanobot.session.history_visibility import is_hidden_history_message
@@ -28,7 +28,7 @@ from nanobot.session.manager import (
 )
 from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
 from nanobot.session.summary import is_summary_checkpoint
-from nanobot.session.types import CONVERSATION, PARENT_SESSION_KEY, SESSION_TYPE_KEY
+from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
 _CHECKPOINT = "runtime_checkpoint"
 _INPUTS = ("pending_user_followups",)
@@ -303,6 +303,7 @@ class SqliteSessionStore:
                 migrate(db)
                 db.execute(f"PRAGMA user_version = {target}")
             # Idempotent read-performance indexes; safe on all v7 databases without bumping user_version.
+            sqlite_catalog.ensure_indexes(db)
             db.execute(
                 """CREATE INDEX IF NOT EXISTS sessions_parent_session_key ON sessions (
                     json_extract(metadata, '$.parent_session_key')
@@ -641,15 +642,12 @@ class SqliteSessionStore:
     def list_handle_metadata(self) -> list[dict[str, Any]]:
         """Read just the allocation headers, irrespective of archive membership."""
         with self.transaction(write=False) as db:
-            rows = db.execute(f"""
-                SELECT key, created_at, json_extract(metadata, '$.session_handle'),
-                    CASE WHEN json_type(metadata, '$.{SESSION_TYPE_KEY}') IS NULL THEN ?
-                         ELSE json_extract(metadata, '$.{SESSION_TYPE_KEY}') END
-                FROM sessions
-            """, (CONVERSATION.name,))
-            return [{"key": key, "created_at": created,
-                     "metadata": {"session_handle": name, SESSION_TYPE_KEY: kind}}
-                    for key, created, name, kind in rows]
+            return sqlite_catalog.list_handle_metadata(db)
+
+    def list_webui_key_types(self) -> list[tuple[str, dict[str, Any]]]:
+        """Read persisted WebUI keys and effective kinds, including archived sessions."""
+        with self.transaction(write=False) as db:
+            return sqlite_catalog.list_webui_key_types(db)
 
     def project_session_handle_names(
         self, project: Callable[[Iterator[tuple[str, object]]], _T],
@@ -974,36 +972,12 @@ class SqliteSessionStore:
         )
 
     def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
-        archive_join = "JOIN" if archived is True else "LEFT JOIN"
-        filters = ["session_archives.key IS NULL"] if archived is False else []
-        if keys is not None:
-            filters.append("sessions.key IN (SELECT value FROM json_each(?))")
-        where = "WHERE " + " AND ".join(filters) if filters else ""
         with self.transaction(write=False) as db:
-            # Fetch one value so a large list does not cross the Python/SQLite
-            # iterator boundary for every session while other workers are busy.
-            encoded = db.execute(f"""
-                SELECT json_group_array(json_object(
-                    'key', key, 'created_at', created_at, 'updated_at', updated_at,
-                    'archived', archived, 'generation', generation, 'title', title, 'preview', preview, 'visible_updated_at', visible_updated_at,
-                    'metadata', CASE WHEN json_valid(metadata) AND json_type(metadata) = 'object' THEN json(metadata) ELSE json('{{}}') END,
-                    'history_updated_at_ms', history_updated_at_ms,
-                    'history_preview', history_preview
-                )) FROM (
-                    SELECT sessions.key, created_at, updated_at, metadata, generation, title,
-                           sessions.preview, visible_updated_at, session_archives.key IS NOT NULL AS archived,
-                           coalesce(history_heads.updated_at_ms, 0) AS history_updated_at_ms,
-                           coalesce(nullif(history_heads.user_preview, ''), history_heads.preview, '') AS history_preview
-                    FROM sessions {archive_join} session_archives ON session_archives.key=sessions.key
-                    LEFT JOIN history_heads ON history_heads.session_key=sessions.key
-                    {where}
-                    ORDER BY sessions.updated_at DESC
-                )
-            """, (_encode(keys),) if keys is not None else ()).fetchone()[0]
-            rows = cast(list[dict[str, Any]], json.loads(encoded))
-            path_str = str(self.path)
-            for row in rows:
-                row["path"] = path_str
-                if not isinstance(row.get("metadata"), dict):
-                    row["metadata"] = {}
-            return rows
+            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys, webui=False)
+
+    def list_webui_metadata(
+        self, *, archived: bool | None = None, keys: Sequence[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read sidebar rows with only the persisted metadata fields used by the WebUI."""
+        with self.transaction(write=False) as db:
+            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys, webui=True)

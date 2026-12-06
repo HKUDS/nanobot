@@ -391,6 +391,11 @@ async def test_panel_restart_expiry_and_readmission(runtime: _Runtime, tmp_path:
     a, b = 'websocket:first', 'websocket:second'
     for key in [a, b]:
         await runtime.sessions.state.update_metadata(key, {}, create_if_missing=True)
+
+    def prohibit_wide_read(*args, **kwargs):
+        pytest.fail('neither initial panel discovery nor a keyed refresh should read the generic catalog')
+
+    monkeypatch.setattr(runtime.sessions._store, 'list_metadata', prohibit_wide_read)
     feed = restart()
     await feed.command(client, {'type': 'get_active_dialogues'})
     await asyncio.gather(*(feed.command(client, {'type': 'update_active_dialogue', 'key': key, 'viewed': True})
