@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "nanobot 웹 UI — nanobot 작업공간과 대화하세요."
+      "description": "nanobot 웹 UI: nanobot 작업공간과 대화하세요."
     },
     "pairing": {
       "haveCode": "이미 코드를 받으셨나요?",
@@ -435,7 +435,7 @@
     "sectionTitle": "임시 채팅",
     "closeAction": "임시 채팅 닫기: {{title}}",
     "disconnectedToast": "연결이 끊어졌습니다. 내용을 복사할 수 있도록 임시 채팅을 읽기 전용으로 유지했습니다.",
-    "disconnectedPlaceholder": "연결이 끊어졌습니다 — 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요."
+    "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요."
   },
   "sidebar": {
     "resize": "사이드바 너비 조절",

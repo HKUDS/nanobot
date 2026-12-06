@@ -475,7 +475,7 @@ function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
   const { t } = useTranslation();
   const { favicon, onFaviconError, onFaviconLoad } = useFaviconFallback(link.host);
   const label = link.prefix
-    ? `${link.prefix} — ${link.title}`
+    ? `${link.prefix} - ${link.title}`
     : link.title;
 
   return (

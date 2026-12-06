@@ -347,7 +347,7 @@ export function AppsCatalogSettings({
                 : tx("settings.apps.featured", "Tools")}
           </SettingsSectionTitle>
           <span className="text-[12px] tabular-nums text-muted-foreground">
-            {loading ? "—" : items.length}
+            {loading ? "-" : items.length}
           </span>
         </div>
         {items.length ? (

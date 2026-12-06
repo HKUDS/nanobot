@@ -662,10 +662,10 @@ export function ModelsSettings({
               </span>
               <span className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] tabular-nums text-muted-foreground">
                 <span>{tx("settings.models.contextSummary", "Context {{context}}", {
-                  context: Number.isFinite(form.contextWindowTokens) ? formatModelContextWindow(form.contextWindowTokens) : "—",
+                  context: Number.isFinite(form.contextWindowTokens) ? formatModelContextWindow(form.contextWindowTokens) : "-",
                 })}</span>{" "}
                 <span>{tx("settings.models.outputSummary", "Max {{max}} tokens", {
-                  max: Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "—",
+                  max: Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "-",
                 })}</span>
               </span>
             </span>

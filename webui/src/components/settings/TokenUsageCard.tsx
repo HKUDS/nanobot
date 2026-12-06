@@ -117,7 +117,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
             {usage && <span className="text-[11px] font-normal leading-none text-muted-foreground">{t("settings.usage.last30Days", { defaultValue: "Last 30 days" })}</span>}
           </h3>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums" aria-label={usage ? `${exact(total)} tokens in the last 30 days` : undefined}>
-            {usage ? compact(total) : "—"}
+            {usage ? compact(total) : "-"}
           </p>
         </div>
         {usage && <TokenUsageDetails days={days} models={usage.providers_30d} modelDays={usage.model_days_30d} onOpenChange={onDetailsOpenChange} loading={detailsLoading} />}
@@ -163,7 +163,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
                               </div>)}
                               <div className="flex justify-between gap-6 border-t border-border/50 pt-2">
                                 <dt className="text-muted-foreground">{t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}</dt>
-                                <dd className="tabular-nums">{day.usage?.cache_read_observed_input_tokens ? percent(day.usage.cache_read_tokens / day.usage.cache_read_observed_input_tokens) : "—"}</dd>
+                                <dd className="tabular-nums">{day.usage?.cache_read_observed_input_tokens ? percent(day.usage.cache_read_tokens / day.usage.cache_read_observed_input_tokens) : "-"}</dd>
                               </div>
                               <div className="flex justify-between gap-6">
                                 <dt className="text-muted-foreground">{t("settings.usage.requests", { defaultValue: "Requests" })}</dt>

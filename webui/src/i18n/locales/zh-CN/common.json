@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "nanobot Web UI —— 与你的 nanobot 工作区对话。"
+      "description": "nanobot Web UI：与你的 nanobot 工作区对话。"
     },
     "pairing": {
       "haveCode": "已收到配对码？",
@@ -435,7 +435,7 @@
     "sectionTitle": "临时聊天",
     "closeAction": "关闭临时聊天：{{title}}",
     "disconnectedToast": "连接已中断，当前临时聊天已保留为只读态，便于复制内容。",
-    "disconnectedPlaceholder": "连接已中断 — 可复制所需内容，或关闭此临时聊天。"
+    "disconnectedPlaceholder": "连接已中断，可复制所需内容，或关闭此临时聊天。"
   },
   "sidebar": {
     "resize": "调整侧栏宽度",

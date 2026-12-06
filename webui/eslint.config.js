@@ -8,6 +8,13 @@ const focusIntentRule = {
   message: "Native :focus-visible is not navigation intent. Use the shared focus-visible variant for styles or hasKeyboardFocusIntent for custom painting.",
 };
 
+const emDashRule = {
+  selector:
+    ":matches(JSXText[value=/\\u2014/], Literal:not([regex])[value=/\\u2014/], TemplateElement[value.raw=/\\u2014/])",
+  message:
+    'Do not use em-dash ("—") in UI strings or copy. Use standard punctuation or "-" instead.',
+};
+
 const feedbackBannerSurfacePattern = "/(?:^|\\s)(?:bg-(?!transparent\\b)[\\w/[\\].-]+|border(?:-(?!0\\b|none\\b|collapse\\b|separate\\b|spacing\\b)[\\w/[\\].-]+)?|fixed|absolute)(?=\\s|$)/";
 const amberBorderPattern = "/(?:^|\\s|:)border-amber-[\\w/[\\].-]+/";
 const amberBgPattern = "/(?:^|\\s|dark:)bg-amber-[\\w/[\\].-]+/";
@@ -36,7 +43,13 @@ export default tseslint.config(
   js.configs.recommended,
   {
     files: ["webui/src/**/*.{ts,tsx}", "nanobot/channels/*/webui/**/*.{ts,tsx}"],
-    ignores: ["webui/src/tests/**"],
+    ignores: ["webui/src/tests/**", "webui/src/dev/gallery/**"],
+    rules: {
+      "no-restricted-syntax": ["error", focusIntentRule, emDashRule],
+    },
+  },
+  {
+    files: ["webui/src/dev/gallery/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-syntax": ["error", focusIntentRule],
     },
@@ -51,7 +64,7 @@ export default tseslint.config(
       "webui/src/components/ui/toast.tsx",
     ],
     rules: {
-      "no-restricted-syntax": ["error", focusIntentRule, ...feedbackSurfaceRules],
+      "no-restricted-syntax": ["error", focusIntentRule, emDashRule, ...feedbackSurfaceRules],
     },
   },
   ...tseslint.configs.recommended,

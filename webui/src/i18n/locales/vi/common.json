@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "Giao diện web nanobot — trò chuyện với không gian làm việc nanobot của bạn."
+      "description": "Giao diện web nanobot: trò chuyện với không gian làm việc nanobot của bạn."
     },
     "pairing": {
       "haveCode": "Bạn đã nhận được mã?",
@@ -435,7 +435,7 @@
     "sectionTitle": "Trò chuyện tạm thời",
     "closeAction": "Đóng trò chuyện tạm thời: {{title}}",
     "disconnectedToast": "Kết nối bị gián đoạn. Cuộc trò chuyện tạm thời được giữ ở chế độ chỉ đọc để bạn sao chép nội dung.",
-    "disconnectedPlaceholder": "Kết nối bị gián đoạn — hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này."
+    "disconnectedPlaceholder": "Kết nối bị gián đoạn. Hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này."
   },
   "sidebar": {
     "resize": "Điều chỉnh độ rộng thanh bên",

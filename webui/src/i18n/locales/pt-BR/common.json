@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "Interface web do nanobot — converse com o seu espaço de trabalho do nanobot."
+      "description": "Interface web do nanobot: converse com o seu espaço de trabalho do nanobot."
     },
     "pairing": {
       "haveCode": "Já recebeu um código?",
@@ -435,7 +435,7 @@
     "sectionTitle": "Chats temporários",
     "closeAction": "Fechar chat temporário: {{title}}",
     "disconnectedToast": "Conexão interrompida. A conversa temporária foi mantida somente leitura para você copiar o conteúdo.",
-    "disconnectedPlaceholder": "Conexão interrompida — copie o conteúdo necessário ou feche esta conversa temporária."
+    "disconnectedPlaceholder": "Conexão interrompida. Copie o conteúdo necessário ou feche esta conversa temporária."
   },
   "sidebar": {
     "resize": "Redimensionar a barra lateral",

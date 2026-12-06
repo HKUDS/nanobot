@@ -408,7 +408,7 @@
       "chat": "{{title}}"
     },
     "meta": {
-      "description": "UI web nanobot — ngobrol dengan ruang kerja nanobot Anda."
+      "description": "UI web nanobot: ngobrol dengan ruang kerja nanobot Anda."
     },
     "pairing": {
       "haveCode": "Sudah menerima kode?",
@@ -435,7 +435,7 @@
     "sectionTitle": "Obrolan sementara",
     "closeAction": "Tutup obrolan sementara: {{title}}",
     "disconnectedToast": "Koneksi terputus. Obrolan sementara dipertahankan dalam mode baca-saja agar Anda dapat menyalin isinya.",
-    "disconnectedPlaceholder": "Koneksi terputus — salin konten yang dibutuhkan atau tutup obrolan sementara ini."
+    "disconnectedPlaceholder": "Koneksi terputus. Salin konten yang dibutuhkan atau tutup obrolan sementara ini."
   },
   "sidebar": {
     "resize": "Ubah lebar bilah samping",
