@@ -56,6 +56,19 @@
         "label": "כתובת השולח",
         "placeholder": "bot@example.com"
       },
+      "oauthTenantId": {
+        "label": "מזהה דייר (Tenant ID) של Microsoft",
+        "placeholder": "00000000-0000-0000-0000-000000000000",
+        "help": "Office365/Outlook בלבד. חלופה לסיסמאות IMAP/SMTP — השאירו ריק כדי להשתמש בסיסמאות. הריצו `nanobot channels login email` לאחר שמירת שלושת השדות האלה."
+      },
+      "oauthClientId": {
+        "label": "מזהה אפליקציה (לקוח) של Microsoft",
+        "placeholder": "00000000-0000-0000-0000-000000000000"
+      },
+      "oauthClientSecret": {
+        "label": "סוד לקוח של Microsoft",
+        "placeholder": "ערך הסוד מרישום האפליקציה"
+      },
       "pollIntervalSeconds": {
         "label": "זמן בין בדיקות (שניות)",
         "placeholder": "30"
