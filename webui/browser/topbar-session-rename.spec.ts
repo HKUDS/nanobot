@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 
 const key = "websocket:review";
 const title = "Review the release checklist";
@@ -71,26 +71,31 @@ test("switches split panes with a click and renames directly from the current ti
   await expect(review).toBeVisible();
 });
 
-// Travel out of the previous hoverable hint's grace area instead of teleporting between triggers.
-async function moveToHint(page: Page, trigger: Locator) {
-  const box = await trigger.boundingBox();
-  if (!box) throw new Error("Tooltip trigger is not visible");
-  await page.mouse.move(box.x + box.width / 2, box.y - 2, { steps: 8 });
-  await trigger.hover();
-}
-
 test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {
   await openReview(page);
   await page.getByRole("textbox", { name: `Message ${title}` }).waitFor();
   const sessionJobs = page.getByRole("button", { name: "Automations for this chat" });
   await sessionJobs.hover();
   await expect(page.getByRole("tooltip")).toHaveText("Automations for this chat");
+  const newTopic = page.getByTestId("topbar-new-chat-button");
   const search = page.getByTestId("topbar-search-button");
-  await moveToHint(page, search);
+  const [newTopicBox, searchBox] = await Promise.all([newTopic.boundingBox(), search.boundingBox()]);
+  if (!newTopicBox || !searchBox) throw new Error("Top-bar tooltip triggers are not visible");
+  const lowerEdgeY = newTopicBox.y + newTopicBox.height - 3;
+  await page.mouse.move(newTopicBox.x + newTopicBox.width / 2, lowerEdgeY);
+  await expect(page.getByRole("tooltip")).toHaveText(/New topic\s*(Ctrl\+Shift\+O|⌘⇧O)/);
+  // Slide horizontally along the lower edge directly into Search without leaving the previous hint's grace area.
+  await page.mouse.move(searchBox.x + searchBox.width / 2, lowerEdgeY, { steps: 12 });
+  await expect(newTopic).toHaveAttribute("data-state", "closed");
   await expect(search).toHaveAttribute("data-state", "instant-open");
   await expect(page.getByRole("tooltip")).toHaveText(/Search\s*(Ctrl\+K|⌘K)/);
+  // Moving downward onto the open hint bubble keeps it visible.
+  const searchTipBox = await page.locator("[data-radix-popper-content-wrapper]").boundingBox();
+  if (!searchTipBox) throw new Error("Search tooltip bubble is not visible");
+  await page.mouse.move(searchTipBox.x + searchTipBox.width / 2, searchTipBox.y + searchTipBox.height / 2, { steps: 6 });
+  await expect(page.getByRole("tooltip")).toHaveText(/Search\s*(Ctrl\+K|⌘K)/);
   const connection = page.getByRole("banner").getByRole("status").filter({ hasText: "Connected" });
-  await moveToHint(page, connection);
+  await connection.hover();
   await expect(page.getByRole("tooltip")).toHaveText("Connected");
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   const switchProject = breadcrumb.getByRole("button", { name: "Switch project" });
