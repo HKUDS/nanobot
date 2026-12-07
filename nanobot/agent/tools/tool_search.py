@@ -39,7 +39,7 @@ def mcp_server_directory(tools: ToolRegistry) -> tuple[MCPServerInfo, ...]:
 
 def is_discovery_search(tools: ToolRegistry, tool_name: str) -> bool:
     """Whether tool_name belongs to this view's MCP discovery search gateway."""
-    return isinstance(tools, _RunTools) and tool_name == "tool_search" and tools._bridge_allowed()
+    return isinstance(tools, _RunTools) and tool_name == "tool_search" and tools.bridge_allowed()
 
 
 class _SearchTool(Tool):
@@ -112,7 +112,7 @@ class _RunTools(ToolRegistry):
         self._discovered: dict[str, MCPTool] = {}
         self._gateways = (_SearchTool(self._search), _CallTool(self))
 
-    def _bridge_allowed(self) -> bool:
+    def bridge_allowed(self) -> bool:
         return not any(name in self.disabled_names or self._source.has(name) for name in DISCOVERY_TOOLS)
 
     def _refresh(self) -> None:
@@ -133,7 +133,7 @@ class _RunTools(ToolRegistry):
             elif tool is not None:
                 direct[name] = tool
         visible = [schema for schema in snapshot if self._schema_name(schema) in direct]
-        if deferred and self._bridge_allowed():
+        if deferred and self.bridge_allowed():
             for gateway in self._gateways:
                 direct[gateway.name] = gateway
                 visible.append(gateway.to_schema())
