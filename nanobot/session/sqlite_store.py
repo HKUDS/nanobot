@@ -273,7 +273,7 @@ class SqliteSessionStore:
             if owned:
                 connection.close()
 
-    # TODO(0.5.0): Remove JSONL import and backup finalization; retain throughout 0.4.x.
+    # TODO(0.5.1): Remove JSONL import and backup finalization.
     def initialize(self, workspace: Path) -> None:
         """Upgrade the schema and import legacy sessions in one atomic transaction."""
         workspace = workspace.expanduser().resolve(strict=False)

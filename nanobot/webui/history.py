@@ -232,7 +232,7 @@ def collect_legacy_history(
     return imports
 
 
-# TODO(0.5.0): Remove legacy WebUI history import and startup hooks; retain throughout 0.4.x.
+# TODO(0.5.1): Remove legacy WebUI history import and startup hooks.
 async def initialize_history(sessions: SessionManager) -> None:
     """Finish the once-only import before recovery or transport admission."""
     await sessions.state.migrate_history(
