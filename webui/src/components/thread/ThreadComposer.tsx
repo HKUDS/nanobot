@@ -228,6 +228,8 @@ const SLASH_PALETTE_MAX_HEIGHT_PX = 288;
 const SLASH_PALETTE_MIN_HEIGHT_PX = 144;
 const SLASH_RECENTS_STORAGE_KEY = "nanobot.webui.slashCommandRecents";
 const SLASH_RECENTS_LIMIT = 5;
+const COMPACT_CONTROLS_WIDTH_PX = 512;
+const NARROW_USAGE_META_WIDTH_PX = 360;
 
 function VoiceRecordingMeter({
   isHero,
@@ -664,6 +666,7 @@ export function ThreadComposer({
   const mentionOverlayRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [compactControls, setCompactControls] = useState(false);
+  const [narrowUsageControls, setNarrowUsageControls] = useState(false);
   const nativeDraftSizing = globalThis.CSS?.supports?.("field-sizing", "content") ?? false;
 
   const measureDraft = useCallback(() => {
@@ -680,11 +683,12 @@ export function ThreadComposer({
     if (!form || !input) return;
     let previousWidth = 0;
     const update = () => {
-      const width = form.getBoundingClientRect().width;
+      const width = form.clientWidth || form.getBoundingClientRect().width;
       if (width <= 0) return;
       if (width !== previousWidth) {
         previousWidth = width;
-        setCompactControls(width <= 512);
+        setCompactControls(width <= COMPACT_CONTROLS_WIDTH_PX);
+        setNarrowUsageControls(width <= NARROW_USAGE_META_WIDTH_PX);
         measureDraft();
       } else if (expandable) {
         setDraftOverflows(input.scrollHeight > input.clientHeight);
@@ -1905,7 +1909,7 @@ export function ThreadComposer({
       onClick={modelNeedsSetup ? onModelBadgeClick : undefined}
     />
   ) : null;
-  const usageInMeta = mobileWorkspaceControls || compactControls;
+  const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
   const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
   const inputTextClasses = cn(

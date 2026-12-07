@@ -166,9 +166,6 @@
 [data-compact-controls] .thread-composer-footer-actions {
   gap: 0.25rem;
 }
-[data-compact-controls] .thread-composer-footer-actions {
-  max-width: 50%;
-}
 [data-compact-controls] .thread-composer-action.touch-target {
   flex: none;
   width: 2.75rem;
