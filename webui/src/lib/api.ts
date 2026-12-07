@@ -205,6 +205,33 @@ function normalizeSessionHandle(value: unknown): SessionHandle | null {
   return { id, name };
 }
 
+export interface SearchMessageTarget { messageId: string; cursor?: string; generation?: string }
+export interface HistorySearchHit extends SearchMessageTarget { chatId: string; preview: string; cursor: string }
+export const HISTORY_SEARCH_LIMIT = 100;
+
+export async function searchSessionHistory(token: string, query: string, chatIds: string[], signal: AbortSignal) {
+  const matches: HistorySearchHit[] = [];
+  // Catalogs are ordered most recent first. Stay within both gateway request
+  // bounds without issuing concurrent scans or searching past the display cap.
+  for (let start = 0; start < chatIds.length && matches.length < HISTORY_SEARCH_LIMIT;) {
+    let end = start;
+    let budget = 300_000 - query.length * 6;
+    while (end < chatIds.length && end - start < 4096) {
+      const cost = chatIds[end].length * 6 + 3; // upper bound on JSON-escaped UTF-8 bytes
+      if (cost > budget && end > start) break;
+      budget -= cost;
+      end++;
+    }
+    const page = await request<{ matches: HistorySearchHit[] }>("/api/session-search", token, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, chatIds: chatIds.slice(start, end) }), signal,
+    });
+    matches.push(...page.matches.slice(0, HISTORY_SEARCH_LIMIT - matches.length));
+    start = end;
+  }
+  return { matches };
+}
+
 export async function fetchWorkbenchKeys(token: string): Promise<string[]> {
   const { keys } = await request<{ keys: unknown }>("/api/sessions?view=workbench-keys", token);
   if (!Array.isArray(keys) || !keys.every((key): key is string => typeof key === "string")) {

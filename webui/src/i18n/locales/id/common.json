@@ -422,6 +422,7 @@
     "newChat": "Topik baru",
     "searchAria": "Cari",
     "searchPlaceholder": "Cari di konten yang sudah dimuat",
+    "searchLimit": "Teks cocok dengan {{count}} percakapan. Persempit pencarian Anda.",
     "noSearchResults": "Tidak ada topik yang cocok",
     "settings": "Pengaturan",
     "language": {

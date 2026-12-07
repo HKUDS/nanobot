@@ -422,6 +422,7 @@
     "newChat": "新建话题",
     "searchAria": "搜索",
     "searchPlaceholder": "搜索已加载内容",
+    "searchLimit": "正文命中已达 {{count}} 个会话，请缩小搜索范围。",
     "noSearchResults": "没有匹配的话题",
     "settings": "设置",
     "language": {

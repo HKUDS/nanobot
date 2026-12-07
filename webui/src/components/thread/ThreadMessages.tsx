@@ -27,6 +27,7 @@ interface ThreadMessagesProps {
   editScope?: string | null;
   historyComplete?: boolean;
   historyRows?: WeakMap<HTMLElement, HistoryRowIdentity>;
+  searchHitId?: string;
   messages: UIMessage[];
   beforeUnit?: { key: string; content: ReactNode };
   topInset?: number;
@@ -87,6 +88,7 @@ export function ThreadMessages({
   editScope,
   historyComplete = false,
   historyRows,
+  searchHitId,
   messages,
   beforeUnit,
   topInset = 0,
@@ -349,6 +351,8 @@ export function ThreadMessages({
             mobileActions={mobileActions}
             marginTop={prelude ? "" : marginTop}
             userPromptId={userPromptId}
+            searchHitId={searchHitId && unit.type === "message" && (unit.message.id === searchHitId || unit.answerIds?.includes(searchHitId))
+              ? searchHitId : undefined}
             editing={editing}
             isEditing={isEditing}
             hasBodyBelow={hasBodyBelow}
@@ -468,6 +472,7 @@ interface ThreadDisplayUnitProps {
   unit: DisplayUnit;
   marginTop: string;
   userPromptId?: string;
+  searchHitId?: string;
   editing: ReturnType<typeof useMessageEditing>;
   isEditing: boolean;
   hasBodyBelow: boolean;
@@ -588,6 +593,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   unit,
   marginTop,
   userPromptId,
+  searchHitId,
   editing,
   isEditing,
   hasBodyBelow,
@@ -631,7 +637,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   const heightRef = useRef(0);
   const [nearViewport, setNearViewport] = useState(true);
   const [interacted, setInteracted] = useState(false);
-  const retainContent = !deferOffscreenRender || interacted || nearViewport;
+  const retainContent = !deferOffscreenRender || interacted || nearViewport || !!searchHitId;
   useEffect(() => {
     const element = elementRef.current;
     if (!element || !deferOffscreenRender || interacted) return;
@@ -718,6 +724,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
         data-thread-display-unit={unitKey}
         data-thread-editing={isEditing || undefined}
         data-user-prompt-id={userPromptId}
+        data-search-hit-id={searchHitId}
         data-message-context-block={contextBlockKey}
         data-context-block-active={contextBlockActive || undefined}
         onPointerEnter={(event) => {
@@ -811,6 +818,7 @@ function threadDisplayUnitPropsEqual(
     && previous.mobileActions === next.mobileActions
     && previous.marginTop === next.marginTop
     && previous.userPromptId === next.userPromptId
+    && previous.searchHitId === next.searchHitId
     && previous.editing === next.editing
     && previous.isEditing === next.isEditing
     && previous.hasBodyBelow === next.hasBodyBelow

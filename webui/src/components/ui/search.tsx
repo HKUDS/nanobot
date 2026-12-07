@@ -30,15 +30,15 @@ export function IconSearchField({ inputRef, containerClassName, className, place
 }
 
 /** Keep the controlled field immediate, but never filter intermediate IME text. */
-export function useSettledSearch(value: string) {
+export function useSettledSearch(value: string, delayMs = 250) {
   const [settled, setSettled] = useState(value);
   const [composing, setComposing] = useState(false);
   useEffect(() => {
     if (composing) return;
     if (!value) { setSettled(""); return; }
-    const timer = window.setTimeout(() => setSettled(value), 250);
+    const timer = window.setTimeout(() => setSettled(value), delayMs);
     return () => window.clearTimeout(timer);
-  }, [value, composing]);
+  }, [value, composing, delayMs]);
   const query = !composing && !value ? "" : settled;
   return { query, pending: composing || value !== query, inputProps: {
     // Explicit keyboard navigation commits the draft before the list handles the key.

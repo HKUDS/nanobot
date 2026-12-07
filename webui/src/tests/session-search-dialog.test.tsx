@@ -230,8 +230,37 @@ describe("SessionSearchDialog", () => {
     fireEvent.change(input, { target: { value: "权限" } });
     await waitForSearch();
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onBodySelect).toHaveBeenCalledWith("websocket:chat-1");
+    expect(onBodySelect).toHaveBeenCalledWith("websocket:chat-1", { messageId: "answer" });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("ranks titles immediately, scopes cold history reads, and discards superseded responses", async () => {
+    const api = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", api);
+    let finish!: (value: Response) => void;
+    api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const hit = { chatId: "chat-2", preview: "早期审批记录", messageId: "old-answer", cursor: "older-window" };
+    api.mockResolvedValueOnce(Response.json({ matches: [hit] }));
+    const select = vi.fn();
+    render(<SessionSearchDialog open getToken={() => "test"} activeKey={null} loading={false}
+      archivedKeys={[session(3).key]} onSelect={select} onOpenChange={() => {}}
+      sessions={[session(2), session(3), { ...session(4), title: "权限设置" }, { ...session(1), title: "权限" }]} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "权限" } });
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    const [, req] = api.mock.calls[0];
+    expect(JSON.parse(String(req?.body))).toEqual({ query: "权限", chatIds: ["chat-2"] });
+    const rows = within(screen.getByTestId("session-search-scroll"));
+    const [exact, partial] = rows.getAllByRole("button");
+    expect(within(exact).getByText("权限", { exact: true })).toBeVisible();
+    expect(partial).toHaveTextContent("权限设置");
+    expect(rows.getAllByRole("button")[0]).toBeEnabled();
+    fireEvent.change(input, { target: { value: "审批" } });
+    await waitFor(() => expect(rows.getByText("审批")).toBeVisible());
+    expect(req?.signal?.aborted).toBe(true);
+    await act(async () => finish(Response.json({ matches: [] })));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(select).toHaveBeenCalledWith(session(2).key, { messageId: hit.messageId, cursor: hit.cursor });
   });
 
   it("handles original-language receipts, live cache updates/eviction, and in:project/is:status syntax", async () => {

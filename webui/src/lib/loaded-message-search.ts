@@ -23,7 +23,7 @@ function excerpt(text: string, folded: string, index: number): string {
 }
 
 /** Find a literal substring in received user/answer text, never load history. */
-export function findLoadedMessagePreview(groups: LoadedThreadMessages, query: string): string | undefined {
+export function findLoadedMessage(groups: LoadedThreadMessages, query: string) {
   for (const group of groups) {
     let visible = visibleMessages.get(group);
     if (!visible) {
@@ -40,7 +40,7 @@ export function findLoadedMessagePreview(groups: LoadedThreadMessages, query: st
         foldedContent.set(message, folded);
       }
       const match = folded.indexOf(query);
-      if (match >= 0) return excerpt(message.content, folded, match);
+      if (match >= 0) return { messageId: message.id, preview: excerpt(message.content, folded, match) };
     }
   }
   return undefined;

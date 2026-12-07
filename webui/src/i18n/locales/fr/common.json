@@ -422,6 +422,7 @@
     "newChat": "Nouveau sujet",
     "searchAria": "Rechercher",
     "searchPlaceholder": "Rechercher dans le contenu chargé",
+    "searchLimit": "Le texte correspond à {{count}} conversations. Affinez votre recherche.",
     "noSearchResults": "Aucun sujet correspondant",
     "settings": "Paramètres",
     "language": {

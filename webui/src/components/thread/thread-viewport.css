@@ -124,3 +124,10 @@
     }
   }
 }
+
+/* Mark the selected transcript row without changing its measured scroll geometry. */
+.thread-message-row[data-search-hit-id] {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}

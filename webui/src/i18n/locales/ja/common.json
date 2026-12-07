@@ -422,6 +422,7 @@
     "newChat": "新しいトピック",
     "searchAria": "検索",
     "searchPlaceholder": "読み込み済みの内容を検索",
+    "searchLimit": "本文が {{count}} 件の会話で一致しました。検索条件を絞り込んでください。",
     "noSearchResults": "一致するトピックはありません",
     "settings": "設定",
     "language": {
