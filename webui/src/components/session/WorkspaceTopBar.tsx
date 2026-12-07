@@ -189,6 +189,7 @@ export function WorkspaceTopBar({
   const [hostSheetOpen, setHostSheetOpen] = useState(false);
   const [hasPromptNavigator, setHasPromptNavigator] = useState(false);
   const [hasSessionInfo, setHasSessionInfo] = useState(false);
+  const [activeDialoguesPinned, setActiveDialoguesPinned] = useState(false);
   const leftCapsuleRef = useRef<HTMLDivElement>(null);
   const backCapsuleRef = useRef<HTMLButtonElement>(null);
   const detailCapsuleRef = useRef<HTMLDivElement>(null);
@@ -481,6 +482,7 @@ export function WorkspaceTopBar({
 
   const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
+  const hideSessionDetailAtRest = showHoverSessionDetail && activeDialoguesPinned;
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
   const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
   const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "remote";
@@ -535,9 +537,9 @@ export function WorkspaceTopBar({
         aria-label={hasChatBreadcrumb ? t("workspace.navigation.breadcrumb") : undefined}
         className={cn(
           "relative z-20 flex min-w-0 items-center gap-1.5",
-          showHoverSessionDetail ? "session-crumb-region" : "flex-1",
+          hideSessionDetailAtRest ? "session-crumb-region" : !showHoverSessionDetail && "flex-1",
         )}
-        data-menu-open={rootMenuOpen || switcherOpen || editing || undefined}
+        data-menu-open={hideSessionDetailAtRest && (rootMenuOpen || switcherOpen || editing) ? true : undefined}
         onMouseDown={dragWindowFromBackground}
       >
         <div
@@ -759,6 +761,7 @@ export function WorkspaceTopBar({
           activeKey={inChat ? (activeKey ?? activeTemporaryKey ?? null) : null}
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
+          onPinnedChange={setActiveDialoguesPinned}
           onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />
 
         <div

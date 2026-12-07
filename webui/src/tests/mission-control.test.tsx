@@ -528,8 +528,9 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
   });
 
-  it("hides session detail behind the hover region and starts new topics in the chosen workspace", async () => {
+  it("hides session detail at rest only while the active dialogues panel is pinned and starts new topics in the chosen workspace", async () => {
     const user = userEvent.setup();
+    vi.stubGlobal("innerWidth", 1440);
     const onNewChat = vi.fn();
     const onNewChatInProject = vi.fn();
     const intelligence = buildFixture([
@@ -556,39 +557,69 @@ describe("MissionControlView & WorkspaceTopBar", () => {
         projectLocked: false,
       },
     ]);
-    render(topBar({
-      intelligence,
-      activeSession: intelligence.byKey.get("websocket:alpha-ready")!,
-      onNewChat,
-      onNewChatInProject,
-    }));
+    const activeSession = intelligence.byKey.get("websocket:alpha-ready")!;
+    const activeDialogues = [{
+      key: activeSession.session.key,
+      title: activeSession.title,
+      reason: "updated" as const,
+    }];
+    try {
+      const mounted = render(topBar({
+        intelligence,
+        activeSession,
+        activeDialogues: [],
+        onNewChat,
+        onNewChatInProject,
+      }));
 
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumb).toHaveClass("session-crumb-region");
-    expect(breadcrumb).not.toHaveAttribute("data-menu-open");
+      // Without a pinned Chats panel, the session title stays visible at rest.
+      const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(breadcrumb).not.toHaveClass("session-crumb-region");
+      expect(breadcrumb).not.toHaveAttribute("data-menu-open");
 
-    await user.click(within(breadcrumb).getByRole("button", { name: "Switch session" }));
-    expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
-    const switcherMenu = within(screen.getByTestId("topbar-session-switcher-popover"));
-    await user.click(switcherMenu.getByRole("menuitem", { name: "New topic" }));
-    expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/infra", "infra");
+      // Once the Chats panel auto-pins on desktop, the session title collapses behind the hover region.
+      mounted.rerender(topBar({
+        intelligence,
+        activeSession,
+        activeDialogues,
+        onNewChat,
+        onNewChatInProject,
+      }));
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+      expect(breadcrumb).toHaveClass("session-crumb-region");
+      expect(breadcrumb).not.toHaveAttribute("data-menu-open");
 
-    await user.click(within(breadcrumb).getByRole("button", { name: "Switch project" }));
-    expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
-    screen.getByRole("menuitem", { name: "web" }).focus();
-    await user.keyboard("{ArrowRight}");
-    const webNewTopic = await screen.findByRole("menuitem", { name: "New topic" });
-    expect(webNewTopic).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/web", "web");
+      await user.click(within(breadcrumb).getByRole("button", { name: "Switch session" }));
+      expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
+      const switcherMenu = within(screen.getByTestId("topbar-session-switcher-popover"));
+      await user.click(switcherMenu.getByRole("menuitem", { name: "New topic" }));
+      expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/infra", "infra");
 
-    await user.click(within(breadcrumb).getByRole("button", { name: "Switch project" }));
-    screen.getByRole("menuitem", { name: "General" }).focus();
-    await user.keyboard("{ArrowRight}");
-    const generalNewTopic = await screen.findByRole("menuitem", { name: "New topic" });
-    expect(generalNewTopic).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(onNewChatInProject).toHaveBeenLastCalledWith();
-    expect(onNewChat).not.toHaveBeenCalled();
+      await user.click(within(breadcrumb).getByRole("button", { name: "Switch project" }));
+      expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
+      screen.getByRole("menuitem", { name: "web" }).focus();
+      await user.keyboard("{ArrowRight}");
+      const webNewTopic = await screen.findByRole("menuitem", { name: "New topic" });
+      expect(webNewTopic).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/web", "web");
+
+      await user.click(within(breadcrumb).getByRole("button", { name: "Switch project" }));
+      screen.getByRole("menuitem", { name: "General" }).focus();
+      await user.keyboard("{ArrowRight}");
+      const generalNewTopic = await screen.findByRole("menuitem", { name: "New topic" });
+      expect(generalNewTopic).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onNewChatInProject).toHaveBeenLastCalledWith();
+      expect(onNewChat).not.toHaveBeenCalled();
+
+      // Unpinning the Chats panel immediately restores the always-visible session title.
+      await user.click(screen.getByRole("button", { name: "Unpin panel" }));
+      expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
+      expect(breadcrumb).not.toHaveClass("session-crumb-region");
+    } finally {
+      localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+      vi.unstubAllGlobals();
+    }
   });
 });

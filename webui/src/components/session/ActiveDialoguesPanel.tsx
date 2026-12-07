@@ -29,6 +29,7 @@ export interface ActiveDialoguesPanelProps {
   allowAutoPin?: boolean;
   onSelectSession(key: string): void;
   onOpenOverview?: () => void;
+  onPinnedChange?: (pinned: boolean) => void;
   mobile: boolean;
 }
 
@@ -421,7 +422,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
   );
 }
 
-export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onOpenOverview, mobile }: ActiveDialoguesPanelProps) {
+export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
@@ -449,6 +450,10 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
     const rect = popoverRef.current?.getBoundingClientRect();
     save({ pinned: !pinned, position: prefs.position ?? (rect ? { x: rect.left, y: rect.top } : null) });
   }
+  useLayoutEffect(() => {
+    onPinnedChange?.(pinned);
+  }, [onPinnedChange, pinned]);
+
   useLayoutEffect(() => {
     if (pinned || (mobile && preview)) setOpen(false);
     if (changingMode.current) {
