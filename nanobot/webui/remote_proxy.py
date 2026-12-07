@@ -33,6 +33,7 @@ from nanobot.channels.websocket.attachment_policy import (
     UPLOAD_REQUEST_TIMEOUT_SECONDS,
 )
 from nanobot.webui.client_contract import assess_webui_contract, compatibility_error
+from nanobot.webui.http_utils import read_bounded_json_body
 from nanobot.webui.link_preview import LINK_PREVIEW_PATH, read_preview_request
 from nanobot.webui.local_client_assets import LocalClientAssets
 from nanobot.webui.remote_ssh import (
@@ -40,6 +41,7 @@ from nanobot.webui.remote_ssh import (
     Tunnel,
     _listen,  # pyright: ignore[reportPrivateUsage]
 )
+from nanobot.webui.session_search import SEARCH_BODY_BYTES, SESSION_SEARCH_PATH
 
 _MAX_BYTES = 64 * 1024 * 1024
 _MAX_CAPABILITIES = 10000
@@ -327,11 +329,13 @@ class RemoteProxy:
         elif path.startswith("/api/"):
             grant = self._grant(self._credential(request), self._api)
             headers["Authorization"] = "Bearer " + grant.remote
-        # Only this exact, read-only JSON query may carry a POST body.
+        # Only exact, explicitly bounded read-only JSON queries may carry a POST body.
         # Mutations still require the authenticated multiplex WebSocket.
         content = None
         if request.method == "POST" and request.raw_path == LINK_PREVIEW_PATH:
             content = await read_preview_request(request)
+        elif request.method == "POST" and request.raw_path == SESSION_SEARCH_PATH:
+            content = await read_bounded_json_body(request, SEARCH_BODY_BYTES)
         elif request.method not in {"GET", "HEAD"}:
             raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
         async with httpx.AsyncClient(trust_env=False, timeout=30) as client:

@@ -326,6 +326,15 @@ class HistoryReader:
         ):
             yield ordinal, position, HistoryFact.decode(record)
 
+    def message_bodies(self, before: tuple[int, int], limit: int) -> Iterator[tuple[int, int, HistoryFact]]:
+        """Seek past trace records without decoding them (including compressed archives)."""
+        for ordinal, position, record in self._db.execute(
+            """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
+               AND kind IN ('input','answer','answer_segment') AND (turn_ordinal,position)<(?,?)
+               ORDER BY turn_ordinal DESC, position DESC LIMIT ?""", (self.key, *before, limit),
+        ):
+            yield ordinal, position, HistoryFact.decode(record)
+
     def navigation(self) -> Iterator[tuple[int, int, HistoryFact]]:
         """Read input/answer records only, never file diffs or tool result bodies."""
         kinds = (HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT,

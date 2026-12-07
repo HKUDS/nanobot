@@ -251,6 +251,30 @@ async def test_bootstrap_origin_contract_and_token_issuer_guards(remote):
     })).status_code == 502
 
 
+async def test_search_post_direct_and_through_remote_origin(remote, monkeypatch, tmp_path):
+    from nanobot.session.manager import SessionManager
+    from nanobot.webui.history import fact_from_record
+
+    sessions = SessionManager(tmp_path / 'search-workspace')
+    sessions.append_history('websocket:old', [fact_from_record({'event': 'user', 'text': 'old needle'})])
+    monkeypatch.setattr(remote.services.session_search, 'sessions', sessions)
+    issued = await bootstrap(remote)
+    local_token = issued['api_token']
+    remote_token = remote.services.tokens.issue_api_token(60)
+    payload = {'query': 'needle', 'chatIds': ['missing' + str(i) for i in range(3000)] + ['old']}
+    try:
+        for origin, token in [(f'http://127.0.0.1:{remote.port}', remote_token), (remote.proxy.origin, local_token)]:
+            url = origin + '/api/session-search'
+            assert (await remote.client.post(url, json=payload)).status_code == 401
+            headers = {'Authorization': 'Bearer ' + token}
+            response = await remote.client.post(url, json=payload, headers=headers)
+            assert response.status_code == 200 and response.json()['matches'][0]['preview'] == 'old needle'
+            assert response.headers['cache-control'] == 'no-store'
+            assert (await remote.client.post(url + '?other=route', json=payload, headers=headers)).status_code in {404, 405}
+    finally:
+        await sessions.state.aclose()
+
+
 async def test_preview_post_requires_api_auth_direct_and_through_remote_origin(remote, monkeypatch):
     url = "https://site.test/page"
     card = {"domain": "site.test", "title": "Fixture", "description": "", "image": None}

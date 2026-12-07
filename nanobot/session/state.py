@@ -4,7 +4,7 @@ import asyncio
 import sqlite3
 import threading
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from copy import deepcopy
@@ -968,6 +968,20 @@ class SessionState:
             return context.run(project, listing(archived=archived, keys=keys))
 
         return await self._execute(None, read, operation_name="query_metadata", write=False, barrier=False)
+
+    async def project_webui_histories(
+        self, keys: Sequence[str], project: Callable[[Iterator[HistoryReader]], _T], *,
+        listed: Callable[[dict[str, Any]], bool], cancelled: threading.Event,
+    ) -> _T:
+        """Authorize and project selected catalog entries from the same committed snapshot."""
+        def read() -> _T:
+            rows = self._store.list_webui_metadata(keys=keys)
+            allowed = {row['key'] for row in rows if listed(row['metadata'])}
+            with self._store.transaction(write=False) as db:
+                return project(HistoryReader(db, key, self._store.path) for key in keys if key in allowed)
+
+        return await self._execute(None, lambda: self._store.run_read(read, cancelled=cancelled),
+                                   operation_name="project_webui_histories", write=False, barrier=False)
 
     async def webui_history_keys(self) -> list[str]:
         return await self._execute(

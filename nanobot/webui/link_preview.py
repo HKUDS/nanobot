@@ -19,7 +19,7 @@ from PIL import Image
 from nanobot.execution.http import open_redirected_get
 from nanobot.security.network import PinnedDNSAsyncTransport, PublicProxyTransport
 from nanobot.webui.gateway_tokens import GatewayTokenStore
-from nanobot.webui.http_utils import bearer_token, trusted_proxy_peer
+from nanobot.webui.http_utils import bearer_token, read_bounded_json_body, trusted_proxy_peer
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Collection
@@ -165,14 +165,7 @@ async def fetch_link_preview(url: str, *, proxy: str | None = None) -> dict[str,
 
 
 async def read_preview_request(request: web.BaseRequest) -> bytes:
-    if request.content_type != "application/json":
-        raise web.HTTPUnsupportedMediaType()
-    size = request.content_length
-    if (size is None or not 0 < size <= _MAX_REQUEST_BYTES or request.headers.get("Content-Encoding")
-            or request.headers.get("Transfer-Encoding") or request.headers.get("Expect")):
-        raise web.HTTPBadRequest(text="Invalid preview request framing")
-    async with asyncio.timeout(4):
-        return await request.content.readexactly(size)
+    return await read_bounded_json_body(request, _MAX_REQUEST_BYTES)
 
 
 class LinkPreviewHTTP:
