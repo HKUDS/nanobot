@@ -93,11 +93,11 @@ If packages were already partially changed, use [Standalone recovery](#standalon
 <details>
 <summary>Upgrading from older JSONL installations (pre-0.4)</summary>
 
-0.4.x releases automatically import legacy JSONL chat history and per-feature proxy settings; these importers are scheduled for removal in 0.5.0.
+**0.5.0 still imports legacy JSONL history and per-feature proxy settings.** You do not need to install 0.4.2 first for these migrations. Their removal is planned for **0.5.1**. If your chats are already in SQLite and your proxy settings are current, no migration step is needed.
 
 1. Stop nanobot and back up your complete config directory and workspace.
-2. Upgrade to 0.4.x using your original installation method.
-3. Start nanobot, verify your conversations and shared proxy settings, and confirm a restart works cleanly before eventually upgrading to 0.5.0.
+2. Install 0.5.0 using your original installation method and start each affected workspace with its usual configuration.
+3. Open an old conversation to verify its history. If you used per-feature proxies, review and save the [shared proxy settings](configuration.md#shared-network-proxy). Restart and verify again before moving beyond 0.5.0. Keep your backups.
 
 </details>
 

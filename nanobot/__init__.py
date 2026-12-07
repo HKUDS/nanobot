@@ -4,6 +4,8 @@ from importlib.metadata import version as _pkg_version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+_FALLBACK_VERSION = "0.5.0"
+
 if TYPE_CHECKING:
     from .agent.tools.context import RequestContext
     from .bus.runtime_events import SessionTurnPersisted
@@ -49,7 +51,7 @@ def _resolve_version() -> str:
     try:
         return _pkg_version("nanobot-ai")
     except PackageNotFoundError:
-        return "0.4.2"
+        return _FALLBACK_VERSION
 
 
 __version__ = _resolve_version()

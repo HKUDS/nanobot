@@ -33,9 +33,9 @@ def legacy(workspace: Path, key: str = "websocket:old", *, content: str = "hello
 def test_migration_sunset_and_import_invariants(tmp_path):
     # Migration must be removed before the declared sunset version.
     version = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]["version"]
-    assert SUNSET_VERSION == "0.5.0"
+    assert SUNSET_VERSION == "0.5.1"
     assert Version(Version(version).base_version) < Version(SUNSET_VERSION), (
-        "Remove jsonl_migration, its initialization hook, and migration-only tests before 0.5.0"
+        f"Remove jsonl_migration, its initialization hook, and migration-only tests before {SUNSET_VERSION}"
     )
 
     # Import runs once and private sources remain unchanged; deleting prevents resurrection.

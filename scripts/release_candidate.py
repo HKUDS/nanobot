@@ -65,8 +65,8 @@ def _version_changes(pyproject: str, init: str, version: str) -> dict[str, str]:
         rf'(?m)^version = "{re.escape(current)}"$', f'version = "{version}"', pyproject,
     )
     updated_init, init_count = re.subn(
-        rf'return _read_pyproject_version\(\) or "{re.escape(current)}"',
-        f'return _read_pyproject_version() or "{version}"', init,
+        rf'(?m)^_FALLBACK_VERSION = "{re.escape(current)}"$',
+        f'_FALLBACK_VERSION = "{version}"', init,
     )
     if project_count != 1 or init_count != 1:
         raise ValueError("Package and fallback version declarations need maintainer review")
