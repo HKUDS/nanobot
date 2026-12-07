@@ -183,7 +183,7 @@ class SendSessionMessageTool(Tool):
         if source is None:
             raise SessionMessageError("source session was not found")
         if target.session_key == source.session_key:
-            raise SessionMessageError(f"@{target.name} is this session; choose a different recipient")
+            raise SessionMessageError("You cannot send messages to yourself.")
         envelope: SessionMessageEnvelope = {
             "message_id": uuid4().hex,
             "created_at_ms": int(time.time() * 1000),

@@ -118,7 +118,7 @@ async def test_send_rejects_own_handle(tmp_path: Path) -> None:
             reply_timeout_seconds=5,
         )
 
-    assert result == f"Error: @{source.name} is this session; choose a different recipient"
+    assert result == "Error: You cannot send messages to yourself."
     assert bus.inbound.empty()
     assert not scheduler.calls
 
