@@ -419,7 +419,6 @@ class AgentRunner:
             messages=messages,
             state=spec.provider_state,
             session_id=spec.session_key,
-            reasoning_effort=spec.runtime.generation.reasoning_effort,
             checkpoint_callback=checkpoint_compaction,
         )
         governance_config = ContextGovernanceConfig(
@@ -877,15 +876,15 @@ class AgentRunner:
                 ).strip()
             else:
                 final_content = clean
-            context.final_content = final_content
-            context.stop_reason = stop_reason
-            await hook.after_iteration(context)
             if spec.capture_archive_receipt and normal_response:
                 prefix = request_state.measured_archive_prefix()
                 if prefix is not None:
-                    archive_receipt = await self.prepare_prompt(
+                    archive_receipt = await asyncio.to_thread(
                         make_archive_receipt, spec.runtime, prefix.messages, prefix.tools, prefix.input_tokens,
                     )
+            context.final_content = final_content
+            context.stop_reason = stop_reason
+            await hook.after_iteration(context)
             break
         else:
             await end_length_segment(interrupted=False)

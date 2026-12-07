@@ -147,7 +147,9 @@ async def test_ineligible_final_response_yields_no_receipt(monkeypatch, response
     assert (await AgentRunner().run(spec)).archive_receipt is None
 
 
-async def test_durable_turn_receipt_matches_rebuilt_runtime_blocks_and_is_revoked_with_next_input(tmp_path, monkeypatch):
+async def test_durable_turn_receipt_matches_rebuilt_runtime_blocks_and_preserves_verified_prefix_across_fallback(
+    tmp_path, monkeypatch,
+):
     runtime = _runtime()
     loop = make_agent_loop(workspace=tmp_path, bus=MessageBus(), provider=runtime.provider,
                            provider_signature=runtime.snapshot_signature)
@@ -170,12 +172,26 @@ async def test_durable_turn_receipt_matches_rebuilt_runtime_blocks_and_is_revoke
         stored.commit_summary_checkpoint("summary")
         assert ARCHIVE_RECEIPT_KEY not in stored.metadata
 
-        async def next_request(**kwargs):
-            assert ARCHIVE_RECEIPT_KEY not in manager.get_or_create(key).metadata
-            return LLMResponse(content="fallback", usage=_reported(89), is_fallback=True)
-
-        request.side_effect = next_request
+        # A fallback turn never records fallback usage; the earlier self-verifying primary
+        # prefix remains valid for messages[:len(sent)] while later messages are counted as delta.
+        request.return_value = LLMResponse(content="fallback", usage=_reported(89), is_fallback=True)
         await loop._process_message(InboundMessage(channel="cli", sender_id="user", chat_id="receipt", content="next"))
-        assert request.await_count == 2 and ARCHIVE_RECEIPT_KEY not in manager.get_or_create(key).metadata
+        assert request.await_count == 2
+        after_fallback = manager.get_or_create(key)
+        history2 = loop._build_compaction_messages(
+            history=after_fallback.get_text_history(), current_message=None, channel="cli",
+        )
+        assert len(history2) > len(sent)
+        assert match_archive_prefix(after_fallback.metadata, fresh_runtime, history2, tools) == (len(sent), 83)
+
+        # The next primary turn advances the receipt to the new verified prefix.
+        request.return_value = LLMResponse(content="primary again", usage=_reported(140))
+        await loop._process_message(InboundMessage(channel="cli", sender_id="user", chat_id="receipt", content="third"))
+        sent3 = request.await_args.kwargs["messages"]
+        after_third = manager.get_or_create(key)
+        history3 = loop._build_compaction_messages(
+            history=after_third.get_text_history(), current_message=None, channel="cli",
+        )
+        assert match_archive_prefix(after_third.metadata, fresh_runtime, history3, tools) == (len(sent3), 140)
     finally:
         await loop.aclose()

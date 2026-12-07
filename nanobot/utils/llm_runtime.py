@@ -3,12 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from nanobot.providers.base import (
-    GenerationSettings,
-    LLMProvider,
-    ProviderConversationState,
-    provider_can_resume_conversation_state,
-)
+from nanobot.providers.base import GenerationSettings, LLMProvider
 from nanobot.providers.model_options import ModelOptions
 
 if TYPE_CHECKING:
@@ -38,15 +33,6 @@ class LLMRuntime:
         return replace(
             self.with_generation_overrides(reasoning_effort=options.reasoning_effort),
             model_options=options,
-        )
-
-    def can_resume_conversation_state(self, state: ProviderConversationState) -> bool:
-        """Whether this captured runtime's request routing can resume *state*."""
-        return provider_can_resume_conversation_state(
-            self.provider,
-            state,
-            self.model,
-            reasoning_effort=self.generation.reasoning_effort,
         )
 
     @classmethod

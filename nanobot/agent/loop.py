@@ -2091,9 +2091,6 @@ class AgentLoop:
         ctx.history = await self.runner.prepare_prompt(
             session.get_history, extend_to_user=is_subagent,
         )
-        # Revoke the previous measurement with the next input, even if the new
-        # turn later fails or is interrupted before its final session commit.
-        revoked_receipt = ctx.commit_session and session.metadata.pop(ARCHIVE_RECEIPT_KEY, None) is not None
         stored_state = session.provider_state
         subagent_followup_persisted = False
         if is_subagent:
@@ -2120,7 +2117,10 @@ class AgentLoop:
         if ctx.kind is TurnKind.USER:
             ctx.runtime_context_blocks = await self._resolve_runtime_context_for_turn(ctx)
         staged_provider_state = False
-        if stored_state is not None and runtime.can_resume_conversation_state(stored_state):
+        if stored_state is not None and runtime.provider.can_resume_conversation_state(
+            stored_state,
+            runtime.model,
+        ):
             current_provider_message = await self.runner.prepare_prompt(
                 self.context.build_current_message, ctx.msg.content,
                 media=ctx.msg.media if ctx.kind is TurnKind.USER else None,
@@ -2176,8 +2176,7 @@ class AgentLoop:
             # Upgrade the replay-safe baseline to the resumable state before
             # prompt assembly and the first model checkpoint.
             await self.sessions.state.prepare_input(session)
-        input_committed = subagent_followup_persisted or (ctx.kind is TurnKind.USER and ctx.input_persisted_early)
-        if (not session.persisted and ctx.commit_session) or (revoked_receipt and not input_committed):
+        if not session.persisted and ctx.commit_session:
             await self.sessions.state.prepare_input(session)
         ctx.transcript_input = self._build_transcript_input(ctx)
 

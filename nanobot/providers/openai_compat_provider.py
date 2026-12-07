@@ -1062,26 +1062,10 @@ class OpenAICompatProvider(LLMProvider):
         state: ProviderConversationState,
         model: str | None = None,
     ) -> bool:
-        return self.can_resume_conversation_state_for_request(
+        return responses_state_matches(
             state,
-            model,
-            reasoning_effort=self.generation.reasoning_effort,
-        )
-
-    def can_resume_conversation_state_for_request(
-        self,
-        state: ProviderConversationState,
-        model: str | None = None,
-        *,
-        reasoning_effort: str | None = None,
-    ) -> bool:
-        return (
-            self._should_use_responses_api(model, reasoning_effort)
-            and responses_state_matches(
-                state,
-                provider=self._responses_state_provider(),
-                model=self._responses_state_model(model),
-            )
+            provider=self._responses_state_provider(),
+            model=self._responses_state_model(model),
         )
 
     def supports_native_compaction(self, model: str | None = None) -> bool:

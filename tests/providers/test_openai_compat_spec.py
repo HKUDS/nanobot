@@ -825,8 +825,7 @@ async def test_responses_api_fallback_and_circuit_breaker() -> None:
         mock_responses.assert_awaited_once()
         mock_chat.assert_not_awaited()
 
-    # After 3 Responses failures (1 above + 2 here), circuit is open and resumability reports False.
-    assert provider.can_resume_conversation_state(valid_state, "gpt-5-chat") is False
+    # After 3 Responses failures (1 above + 2 here), open circuit still refuses delta-only Chat fallback.
     for call in (provider.chat, provider.chat_stream):
         mock_responses.reset_mock()
         mock_chat.reset_mock()
@@ -839,28 +838,6 @@ async def test_responses_api_fallback_and_circuit_breaker() -> None:
         assert result.finish_reason == "error" and result.error_should_retry is False
         mock_responses.assert_not_awaited()
         mock_chat.assert_not_awaited()
-
-    # Chat-only API preference and route_reasoning mismatches must not claim Responses resumability.
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        chat_only = OpenAICompatProvider(
-            api_key="sk-test-key", default_model="gpt-5-chat", spec=openai_spec,
-            model_api=ModelAPICapabilities(("chat_completions",), "chat_completions"),
-        )
-        assert chat_only.can_resume_conversation_state(valid_state, "gpt-5-chat") is False
-
-        routed = OpenAICompatProvider(api_key="sk-test-key", default_model="gpt-4o", spec=openai_spec)
-        gpt4o_state = build_responses_state(
-            provider=routed._responses_state_provider(), model="gpt-4o",
-            input_items=[{"role": "user", "content": [{"type": "input_text", "text": "hello"}]}],
-            output_items=[],
-        )
-        assert routed.can_resume_conversation_state(gpt4o_state, "gpt-4o") is False
-        assert routed.can_resume_conversation_state_for_request(
-            gpt4o_state, "gpt-4o", reasoning_effort="none",
-        ) is False
-        assert routed.can_resume_conversation_state_for_request(
-            gpt4o_state, "gpt-4o", reasoning_effort="high",
-        ) is True
 
     # 429 rate limit does NOT fall back to Chat Completions
     mock_chat = AsyncMock(return_value=_fake_chat_response("from chat"))
