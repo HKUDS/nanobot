@@ -72,6 +72,12 @@ test("opens sessions without detached past results and keeps subtasks reachable 
       await expect(panel).toHaveAccessibleDescription("0 of 3 completed");
       await page.mouse.move(1, 1);
       await page.screenshot({ path: info.outputPath(`subtask-tree-${width}.png`) });
+      // Sample the thread through the empty middle of the drawer, away from timers and spinners.
+      // A backdrop root on the dock used to make switching off the blur a pixel-for-pixel no-op.
+      const clip = { x: Math.floor(bounds.x + bounds.width / 2), y: Math.ceil(bounds.y), width: 16, height: Math.floor(bounds.height) - 1 };
+      const frosted = await page.screenshot({ clip });
+      const unfiltered = await page.screenshot({ clip, style: ".subagent-task-dock-surface { backdrop-filter: none !important }" });
+      expect(frosted.equals(unfiltered)).toBe(false);
       const row = tree.locator('[data-subagent-id="preview-0"]');
       await tree.getByText("read_file", { exact: true }).click();
       const detail = page.getByRole("dialog", { name: "检查项目实现", exact: true });

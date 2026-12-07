@@ -7,11 +7,20 @@
 }
 
 .subagent-task-dock {
-  /* Reveal the translated drawer above its fixed seam without resizing the tree. */
-  clip-path: inset(-100dvh -1px 0);
   --subagent-handle-inset: var(--radius-panel);
   width: calc(100% - 0.5rem - 2 * var(--subagent-handle-inset));
   max-width: calc(var(--composer-content-width, 49.5rem) - 2 * var(--subagent-handle-inset));
+}
+
+/* Clip at the composer seam without creating a backdrop root between the glass and the thread. */
+.subagent-task-dock-viewport {
+  position: absolute;
+  inset: auto -1px 0;
+  box-sizing: content-box;
+  height: 100%;
+  padding: 100dvh 1px 0;
+  overflow: clip;
+  pointer-events: none;
 }
 
 .thread-composer-stack.is-hero .subagent-task-dock {

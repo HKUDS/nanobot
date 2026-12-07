@@ -164,9 +164,8 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
 
   const reveal = dragHeight === null ? open ? expandedHeight : 0 : Math.min(dragHeight, expandedHeight);
   if (!visible) return null;
-  return <div ref={root} data-testid="subagent-task-dock" className="subagent-task-dock relative z-30 mx-auto h-6 sm:h-7"
-    onPointerDownCapture={event => { ownedPointerDown.current = event.nativeEvent; }}>
-    <div ref={surface} className="subagent-task-dock-surface absolute inset-x-0 -top-px overflow-hidden rounded-t-2xl border border-b-0 transition-transform duration-200 ease-out motion-reduce:transition-none"
+  const drawer = (
+    <div ref={surface} className="subagent-task-dock-surface pointer-events-auto relative -top-px overflow-hidden rounded-t-2xl border border-b-0 transition-transform duration-200 ease-out motion-reduce:transition-none"
       style={{ transform: `translateY(${-reveal}px)`, transitionProperty: dragHeight === null ? undefined : "none",
         transitionTimingFunction: release?.target === (open ? expandedHeight : 0) ? release.easing : undefined }}
       onTransitionEnd={event => {
@@ -243,6 +242,10 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
         <div ref={content}>{treeMounted ? <TaskTree tasks={tasks} maxHeight={listMaxHeight} /> : null}</div>
       </div>
     </div>
+  );
+  return <div ref={root} data-testid="subagent-task-dock" className="subagent-task-dock relative z-30 mx-auto h-6 sm:h-7"
+    onPointerDownCapture={event => { ownedPointerDown.current = event.nativeEvent; }}>
+    <div className="subagent-task-dock-viewport">{drawer}</div>
   </div>;
 }
 
