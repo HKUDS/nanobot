@@ -826,6 +826,7 @@ async def mcp_presets_test_action(
 
     registry = ToolRegistry()
     stacks: dict[str, Any] = {}
+    discovered_descriptions: dict[str, str] = {}
     inspection_cfg = cfg.model_copy(update={"enabled_tools": ["*"]})
     try:
         stacks = await asyncio.wait_for(
@@ -844,6 +845,7 @@ async def mcp_presets_test_action(
             if (desc := _tool_description(registry.get(tool_name), tool_name, name))
         }
         if name in stacks:
+            discovered_descriptions = tool_descriptions
             last_action = {
                 "ok": True,
                 "message": (
@@ -866,9 +868,10 @@ async def mcp_presets_test_action(
         await _close_mcp_stacks(stacks)
 
     tool_names = last_action.get("tool_names", [])
-    raw_descriptions = last_action.get("tool_descriptions", {})
     preview = {name: tool_names} if tool_names else None
-    descriptions_preview = {name: raw_descriptions} if isinstance(raw_descriptions, dict) and raw_descriptions else None
+    descriptions_preview: dict[str, dict[str, str]] | None = (
+        {name: discovered_descriptions} if discovered_descriptions else None
+    )
     return await asyncio.to_thread(
         mcp_presets_payload,
         last_action=last_action,
