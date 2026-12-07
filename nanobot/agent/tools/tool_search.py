@@ -166,11 +166,9 @@ class _RunTools(ToolRegistry):
 
     def server_directory(self) -> tuple[MCPServerInfo, ...]:
         self._refresh()
-        records = {tool.server_info for tool in self._catalog.values()}
-        return tuple(sorted(records, key=lambda info: (
-            info.name, info.description is not None, info.description or "",
-            info.instructions is not None, info.instructions or "",
-        )))
+        records = {replace(tool.server_info, description=tool.server_info.description or None, instructions=None)
+                   for tool in self._catalog.values()}
+        return tuple(sorted(records, key=lambda info: (info.name, info.description or "")))
 
     def discovered_source(self, name: str) -> ToolRegistry | None:
         self._refresh()
@@ -186,6 +184,15 @@ class _RunTools(ToolRegistry):
         self._discovered.update((tool.name, tool) for tool in matches)
         result: dict[str, Any] = {"tools": [tool.to_schema()["function"] for tool in matches],
                                   "other_matches": ranked[_PAGE:]}
+        guidance: dict[MCPServerInfo, list[str]] = {}
+        for tool in matches:
+            if tool.server_info.instructions:
+                guidance.setdefault(tool.server_info, []).append(tool.name)
+        if guidance:
+            result["server_instructions"] = [
+                {"server": info.name, "tools": names, "instructions": info.instructions}
+                for info, names in guidance.items()
+            ]
         if not ranked:
             result["hint"] = "Try the MCP server name, an operation, or a parameter name."
             if nearest := self._index.nearest_name(query):

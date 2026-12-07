@@ -2305,7 +2305,7 @@ Use `enabledTools` to register only a subset of tools from an MCP server:
 - Set `enabledTools` to `[]` to register no tools from that server. Resources and prompts are also skipped, since they have no per-name filter.
 - Set `enabledTools` to a non-empty list of names to register only those tools — resources and prompts are not registered.
 
-The agent sees a directory of connected services that offer enabled tools, including each service’s name, description and usage instructions when provided. It looks up individual MCP tool definitions as needed. Built-in tools and ordinary plugin tools remain directly available.
+The agent sees the names and short descriptions of connected services that offer enabled tools. When it looks up an MCP tool, it gets the tool definition and any usage instructions from that service together. Built-in tools and ordinary plugin tools remain directly available.
 
 
 

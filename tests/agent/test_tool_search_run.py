@@ -289,9 +289,12 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
     for operation, info in [("b", b), ("c", c), ("a", a), ("also_b", b)]:
         dir_source.register(_sensor(dir_client, operation, server_info=info))
     dir_view = tool_view(dir_source, disabled=frozenset({"mcp_lab_c"}))
-    assert mcp_server_directory(dir_view) == (a, b)
+    assert mcp_server_directory(dir_view) == (MCPServerInfo("same", "d"),)
+    found = json.loads(await dir_view.execute("tool_search", {"query": "same"}))
+    guidance = {g["instructions"]: set(g["tools"]) for g in found["server_instructions"]}
+    assert guidance == {"A": {"mcp_lab_a"}, "B": {"mcp_lab_b", "mcp_lab_also_b"}}
     dir_source.unregister("mcp_lab_a")
-    assert mcp_server_directory(dir_view) == (b,)
+    assert mcp_server_directory(dir_view) == (MCPServerInfo("same", "d"),)
     assert mcp_server_directory(tool_view(dir_source.excluding(frozenset({"call_tool"})))) == ()
 
 
@@ -336,7 +339,8 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
     async with _catalog_run(page_dir) as (_, _provider, client):
         source = ToolRegistry()
         for i in range(12):
-            source.register(_sensor(client, f"pressure_{i:02}"))
+            info = MCPServerInfo("lab", instructions="Calibrate first." if i == 6 else None)
+            source.register(_sensor(client, f"pressure_{i:02}", server_info=info))
         view = tool_view(source)
         initial = _serialized(view.get_definitions())
         reply = json.loads(await view.execute("tool_search", {"query": "pressure"}))
@@ -345,12 +349,15 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
         assert reply["tools"] == [source.get(name).to_schema()["function"] for name in first]
         target = "mcp_lab_pressure_06"
         assert target in reply["other_matches"] and target not in first
+        assert "server_instructions" not in reply
         assert set(reply["other_matches"]) <= set(source.tool_names) - set(first)
         params = _dispatch(target, station="north")
         assert (await view.execute("call_tool", params)).is_error
         client.call_tool.assert_not_awaited()
         exact = json.loads(await view.execute("tool_search", {"query": target}))
         assert exact["tools"][0] == source.get(target).to_schema()["function"]
+        assert exact["server_instructions"] == [{"server": "lab", "tools": [target], "instructions": "Calibrate first."}]
+        assert json.loads(await view.execute("tool_search", {"query": target})) == exact
         assert await view.execute("call_tool", params) == "1013 hPa"
         assert await view.execute("call_tool", _dispatch(first[0], station="south")) == "1013 hPa"
         assert _serialized(view.get_definitions()) == initial
