@@ -88,7 +88,7 @@ const SidebarPanelContent = forwardRef<HTMLElement, SidebarPanelProps>(function 
       "--file-preview-slot-width": isClosing ? "0px" : `${width}px`,
       ...style,
     } as CSSProperties}
-    className={cn("file-preview-pane z-30 min-h-0 w-full overflow-hidden transition-none",
+    className={cn("file-preview-pane z-30 min-h-0 w-full overflow-visible transition-none",
       floating ? "fixed inset-y-2 right-2 max-w-[420px]" : "absolute inset-y-0 right-0", isClosing && "pointer-events-none", className)}>
     <div className={cn("file-preview-content absolute top-[var(--sidebar-top-inset,0.5rem)] bottom-2 right-2 flex min-h-0 w-[calc(100cqw-1rem)] flex-col pb-[env(safe-area-inset-bottom)] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
       floating && "w-[calc(min(420px,100vw)-1rem)]",
