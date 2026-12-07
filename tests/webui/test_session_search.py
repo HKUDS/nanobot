@@ -71,6 +71,37 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
         assert page['page']['history_generation'] == match['generation']
 
 
+async def test_recovered_turn_does_not_return_a_withdrawn_answer(search_api, monkeypatch):
+    manager, post = search_api
+    key = 'websocket:recovered'
+    rows = [
+        {'event': 'user', 'text': 'original visible needle'}, {'event': 'turn_end'},
+        {'event': 'user', 'text': 'unique question'},
+        {'event': 'stream_end', 'text': 'withdrawn needle'},
+        {'event': 'turn_end', 'transcript_incomplete': True},
+    ]
+    messages = [{'role': 'user', 'content': 'unique question'},
+                {'role': 'assistant', 'content': 'canonical replacement'}]
+    session = manager.get_or_create(key)
+    for message in messages:
+        session.add_message(message['role'], message['content'])
+    manager.save(session)
+    for session_key in (key, 'websocket:display-only'):
+        manager.append_history(session_key, [fact_from_record(row) for row in rows])
+    monkeypatch.setattr('nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS', 3)
+    page = manager.project_history(key, lambda history: build_webui_thread_response(
+        key, history=history, session_messages=messages, limit=24))
+    assert [event['text'] for event in page['events'] if event['event'] == 'message'] == ['canonical replacement']
+    match, = (await post('needle', ['recovered']))[1]['matches']
+    assert match['preview'] == 'original visible needle'
+    assert (await post('canonical replacement', ['recovered'])) == (200, {'matches': []})
+    assert (await post('unique question', ['recovered']))[1]['matches'][0]['preview'] == 'unique question'
+
+    # With no canonical history replay must retain the partial display answer.
+    match, = (await post('needle', ['display-only']))[1]['matches']
+    assert match['preview'] == 'withdrawn needle'
+
+
 async def test_search_requires_auth_checks_catalog_scope_before_body_reads(search_api, monkeypatch):
     manager, post = search_api
     for key, metadata in [('websocket:shown', {}), ('websocket:other', {}), ('websocket:private', {'session_type': 'unknown'}),

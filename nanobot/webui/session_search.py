@@ -50,6 +50,7 @@ class _Body(NamedTuple):
     text: str
     folded: str
     position: _Position
+    is_input: bool
     input_id: str | None
 
 
@@ -61,7 +62,7 @@ def _visible_body(fact: HistoryFact, position: _Position) -> _Body | None:
             and fact.content.get('render_as') != 'text' and fact.content.get('side_channel') is not True):
         text = scrub_subagent_announce_body(text)
     input_id = fact.content.get('input_id') if fact.kind == HistoryKind.INPUT else None
-    return _Body(text, text.lower(), position, input_id if isinstance(input_id, str) else None)
+    return _Body(text, text.lower(), position, fact.kind == HistoryKind.INPUT, input_id if isinstance(input_id, str) else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +103,7 @@ def _match(chat_id: str, body: _Body, offset: int) -> dict[str, str]:
     preview = ('…' if start else '') + ' '.join(text[start:end].split()) + ('…' if end < len(text) else '')
     turn, pos = body.position
     message_id = projection_event_id({WEBUI_REPLAY_IDENTITY_KEY: f'turn:{turn}:record:{pos}',
-                                      'chat_id': chat_id, 'event': 'user' if body.input_id else 'message',
+                                      'chat_id': chat_id, 'event': 'user' if body.is_input else 'message',
                                       'input_id': body.input_id})
     return {'chatId': chat_id, 'preview': preview, 'messageId': message_id, 'cursor': encode_page_cursor(turn, pos)}
 
@@ -182,6 +183,7 @@ class MessageBodyIndex:
             if bloom is not None and any(not (bloom[bit // 8] & (1 << (bit % 8))) for bit in bits):
                 continue
             builder = _TrigramBuilder() if build else None
+            skipped_turn: int | None = None
             before: _Position | None = _NEWEST
             while before is not None:
                 if stopped.is_set():
@@ -189,6 +191,12 @@ class MessageBodyIndex:
                 page = self._page(history, revision, before, stopped)
                 for body in page.bodies:
                     if (offset := body.folded.find(query)) >= 0:
+                        # Replay can replace all answers of an incomplete turn from canonical
+                        # history. Don't search model transcripts to guess which ones survive.
+                        turn = body.position[0]
+                        if not body.is_input and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
+                            skipped_turn = turn
+                            continue
                         matches.append({**_match(chat_id, body, offset), 'generation': revision[0]})
                         break
                 else:
