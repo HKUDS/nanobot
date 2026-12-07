@@ -1,6 +1,7 @@
 import errno
 import os
 from collections.abc import Callable
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -97,6 +98,40 @@ def test_split_message_nonpositive_maxlen_returns_unsplit():
 
     assert split_message(content, max_len=0) == [content]
     assert split_message(content, max_len=-1) == [content]
+
+
+def test_split_message_preserves_every_non_whitespace_character_in_order():
+    for size in range(5):
+        for chars in product(("a", "兔", "🙂", " ", "\t", "\r", "\n", "\u00a0"), repeat=size):
+            text = "".join(chars)
+            payload = "".join(c for c in text if not c.isspace())
+            for limit in range(-1, size + 2):
+                chunks = split_message(text, limit)
+                if not text or limit <= 0 or size <= limit:
+                    assert chunks == ([text] if text else [])
+                elif not payload:
+                    assert chunks == [text[:limit]]
+                else:
+                    assert all(0 < len(chunk) <= limit and chunk.strip() for chunk in chunks)
+                    assert "".join(c for chunk in chunks for c in chunk if not c.isspace()) == payload
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_split_message_keeps_next_line_indent_at_each_kind_of_boundary(newline):
+    for limit, indent in product(range(7, 33), (" ", "\t", "  \t ")):
+        line = indent + "文🙂"
+        for length, gap in ((limit - 2, ""), (limit - 1, ""), (limit, ""),
+                            (limit - 1, " "), (limit, " \t")):
+            first = "x" * length
+            assert split_message(first + gap + newline + line, limit) == [first, line]
+
+
+def test_split_message_only_drops_whole_blank_chunks_from_long_indentation():
+    for limit in range(1, 19):
+        head = "h" * limit
+        for padding in range(3 * limit + 1):
+            text = head + "\r\n" + " " * padding + "x"
+            assert split_message(text, limit) == [head, " " * (padding % limit) + "x"]
 
 
 def test_truncate_text_to_tokens_keeps_text_within_budget():
