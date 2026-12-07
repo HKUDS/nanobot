@@ -301,6 +301,18 @@ describe("SessionSearchDialog", () => {
     expect(select).toHaveBeenCalledWith(session(1).key, anchor);
   });
 
+  it("can retry a failed history search without retyping the query", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ error: "Search unavailable" }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: "chat-1", messageId: "hit", cursor: "page", preview: "cold body" }] }));
+    vi.stubGlobal("fetch", fetch);
+    render(<SessionSearchDialog open getToken={() => "test"} activeKey={null} loading={false}
+      sessions={[session(1)]} onSelect={() => {}} onOpenChange={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "cold" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("Chat 1")).toBeVisible());
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("handles original-language receipts, live cache updates/eviction, and in:project/is:status syntax", async () => {
     const receiptCache = new ThreadMessageCache(() => false);
     receiptCache.setLoadedMessages("chat-1", [[{

@@ -17,6 +17,7 @@ import { deriveTitle, visibleSessionPreview } from "@/lib/format";
 import { findLoadedMessage } from "@/lib/loaded-message-search";
 import { HISTORY_SEARCH_LIMIT, type SearchMessageTarget } from "@/lib/api";
 import { useHistorySearch } from "@/hooks/useHistorySearch";
+import { PersistentToast } from "@/components/ui/toast";
 import {
   formatCompactRelativeTime,
   resolveProjectIdentity,
@@ -346,7 +347,7 @@ export function SessionSearchDialog({
     }
   };
 
-  const emptyLabel = history.pending ? t("message.agentActivity.searchingPlain") : history.failed ? "" : searchQuery
+  const emptyLabel = history.pending ? t("message.agentActivity.searchingPlain") : searchQuery
     ? t("sidebar.noSearchResults")
     : t("chat.noSessions");
 
@@ -384,7 +385,10 @@ export function SessionSearchDialog({
         <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText} maxLength={256}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
           hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
-        <SearchSummary query={searchQuery} pending={searchPending || history.pending || history.failed || loading} count={itemCount} />
+        <SearchSummary query={searchQuery} pending={searchPending || history.pending || history.error !== undefined || loading} count={itemCount} />
+
+        {history.error !== undefined && <PersistentToast tone="error" message={t("message.agentActivity.searchFailedPlain")}
+          detail={history.error} action={{ label: t("common.retry"), run: () => { inputRef.current?.focus(); history.retry(); } }} />}
 
         {/* Virtualized Results */}
         <div
@@ -403,7 +407,7 @@ export function SessionSearchDialog({
                 {t("chat.loading")}
               </div>
             ) : sessionResults.length === 0 ? (
-              <p className="px-2 py-7 text-center text-ui text-muted-foreground">{emptyLabel}</p>
+              history.error === undefined && <p className="px-2 py-7 text-center text-ui text-muted-foreground">{emptyLabel}</p>
             ) : (
               <ul className={cn(itemCount > 6 && "pb-3")}>
                 <li aria-hidden style={{ height: windowStart * rowHeight }} />
