@@ -95,6 +95,41 @@ describe("McpManagementDialog", () => {
     expect(onAction).toHaveBeenCalledWith("reconnect", "docs", {});
   });
 
+  it("disables redundant bulk toggles, resets dirty drafts, refreshes loaded tools, and jumps from overview to tools", async () => {
+    const onAction = vi.fn();
+    renderDialog({ initialTab: "overview", onAction });
+
+    const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Manage" }));
+    expect(within(dialog).getByRole("tab", { name: /Tools/ })).toHaveAttribute("aria-selected", "true");
+
+    const enableAll = within(dialog).getByRole("button", { name: "Enable all" });
+    const disableAll = within(dialog).getByRole("button", { name: "Disable all" });
+    expect(enableAll).toBeDisabled();
+    expect(disableAll).toBeEnabled();
+
+    fireEvent.click(disableAll);
+    expect(within(dialog).getByText("0 enabled")).toBeInTheDocument();
+    expect(enableAll).toBeEnabled();
+    expect(disableAll).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).getByText("3 enabled")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh tools" }));
+    expect(onAction).toHaveBeenCalledWith("test", "docs");
+
+    const search = within(dialog).getByRole("textbox", { name: "Search tools" });
+    fireEvent.change(search, { target: { value: "missing_tool" } });
+    await waitFor(() => expect(within(dialog).getByText("No tools match this search")).toBeVisible());
+    expect(within(dialog).getByText("0 / 3")).toBeVisible();
+
+    fireEvent.click(within(dialog).getByText("Clear search"));
+    await waitFor(() => expect(within(dialog).getByRole("checkbox", { name: /search_docs/ })).toBeVisible());
+  });
+
   it("handles proxy edits, retries, guidance, OAuth reconnect flags, and stdio hiding", async () => {
     for (const transport of ["streamableHttp", "sse"] as const) {
       const onAction = vi.fn();
