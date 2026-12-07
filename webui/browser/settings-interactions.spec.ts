@@ -122,6 +122,28 @@ test("hover waits, remains open over the hint, and focus opens immediately", asy
   await expect(trigger).toHaveAttribute("data-state", "instant-open");
 });
 
+test("non-clickable settings form rows stay transparent on hover and focus while clickable rows still highlight", async ({ page }) => {
+  await page.goto(fixture);
+  await page.getByRole("button", { name: "Configure", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+
+  const presetNameInput = dialog.getByRole("textbox", { name: "Preset name" });
+  const presetNameRow = dialog.locator(".settings-row").filter({ has: page.getByRole("textbox", { name: "Preset name" }) });
+  await presetNameInput.focus();
+  await expect(presetNameRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  const modelRow = dialog.locator(".settings-row").filter({ hasText: "Model" }).first();
+  await modelRow.hover();
+  await expect(modelRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await modelRow.getByRole("combobox").hover();
+  await expect(modelRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  const advancedButton = dialog.getByRole("button", { name: /Advanced options/ });
+  await advancedButton.hover();
+  await expect(advancedButton).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
 test.describe("settings shell exit guard, restart notice, and narrow sign out", () => {
   test("shows a persistent restart toast with Later/Restart actions on desktop and guards unsaved manual runtime config", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
