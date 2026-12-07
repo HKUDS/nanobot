@@ -31,7 +31,8 @@ import { providerFormFromRow } from "@/components/settings/models/providerForm";
 import { AboutSettings, AppearanceSettings, OverviewSettings } from "@/components/settings/overview/OverviewSettings";
 import { TokenUsageOverview } from "@/components/settings/TokenUsageOverview";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
-import { SettingsSidebar, standaloneSectionTitle } from "@/components/settings/SettingsSidebar";
+import { standaloneSectionTitle } from "@/components/settings/SettingsSidebar";
+import { GatewaySettingsSidebar } from "@/components/settings/GatewaySettingsSidebar";
 import {
   NanobotFeatureInstallDialog,
   SettingsGroup,
@@ -698,7 +699,8 @@ export function SettingsPage({
   const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
 
   const sidebarNode = showSidebar ? (
-    <SettingsSidebar
+    <GatewaySettingsSidebar
+      requestExit={requestExit}
       activeSection={activeSection}
       onSelectSection={selectSection}
       onBackToChat={backToChat}

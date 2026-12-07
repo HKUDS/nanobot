@@ -4,9 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
+import type { NanobotClient } from "@/lib/nanobot-client";
+import type { ConnectionStatus } from "@/lib/types";
 import {
   installSettingsViewTestHooks,
   renderSettingsView,
+  requestMutationMock,
   settingsPayload,
 } from "@/tests/settings-test-utils";
 
@@ -34,6 +37,74 @@ function Sidebar(props: Partial<ComponentProps<typeof SettingsSidebar>>) {
   return <SettingsSidebar activeSection={section} onSelectSection={setSection}
     onBackToChat={() => {}} {...props} />;
 }
+
+describe("Stop the current gateway from settings", () => {
+  installSettingsViewTestHooks();
+
+  it.each([false, true])("requires confirmation, then sends one request (mobile: %s)", async (mobile) => {
+    if (mobile) mockMobileMedia();
+    const user = userEvent.setup();
+    requestMutationMock.mockResolvedValue({ status: "stopping" });
+    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(),
+      webuiCapabilities: ["webui.gateway-stop.v1"] });
+    const open = async () => {
+      if (mobile) await user.click(screen.getByRole("button", { name: "Settings: Appearance" }));
+      await user.click(screen.getByRole(mobile ? "menuitem" : "button", { name: "Shutdown" }));
+      return screen.getByRole("alertdialog", { name: "Shut down nanobot?" });
+    };
+    const dialog = await open();
+    expect(dialog).toHaveAccessibleDescription("This disconnects you and anyone else using this nanobot.");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: mobile ? "Settings: Appearance" : "Shutdown" })).toHaveFocus());
+    await user.click(within(await open()).getByRole("button", { name: "Shutdown" }));
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    expect(requestMutationMock).toHaveBeenCalledWith("gateway.stop", {}, expect.any(Number));
+    expect(await screen.findByText("Shutting down…")).toBeVisible();
+  });
+
+  it("drops an open confirmation when the connection changes", async () => {
+    const handlers = new Set<(status: ConnectionStatus) => void>();
+    const client = {
+      status: "open" as ConnectionStatus, requestMutation: requestMutationMock,
+      onStatus(handler: (status: ConnectionStatus) => void) {
+        handlers.add(handler);
+        handler(this.status);
+        return () => handlers.delete(handler);
+      },
+    };
+    const changeStatus = (status: ConnectionStatus) => act(() => {
+      client.status = status;
+      handlers.forEach(handler => handler(status));
+    });
+    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(),
+      webuiCapabilities: ["webui.gateway-stop.v1"], client: client as unknown as NanobotClient });
+    await userEvent.click(screen.getByRole("button", { name: "Shutdown" }));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    changeStatus("closed");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Shutdown" })).not.toBeInTheDocument();
+    changeStatus("open");
+    expect(screen.getByRole("button", { name: "Shutdown" })).toBeEnabled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+  });
+
+  it("omits the action for unsupported hosts and allows a new confirmation after rejection", async () => {
+    const options = { initialSection: "appearance" as const, initialSettings: settingsPayload() };
+    renderSettingsView(options);
+    expect(screen.queryByRole("button", { name: "Shutdown" })).not.toBeInTheDocument();
+    cleanup();
+    requestMutationMock.mockRejectedValue(new Error("Unavailable"));
+    renderSettingsView({ ...options, webuiCapabilities: ["webui.gateway-stop.v1"] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Shutdown" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Shutdown" }));
+    expect(await screen.findByText("Couldn’t confirm whether nanobot shut down.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Shutdown" })).toBeEnabled();
+    expect(screen.queryByText("Shutting down…")).not.toBeInTheDocument();
+  });
+});
 
 describe("Settings navigation on mobile", () => {
   installSettingsViewTestHooks();

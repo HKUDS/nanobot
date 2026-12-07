@@ -370,6 +370,11 @@
       "logout": "Đăng xuất"
     },
     "system": {
+      "stopInstance": "Tắt nanobot",
+      "stopConfirmTitle": "Tắt nanobot?",
+      "stopConfirmDescription": "Bạn và những người khác đang dùng nanobot này sẽ mất kết nối.",
+      "stopAccepted": "Đang tắt…",
+      "stopUnconfirmed": "Chưa xác nhận được nanobot đã tắt hay chưa.",
       "restartAction": "Khởi động lại",
       "restart": "Khởi động lại nanobot",
       "restarting": "Đang khởi động lại",

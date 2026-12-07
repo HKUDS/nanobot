@@ -8,6 +8,7 @@ import time
 import uuid
 import weakref
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
@@ -92,6 +93,7 @@ class WebUIRequestResult:
     result: Any = None
     status: int | None = None
     message: str | None = None
+    on_sent: Callable[[], None] | None = None
 
 
 @dataclass
@@ -130,6 +132,7 @@ class WebUICommandTransport(Protocol):
         raw: str,
         *,
         label: str = "",
+        on_sent: Callable[[], None] | None = None,
     ) -> None: ...
 
     async def webui_dispatch_message(
@@ -1242,26 +1245,17 @@ class WebUICommandRouter:
         sequence: bool = False,
     ) -> None:
         try:
-            if sequence:
-                lock = self.request_locks.setdefault(connection, asyncio.Lock())
-                async with lock:
-                    result = await asyncio.shield(operation_task)
-                    await self.send_webui_response(
-                        connection,
-                        request_id,
-                        result=result.result,
-                        status=result.status,
-                        message=result.message,
-                    )
-                return
-            result = await asyncio.shield(operation_task)
-            await self.send_webui_response(
-                connection,
-                request_id,
-                result=result.result,
-                status=result.status,
-                message=result.message,
-            )
+            lock = self.request_locks.setdefault(connection, asyncio.Lock()) if sequence else nullcontext()
+            async with lock:
+                result = await asyncio.shield(operation_task)
+                await self.send_webui_response(
+                    connection,
+                    request_id,
+                    result=result.result,
+                    status=result.status,
+                    message=result.message,
+                    on_sent=result.on_sent,
+                )
         finally:
             self.request_tasks.pop((connection, request_id), None)
             self.discard_request_lock_if_idle(connection)
@@ -1275,6 +1269,19 @@ class WebUICommandRouter:
         try:
             lock = self.request_locks.setdefault(connection, asyncio.Lock())
             async with lock:
+                if action == "gateway.stop":
+                    if payload:
+                        return WebUIRequestResult(status=400, message="gateway.stop takes no arguments")
+                    stop = self._http_router.request_gateway_stop
+                    if stop is None:
+                        return WebUIRequestResult(status=503, message="Gateway stop unavailable")
+                    try:
+                        self._http_router.bus.admission.check()
+                    except RuntimeMaintenanceError:
+                        return WebUIRequestResult(status=503, message="Gateway update is being verified. Retry shortly.")
+                    # Queueing the acknowledgment isn't delivery: only the socket writer
+                    # may trigger this process's idempotent shutdown event after send().
+                    return WebUIRequestResult(result={"status": "stopping"}, on_sent=stop)
                 if action == "chat.edit":
                     try:
                         chat_id = payload.get("chat_id")
@@ -1372,25 +1379,16 @@ class WebUICommandRouter:
         result: Any = None,
         status: int | None = None,
         message: str | None = None,
+        on_sent: Callable[[], None] | None = None,
     ) -> None:
+        payload: dict[str, Any] = {"event": "webui_response", "request_id": request_id, "ok": status is None}
         if status is None:
-            await self._transport.webui_send_event(
-                connection,
-                "webui_response",
-                request_id=request_id,
-                ok=True,
-                result=result,
-            )
-            return
-        await self._transport.webui_send_event(
-            connection,
-            "webui_response",
-            request_id=request_id,
-            ok=False,
-            error={
-                "status": status,
-                "message": message or "WebUI mutation failed",
-            },
+            payload["result"] = result
+        else:
+            payload["error"] = {"status": status, "message": message or "WebUI mutation failed"}
+        await self._transport.webui_send_raw(
+            connection, json.dumps(payload, ensure_ascii=False), label=" webui_response ",
+            on_sent=on_sent if status is None else None,
         )
 
     async def close(self) -> None:

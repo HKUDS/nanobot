@@ -790,6 +790,7 @@ def _run_claimed_gateway(
         load_saved_config(), agent.settings_store.apply_config,
         partial(apply_web_fields, active=config, registry=tools, config_path=Path(config_path)),
     )
+    shutdown_event = asyncio.Event()
     channels = ChannelManager(
         config,
         bus,
@@ -812,6 +813,7 @@ def _run_claimed_gateway(
         webui_image_generation_reload=_webui_image_generation_reload,
         webui_skill_state_action=_webui_skill_state_action,
         webui_recovery_action=recovery.handle_action,
+        webui_request_gateway_stop=shutdown_event.set,
         webui_subagent_manager=agent.subagents,
         webui_discard_session=agent.discard_session,
         enqueue_if_idle=agent.enqueue_if_idle,
@@ -999,7 +1001,6 @@ def _run_claimed_gateway(
         tasks: list[asyncio.Task[Any]] = []
         shutdown_task: asyncio.Task[Any] | None = None
         runtime_tasks: asyncio.Future[list[Any]] | None = None
-        shutdown_event = asyncio.Event()
         ensure_interactive_tty_mode()
         restore_shutdown_handlers = _install_gateway_shutdown_handlers(
             asyncio.get_running_loop(),

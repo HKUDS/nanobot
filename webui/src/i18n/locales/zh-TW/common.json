@@ -370,6 +370,11 @@
       "logout": "退出登入"
     },
     "system": {
+      "stopInstance": "關閉 nanobot",
+      "stopConfirmTitle": "關閉 nanobot？",
+      "stopConfirmDescription": "你和其他正在使用它的人都會中斷連線。",
+      "stopAccepted": "正在關閉…",
+      "stopUnconfirmed": "無法確認 nanobot 是否已關閉。",
       "restartAction": "重新啟動",
       "restart": "重新啟動 nanobot",
       "restarting": "正在重新啟動",

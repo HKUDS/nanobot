@@ -237,6 +237,17 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
                  "NANOBOT_SKIP_WEBUI_BUILD": "1", "PYTHONIOENCODING": "utf-8"},
         )
 
+    async def stop_from_webui(page: str) -> None:
+        boot = _get_bootstrap(page + "/webui/bootstrap")
+        assert "webui.gateway-stop.v1" in boot["terminal"]["webui"]["capabilities"]
+        async with websockets.connect(f'{boot["ws_url"]}?token={boot["token"]}&client_id=stop-smoke') as ws:
+            await _recv_until(ws, "ready")
+            await ws.send(json.dumps({"type": "webui_request", "request_id": "stop",
+                                      "action": "gateway.stop", "payload": {}}))
+            ack = await _recv_until(ws, "webui_response")
+            assert ack["ok"] and ack["result"]["status"] == "stopping", ack
+            await asyncio.wait_for(ws.wait_closed(), timeout=30)
+
     homes = [tmp_path / "one", tmp_path / "two"]
     launch = ["webui", "--yes", "--detach", "--no-open", "--no-dock"]
     with socket.create_server(("127.0.0.1", 0)) as health, socket.create_server(("127.0.0.1", 0)) as webui:
@@ -276,8 +287,12 @@ def test_two_home_webuis_open_and_stop_independently(tmp_path: Path, monkeypatch
             assert cli(homes[1], *launch, "--workspace", str(tmp_path / "other")).returncode == 2
             assert not (homes[1] / "config.json").exists()
             second_runtime = GatewayRuntime(paths=receipts[homes[1]].runtime_paths)
-            assert cli(homes[1], "gateway", "stop").returncode == 0
+            asyncio.run(stop_from_webui(pages[1]))
+            deadline = time.monotonic() + 30
+            while second_runtime.status().running and time.monotonic() < deadline:
+                time.sleep(0.1)
             assert not second_runtime.status().running
+            assert GatewayRuntime(paths=receipts[homes[0]].runtime_paths).status().ready
             # A failed launch with different selectors must not replace the last working ones.
             rejected = cli(homes[1], "gateway", "--foreground", "--port", str(ports["gateway_port"]),
                            "--config", str(homes[0] / "config.json"))

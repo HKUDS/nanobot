@@ -128,6 +128,7 @@ class ChannelManager:
         webui_mcp_apply_proxy: Callable[[str, str], None] | None = None,
         webui_image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         webui_skill_state_action: Callable[[set[str]], None] | None = None,
+        webui_request_gateway_stop: Callable[[], None] | None = None,
         webui_recovery_action: (
             Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
         ) = None,
@@ -162,6 +163,7 @@ class ChannelManager:
         self._webui_image_generation_reload = webui_image_generation_reload
         self._webui_skill_state_action = webui_skill_state_action
         self._webui_recovery_action = webui_recovery_action
+        self._webui_request_gateway_stop = webui_request_gateway_stop
         self._webui_subagent_manager = webui_subagent_manager
         self._webui_discard_session = webui_discard_session
         self._enqueue_if_idle = enqueue_if_idle
@@ -265,6 +267,7 @@ class ChannelManager:
                 image_generation_reload=self._webui_image_generation_reload,
                 skill_state_action=self._webui_skill_state_action,
                 recovery_action=self._webui_recovery_action,
+                request_gateway_stop=self._webui_request_gateway_stop,
                 subagent_manager=self._webui_subagent_manager,
                 discard_session=self._webui_discard_session,
                 enqueue_if_idle=self._enqueue_if_idle,

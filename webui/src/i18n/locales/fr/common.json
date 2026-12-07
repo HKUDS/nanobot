@@ -370,6 +370,11 @@
       "logout": "Se déconnecter"
     },
     "system": {
+      "stopInstance": "Arrêter nanobot",
+      "stopConfirmTitle": "Arrêter nanobot ?",
+      "stopConfirmDescription": "Vous perdrez la connexion, tout comme les autres personnes qui utilisent ce nanobot.",
+      "stopAccepted": "Arrêt en cours…",
+      "stopUnconfirmed": "Impossible de confirmer si nanobot s’est arrêté.",
       "restartAction": "Redémarrer",
       "restart": "Redémarrer nanobot",
       "restarting": "Redémarrage",

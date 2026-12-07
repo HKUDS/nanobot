@@ -370,6 +370,11 @@
       "logout": "התנתקות"
     },
     "system": {
+      "stopInstance": "כיבוי nanobot",
+      "stopConfirmTitle": "לכבות את nanobot?",
+      "stopConfirmDescription": "החיבור שלך ושל כל מי שמשתמש ב־nanobot הזה ינותק.",
+      "stopAccepted": "הכיבוי מתבצע…",
+      "stopUnconfirmed": "לא ניתן לוודא אם nanobot כבה.",
       "restartAction": "הפעלה מחדש",
       "restart": "הפעלה מחדש של nanobot",
       "restarting": "מתבצעת הפעלה מחדש",

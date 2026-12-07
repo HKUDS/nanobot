@@ -370,6 +370,11 @@
       "logout": "ログアウト"
     },
     "system": {
+      "stopInstance": "nanobot を終了",
+      "stopConfirmTitle": "nanobot を終了しますか？",
+      "stopConfirmDescription": "この nanobot を使っている全員の接続が切れます。",
+      "stopAccepted": "終了しています…",
+      "stopUnconfirmed": "nanobot が終了したか確認できませんでした。",
       "restartAction": "再起動",
       "restart": "nanobot を再起動",
       "restarting": "再起動中",

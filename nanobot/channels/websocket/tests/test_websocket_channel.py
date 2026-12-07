@@ -142,6 +142,7 @@ def _thread_conversation_events(body: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _ch(bus: Any, **kw: Any) -> WebSocketChannel:
+    request_gateway_stop = kw.pop("request_gateway_stop", None)
     image_generation_reload = kw.pop("image_generation_reload", None)
     session_manager = kw.pop("session_manager", None)
     cfg: dict[str, Any] = {
@@ -165,6 +166,7 @@ def _ch(bus: Any, **kw: Any) -> WebSocketChannel:
         runtime_surface="browser",
         runtime_capabilities_overrides=None,
         image_generation_reload=image_generation_reload,
+        request_gateway_stop=request_gateway_stop,
     )
     return WebSocketChannel(cfg, bus, gateway=gateway)
 
@@ -1080,6 +1082,56 @@ async def test_webui_message_transcript_persistence_stop_control_and_failure_iso
         msg = case_bus.publish_inbound.await_args.args[0]
         assert msg.chat_id == "chat-fail"
         assert msg.content == "hello"
+
+
+@pytest.mark.parametrize(("webui", "wired", "payload", "status"), [
+    (False, True, {}, 403),
+    (True, False, {}, 503),
+    (True, True, {"pid": 123}, 400),
+])
+async def test_gateway_stop_rejections(bus, webui, wired, payload, status):
+    stop = MagicMock()
+    channel = _ch(bus, request_gateway_stop=stop if wired else None)
+    conn = AsyncMock()
+    if webui:
+        channel._webui_connections.add(conn)
+    await channel._dispatch_envelope(conn, "client", {
+        "type": "webui_request", "request_id": "stop", "action": "gateway.stop", "payload": payload,
+    })
+    await asyncio.gather(*tuple(channel._commands.request_tasks.values()))
+    response = json.loads(conn.send.await_args.args[0])
+    assert not response["ok"] and response["error"]["status"] == status
+    stop.assert_not_called()
+
+
+@pytest.mark.parametrize("send_fails", [False, True])
+async def test_gateway_stop_only_after_ack_sent(bus, send_fails):
+    stopped = asyncio.Event()
+    channel = _ch(bus, request_gateway_stop=stopped.set)
+    conn = AsyncMock()
+    channel._webui_connections.add(conn)
+    sending, release = asyncio.Event(), asyncio.Event()
+
+    async def send(raw):
+        assert json.loads(raw) == {
+            "event": "webui_response", "request_id": "stop", "ok": True, "result": {"status": "stopping"},
+        }
+        sending.set()
+        await release.wait()
+        if send_fails:
+            raise OSError("connection lost")
+
+    conn.send.side_effect = send
+    await channel._dispatch_envelope(conn, "client", {
+        "type": "webui_request", "request_id": "stop", "action": "gateway.stop", "payload": {},
+    })
+    await asyncio.wait_for(sending.wait(), 1)
+    writer = channel._connection_outbound[conn].writer
+    assert writer is not None and not stopped.is_set()
+    release.set()
+    await writer
+    assert stopped.is_set() == (not send_fails)
+    await channel.stop()
 
 
 @pytest.mark.asyncio
