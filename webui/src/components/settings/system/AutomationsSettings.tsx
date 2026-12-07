@@ -289,7 +289,7 @@ export function AutomationsSettings({
             {filters || (loading && !payload) ? <div className="automation-panel-filters min-w-0">{filters ?? <div className="h-8 w-8" aria-hidden />}</div> : null}
             {view === "calendar" ? (
               <div className="automation-calendar-navigation flex shrink-0 items-center gap-1">
-                <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3 text-[12px] text-foreground"
+                <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3.5 text-[12px] text-foreground"
                   onClick={() => { const today = new Date(); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }}>
                   {tx("settings.automations.calendar.today", "Today")}
                 </Button>

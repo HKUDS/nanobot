@@ -516,7 +516,7 @@ function ProviderAdvancedOptions({
                     <Button
                       type="button"
                       variant="outline"
-                      className="h-9 w-full justify-between rounded-full px-3 text-[13px]"
+                      className="h-9 w-full justify-between rounded-full ps-4 pe-3 text-[13px]"
                     >
                       <span className="font-mono text-[12px]">
                         {thinkingStyleOptions.find(

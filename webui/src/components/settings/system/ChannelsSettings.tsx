@@ -130,7 +130,7 @@ export function ChannelsSettings({
               size="sm"
               variant="outline"
               onClick={openPairing}
-              className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background px-2.5 text-[12px] font-medium text-foreground"
+              className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background ps-2.5 pe-3 text-[12px] font-medium text-foreground"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
               <span>{t("app.pairing.pendingBadge", { count: snoozedPairingCount, defaultValue: "Pending pairing ({{count}})" })}</span>

@@ -146,7 +146,7 @@ export function RestartRequiredNotice({
           variant="ghost"
           onClick={onRestart}
           disabled={isRestarting}
-          className="h-8 rounded-full px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground"
+          className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
         >
           {isRestarting ? (
             <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
@@ -372,7 +372,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex max-w-[260px] select-none items-center rounded-full px-2.5 py-1 text-[12px] font-medium",
+        "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium",
         tone === "success" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "warning" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
         tone === "neutral" && "bg-muted text-muted-foreground",

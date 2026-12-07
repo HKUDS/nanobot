@@ -233,7 +233,7 @@ export function ChannelStatusBadge({
 }) {
   return (
     <span className={[
-      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4",
+      "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-4",
       status === "failed"
         ? "bg-destructive/10 text-destructive"
         : status === "running"

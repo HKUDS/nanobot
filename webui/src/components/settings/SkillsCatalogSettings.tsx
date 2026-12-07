@@ -741,7 +741,7 @@ function RequirementsSection({
         variant="outline"
         size="sm"
         onClick={onRefresh}
-        className="mt-3 h-9 rounded-full bg-background/60 px-3 text-[11px]"
+        className="mt-3 h-9 rounded-full bg-background/60 ps-3.5 pe-4 text-[11px]"
       >
         <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
         {t("settings.skills.checkAgain", { defaultValue: "Check again" })}
@@ -768,7 +768,7 @@ function SetupRequirement({
       {items.map((item) => (
         <code
           key={item}
-          className="rounded-full bg-background/80 px-2 py-0.5 font-mono text-ui-label text-foreground/70"
+          className="rounded-full bg-background/80 px-2.5 py-0.5 font-mono text-ui-label text-foreground/70"
         >
           {item}
         </code>
@@ -787,7 +787,7 @@ function Pill({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex max-w-full items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium",
         tone === "success"
           ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
           : tone === "warning"

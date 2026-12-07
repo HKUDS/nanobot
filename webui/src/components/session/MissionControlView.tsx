@@ -737,7 +737,7 @@ export function MissionControlView({
                 <button
                   type="button"
                   onClick={handleEmptyNewChat}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
                 >
                   <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
                   <span>
@@ -872,7 +872,7 @@ export function MissionControlView({
       {tab === "open" && hasSelection ? (
         <div
           data-testid="mission-control-batch-bar"
-          className="fixed bottom-6 left-1/2 z-30 inline-flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+          className="fixed bottom-6 left-1/2 z-30 inline-flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-full bg-background/95 p-1.5 ps-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
         >
           <span className="shrink-0 font-medium tabular-nums text-foreground">
             {t("chat.selectedCount", { count: selectedKeys.size })}
@@ -887,7 +887,7 @@ export function MissionControlView({
                 setSelection(new Map(selectableSessions.map((item) => [item.session.key, "manual"])));
               }
             }}
-            className="h-8 shrink-0 rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+            className="h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
           >
             {allSelectableSelected
               ? t("common.clear")
@@ -899,7 +899,7 @@ export function MissionControlView({
               type="button"
               data-testid="mission-control-select-stale"
               onClick={selectStale}
-              className="hidden h-8 shrink-0 rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
+              className="hidden h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
             >
               {t("missionControl.stale")}
             </button>
@@ -912,7 +912,7 @@ export function MissionControlView({
                 createGroupWithFeedback(selectedKeysList);
                 setSelection(new Map());
               }}
-              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
+              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
             >
               <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
               <span>{t("workbench.createGroup")}</span>
@@ -924,7 +924,7 @@ export function MissionControlView({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
+                  className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
                 >
                   <Columns2 className="h-3.5 w-3.5" aria-hidden />
                   <span>{t("missionControl.addToGroup")}</span>
@@ -950,7 +950,7 @@ export function MissionControlView({
             type="button"
             disabled={selectedArchivableKeys.length === 0}
             onClick={() => void applyBatch("archive")}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
           >
             <Archive className="h-3.5 w-3.5" aria-hidden />
             <span>{t("chat.archive")}</span>
@@ -959,7 +959,7 @@ export function MissionControlView({
           <button
             type="button"
             onClick={() => void applyBatch("delete")}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden />
             <span>{t("chat.delete")}</span>

@@ -259,7 +259,7 @@ export function McpManagementDialog({
               type="button"
               disabled={toolsBusy || !toolNames.length}
               onClick={() => onToolsChange(preset.name, draftEnabledTools)}
-              className="h-9 rounded-full px-4 text-[13px] font-semibold"
+              className="h-9 rounded-full ps-3.5 pe-4 text-[13px] font-semibold"
             >
               {toolsBusy ? (
                 <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
@@ -331,12 +331,12 @@ function OverviewPanel({
           </h3>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {previewTools.map((tool) => (
-              <code key={tool} className="max-w-full truncate rounded-full bg-background px-2.5 py-1 text-[12.5px] text-foreground/75">
+              <code key={tool} className="max-w-full truncate rounded-full bg-background px-3 py-1 text-[12.5px] text-foreground/75">
                 {displayToolName(tool, preset.name)}
               </code>
             ))}
             {knownToolCount > previewTools.length ? (
-              <span className="rounded-full bg-background px-2.5 py-1 text-[12.5px] text-muted-foreground">
+              <span className="rounded-full bg-background px-3 py-1 text-[12.5px] text-muted-foreground">
                 +{knownToolCount - previewTools.length}
               </span>
             ) : null}
@@ -398,9 +398,9 @@ function ToolsPanel({
               <div className="absolute inset-x-0 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
             </div>
             {[tx("settings.mcp.allTools", "All"), tx("settings.mcp.noTools", "None")].map((label) => (
-              <div key={label} className="relative flex h-8 items-center px-2.5 text-[12.5px] font-semibold">
+              <div key={label} className="relative flex h-8 items-center px-3 text-[12.5px] font-semibold">
                 <span className="invisible">{label}</span>
-                <div className="absolute inset-x-2.5 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
+                <div className="absolute inset-x-3 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
               </div>
             ))}
           </div>
@@ -467,10 +467,10 @@ function ToolsPanel({
           <span className="mr-auto text-[13px] tabular-nums text-muted-foreground sm:mr-1">
             {tx("settings.mcp.selectedCount", "{{count}} selected").replace("{{count}}", String(selectedToolCount))}
           </span>
-          <Button type="button" size="sm" variant="ghost" disabled={toolsBusy} onClick={onSelectAll} className="h-8 rounded-full px-2.5 text-[12.5px] font-semibold">
+          <Button type="button" size="sm" variant="ghost" disabled={toolsBusy} onClick={onSelectAll} className="h-8 rounded-full px-3 text-[12.5px] font-semibold">
             {tx("settings.mcp.allTools", "All")}
           </Button>
-          <Button type="button" size="sm" variant="ghost" disabled={toolsBusy} onClick={onClear} className="h-8 rounded-full px-2.5 text-[12.5px] font-semibold text-muted-foreground">
+          <Button type="button" size="sm" variant="ghost" disabled={toolsBusy} onClick={onClear} className="h-8 rounded-full px-3 text-[12.5px] font-semibold text-muted-foreground">
             {tx("settings.mcp.noTools", "None")}
           </Button>
         </div>
@@ -597,7 +597,7 @@ function ConnectionPanel({
                   href={preset.docs_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex min-h-8 items-center gap-1 rounded-full px-2 font-semibold text-foreground/65 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full ps-3 pe-2.5 font-semibold text-foreground/65 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {tx("settings.mcp.openDocs", "Open docs")}
                   <ExternalLink className="h-3 w-3" aria-hidden />
@@ -610,7 +610,7 @@ function ConnectionPanel({
                   variant="outline"
                   disabled={busy}
                   onClick={onConnect}
-                  className="h-8 rounded-full bg-background px-3 text-[12.5px] font-semibold"
+                  className="h-8 rounded-full bg-background ps-3 pe-3.5 text-[12.5px] font-semibold"
                 >
                   {connectBusy ? (
                     <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
@@ -685,7 +685,7 @@ function ConnectionPanel({
               field: missingFields.join(", "),
               defaultValue: "Enter {{field}}.",
             })}
-            className="h-9 rounded-full px-4 text-[13px] font-semibold"
+            className="h-9 rounded-full ps-3.5 pe-4 text-[13px] font-semibold"
           >
             {connectBusy ? (
               <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
@@ -705,7 +705,7 @@ function ConnectionPanel({
             variant="ghost"
             disabled={busy}
             onClick={onRemove}
-            className="h-9 rounded-full px-3 text-[12.5px] font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="h-9 rounded-full ps-3.5 pe-4 text-[12.5px] font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive"
           >
             {removeBusy ? (
               <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
@@ -733,7 +733,7 @@ function StatusPill({ children, tone }: { children: ReactNode; tone: "success" |
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-xs font-semibold",
         tone === "success" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "warning" && "bg-destructive/10 text-destructive",
         tone === "neutral" && "bg-muted text-muted-foreground",

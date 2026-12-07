@@ -882,7 +882,7 @@ export function SettingsPage({
                 <button
                   type="button"
                   onClick={backToChat}
-                  className="touch-target mb-4 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors settings-hover hover:text-foreground lg:hidden"
+                  className="touch-target mb-4 inline-flex items-center gap-1.5 rounded-full ps-2.5 pe-3.5 py-1.5 text-[12px] font-medium text-muted-foreground transition-colors settings-hover hover:text-foreground lg:hidden"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
                   {t("settings.backToChat")}

@@ -82,7 +82,8 @@
   width: 100%;
   max-width: 100%;
   height: 28px;
-  padding: 0 10px 0 9px;
+  padding-block: 0;
+  padding-inline: 9px 11px;
   border-radius: 14px;
   corner-shape: round;
   font-size: 12px;

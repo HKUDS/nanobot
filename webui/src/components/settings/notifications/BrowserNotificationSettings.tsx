@@ -113,7 +113,7 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
     <div className={message || canRetry ? "settings-list-inset pb-3 text-[12px] leading-5 text-muted-foreground" : undefined}>
       <p id={hintId} role="status" aria-live="polite" aria-atomic="true">{message}</p>
       {canRetry && <Button type="button" variant="ghost" size="sm" disabled={busy || checking}
-        className="-ms-2 mt-1 h-8 rounded-full px-2 text-[12px] text-muted-foreground"
+        className="-ms-3 mt-1 h-8 rounded-full px-3 text-[12px] text-muted-foreground"
         onClick={() => { setFeedback(null); refreshRef.current(); }}>{t("settings.notifications.retry")}</Button>}
     </div>
     {enabled && <>

@@ -39,7 +39,7 @@ export function VersionCheckRowView({
   const available = result?.type === "update" ? result : null;
   const externalOnly = !hasInteractiveUpdateDialog(installationMethod);
   const canOpenDialog = Boolean(onRequestUpdate) && !externalOnly;
-  const softPillButton = "h-8 whitespace-nowrap rounded-full bg-foreground/[0.06] px-3 text-[13px] font-medium text-foreground shadow-none transition-colors hover:bg-foreground/[0.11] dark:bg-foreground/[0.09] dark:hover:bg-foreground/[0.15]";
+  const softPillButton = "h-8 whitespace-nowrap rounded-full bg-foreground/[0.06] px-3.5 text-[13px] font-medium text-foreground shadow-none transition-colors hover:bg-foreground/[0.11] dark:bg-foreground/[0.09] dark:hover:bg-foreground/[0.15]";
   const checkLabel = result?.type === "error" ? t("common.retry") : result ? t("updates.checkAgain") : t("settings.about.checkForUpdates");
   const previewHint = canChangeChannel ? t("updates.channel.hint") : `${t("updates.channel.hint")} ${t("updates.blocked.permission")}`;
   const refreshIconButton = <HoverHint content={checkLabel}>
@@ -95,7 +95,7 @@ export function VersionCheckRowView({
           ) : checking ? null : available ? <>
             {(available.releaseUrl || available.pypiUrl) && (
               <a href={available.releaseUrl || available.pypiUrl} target="_blank" rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1 rounded-full px-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                className="inline-flex h-8 items-center gap-1 rounded-full ps-3 pe-2.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {available.releaseUrl ? t("updates.channel.releaseNotes") : "PyPI"}
                 <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
               </a>

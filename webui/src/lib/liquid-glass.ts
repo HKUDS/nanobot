@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 /**
  * Lightweight Liquid Glass optical engine inspired by 0kzh/glisse:
@@ -691,9 +691,33 @@ export function useLiquidGlass(
   ref: RefObject<HTMLElement | null>,
   { rim = "diagonal", refract = false, enabled = true }: LiquidGlassOptions = {},
 ): void {
+  const attachedRef = useRef<{
+    element: HTMLElement | null;
+    rim: "along" | "diagonal";
+    refract: boolean;
+    detach: (() => void) | null;
+  }>({ element: null, rim, refract, detach: null });
+
   useLayoutEffect(() => {
-    const element = ref.current;
-    if (!enabled || !element) return;
-    return attachLiquidGlass(element, { rim, refract });
-  }, [ref, rim, refract, enabled]);
+    const nextElement = enabled ? ref.current : null;
+    const current = attachedRef.current;
+    if (
+      current.element === nextElement
+      && current.rim === rim
+      && current.refract === refract
+    ) {
+      return;
+    }
+    current.detach?.();
+    current.detach = nextElement ? attachLiquidGlass(nextElement, { rim, refract }) : null;
+    current.element = nextElement;
+    current.rim = rim;
+    current.refract = refract;
+  });
+
+  useLayoutEffect(() => () => {
+    attachedRef.current.detach?.();
+    attachedRef.current.detach = null;
+    attachedRef.current.element = null;
+  }, []);
 }

@@ -128,7 +128,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
     <Popover open={Boolean(details) && detailsOpen} onOpenChange={setDetailsOpen}>
       <PopoverAnchor asChild>
         <div
-          className={`toast-card isolate relative flex min-h-10 max-w-full items-center gap-2 ${interactive ? "py-1 pl-3.5 pr-1.5" : "px-3.5 py-1"}${interactive ? " pointer-events-auto" : ""}`}
+          className={`toast-card isolate relative flex min-h-10 max-w-full items-center gap-2 ${interactive ? "py-1 ps-3.5 pe-1.5" : "py-1 ps-3 pe-4"}${interactive ? " pointer-events-auto" : ""}`}
           style={{
             "--toast-duration": `${toastDurationMs(notice)}ms`,
             "--toast-play-state": paused ? "paused" : "running",
@@ -151,7 +151,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 shrink-0 gap-1 rounded-full bg-muted/65 px-2.5 text-sm font-medium leading-5 tabular-nums text-foreground/85 hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground"
+                className="h-7 shrink-0 gap-1 rounded-full bg-muted/65 ps-3 pe-2 text-sm font-medium leading-5 tabular-nums text-foreground/85 hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground"
               >
                 <span>{details.label}</span>
                 <ChevronDown
@@ -173,7 +173,7 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
                   variant="ghost"
                   size="sm"
                   onClick={onSecondaryAction}
-                  className="h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-2.5 py-1 text-left text-sm leading-5 text-muted-foreground hover:text-foreground"
+                  className="h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-3 py-1 text-left text-sm leading-5 text-muted-foreground hover:text-foreground"
                 >
                   {secondaryAction.label}
                 </Button>
@@ -187,8 +187,8 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
                   disabled={action.disabled}
                   onClick={onAction}
                   className={action.tone === "destructive"
-                    ? "h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-2.5 py-1 text-left text-sm font-medium leading-5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    : "h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-2.5 py-1 text-left text-sm font-medium leading-5 text-content-link hover:text-content-link-hover"}
+                    ? "h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-3 py-1 text-left text-sm font-medium leading-5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    : "h-auto min-h-7 max-w-full shrink-0 whitespace-normal rounded-full px-3 py-1 text-left text-sm font-medium leading-5 text-content-link hover:text-content-link-hover"}
                 >
                   {action.label}
                 </Button>
