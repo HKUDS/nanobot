@@ -93,7 +93,15 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   await moveToHint(page, connection);
   await expect(page.getByRole("tooltip")).toHaveText("Connected");
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
-  await breadcrumb.getByRole("button", { name: "Switch project" }).hover();
+  const switchProject = breadcrumb.getByRole("button", { name: "Switch project" });
+  const capsule = breadcrumb.getByTestId("topbar-left-capsule");
+  const [pill, mark, arrow] = await Promise.all(
+    [capsule, capsule.locator("img"), switchProject.locator("svg path")].map(async el => (await el.boundingBox())!),
+  );
+  const leftGap = mark.x - pill.x;
+  const rightGap = pill.x + pill.width - (arrow.x + arrow.width);
+  expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(2);
+  await switchProject.hover();
   const label = breadcrumb.getByRole("button", { name: title });
   await expect(breadcrumb.getByRole("button", { name: "Switch session" })).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "Topic name" });

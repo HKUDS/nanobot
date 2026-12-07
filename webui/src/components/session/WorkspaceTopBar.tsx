@@ -503,7 +503,7 @@ export function WorkspaceTopBar({
             : hasSurfaceBreadcrumb
               ? "pe-3.5"
               : inChat && activeSession
-                ? (isSplitChat ? (hasSwitchTarget ? "pe-2" : "pe-1") : showHoverSessionDetail ? "pe-2" : "pe-3.5")
+                ? (isSplitChat ? (hasSwitchTarget ? "pe-2" : "pe-1") : showHoverSessionDetail ? "pe-0" : "pe-3.5")
                 : inChat && activeTemporaryTitle
                   ? ((activeTemporaryKey && onCloseTemporaryChat) || hasSwitchTarget ? "pe-2" : "pe-3.5")
                   : "pe-3.5";
