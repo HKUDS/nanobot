@@ -116,7 +116,8 @@ class ModelRuntimeResolver:
         else:
             selected = config.resolve_preset()
             backend = provider if provider is not None else make_provider(config)
-            signature = None
+            # Only a backend we built from this config is identified by it.
+            signature = provider_signature(config, preset=selected) if provider is None else None
         return cls.from_provider(
             backend, model=selected.model, context_window_tokens=selected.context_window_tokens,
             provider_signature=signature, model_presets=preset_helpers.configured_model_presets(config),

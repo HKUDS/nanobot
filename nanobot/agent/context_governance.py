@@ -293,6 +293,18 @@ class ModelRequestState:
     # Reported usage per runner round; recovery requests update the same slot.
     recent_round_usages: list[LLMUsage | None] = field(default_factory=list)
 
+    def measured_archive_prefix(self) -> MeasuredArchivePrefix | None:
+        usage = self.usage
+        if (
+            self.messages is None or usage is None or usage.source != "reported"
+            or usage.request_count != 1 or usage.input_tokens <= 0
+            or self.request_is_resumed or self.provider_compaction_applied
+        ):
+            return None
+        return MeasuredArchivePrefix(
+            self.config.provider, self.config.model, self.messages, self.tool_definitions, usage.input_tokens,
+        )
+
 
 class ContextGovernor:
     """Own model-request context while preserving persisted history."""
@@ -629,16 +641,7 @@ class ContextGovernor:
                 self.prepare_messages_for_model, state.config,
                 compaction.accepted_messages,
             )
-            prefix = None
-            usage = state.usage
-            if (
-                state.messages is not None and usage is not None and usage.source == "reported"
-                and usage.request_count == 1 and usage.input_tokens > 0
-                and not state.request_is_resumed and not state.provider_compaction_applied
-            ):
-                prefix = MeasuredArchivePrefix(
-                    state.config.provider, state.config.model, state.messages, state.tool_definitions, usage.input_tokens,
-                )
+            prefix = state.measured_archive_prefix()
             summary = await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
                 compaction.active_summary, prefix,

@@ -1523,6 +1523,8 @@ class OpenAICompatProvider(LLMProvider):
                 reasoning_effort, tool_choice,
                 extra_headers=affinity,
             )
+            if provider_context and provider_context.requires_conversation_state:
+                raise ValueError("Chat Completions cannot resume the required Responses state")
             kwargs = await prepare_inline_images(kwargs)
             chat_raw = cast(
                 Any,
@@ -1577,6 +1579,8 @@ class OpenAICompatProvider(LLMProvider):
                 reasoning_effort, tool_choice,
                 extra_headers=affinity,
             )
+            if provider_context and provider_context.requires_conversation_state:
+                raise ValueError("Chat Completions cannot resume the required Responses state")
             kwargs = await prepare_inline_images(kwargs)
             if self._spec and self._spec.name == "zhipu" and tools and on_tool_call_delta:
                 # Z.AI/GLM keeps streaming tool-call arguments behind an

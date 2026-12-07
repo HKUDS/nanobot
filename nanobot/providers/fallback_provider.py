@@ -590,6 +590,9 @@ class FallbackProvider(LLMProvider):
                     fallback_model,
                 ):
                     state = None
+                if provider_context.requires_conversation_state and state is None:
+                    await fallback_provider.aclose()
+                    continue
                 if provider_context.compaction_input_budget is not None and (
                     state is None
                     or not fallback_provider.supports_pre_request_compaction(fallback_model)

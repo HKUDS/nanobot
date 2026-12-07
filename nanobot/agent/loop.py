@@ -19,6 +19,7 @@ from loguru import logger
 
 from nanobot.agent import context as agent_context
 from nanobot.agent import model_presets as preset_helpers
+from nanobot.agent.archive_receipt import ARCHIVE_RECEIPT_KEY, ArchiveReceipt
 from nanobot.agent.autocompact import AutoCompact
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
@@ -188,6 +189,7 @@ class TurnContext:
     pending_summary: SessionSummary | None = None
     summary_checkpoint: SessionSummaryCheckpoint | None = None
     provider_compaction_applied: bool = False
+    archive_receipt: ArchiveReceipt | None = None
 
     ephemeral: bool = False
     # SDK temporary turns use an isolated draft; gateway temporary chats retain owner state.
@@ -1240,6 +1242,7 @@ class AgentLoop:
                     execution_scope.continuation_prompt if execution_scope is not None else None
                 ),
                 provider_state=provider_state,
+                capture_archive_receipt=retain_session_state and not ephemeral,
                 llm_usage_source=source_from_request(
                     active_session_key,
                     channel=request_ctx.channel,
@@ -2088,6 +2091,9 @@ class AgentLoop:
         ctx.history = await self.runner.prepare_prompt(
             session.get_history, extend_to_user=is_subagent,
         )
+        # Revoke the previous measurement with the next input, even if the new
+        # turn later fails or is interrupted before its final session commit.
+        revoked_receipt = ctx.commit_session and session.metadata.pop(ARCHIVE_RECEIPT_KEY, None) is not None
         stored_state = session.provider_state
         subagent_followup_persisted = False
         if is_subagent:
@@ -2173,7 +2179,8 @@ class AgentLoop:
             # Upgrade the replay-safe baseline to the resumable state before
             # prompt assembly and the first model checkpoint.
             await self.sessions.state.prepare_input(session)
-        if not session.persisted and ctx.commit_session:
+        input_committed = subagent_followup_persisted or (ctx.kind is TurnKind.USER and ctx.input_persisted_early)
+        if (not session.persisted and ctx.commit_session) or (revoked_receipt and not input_committed):
             await self.sessions.state.prepare_input(session)
         ctx.transcript_input = self._build_transcript_input(ctx)
 
@@ -2203,6 +2210,7 @@ class AgentLoop:
         ctx.final_content = result.final_content
         ctx.all_messages = result.messages
         ctx.summary_checkpoint = result.summary_checkpoint
+        ctx.archive_receipt = result.archive_receipt
         ctx.provider_compaction_applied = result.provider_compaction_applied
         ctx.stop_reason = result.stop_reason
         ctx.failure_error_kind = result.failure_error_kind
@@ -2251,6 +2259,8 @@ class AgentLoop:
         self._clear_pending_user_turn(session)
         self._clear_runtime_checkpoint(session)
         if ctx.commit_session:
+            if ctx.archive_receipt is not None and not ctx.ephemeral:
+                session.metadata[ARCHIVE_RECEIPT_KEY] = ctx.archive_receipt
             await self.sessions.state.finish_turn(session)
         if not ctx.ephemeral:
             await self.runtime_event_publisher.session_turn_persisted(

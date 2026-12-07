@@ -300,6 +300,8 @@ class ProviderCallContext:
     model_options: ModelOptions = ModelOptions()
     # A pre-request compactor must fit this budget before sending the pending input.
     compaction_input_budget: int | None = None
+    # An archive prompt can be delta-only, with no portable transcript to fall back to.
+    requires_conversation_state: bool = False
     # Owned by one retry chain, shared only by its provider attempts.
     compaction: ProviderCompactionEvents | None = field(default=None, repr=False, compare=False)
     on_native_compaction: Callable[[ProviderConversationState], Awaitable[None]] | None = field(

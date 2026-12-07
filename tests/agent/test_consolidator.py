@@ -659,6 +659,80 @@ class TestCompactIdleSession:
         mock_provider.chat_stream_with_retry.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_idle_chat_replays_full_history_but_budgets_only_a_verified_delta(
+        self, tmp_path, mock_provider, runtime,
+    ):
+        from nanobot.agent.archive_receipt import ARCHIVE_RECEIPT_KEY, make_archive_receipt
+
+        rc, _ = _make_real_consolidator(tmp_path)
+        runtime = replace(runtime, snapshot_signature=("endpoint",), context_window_tokens=4096)
+        mock_provider.provider_name = "chat"
+        session = rc.sessions.get_or_create("cli:chat")
+        session.add_message("user", " hello" * 6000)
+        prefix = _build_test_messages(history=session.get_text_history(), current_message=None)
+        session.metadata[ARCHIVE_RECEIPT_KEY] = make_archive_receipt(runtime, prefix, [], 2400)
+        session.add_message("assistant", "answered")
+        rc.sessions.save(session)
+        mock_provider.estimate_prompt_tokens.side_effect = lambda msgs, tools, model: (
+            (6000 if msgs[0]["role"] == "system" else 100), "provider",
+        )
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+
+        # A changed system instruction must not inherit the old input measurement.
+        session.metadata["_last_summary"] = {"text": "changed", "last_active": session.updated_at.isoformat()}
+        with pytest.raises(ArchiveError, match="6000/"):
+            await rc.archive_session(session, archive_end=2, runtime=runtime)
+        mock_provider.chat_stream_with_retry.assert_not_awaited()
+        assert await rc.compact_idle_session(session.key, runtime=runtime) == "Checkpoint."
+        req = mock_provider.chat_stream_with_retry.await_args.kwargs
+        assert req["provider_context"] is None and req["messages"][:-2] == prefix
+        counted = mock_provider.estimate_prompt_tokens.call_args.args[0]
+        assert counted == req["messages"][-2:]
+        assert counted[0] == {"role": "assistant", "content": "answered"}
+
+    @pytest.mark.asyncio
+    async def test_idle_uses_only_a_native_state_covering_the_selected_history(
+        self, tmp_path, mock_provider, runtime,
+    ):
+        from nanobot.providers.openai_responses.converters import convert_messages
+
+        rc, _ = _make_real_consolidator(tmp_path)
+        session = Session(key="cli:native")
+        session.add_message("user", "first")
+        session.add_message("assistant", "done")
+        _, items = convert_messages(session.get_text_history())
+        state = _provider_state()
+        state.payload.update(items=items, context_tokens=100)
+        session.provider_state = state
+        mock_provider.can_resume_conversation_state.return_value = True
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+
+        async def request(end):
+            await rc.archive_session(session, archive_end=end, runtime=runtime)
+            return mock_provider.chat_stream_with_retry.await_args.kwargs
+
+        req = await request(2)
+        resumed = req["provider_context"].conversation_state
+        assert resumed.payload == state.payload
+        assert resumed.pending_messages == [{"role": "user", "content": _ARCHIVE_PROMPT}]
+        assert [m["role"] for m in req["messages"]] == ["system", "user"]
+        assert not state.pending_messages
+        # An oversized native replay must not bypass the archive input budget.
+        state.payload["context_tokens"] = runtime.context_window_tokens
+        assert (await request(2))["provider_context"] is None
+        state.payload["context_tokens"] = 100
+
+        # Never use the state for a partial archive, a different endpoint, or a stale suffix.
+        assert (await request(1))["provider_context"] is None
+        mock_provider.can_resume_conversation_state.return_value = False
+        assert (await request(2))["provider_context"] is None
+        mock_provider.can_resume_conversation_state.return_value = True
+        session.add_message("user", "not in the saved state")
+        req = await request(3)
+        assert req["provider_context"] is None
+        assert req["messages"][-2]["content"] == "not in the saved state"
+
+    @pytest.mark.asyncio
     async def test_idle_compaction_events_and_failure_preservation(
         self, tmp_path, mock_provider, runtime,
     ):

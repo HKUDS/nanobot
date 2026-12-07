@@ -795,6 +795,16 @@ async def test_responses_api_fallback_and_circuit_breaker() -> None:
     mock_responses.assert_awaited_once()
     mock_chat.assert_awaited_once()
 
+    # A delta-only archive must never submit just the summary instruction to Chat.
+    for call in (provider.chat, provider.chat_stream):
+        mock_chat.reset_mock()
+        result = await call(
+            messages=[{"role": "user", "content": "summarize"}], model="gpt-5-chat",
+            provider_context=ProviderCallContext(requires_conversation_state=True),
+        )
+        assert result.finish_reason == "error"
+        mock_chat.assert_not_awaited()
+
     # 429 rate limit does NOT fall back to Chat Completions
     mock_chat = AsyncMock(return_value=_fake_chat_response("from chat"))
     mock_responses = AsyncMock(side_effect=_FakeResponsesError(429, "rate limit"))

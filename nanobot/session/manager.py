@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Literal, TypedDict, TypeVar, cast
 from uuid import uuid4
 
+from nanobot.agent.archive_receipt import ARCHIVE_RECEIPT_KEY
 from nanobot.providers.base import ProviderConversationState
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
@@ -39,7 +40,7 @@ SESSION_CACHE_MAX_SIZE = 128
 _SESSION_PREVIEW_MAX_CHARS = 120
 EDIT_RECEIPT_KEY = "history_edit_receipt"
 GENERATION_HISTORY_KEYS = frozenset({
-    "_stopped_at_iteration_limit", "webui_recovery",
+    ARCHIVE_RECEIPT_KEY, "_stopped_at_iteration_limit", "webui_recovery",
     "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
 })
 _FORK_IDENTITY_KEYS = {
@@ -161,6 +162,7 @@ class Session:
             HIDDEN_HISTORY_META: True,
             "timestamp": datetime.now().isoformat(),
         })
+        self.metadata.pop(ARCHIVE_RECEIPT_KEY, None)
         self.metadata["_last_summary"] = {
             "text": summary,
             "last_active": (last_active or self.updated_at).isoformat(),
@@ -326,6 +328,7 @@ class Session:
         self.updated_at = datetime.now()
         self.metadata.pop("_last_summary", None)
         self.metadata.pop("_stopped_at_iteration_limit", None)
+        self.metadata.pop(ARCHIVE_RECEIPT_KEY, None)
 
 class SessionPayload(TypedDict):
     key: str
