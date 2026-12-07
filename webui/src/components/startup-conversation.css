@@ -51,7 +51,7 @@
 }
 @media (pointer: coarse) {
   .startup-conversation .startup-composer, [data-existing-chat="true"] .startup-conversation .startup-composer { --action: 44px; }
-  .startup-composer .startup-workspace-row { height: 28px; margin-top: 2px; }
+  .startup-composer .startup-workspace-row { margin-top: 2px; }
 }
 @media (max-width: 639px) {
   /* Compact controls follow the form's measured width, before its 4px surface insets. */
@@ -62,7 +62,7 @@
   [data-existing-chat="true"] .startup-composer :is(.startup-attach, .startup-send) { width: 36px; height: 36px; margin: 0; }
   [data-existing-chat="true"] .startup-composer .startup-send { margin-left: auto; }
   [data-existing-chat="true"] .startup-composer .startup-model { display: none; }
-  .startup-composer .startup-workspace-row { height: 28px; margin-top: 2px; }
+  .startup-composer .startup-workspace-row { margin-top: 2px; }
   .startup-workspace-row .startup-access { display: block; }
   .startup-composer-footer .startup-access { display: none; }
 }

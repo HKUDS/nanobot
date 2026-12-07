@@ -178,19 +178,23 @@ test.describe("mobile overflow menu", () => {
     await expect(page.getByRole("menuitem", { name: "Search" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /Switch host/ })).toBeVisible();
 
+    const dismissDialog = async (name: string) => {
+      const dialog = page.getByRole("dialog", { name, exact: true });
+      // A dialog can be visible before its entrance finishes and it accepts input.
+      await dialog.click({ trial: true });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    };
     await page.getByRole("menuitem", { name: "Message navigation" }).click();
-    await expect(page.getByRole("dialog", { name: "My messages" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await dismissDialog("My messages");
 
     await more.click();
     await page.getByRole("menuitem", { name: "Automations" }).first().click();
-    await expect(page.getByRole("dialog", { name: "Automations" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await dismissDialog("Automations");
 
     await more.click();
     await page.getByRole("menuitem", { name: /Switch host/ }).click();
-    await expect(page.getByRole("dialog", { name: "Switch host" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await dismissDialog("Switch host");
 
     await more.click();
     await page.getByRole("menuitem", { name: "Search" }).click();
