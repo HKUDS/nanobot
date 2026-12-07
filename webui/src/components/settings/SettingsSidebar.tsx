@@ -2,19 +2,15 @@ import {
   AboutIcon,
   AdvancedIcon,
   AppearanceIcon,
-  AppsIcon,
-  AutomationsIcon,
   Bell,
   CapabilitiesIcon,
   Check,
   ChevronDown,
   ChevronLeft,
   LogOut,
-  MessageCircleMore,
   ModelsIcon,
   OverviewIcon,
   RestartIcon,
-  SkillsIcon,
   SystemIcon,
   type IconComponent,
 } from "@/icons";
@@ -51,15 +47,6 @@ const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; 
   { key: "advanced", icon: AdvancedIcon, fallback: "Advanced" },
   { key: "about", icon: AboutIcon, fallback: "About" },
 ];
-
-const WORKSPACE_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
-  { key: "channels", icon: MessageCircleMore, fallback: "Channels" },
-  { key: "apps", icon: AppsIcon, fallback: "Apps" },
-  { key: "skills", icon: SkillsIcon, fallback: "Skills" },
-  { key: "automations", icon: AutomationsIcon, fallback: "Automations" },
-];
-
-const ALL_NAV_ITEMS = [...SETTINGS_NAV_ITEMS, ...WORKSPACE_NAV_ITEMS];
 
 export function standaloneSectionTitle(section: SettingsSectionKey): string {
   if (section === "apps") return "Apps";
@@ -105,7 +92,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
     : t("app.system.restartAction");
   const navSection = isCapabilitySection(activeSection) ? "capabilities" : activeSection;
   const activeNavItemRef = useRef<HTMLButtonElement>(null);
-  const activeItem = ALL_NAV_ITEMS.find((item) => item.key === navSection)
+  const activeItem = SETTINGS_NAV_ITEMS.find((item) => item.key === navSection)
     ?? SETTINGS_NAV_ITEMS[0];
   const activeLabel = t(`settings.nav.${activeItem.key}`, {
     defaultValue: activeItem.fallback,
@@ -148,31 +135,6 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
           className="relative hidden space-y-1 lg:block"
         >
           {SETTINGS_NAV_ITEMS.map(({ key, icon: Icon, fallback }) => {
-            const active = key === navSection;
-            return (
-              <button
-                ref={active ? activeNavItemRef : undefined}
-                key={key}
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => onSelectSection(key)}
-                className={cn(
-                  SIDEBAR_ROW,
-                  SIDEBAR_SELECTION_ITEM_CLASS,
-                  active
-                    ? "text-sidebar-accent-foreground"
-                    : "text-sidebar-content settings-hover hover:text-foreground",
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="truncate">
-                  {t(`settings.nav.${key}`, { defaultValue: fallback })}
-                </span>
-              </button>
-            );
-          })}
-          <div className="my-2 border-t border-border/35 dark:border-white/[0.06]" role="separator" />
-          {WORKSPACE_NAV_ITEMS.map(({ key, icon: Icon, fallback }) => {
             const active = key === navSection;
             return (
               <button
@@ -301,24 +263,6 @@ function MobileSettingsNavigation({
             className="w-60 max-w-[calc(100vw-1.5rem)] data-[state=open]:slide-in-from-top-1 data-[state=closed]:slide-out-to-top-1 data-[state=open]:duration-150 data-[state=closed]:duration-100 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none"
           >
             {SETTINGS_NAV_ITEMS.map(({ key, icon: Icon, fallback }) => {
-              const active = key === navSection;
-              return (
-                <DropdownMenuItem key={key}
-                  aria-current={active ? "page" : undefined}
-                  onSelect={() => onSelectSection(key)}
-                  className={cn("min-h-11 gap-3 text-sm font-normal",
-                    active ? "bg-sidebar-accent text-foreground" : "text-sidebar-content")}
-                >
-                  <Icon aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">
-                    {t(`settings.nav.${key}`, { defaultValue: fallback })}
-                  </span>
-                  {active ? <Check aria-hidden /> : null}
-                </DropdownMenuItem>
-              );
-            })}
-            <DropdownMenuSeparator />
-            {WORKSPACE_NAV_ITEMS.map(({ key, icon: Icon, fallback }) => {
               const active = key === navSection;
               return (
                 <DropdownMenuItem key={key}

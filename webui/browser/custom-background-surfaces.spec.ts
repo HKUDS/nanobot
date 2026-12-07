@@ -91,6 +91,11 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await expect(threadViewport).toBeVisible();
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
   await expect(topBar).toHaveCSS("background-image", "none");
+  const viewportBox = (await threadViewport.boundingBox())!;
+  await page.mouse.move(viewportBox.x + viewportBox.width / 2, viewportBox.y + viewportBox.height / 2);
+  await page.mouse.wheel(0, -240);
+  await expect(page.locator('.thread-history-status[data-state="exhausted"]')).toBeVisible();
+  await expect(page.locator('.thread-history-status[data-state="exhausted"]')).toHaveCSS("background-image", "none");
   expect(await threadViewport.evaluate((element) => getComputedStyle(element).getPropertyValue("--thread-top-fade-height").trim())).toBe("18px");
 
   const activePanel = page.locator(".floating-panel-surface");

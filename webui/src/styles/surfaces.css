@@ -17,6 +17,18 @@
   }
 }
 
+/* Keep the Overview tab header transparent at rest, then frost smoothly once rows scroll underneath. */
+html:not([data-custom-background]) [data-mission-header] {
+  background-color: transparent;
+  transition: background-color 160ms ease-out;
+}
+
+html:not([data-custom-background]) [data-mission-header][data-scrolled] {
+  background-color: hsl(var(--background) / 0.78);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
 @media (forced-colors: active) {
   .thread-composer-surface, .context-inspector-surface, .user-message-surface, .side-panel-surface { outline: 1px solid CanvasText; }
 }
