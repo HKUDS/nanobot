@@ -10,7 +10,7 @@ import json
 import re
 import threading
 import weakref
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -20,12 +20,14 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
+from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
 from nanobot.providers.base import LLMUsage, ProviderConversationState, RetryBudget
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
+from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS, MEMORY_WIKI_PATH, GitStore
 from nanobot.utils.helpers import (
     atomic_write_lines,
@@ -1057,9 +1059,13 @@ class Consolidator:
             )
             archive_end = archive_start + len(messages_to_archive)
             try:
-                summary = await self.archive_session(
-                    session, archive_end=archive_end, runtime=runtime,
+                source_scope = (
+                    capture_sources() if events.accepts(PromptSourcesEvent) else nullcontext()
                 )
+                with source_scope as capture:
+                    summary = await self.archive_session(
+                        session, archive_end=archive_end, runtime=runtime,
+                    )
                 if summary:
                     await self.sessions.state.commit_summary(
                         session, summary, archive_end=archive_end,
@@ -1080,15 +1086,20 @@ class Consolidator:
                 )
                 return None
 
-            await events.emit(
-                ContextCompactionEvent(
-                    compaction_id=compaction_id,
-                    phase="succeeded",
-                    notify=notify,
-                    reason=reason,
-                ),
-            )
+            async def publish_success() -> None:
+                # Refresh the system graph without exposing archive-only sources.
+                if capture is not None and (sources := capture.drain_system()) is not None:
+                    await events.emit(sources)
+                await events.emit(
+                    ContextCompactionEvent(
+                        compaction_id=compaction_id,
+                        phase="succeeded",
+                        notify=notify,
+                        reason=reason,
+                    ),
+                )
 
+            await shield_and_drain(publish_success())
             logger.info(
                 "Idle-session compact for {}: archived={}, visible={}, retained={}, summary={}",
                 session_key,

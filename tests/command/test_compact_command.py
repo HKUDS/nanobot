@@ -17,6 +17,7 @@ from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.command.builtin import cmd_compact, cmd_stop
 from nanobot.command.results import message_text
 from nanobot.command.router import CommandContext
+from nanobot.context_sources import PromptSourcesEvent
 from nanobot.providers.base import GenerationSettings, LLMResponse, ProviderConversationState
 from nanobot.runtime_context import public_history_message
 from nanobot.session.history_visibility import is_hidden_history_message
@@ -353,7 +354,12 @@ async def test_compact_active_turn_locking_and_fifo_barrier(tmp_path) -> None:
                 loop.sessions.save(session)
 
             await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
-            assert loop.bus.outbound_size == 2
+            started, sources, succeeded = [
+                loop.bus.outbound.get_nowait().event for _ in range(loop.bus.outbound_size)
+            ]
+            assert isinstance(started, ContextCompactionEvent) and started.phase == "started"
+            assert isinstance(sources, PromptSourcesEvent) and sources.system_sources is not None
+            assert isinstance(succeeded, ContextCompactionEvent) and succeeded.phase == "succeeded"
             assert loop.sessions.get_or_create(key).last_archived == 2
             loop.provider.chat_stream_with_retry.assert_awaited_once()
 
