@@ -62,5 +62,6 @@
 }
 
 html[data-custom-background] .thread-history-status {
-  color: hsl(var(--background) / 0.65);
+  background: none;
+  color: transparent;
 }

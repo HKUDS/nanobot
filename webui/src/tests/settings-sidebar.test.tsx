@@ -273,4 +273,20 @@ describe("Settings navigation on mobile", () => {
       expect(logout).toHaveBeenCalledOnce();
     }
   });
+
+  it("omits standalone workspace sections from both desktop sidebar and mobile menu", async () => {
+    const resize = mockMobileMedia();
+    const user = userEvent.setup();
+    render(<Sidebar />);
+    await user.click(screen.getByRole("button", { name: "Settings: Models" }));
+    const menu = screen.getByRole("menu", { name: "Settings sections" });
+    for (const label of ["Channels", "Apps", "Skills", "Automations"]) {
+      expect(within(menu).queryByRole("menuitem", { name: label })).not.toBeInTheDocument();
+    }
+    resize(false);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    for (const label of ["Channels", "Apps", "Skills", "Automations"]) {
+      expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
+    }
+  });
 });
