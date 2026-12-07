@@ -171,8 +171,11 @@ test.describe("mobile overflow menu", () => {
     await expect(page.getByRole("menuitem", { name: /Switch host/ })).toBeVisible();
 
     await page.getByRole("menuitem", { name: "Message navigation" }).click();
-    await expect(page.getByRole("dialog", { name: "My messages" })).toBeVisible();
+    const navigator = page.getByRole("dialog", { name: "My messages" });
+    await expect(navigator.getByRole("textbox", { name: "Search messages" })).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(navigator).toBeHidden();
+    await expect(more).toBeFocused();
 
     await more.click();
     await page.getByRole("menuitem", { name: "Automations" }).first().click();

@@ -207,7 +207,8 @@ export function WorkspaceTopBar({
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
-  const pendingMenuRename = useRef<string | null>(null);
+  const pendingMenuAction = useRef<(() => void) | null>(null);
+  const afterMenuClose = (action: () => void) => { pendingMenuAction.current = action; };
   const globalMenuButton = useRef<HTMLButtonElement>(null);
   if (editingKey && (!inChat || editingKey !== activeKey)) setEditingKey(null);
   const editing = editingKey !== null && editingKey === activeKey;
@@ -874,11 +875,12 @@ export function WorkspaceTopBar({
               </DropdownMenuTrigger>
             </HoverHint>
             <DropdownMenuContent align="end" sideOffset={8} className="w-56" onCloseAutoFocus={event => {
-              if (pendingMenuRename.current) {
-                event.preventDefault();
-                setEditingKey(pendingMenuRename.current);
-                pendingMenuRename.current = null;
-              }
+              const action = pendingMenuAction.current;
+              if (!action) return;
+              pendingMenuAction.current = null;
+              event.preventDefault();
+              globalMenuButton.current?.focus({ preventScroll: true });
+              action();
             }}>
               {mobile && inChat ? (
                 <>
@@ -887,19 +889,19 @@ export function WorkspaceTopBar({
                     {t("sidebar.newChat")}
                   </DropdownMenuItem>
                   {hasPromptNavigator ? (
-                    <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-prompt-navigator")))}>
+                    <DropdownMenuItem onSelect={() => afterMenuClose(() => window.dispatchEvent(new CustomEvent("nanobot:open-prompt-navigator")))}>
                       <PromptNavigationIcon className="h-3.5 w-3.5" />
                       {t("thread.promptNavigator.open")}
                     </DropdownMenuItem>
                   ) : null}
                   {hasSessionInfo ? (
-                    <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-session-info")))}>
+                    <DropdownMenuItem onSelect={() => afterMenuClose(() => window.dispatchEvent(new CustomEvent("nanobot:open-session-info")))}>
                       <CalendarClock className="h-3.5 w-3.5" />
                       {t("thread.sessionInfo.automations")}
                     </DropdownMenuItem>
                   ) : null}
                   {activeKey ? (
-                    <DropdownMenuItem onSelect={() => { pendingMenuRename.current = activeKey; }}>
+                    <DropdownMenuItem onSelect={() => afterMenuClose(() => setEditingKey(activeKey))}>
                       <Pencil className="h-3.5 w-3.5" />
                       {t("chat.rename")}
                     </DropdownMenuItem>
@@ -930,7 +932,7 @@ export function WorkspaceTopBar({
               ) : null}
               {mobile ? (
                 <>
-                  <DropdownMenuItem onSelect={onOpenSearch}>
+                  <DropdownMenuItem onSelect={() => afterMenuClose(onOpenSearch)}>
                     <SearchIcon className="h-3.5 w-3.5" />
                     {t("sidebar.searchAria")}
                   </DropdownMenuItem>
@@ -1007,7 +1009,7 @@ export function WorkspaceTopBar({
                   </kbd>
                 )}
               </DropdownMenuItem>
-              <HostSwitcherMenuItem onOpenSheet={() => setHostSheetOpen(true)} />
+              <HostSwitcherMenuItem onOpenSheet={() => afterMenuClose(() => setHostSheetOpen(true))} />
 
               <DropdownMenuSeparator />
 
