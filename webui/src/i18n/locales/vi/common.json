@@ -1989,8 +1989,7 @@
         "label": "Đang chờ gửi",
         "guide": "Gửi ngay",
         "delete": "Xóa tin nhắn",
-        "edit": "Sửa tin nhắn",
-        "tooManyMentions": "Mỗi tin nhắn có thể nhắc đến tối đa {{max}} cuộc trò chuyện"
+        "edit": "Sửa tin nhắn"
       },
       "attachImage": "Đính kèm tệp",
       "tools": {

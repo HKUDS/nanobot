@@ -1989,8 +1989,7 @@
         "label": "Waiting to send",
         "guide": "Send now",
         "delete": "Delete message",
-        "edit": "Edit message",
-        "tooManyMentions": "A message can mention up to {{max}} chats"
+        "edit": "Edit message"
       },
       "attachImage": "Attach files",
       "tools": {

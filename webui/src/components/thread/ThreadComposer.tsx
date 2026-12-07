@@ -228,7 +228,6 @@ const SLASH_PALETTE_MAX_HEIGHT_PX = 288;
 const SLASH_PALETTE_MIN_HEIGHT_PX = 144;
 const SLASH_RECENTS_STORAGE_KEY = "nanobot.webui.slashCommandRecents";
 const SLASH_RECENTS_LIMIT = 5;
-const SESSION_MENTIONS_LIMIT = 8;
 
 function VoiceRecordingMeter({
   isHero,
@@ -608,11 +607,8 @@ export function ThreadComposer({
     if (total > (ingressLimits?.attachments.max_total_bytes ?? MAX_TOTAL_ATTACHMENT_BYTES)) {
       return formatRejection("total_too_large");
     }
-    if ((prompt.sessionMentions?.length ?? 0) > SESSION_MENTIONS_LIMIT) {
-      return t("thread.composer.queued.tooManyMentions", { max: SESSION_MENTIONS_LIMIT });
-    }
     return null;
-  }, [formatRejection, formatUploadTooLarge, ingressLimits, maxAttachments, maxFileBytes, maxTextBytes, t, textTooLargeMessage]);
+  }, [formatRejection, formatUploadTooLarge, ingressLimits, maxAttachments, maxFileBytes, maxTextBytes, textTooLargeMessage]);
 
   const validatePrompt = useCallback((prompt: QueuedPromptContent): boolean => {
     if (imageInputBlocked && prompt.images?.some(({ kind }) => kind === "image")) {
@@ -1149,9 +1145,7 @@ export function ThreadComposer({
     const bound = activeSessionMentions.find(
       (active) => active.name.toLowerCase() === mention.name.toLowerCase(),
     );
-    return (!bound || bound.session_key === mention.session_key)
-      && (activeSessionMentions.length < SESSION_MENTIONS_LIMIT
-        || activeSessionMentions.some((active) => active.session_key === mention.session_key));
+    return !bound || bound.session_key === mention.session_key;
   }), [activeSessionMentions, availableSessionMentions]);
   const filteredMentionCandidates = useMemo<MentionCandidate[]>(() => {
     if (!cliAppMention) return [];

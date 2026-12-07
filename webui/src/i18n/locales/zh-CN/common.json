@@ -1989,8 +1989,7 @@
         "label": "等待发送",
         "guide": "立即发送",
         "delete": "删除消息",
-        "edit": "编辑消息",
-        "tooManyMentions": "每条消息最多提及 {{max}} 个会话"
+        "edit": "编辑消息"
       },
       "attachImage": "添加文件",
       "tools": {

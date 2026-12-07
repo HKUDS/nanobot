@@ -2291,7 +2291,7 @@ describe("ThreadComposer", () => {
     expect(screen.queryByTestId("composer-session-drag-preview")).not.toBeInTheDocument();
   });
 
-  it.each([" ", "、"])("rejects more than eight typed session references separated by %j without silently dropping them", (separator) => {
+  it.each([" ", "、"])("sends all nine typed session references separated by %j", (separator) => {
     const onSend = vi.fn();
     const targets = Array.from({ length: 9 }, (_, index) => session(`topic-${index}`, `Topic${index}`));
     render(<ThreadComposer onSend={onSend} sessions={targets} />, { wrapper: ToastProvider });
@@ -2303,44 +2303,30 @@ describe("ThreadComposer", () => {
       expect(screen.getByTestId(`composer-session-mention-${target.handle?.name}`)).toBeInTheDocument();
     }
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("A message can mention up to 8 chats");
-
-    fireEvent.change(input, { target: { value: handles.slice(1).join(separator) } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(onSend.mock.calls[0]?.[2].sessionMentions.map((mention: { session_key: string }) => mention.session_key))
-      .toEqual(targets.slice(1).map((target) => target.key));
+      .toEqual(targets.map((target) => target.key));
   });
 
-  it.each(["palette", "drop"])("releases the eight-session limit for %s insertion when a mention is removed", (entry) => {
+  it.each(["palette", "drop"])("adds a ninth session reference via %s", (entry) => {
     const onSend = vi.fn();
     const targets = Array.from({ length: 9 }, (_, index) => session(`topic-${index}`, `Topic${index}`, "", `ref${index}x`));
     render(<ThreadComposer onSend={onSend} sessions={targets} />);
     const input = screen.getByLabelText("Message input") as HTMLTextAreaElement;
     const text = `${targets.slice(0, 8).map((target) => `@${target.handle?.name}`).join(" ")} @ref8`;
     fireEvent.change(input, { target: { value: text, selectionStart: text.length } });
-    expect(screen.queryByRole("option", { name: /@ref8x/i })).not.toBeInTheDocument();
-    const dataTransfer = { types: [SESSION_DRAG_TYPE], files: [], getData: () => targets[8].key };
-    if (entry === "drop") {
-      fireEvent.dragOver(input, { dataTransfer });
-      expect(screen.queryByTestId("composer-session-drag-preview")).not.toBeInTheDocument();
-      fireEvent.drop(input, { dataTransfer });
-      expect(input).toHaveValue(text);
-    }
 
-    const replacement = input.value.replace("@ref0x ", "");
-    fireEvent.change(input, { target: { value: replacement, selectionStart: replacement.length } });
     expect(screen.getByRole("option", { name: /@ref8x/i })).toBeInTheDocument();
     if (entry === "palette") fireEvent.keyDown(input, { key: "Tab" });
     else {
-      input.setSelectionRange(replacement.lastIndexOf("@"), replacement.length);
+      const dataTransfer = { types: [SESSION_DRAG_TYPE], files: [], getData: () => targets[8].key };
+      input.setSelectionRange(text.lastIndexOf("@"), text.length);
       fireEvent.dragOver(input, { dataTransfer });
       expect(screen.getByTestId("composer-session-drag-preview")).toHaveTextContent("@ref8x");
       fireEvent.drop(input, { dataTransfer });
     }
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(onSend.mock.calls[0]?.[2].sessionMentions.map((mention: { session_key: string }) => mention.session_key))
-      .toEqual(targets.slice(1).map((target) => target.key));
+      .toEqual(targets.map((target) => target.key));
   });
 
   it.each(["typed", "selected"])("keeps a %s session stable across refreshes and queued guidance", (entry) => {
