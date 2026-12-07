@@ -189,3 +189,35 @@
 @media (forced-colors: active) {
   .session-crumb-detail[data-edit-title]:focus-within { outline: 2px solid Highlight; }
 }
+
+@media (hover: hover) and (pointer: fine) {
+  .session-crumb-region .session-crumb-detail {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease-in 200ms;
+  }
+
+  .session-crumb-region:hover,
+  .session-crumb-region:is(:has(:focus-visible), [data-menu-open]) {
+    pointer-events: auto;
+  }
+
+  .session-crumb-region:hover .session-crumb-detail {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 150ms ease-out 80ms;
+  }
+
+  .session-crumb-region:is(:has(:focus-visible), [data-menu-open]) .session-crumb-detail {
+    opacity: 1;
+    pointer-events: auto;
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-crumb-region .session-crumb-detail,
+  .session-crumb-region:hover .session-crumb-detail {
+    transition: none;
+  }
+}

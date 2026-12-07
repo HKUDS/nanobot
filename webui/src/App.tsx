@@ -2153,6 +2153,7 @@ function Shell({
           onCloseTemporaryChat={onCloseTemporaryChat}
           onRequestRename={onRequestRename}
           onNewChat={onNewChat}
+          onNewChatInProject={onNewChatInProject}
           onArchiveSession={(key, archive) => onArchiveMany([key], archive)}
           onDismissNewChat={renderChat && !activeKey && !temporaryChatEnabled && !managingConnections && draftWorkspaceScope !== null ? onDismissNewChat : undefined}
           onOpenSearch={onOpenSessionSearch}

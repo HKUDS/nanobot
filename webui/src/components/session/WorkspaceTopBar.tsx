@@ -127,6 +127,7 @@ export interface WorkspaceTopBarProps {
   onCloseTemporaryChat?: (key: string) => void;
   onRequestRename: (key: string, title: string) => Promise<void>;
   onNewChat: () => void;
+  onNewChatInProject?: (projectPath?: string, projectName?: string) => void;
   onArchiveSession: (key: string, archive: boolean) => void;
   onDismissNewChat?: () => void;
   onOpenSearch: () => void;
@@ -164,6 +165,7 @@ export function WorkspaceTopBar({
   onCloseTemporaryChat,
   onRequestRename,
   onNewChat,
+  onNewChatInProject,
   onArchiveSession,
   onDismissNewChat,
   onOpenSearch,
@@ -187,6 +189,7 @@ export function WorkspaceTopBar({
   const [hostSheetOpen, setHostSheetOpen] = useState(false);
   const [hasPromptNavigator, setHasPromptNavigator] = useState(false);
   const [hasSessionInfo, setHasSessionInfo] = useState(false);
+  const [activeDialoguesPinned, setActiveDialoguesPinned] = useState(false);
   const leftCapsuleRef = useRef<HTMLDivElement>(null);
   const backCapsuleRef = useRef<HTMLButtonElement>(null);
   const detailCapsuleRef = useRef<HTMLDivElement>(null);
@@ -339,9 +342,33 @@ export function WorkspaceTopBar({
     );
   };
 
+  const startNewTopicInProject = (project: EnrichedSession["project"] | null) => {
+    if (project && !project.isGeneral && project.path) {
+      if (onNewChatInProject) onNewChatInProject(project.path, project.name);
+      else onNewChat();
+      return;
+    }
+    if (project && onNewChatInProject) {
+      onNewChatInProject();
+      return;
+    }
+    onNewChat();
+  };
+
+  const newTopicMenuItem = (project: EnrichedSession["project"] | null) => (
+    <DropdownMenuItem
+      onSelect={() => startNewTopicInProject(project)}
+      className="font-medium text-foreground/85 focus:text-foreground"
+    >
+      <ComposeIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{t("sidebar.newChat")}</span>
+    </DropdownMenuItem>
+  );
+
   const switcher = hasSwitchTarget && (
     <BreadcrumbMenu label={t("workspace.navigation.switchSession")} open={switcherOpen} onOpenChange={setSwitcherOpen}
       testId="topbar-session-switcher" className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]">
+      {switcherOpen ? newTopicMenuItem(activeSession?.project ?? null) : null}
       {switcherOpen && otherTemporarySessions.length > 0 ? (
         <>
           {otherTemporarySessions.map((session) => {
@@ -379,21 +406,6 @@ export function WorkspaceTopBar({
         .filter((group) => group.openSessions.length > 0 || group.project.id === activeSession?.project.id)
         .map((group) => {
           const isCurrentProject = group.project.id === activeSession?.project.id;
-          if (group.openSessions.length === 0) {
-            return (
-              <DropdownMenuItem
-                key={group.project.id}
-                onSelect={() => onOpenOverview(group.project.id)}
-                className={cn(
-                  "gap-2 rounded-[9px] py-1.5",
-                  isCurrentProject ? "font-medium text-foreground" : "text-foreground/70 focus:text-foreground",
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">{group.project.name}</span>
-                {isCurrentProject ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/80" aria-hidden /> : null}
-              </DropdownMenuItem>
-            );
-          }
           return (
             <DropdownMenuSub key={group.project.id}>
               <DropdownMenuSubTrigger
@@ -409,6 +421,7 @@ export function WorkspaceTopBar({
                 <span className="min-w-0 flex-1 truncate">{group.project.name}</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="zen-no-scrollbar w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]">
+                {newTopicMenuItem(group.project)}
                 {group.openSessions.slice(0, 20).map(sessionMenuItem)}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
@@ -459,6 +472,7 @@ export function WorkspaceTopBar({
 
   const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
+  const hideSessionDetailAtRest = showHoverSessionDetail && activeDialoguesPinned;
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
   const hasChatBreadcrumb = Boolean(inChat && (activeSession || activeTemporaryTitle));
   const hasSurfaceBreadcrumb = view === "settings" || view === "apps" || view === "automations" || view === "remote";
@@ -513,8 +527,9 @@ export function WorkspaceTopBar({
         aria-label={hasChatBreadcrumb ? t("workspace.navigation.breadcrumb") : undefined}
         className={cn(
           "relative z-20 flex min-w-0 items-center gap-1.5",
-          !showHoverSessionDetail && "flex-1",
+          hideSessionDetailAtRest ? "session-crumb-region" : !showHoverSessionDetail && "flex-1",
         )}
+        data-menu-open={hideSessionDetailAtRest && (rootMenuOpen || switcherOpen || editing) ? true : undefined}
         onMouseDown={dragWindowFromBackground}
       >
         <div
@@ -736,6 +751,7 @@ export function WorkspaceTopBar({
           activeKey={inChat ? (activeKey ?? activeTemporaryKey ?? null) : null}
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
+          onPinnedChange={setActiveDialoguesPinned}
           onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />
 
         <div
