@@ -370,6 +370,11 @@
       "logout": "Sair"
     },
     "system": {
+      "stopInstance": "Parar instância",
+      "stopConfirmTitle": "Parar esta instância?",
+      "stopConfirmDescription": "O gateway atual será interrompido e todos os clientes serão desconectados. Para se reconectar, inicie o gateway novamente.",
+      "stopAccepted": "A instância está sendo interrompida.",
+      "stopUnconfirmed": "O gateway não confirmou a solicitação de parada.",
       "restartAction": "Reiniciar",
       "restart": "Reiniciar nanobot",
       "restarting": "Reiniciando nanobot",

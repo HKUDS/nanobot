@@ -3475,11 +3475,14 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
             seen["agent_stopped"] = True
 
     class _FakeChannelManager:
-        def __init__(self, _config, _bus, **_kwargs) -> None:
+        def __init__(self, _config, _bus, *, webui_request_gateway_stop, **_kwargs) -> None:
             self.enabled_channels = ["websocket"]
+            self.request_stop = webui_request_gateway_stop
 
         async def start_all(self) -> None:
             channel_started.set()
+            if shutdown_signal is None:
+                self.request_stop()
             try:
                 await asyncio.Event().wait()
             except asyncio.CancelledError:
@@ -3536,7 +3539,6 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
         async def _trigger_shutdown() -> None:
             await channel_started.wait()
             if shutdown_signal is None:
-                event.set()
                 return
             signal.raise_signal(shutdown_signal)
             await channel_draining.wait()

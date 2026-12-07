@@ -400,6 +400,7 @@ class GatewayHTTPHandler:
         mcp_apply_proxy: Callable[[str, str], None] | None = None,
         image_generation_reload: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         skill_state_action: Callable[[set[str]], None] | None = None,
+        request_gateway_stop: Callable[[], None] | None = None,
         recovery_action: (
             Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
         ) = None,
@@ -429,6 +430,7 @@ class GatewayHTTPHandler:
         )
         self.skill_state_action = skill_state_action
         self.recovery_action = recovery_action
+        self.request_gateway_stop = request_gateway_stop
         self.subagent_manager = subagent_manager
         self.discard_session = discard_session
         self._skill_install_lock = asyncio.Lock()
@@ -459,6 +461,10 @@ class GatewayHTTPHandler:
             mcp_oauth_redirect_uri=self._mcp_oauth_redirect_uri,
         )
 
+    def gateway_identity(self) -> dict[str, object]:
+        from nanobot.webui.client_contract import gateway_identity
+
+        return gateway_identity(self.tokens.instance_id, can_stop_gateway=self.request_gateway_stop is not None)
 
     def check_api_token(self, request: WsRequest) -> bool:
         if getattr(request, "_nanobot_trusted_proxy_authenticated", False):
@@ -739,9 +745,7 @@ class GatewayHTTPHandler:
             elif not is_local_browser:
                 return _http_error(403, "bootstrap is localhost-only")
 
-        from nanobot.webui.client_contract import gateway_identity
-
-        terminal = gateway_identity(self.tokens.instance_id)
+        terminal = self.gateway_identity()
         if terminal_probe:
             # Capability probing does not allocate credentials or acquire client leases.
             return _http_json_response(terminal, extra_headers=_NO_STORE_HEADERS)

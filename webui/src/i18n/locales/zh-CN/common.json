@@ -370,6 +370,11 @@
       "logout": "退出登录"
     },
     "system": {
+      "stopInstance": "关闭实例",
+      "stopConfirmTitle": "关闭当前实例？",
+      "stopConfirmDescription": "这将关闭当前网关，断开所有已连接的客户端。要重新连接，请再次启动网关。",
+      "stopAccepted": "实例正在关闭。",
+      "stopUnconfirmed": "网关未确认关闭请求。",
       "restartAction": "重启",
       "restart": "重启 nanobot",
       "restarting": "正在重启",

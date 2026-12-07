@@ -1131,6 +1131,19 @@ describe("NanobotClient", () => {
     }
   });
 
+  it("does not replay an unacknowledged gateway stop after reconnect", async () => {
+    const { client, socket } = openClient({ reconnect: true, maxBackoffMs: 10 });
+    const pending = expect(client.requestMutation("gateway.stop", {})).rejects.toMatchObject({ status: 503 });
+    expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: "webui_request", action: "gateway.stop", payload: {} });
+    socket.fakeCloseWithCode(1006);
+    await pending;
+    await vi.advanceTimersByTimeAsync(20);
+    const next = lastSocket();
+    next.fakeOpen();
+    expect(next.sent).toEqual([]);
+    client.close();
+  });
+
   it("replays exact serialized WebUI mutations on reconnect unless timed out", async () => {
     {
       const { client, socket: firstSocket } = openClient({ reconnect: true, maxBackoffMs: 10 });

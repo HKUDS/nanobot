@@ -370,6 +370,11 @@
       "logout": "ログアウト"
     },
     "system": {
+      "stopInstance": "インスタンスを停止",
+      "stopConfirmTitle": "このインスタンスを停止しますか？",
+      "stopConfirmDescription": "現在のゲートウェイが停止し、すべてのクライアントが切断されます。再接続するには、ゲートウェイをもう一度起動してください。",
+      "stopAccepted": "インスタンスを停止しています。",
+      "stopUnconfirmed": "ゲートウェイから停止要求の確認がありませんでした。",
       "restartAction": "再起動",
       "restart": "nanobot を再起動",
       "restarting": "再起動中",

@@ -910,6 +910,10 @@ export function fetchSettings(
   return read;
 }
 
+export function stopGatewayInstance(transport: WebUIMutationTransport): Promise<{ status: "stopping" }> {
+  return mutation(transport, "gateway.stop", {});
+}
+
 export async function fetchSettingsUsage(
   token: string,
   options: { details?: boolean; cached?: NonNullable<SettingsPayload["usage"]>; signal?: AbortSignal } = {},

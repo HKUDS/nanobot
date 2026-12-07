@@ -159,7 +159,7 @@ interface PendingRequest<T> {
 }
 
 interface PendingWebUIRequest extends PendingRequest<unknown> {
-  serializedFrame: string;
+  replayFrame?: string;
 }
 
 class WebUIMutationError extends Error {
@@ -804,7 +804,8 @@ export class NanobotClient {
   /**
    * Send one WebUI mutation over the authenticated socket. Pending requests are
    * replayed with the same request_id after reconnect so the gateway can join or
-   * replay the original operation. A client-side timeout still ends all retries.
+   * replay the original operation, except gateway.stop: confirmation applies to
+   * this connection only. A client-side timeout still ends all retries.
    */
   requestMutation<T>(
     action: string,
@@ -851,7 +852,7 @@ export class NanobotClient {
         resolve: (value) => resolve(value as T),
         reject,
         timer,
-        serializedFrame,
+        replayFrame: action === "gateway.stop" ? undefined : serializedFrame,
       });
       try {
         socket.send(serializedFrame);
@@ -1067,7 +1068,7 @@ export class NanobotClient {
       this.rawSend({ type: "attach", chat_id: chatId });
     }
     for (const pending of this.pendingWebUIRequests.values()) {
-      this.rawSendSerialized(pending.serializedFrame);
+      if (pending.replayFrame) this.rawSendSerialized(pending.replayFrame);
     }
     const queued = this.sendQueue.splice(0);
     for (const frame of queued) this.rawSend(frame);
@@ -1373,14 +1374,11 @@ export class NanobotClient {
     const willReconnect = !this.intentionallyClosed && this.shouldReconnect;
     this.rejectPendingChat("socket closed");
     this.rejectAllTranscriptions("socket closed");
-    if (!willReconnect) {
-      for (const pending of this.pendingWebUIRequests.values()) {
-        clearTimeout(pending.timer);
-        pending.reject(
-          new WebUIMutationError(503, "Socket closed before WebUI response"),
-        );
-      }
-      this.pendingWebUIRequests.clear();
+    for (const [id, pending] of this.pendingWebUIRequests) {
+      if (willReconnect && pending.replayFrame) continue;
+      clearTimeout(pending.timer);
+      pending.reject(new WebUIMutationError(503, "Socket closed before WebUI response"));
+      this.pendingWebUIRequests.delete(id);
     }
     for (const pending of this.pendingSystemCommands.values()) {
       clearTimeout(pending.timer);

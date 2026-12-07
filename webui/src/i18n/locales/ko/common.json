@@ -370,6 +370,11 @@
       "logout": "로그아웃"
     },
     "system": {
+      "stopInstance": "인스턴스 중지",
+      "stopConfirmTitle": "이 인스턴스를 중지할까요?",
+      "stopConfirmDescription": "현재 게이트웨이가 중지되고 연결된 모든 클라이언트의 연결이 끊어집니다. 다시 연결하려면 게이트웨이를 다시 시작하세요.",
+      "stopAccepted": "인스턴스를 중지하는 중입니다.",
+      "stopUnconfirmed": "게이트웨이가 중지 요청을 확인하지 않았습니다.",
       "restartAction": "다시 시작",
       "restart": "nanobot 다시 시작",
       "restarting": "다시 시작 중",
