@@ -370,11 +370,11 @@
       "logout": "Đăng xuất"
     },
     "system": {
-      "stopInstance": "Dừng phiên bản",
-      "stopConfirmTitle": "Dừng phiên bản này?",
-      "stopConfirmDescription": "Cổng kết nối hiện tại sẽ dừng và tất cả máy khách sẽ bị ngắt kết nối. Để kết nối lại, hãy khởi động lại cổng kết nối.",
-      "stopAccepted": "Phiên bản đang dừng.",
-      "stopUnconfirmed": "Cổng kết nối chưa xác nhận yêu cầu dừng.",
+      "stopInstance": "Tắt nanobot",
+      "stopConfirmTitle": "Tắt nanobot?",
+      "stopConfirmDescription": "Bạn và những người khác đang dùng nanobot này sẽ mất kết nối.",
+      "stopAccepted": "Đang tắt…",
+      "stopUnconfirmed": "Chưa xác nhận được nanobot đã tắt hay chưa.",
       "restartAction": "Khởi động lại",
       "restart": "Khởi động lại nanobot",
       "restarting": "Đang khởi động lại",

@@ -370,11 +370,11 @@
       "logout": "התנתקות"
     },
     "system": {
-      "stopInstance": "עצירת המופע",
-      "stopConfirmTitle": "לעצור את המופע הזה?",
-      "stopConfirmDescription": "הפעולה תעצור את השער הנוכחי ותנתק את כל הלקוחות המחוברים אליו. כדי להתחבר שוב, יש להפעיל מחדש את השער.",
-      "stopAccepted": "המופע נמצא בתהליך עצירה.",
-      "stopUnconfirmed": "השער לא אישר את בקשת העצירה.",
+      "stopInstance": "כיבוי nanobot",
+      "stopConfirmTitle": "לכבות את nanobot?",
+      "stopConfirmDescription": "החיבור שלך ושל כל מי שמשתמש ב־nanobot הזה ינותק.",
+      "stopAccepted": "הכיבוי מתבצע…",
+      "stopUnconfirmed": "לא ניתן לוודא אם nanobot כבה.",
       "restartAction": "הפעלה מחדש",
       "restart": "הפעלה מחדש של nanobot",
       "restarting": "מתבצעת הפעלה מחדש",

@@ -370,11 +370,11 @@
       "logout": "Se déconnecter"
     },
     "system": {
-      "stopInstance": "Arrêter l’instance",
-      "stopConfirmTitle": "Arrêter cette instance ?",
-      "stopConfirmDescription": "La passerelle actuelle sera arrêtée et tous ses clients seront déconnectés. Pour vous reconnecter, redémarrez la passerelle.",
-      "stopAccepted": "L’instance est en cours d’arrêt.",
-      "stopUnconfirmed": "La passerelle n’a pas confirmé la demande d’arrêt.",
+      "stopInstance": "Arrêter nanobot",
+      "stopConfirmTitle": "Arrêter nanobot ?",
+      "stopConfirmDescription": "Vous perdrez la connexion, tout comme les autres personnes qui utilisent ce nanobot.",
+      "stopAccepted": "Arrêt en cours…",
+      "stopUnconfirmed": "Impossible de confirmer si nanobot s’est arrêté.",
       "restartAction": "Redémarrer",
       "restart": "Redémarrer nanobot",
       "restarting": "Redémarrage",

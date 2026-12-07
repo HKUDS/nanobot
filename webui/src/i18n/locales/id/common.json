@@ -370,11 +370,11 @@
       "logout": "Keluar"
     },
     "system": {
-      "stopInstance": "Hentikan instans",
-      "stopConfirmTitle": "Hentikan instans ini?",
-      "stopConfirmDescription": "Gateway saat ini akan berhenti dan semua kliennya akan terputus. Untuk terhubung kembali, jalankan gateway lagi.",
-      "stopAccepted": "Instans sedang berhenti.",
-      "stopUnconfirmed": "Gateway tidak mengonfirmasi permintaan penghentian.",
+      "stopInstance": "Matikan nanobot",
+      "stopConfirmTitle": "Matikan nanobot?",
+      "stopConfirmDescription": "Anda dan orang lain yang menggunakan nanobot ini akan terputus.",
+      "stopAccepted": "Mematikan nanobot…",
+      "stopUnconfirmed": "Belum bisa dipastikan apakah nanobot sudah mati.",
       "restartAction": "Mulai ulang",
       "restart": "Mulai ulang nanobot",
       "restarting": "Memulai ulang",

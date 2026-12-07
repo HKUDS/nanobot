@@ -50,17 +50,17 @@ describe("Stop the current gateway from settings", () => {
     const open = async () => {
       if (mobile) await user.click(screen.getByRole("button", { name: "Settings: Appearance" }));
       await user.click(screen.getByRole(mobile ? "menuitem" : "button", { name: "Shutdown" }));
-      return screen.getByRole("alertdialog", { name: "Shut down this instance?" });
+      return screen.getByRole("alertdialog", { name: "Shut down nanobot?" });
     };
     const dialog = await open();
-    expect(dialog).toHaveAccessibleDescription(/disconnects all its clients/);
+    expect(dialog).toHaveAccessibleDescription("This disconnects you and anyone else using this nanobot.");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(requestMutationMock).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole("button", { name: mobile ? "Settings: Appearance" : "Shutdown" })).toHaveFocus());
     await user.click(within(await open()).getByRole("button", { name: "Shutdown" }));
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
     expect(requestMutationMock).toHaveBeenCalledWith("gateway.stop", {}, expect.any(Number));
-    expect(await screen.findByText("The instance is shutting down.")).toBeVisible();
+    expect(await screen.findByText("Shutting down…")).toBeVisible();
   });
 
   it("drops an open confirmation when the connection changes", async () => {
@@ -100,9 +100,9 @@ describe("Stop the current gateway from settings", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Shutdown" }));
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Shutdown" }));
-    expect(await screen.findByText("The gateway did not confirm the shutdown request.")).toBeVisible();
+    expect(await screen.findByText("Couldn’t confirm whether nanobot shut down.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Shutdown" })).toBeEnabled();
-    expect(screen.queryByText("The instance is shutting down.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Shutting down…")).not.toBeInTheDocument();
   });
 });
 

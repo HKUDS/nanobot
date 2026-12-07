@@ -370,11 +370,11 @@
       "logout": "Cerrar sesión"
     },
     "system": {
-      "stopInstance": "Detener instancia",
-      "stopConfirmTitle": "¿Detener esta instancia?",
-      "stopConfirmDescription": "Se detendrá la puerta de enlace actual y se desconectarán todos sus clientes. Para volver a conectarte, inicia la puerta de enlace de nuevo.",
-      "stopAccepted": "La instancia se está deteniendo.",
-      "stopUnconfirmed": "La puerta de enlace no confirmó la solicitud de detención.",
+      "stopInstance": "Apagar nanobot",
+      "stopConfirmTitle": "¿Apagar nanobot?",
+      "stopConfirmDescription": "Tú y las demás personas que estén usando este nanobot perderéis la conexión.",
+      "stopAccepted": "Apagando nanobot…",
+      "stopUnconfirmed": "No se pudo confirmar si nanobot se apagó.",
       "restartAction": "Reiniciar",
       "restart": "Reiniciar nanobot",
       "restarting": "Reiniciando",
