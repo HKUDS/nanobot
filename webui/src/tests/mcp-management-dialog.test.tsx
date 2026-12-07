@@ -95,13 +95,12 @@ describe("McpManagementDialog", () => {
     expect(onAction).toHaveBeenCalledWith("reconnect", "docs", {});
   });
 
-  it("disables redundant bulk toggles, resets dirty drafts, refreshes loaded tools, and jumps from overview to tools", async () => {
+  it("disables redundant bulk toggles, resets dirty drafts, refreshes loaded tools, and recovers empty search", async () => {
     const onAction = vi.fn();
-    renderDialog({ initialTab: "overview", onAction });
+    renderDialog({ initialTab: "tools", onAction });
 
     const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Manage" }));
-    expect(within(dialog).getByRole("tab", { name: /Tools/ })).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).getByRole("tab", { name: "Tools" })).toHaveAttribute("aria-selected", "true");
 
     const enableAll = within(dialog).getByRole("button", { name: "Enable all" });
     const disableAll = within(dialog).getByRole("button", { name: "Disable all" });
@@ -128,6 +127,26 @@ describe("McpManagementDialog", () => {
 
     fireEvent.click(within(dialog).getByText("Clear search"));
     await waitFor(() => expect(within(dialog).getByRole("checkbox", { name: /search_docs/ })).toBeVisible());
+    cleanup();
+
+    renderDialog({
+      initialTab: "tools",
+      preset: {
+        ...connectedPreset,
+        tool_descriptions: {
+          search_docs: "Full-text query across indexed knowledge articles.",
+          write_note: "Create or update a markdown note in the workspace.",
+        },
+      },
+    });
+    const describedDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    expect(within(describedDialog).getByText("Full-text query across indexed knowledge articles.")).toBeVisible();
+    fireEvent.change(within(describedDialog).getByRole("textbox", { name: "Search tools" }), {
+      target: { value: "markdown" },
+    });
+    await waitFor(() => expect(within(describedDialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument());
+    expect(within(describedDialog).getByRole("checkbox", { name: /write_note/ })).toBeInTheDocument();
+    expect(within(describedDialog).getByText("markdown", { selector: "mark" })).toBeVisible();
   });
 
   it("handles proxy edits, retries, guidance, OAuth reconnect flags, and stdio hiding", async () => {

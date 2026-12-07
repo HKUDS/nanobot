@@ -630,11 +630,12 @@ def test_mcp_preset_connection_testing_and_error_scrubbing(
             return None
 
     class FakeTool:
-        def __init__(self, name: str) -> None:
+        def __init__(self, name: str, description: str = "") -> None:
             self.name = name
+            self.description = description
 
         def to_schema(self):
-            return {"name": self.name, "description": "", "parameters": {}}
+            return {"name": self.name, "description": self.description, "parameters": {}}
 
     # 1. Reports missing stdio dependency
     with monkeypatch.context() as mp:
@@ -652,14 +653,25 @@ def test_mcp_preset_connection_testing_and_error_scrubbing(
 
         async def fake_connect_one(servers, registry, *, network):
             assert list(servers) == ["playwright"]
-            registry.register(FakeTool("mcp_playwright_browser_navigate"))
+            registry.register(FakeTool("mcp_playwright_browser_navigate", "Navigate to a URL\nin the active page."))
+            registry.register(FakeTool("mcp_playwright_browser_close", "browser_close"))
             return {"playwright": FakeStack()}
 
         mp.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", fake_connect_one)
         payload = asyncio.run(mcp_presets_test_action({"name": ["playwright"]}))
         assert payload["last_action"]["ok"] is True
-        assert payload["last_action"]["tool_count"] == 1
-        assert payload["last_action"]["tool_names"] == ["mcp_playwright_browser_navigate"]
+        assert payload["last_action"]["tool_count"] == 2
+        assert payload["last_action"]["tool_names"] == [
+            "mcp_playwright_browser_close",
+            "mcp_playwright_browser_navigate",
+        ]
+        assert payload["last_action"]["tool_descriptions"] == {
+            "mcp_playwright_browser_navigate": "Navigate to a URL in the active page.",
+        }
+        row = next(item for item in payload["presets"] if item["name"] == "playwright")
+        assert row["tool_descriptions"] == {
+            "mcp_playwright_browser_navigate": "Navigate to a URL in the active page.",
+        }
 
     # 3. Inspects all tools outside the configured enabled_tools allowlist
     with monkeypatch.context() as mp:
