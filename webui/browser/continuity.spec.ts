@@ -107,6 +107,13 @@ test("sidebar exit and inline folding preserve drafts and continuous geometry", 
       await toggle.click();
       await expect.poll(() => panel.evaluate(element => Math.round(element.getBoundingClientRect().width))).toBe(420);
       await expect(panel.locator(".file-preview-content")).toHaveCSS("opacity", "1");
+      // The slot must not clip the surface's soft drop shadow along its inner edge.
+      await expect(panel).toHaveCSS("overflow", "visible");
+      const slotBox = (await panel.boundingBox())!;
+      const surfaceBox = (await panel.locator(".file-preview-content").boundingBox())!;
+      const sampleY = Math.round(surfaceBox.y + surfaceBox.height / 2);
+      const pixel = (x: number) => page.screenshot({ clip: { x, y: sampleY, width: 1, height: 1 } });
+      expect(await pixel(Math.floor(slotBox.x) - 2)).not.toEqual(await pixel(Math.floor(slotBox.x) - 60));
       await page.getByRole("textbox", { name: "Details draft" }).fill("Keep this draft");
       const original = (await panel.elementHandle())!;
       // Hold the real close in flight; a wall-clock timeout must not remove the surface.

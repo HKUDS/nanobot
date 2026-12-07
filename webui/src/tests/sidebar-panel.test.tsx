@@ -8,6 +8,8 @@ describe("sidebar presence", () => {
     const view = (open: boolean) => <SidebarPanel open={open} width={420} aria-label="Details"><input aria-label="Draft" /></SidebarPanel>;
     const { rerender } = render(view(true));
     const panel = screen.getByRole("complementary", { name: "Details" });
+    expect(panel).not.toHaveClass("overflow-hidden");
+    expect(panel).toHaveClass("overflow-visible");
     let finishSlot!: () => void;
     let finishSurface!: () => void;
     const slot = new Promise<void>((resolve) => { finishSlot = resolve; });
