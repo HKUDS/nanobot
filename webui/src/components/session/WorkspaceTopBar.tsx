@@ -368,12 +368,7 @@ export function WorkspaceTopBar({
   const switcher = hasSwitchTarget && (
     <BreadcrumbMenu label={t("workspace.navigation.switchSession")} open={switcherOpen} onOpenChange={setSwitcherOpen}
       testId="topbar-session-switcher" className="w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]">
-      {switcherOpen ? (
-        <>
-          {newTopicMenuItem(activeSession?.project ?? null)}
-          <DropdownMenuSeparator />
-        </>
-      ) : null}
+      {switcherOpen ? newTopicMenuItem(activeSession?.project ?? null) : null}
       {switcherOpen && otherTemporarySessions.length > 0 ? (
         <>
           {otherTemporarySessions.map((session) => {
@@ -427,12 +422,7 @@ export function WorkspaceTopBar({
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="zen-no-scrollbar w-[17rem] max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)]">
                 {newTopicMenuItem(group.project)}
-                {group.openSessions.length > 0 ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    {group.openSessions.slice(0, 20).map(sessionMenuItem)}
-                  </>
-                ) : null}
+                {group.openSessions.slice(0, 20).map(sessionMenuItem)}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           );
