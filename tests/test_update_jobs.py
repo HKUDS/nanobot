@@ -125,7 +125,12 @@ def _prepare_handoff(directory):
             raise AssertionError('Old runtime imported before taking its lease')
     except InstallationBusyError:
         pass
-    write_record(directory / 'preflight-entered.json', {'plan_id': spec.plan_id})
+    entered = {'plan_id': spec.plan_id}
+    import sys
+    if sys.platform == 'win32':
+        import ctypes
+        entered['console_window'] = bool(ctypes.windll.kernel32.GetConsoleWindow())
+    write_record(directory / 'preflight-entered.json', entered)
     deadline = time.monotonic() + 20
     while (directory / 'pause-preflight').exists() and time.monotonic() < deadline:
         time.sleep(0.02)
@@ -760,6 +765,8 @@ async def test_detached_handoff_outlives_requester_and_installs_after_preflight_
                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         await wait_for(lambda: (directory / "preflight-entered.json").exists())
+        if os.name == "nt":
+            assert not read_record(directory / "preflight-entered.json")["console_window"]
         assert JobStatus.read(directory).phase == Phase.CHECKING
         assert not (directory / "approval.json").exists()
         with pytest.raises(InstallationBusyError):
