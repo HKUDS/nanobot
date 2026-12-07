@@ -164,6 +164,35 @@ def _retired_serve() -> None:
 
 
 @app.command()
+def acp(
+    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+) -> None:
+    """Let a local Agent Client Protocol client drive nanobot over stdio."""
+    from contextlib import redirect_stdout
+
+    with redirect_stdout(sys.stderr):
+        from nanobot.acp_agent import serve
+        from nanobot.config.home import get_home_path
+        from nanobot.config.loader import get_config_path
+        from nanobot.config.paths import get_data_dir
+        from nanobot.data_access import data_access, profile_data_paths
+        from nanobot.nanobot import Nanobot
+
+        config, workspace = resolve_launch_selectors(config, workspace)
+        runtime_config = _load_runtime_config(config, workspace)
+        paths = profile_data_paths(home=get_home_path(), data_dir=get_data_dir(),
+                                   config=get_config_path(), workspace=runtime_config.workspace_path)
+    with data_access(paths):
+        with redirect_stdout(sys.stderr):
+            try:
+                bot = Nanobot.from_runtime_config(runtime_config)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+        asyncio.run(serve(bot))
+
+
+@app.command()
 def onboard(
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),

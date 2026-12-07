@@ -129,6 +129,11 @@ class Nanobot:
         elif model_preset is not None:
             config.agents.defaults.model_preset = model_preset
 
+        return cls.from_runtime_config(config)
+
+    @classmethod
+    def from_runtime_config(cls, config: Config) -> Nanobot:
+        """Build the SDK runtime from an already resolved launch configuration."""
         tools = ToolRegistry()
         register_image_generation_tool(config, tools, workspace=config.workspace_path)
         mcp_provider = MCPProvider.from_config(config, tools)

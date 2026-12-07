@@ -15,6 +15,7 @@ Use this page when you know what you want to run and need the command shape. For
 | Check readiness without calling a model | `nanobot status` | Summarizes config/workspace and validates the active provider/model configuration |
 | Send one test message | `nanobot -m "Hello!"` | First proof that install, config, provider, model, and workspace all work |
 | Chat in the terminal | `nanobot` | Interactive local chat; `nanobot agent` remains an explicit alias |
+| Use nanobot in an ACP editor | `nanobot acp` | [Connect an editor](#connect-an-acp-editor) over local stdio |
 | Run the gateway directly | `nanobot gateway` | Service/ops command for WebUI, chat apps, cron, and heartbeat |
 | Deliver a local trigger | `nanobot trigger <id> "message"` | Created first with `/trigger <name>` in the target chat/session |
 | Check chat channel setup | `nanobot channels status` | Useful before starting `nanobot gateway` |
@@ -53,6 +54,28 @@ Desktop terminal credentials are short-lived WebSocket/API tokens obtained throu
 Desktop-only distributions use the narrow `nanobot-desktop-tui` entrypoint inside their existing private runtime; it is not a replacement for the full Python CLI. They must ship this engine entrypoint and a matching terminal client together. The client cache can be kept inside Desktop's data root without reading or writing the separate Python installation's config. No additional system Python is needed.
 
 ## Common Patterns
+
+### Connect an ACP editor
+
+Configure a model first (`nanobot onboard --wizard`). In an editor that supports the [Agent Client Protocol](https://agentclientprotocol.com/), add `nanobot` as a local agent with the argument `acp`. No gateway or listening port is needed.
+
+For example, add this to Zed's `settings.json`, replace the path with your project directory, and open that project in Zed:
+
+```json
+{
+  "agent_servers": {
+    "nanobot": {
+      "type": "custom",
+      "command": "nanobot",
+      "args": ["acp", "--workspace", "/absolute/path/to/project"]
+    }
+  }
+}
+```
+
+Choose **nanobot** for a new agent thread. You can send text and resource links, see replies and tool status as they arrive, and cancel a turn. Each thread has its own conversation. Closing a thread does not delete its saved nanobot history; reopening saved threads through ACP is not supported yet.
+
+The project must match the launched workspace. Omit `--workspace` to use the workspace from your nanobot configuration. If the editor cannot find `nanobot`, use the full executable path. Only connect trusted local clients: tools run under nanobot’s configured permissions, without editor approval prompts. Configure MCP servers in nanobot and turn off editor-provided MCP servers for this agent. Image, audio, and embedded file contents are not accepted.
 
 ### Updating
 
