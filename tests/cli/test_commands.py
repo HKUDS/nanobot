@@ -139,7 +139,6 @@ class _EmptyGatewaySessionManager:
         return SimpleNamespace(
             list_sessions=AsyncMock(return_value=[]),
             recovery_candidates=AsyncMock(return_value=[]),
-            migrate_history=AsyncMock(),
             record_delivery=AsyncMock(),
             aclose=AsyncMock(),
         )

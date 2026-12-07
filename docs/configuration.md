@@ -102,7 +102,7 @@ HTTP, HTTPS, SOCKS5, and SOCKS5H URLs are accepted; individual integrations reta
 
 </details>
 
-Legacy proxy migration is supported through **0.5.0**; removal is planned for **0.5.1**. On upgrade, one legacy proxy address moves to `network.proxy` and previously configured features receive `useProxy: true`. The migrated configuration is written on the next normal save, including `nanobot onboard --refresh`. If the old configuration contains different proxy addresses, choose one and set `network.proxy` explicitly before upgrading; multiple per-feature addresses are no longer supported. For Discord configurations that store the entire proxy URL in an environment variable and credentials separately, combine them into one full URL environment variable and set `network.proxy` to that reference before upgrading. Credential references inside a URL remain references when saved. Back up the original configuration before saving if you may need to downgrade.
+Starting in 0.5.1, use `network.proxy` and opt individual features in with `useProxy`. A nonempty old per-feature proxy URL is rejected rather than silently bypassed. To migrate automatically, [save and verify your settings with 0.5.0 first](./updating.md#version-migration-notes). To migrate manually, choose one shared URL, opt in the intended features and remove the old URLs from the file and any launcher environment. If Discord used separate credentials, combine them in the shared URL; credential references in it remain references on disk.
 
 ## Environment Variables for Secrets
 

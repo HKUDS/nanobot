@@ -91,13 +91,16 @@ If packages were already partially changed, use [Standalone recovery](#standalon
 ## Version Migration Notes
 
 <details>
-<summary>Upgrading from older JSONL installations (pre-0.4)</summary>
+<summary>Upgrading to 0.5 from JSONL history or per-feature proxy URLs</summary>
 
-**0.5.0 still imports legacy JSONL history and per-feature proxy settings.** You do not need to install 0.4.2 first for these migrations. Their removal is planned for **0.5.1**. If your chats are already in SQLite and your proxy settings are current, no migration step is needed.
+If your conversations already open from SQLite and your proxy uses `network.proxy` with per-feature `useProxy`, upgrade directly. Otherwise use **0.5.0** as a bridge:
 
-1. Stop nanobot and back up your complete config directory and workspace.
-2. Install 0.5.0 using your original installation method and start each affected workspace with its usual configuration.
-3. Open an old conversation to verify its history. If you used per-feature proxies, review and save the [shared proxy settings](configuration.md#shared-network-proxy). Restart and verify again before moving beyond 0.5.0. Keep your backups.
+1. Stop nanobot and back up each instance's configuration, data directory and workspaces (including old WebUI transcripts).
+2. Install **0.5.0** using your existing installation method. Start the gateway for **each workspace** with its usual config and user account; open an old chat and verify its transcript. Starting just one workspace does not migrate the others.
+3. If you used per-feature proxy URLs, verify the shared proxy and each feature's opt-in on 0.5.0, then save the config (for example, `nanobot onboard --refresh`). If your launcher sets these fields, update its environment too; saving a file does not rewrite service environment variables.
+4. Restart 0.5.0 and verify the same chats and proxy settings before upgrading to 0.5.1 or later. Keep your backup until verification is complete.
+
+Starting in 0.5.1, nanobot does not read, move or delete old JSONL files. If you skipped the bridge and see an empty history, stop and run 0.5.0 against a **copy of your pre-upgrade backup**; do not run an older binary against a newer SQLite database. A remaining per-feature proxy URL stops startup with instructions instead of silently switching to a direct connection.
 
 </details>
 

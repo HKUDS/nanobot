@@ -42,7 +42,6 @@ from nanobot.session.state import SessionOperationQueueFullError
 from nanobot.webui.history import (
     MODEL_PROJECTED_INPUT,
     fact_from_record,
-    initialize_history,
     record_from_fact,
     turn_record_page,
 )
@@ -62,9 +61,6 @@ from nanobot.webui.transcript_replay import (
 )
 from nanobot.webui.transcript_replay import (
     TranscriptReplayStats as TranscriptReplayStats,
-)
-from nanobot.webui.transcript_replay import (
-    compact_legacy_records as compact_legacy_records,
 )
 from nanobot.webui.transcript_replay import (
     decode_transcript_cursor as decode_transcript_cursor,
@@ -305,11 +301,6 @@ class WebUITranscriptRecorder:
         self.sessions = sessions
         self._log = log
         self._turn_sequences: dict[tuple[str, str], int] = {}
-
-    async def initialize(self) -> None:
-        sessions = self.sessions
-        if sessions is not None:
-            await initialize_history(sessions)
 
     def client_turn_metadata(self, value: Any) -> dict[str, str]:
         return {WEBUI_TURN_METADATA_KEY: normalize_webui_turn_id(value)}

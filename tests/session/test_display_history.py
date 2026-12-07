@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import subprocess
 import sys
@@ -14,13 +13,10 @@ import pytest
 
 import nanobot.session.state as state_module
 from nanobot.session.display_history import HistoryFact, HistoryKind
-from nanobot.session.location import SessionLocation
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.webui.forking import create_webui_chat_fork
 from nanobot.webui.history import (
-    HISTORY_IMPORT_MARKER,
-    collect_legacy_history,
     fact_from_record,
     record_from_fact,
 )
@@ -30,13 +26,6 @@ from nanobot.webui.transcript import WebUITranscriptRecorder, build_webui_thread
 
 def _manager(root: Path) -> SessionManager:
     return SessionManager(root / "workspace", sessions_root=root / "sessions")
-
-
-def _legacy(directory: Path, key: str, records: list[dict]) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{SessionManager.safe_key(key)}.jsonl"
-    path.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
-    return path
 
 
 async def test_display_history_persistence_context_usage_and_projection(tmp_path: Path):
@@ -287,173 +276,3 @@ asyncio.run(run())
         rows = list_webui_sessions(sessions, await sessions.state.list_metadata())
         assert rows[0]["key"] == fork_key, stored_display
         await sessions.state.aclose()
-
-
-async def test_legacy_import_atomicity_segments_corrupt_and_identity(tmp_path: Path):
-    # Legacy import is atomic, repeatable, leaves backup untouched, and deletion cannot resurrect it.
-    atomic_dir = tmp_path / "atomic"
-    sessions = _manager(atomic_dir)
-    directory = atomic_dir / "legacy"
-    path = _legacy(directory, "websocket:imported", [
-        {"event": "user", "chat_id": "imported", "text": "hello", "created_at_ms": 1000},
-        {"event": "delta", "chat_id": "imported", "text": "an"},
-        {"event": "delta", "chat_id": "imported", "text": "swer"},
-        {"event": "stream_end", "chat_id": "imported"},
-        {"event": "turn_end", "chat_id": "imported"},
-    ])
-    before = path.read_bytes()
-
-    def collect(rows):
-        return collect_legacy_history(rows, directory=directory)
-
-    await sessions.state.migrate_history(HISTORY_IMPORT_MARKER, collect)
-    facts = await sessions.state.project_history("websocket:imported", lambda history: history.all_facts())
-    assert [fact.kind for fact in facts] == [HistoryKind.INPUT, HistoryKind.ANSWER_SEGMENT, HistoryKind.COMPLETION]
-    assert facts[1].content["text"] == "answer"
-    assert path.read_bytes() == before
-    await sessions.state.migrate_history(HISTORY_IMPORT_MARKER, collect)
-    assert await sessions.state.project_history("websocket:imported", lambda history: history.all_facts()) == facts
-    assert await sessions.state.delete("websocket:imported")
-    await sessions.state.aclose()
-    reopened = _manager(atomic_dir)
-    await reopened.state.migrate_history(HISTORY_IMPORT_MARKER, collect)
-    assert await reopened.state.read_metadata("websocket:imported") is None
-    await reopened.state.aclose()
-
-    # Corrupt legacy input rolls back import marker and all records until repaired.
-    corrupt_dir = tmp_path / "corrupt"
-    corrupt_sessions = _manager(corrupt_dir)
-    corrupt_legacy = corrupt_dir / "legacy"
-    _legacy(corrupt_legacy, "websocket:first", [{"event": "user", "chat_id": "first", "text": "safe"}])
-    corrupt = _legacy(corrupt_legacy, "websocket:second", [{"event": "user", "chat_id": "second", "text": "also safe"}])
-    with corrupt.open("a", encoding="utf-8") as handle:
-        handle.write('{"event":\n')
-    with pytest.raises(ValueError, match="cannot import history"):
-        await corrupt_sessions.state.migrate_history(
-            HISTORY_IMPORT_MARKER, lambda rows: collect_legacy_history(rows, directory=corrupt_legacy),
-        )
-    assert await corrupt_sessions.state.list_sessions() == []
-    with closing(sqlite3.connect(corrupt_sessions.sessions_dir / "sessions.sqlite3")) as db:
-        assert db.execute("SELECT value FROM storage_meta WHERE key=?", (HISTORY_IMPORT_MARKER,)).fetchone() is None
-    _legacy(corrupt_legacy, "websocket:second", [{"event": "user", "chat_id": "second", "text": "fixed"}])
-    await corrupt_sessions.state.migrate_history(
-        HISTORY_IMPORT_MARKER, lambda rows: collect_legacy_history(rows, directory=corrupt_legacy),
-    )
-    assert {row["key"] for row in await corrupt_sessions.state.list_sessions()} == {"websocket:first", "websocket:second"}
-    await corrupt_sessions.state.aclose()
-
-    # Segments import in numeric order without trusting a damaged manifest.
-    seg_dir = tmp_path / "segments"
-    seg_sessions = _manager(seg_dir)
-    seg_legacy = seg_dir / "legacy"
-    segments = seg_legacy / "websocket_order.segments"
-    segments.mkdir(parents=True)
-    for number in (2, 1):
-        (segments / f"{number:06}.jsonl").write_text(
-            json.dumps({"event": "message", "chat_id": "order", "text": str(number)}) + "\n", encoding="utf-8",
-        )
-    (segments / "manifest.json").write_text("broken cached manifest", encoding="utf-8")
-    _legacy(seg_legacy, "websocket:order", [{"event": "message", "chat_id": "order", "text": "3"}])
-    await seg_sessions.state.migrate_history(
-        HISTORY_IMPORT_MARKER, lambda rows: collect_legacy_history(rows, directory=seg_legacy),
-    )
-    assert await seg_sessions.state.project_history(
-        "websocket:order", lambda history: [fact.content["text"] for fact in history.all_facts()],
-    ) == ["1", "2", "3"]
-    await seg_sessions.state.aclose()
-
-    # Orphan lossy filename without recorded identity raises ambiguity error.
-    orphan_legacy = tmp_path / "orphan" / "legacy"
-    _legacy(orphan_legacy, "websocket:a_b", [{"event": "message", "text": "unknown whether a_b or a:b"}])
-    with pytest.raises(ValueError, match="ambiguous legacy history identity"):
-        collect_legacy_history([], directory=orphan_legacy)
-
-    # Legacy activity without record timestamps preserves the file mtime.
-    mtime_dir = tmp_path / "mtime"
-    mtime_sessions = _manager(mtime_dir)
-    mtime_session = await mtime_sessions.state.get_header("websocket:old-activity")
-    mtime_legacy = mtime_dir / "legacy"
-    mtime_path = _legacy(mtime_legacy, mtime_session.key, [{
-        "event": "message", "chat_id": "old-activity", "text": "historical display activity",
-    }])
-    os.utime(mtime_path, (1760000000, 1760000000))
-    await mtime_sessions.state.migrate_history(
-        HISTORY_IMPORT_MARKER, lambda rows: collect_legacy_history(rows, directory=mtime_legacy),
-    )
-    rows = list_webui_sessions(mtime_sessions, await mtime_sessions.state.list_metadata())
-    assert datetime.fromisoformat(rows[0]["updated_at"]).timestamp() == 1760000000
-    assert rows[0]["preview"] == "historical display activity"
-    await mtime_sessions.state.aclose()
-
-
-async def test_legacy_import_multi_workspace_ownership(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    # Legacy import waits for each unmigrated workspace owner without stealing or mutating sources.
-    wait_dir = tmp_path / "wait_owner"
-    root = wait_dir / "sessions"
-    directory = wait_dir / "webui"
-    with monkeypatch.context() as mp:
-        mp.setattr("nanobot.webui.history.get_webui_dir", lambda: directory)
-        locations = {}
-        sources = {}
-        for name in ("first", "second"):
-            location = SessionLocation(wait_dir / name, sessions_root=root)
-            locations[name] = location
-            key = f"websocket:{name}"
-            source = location.sessions_dir / f"{SessionLocation.storage_key(key)}.jsonl"
-            source.write_text("\n".join(json.dumps(record) for record in [
-                {"_type": "metadata", "key": key, "metadata": {}},
-                {"role": "user", "content": f"question {name}"},
-            ]) + "\n", encoding="utf-8")
-            display = _legacy(directory, key, [
-                {"event": "user", "chat_id": name, "text": f"question {name}"},
-                {"event": "message", "chat_id": name, "text": f"answer {name}"},
-                {"event": "turn_end", "chat_id": name},
-            ])
-            sources.update({path: path.read_bytes() for path in (source, display)})
-
-        async def initialize(name: str):
-            sessions = SessionManager(wait_dir / name, sessions_root=root)
-            key = f"websocket:{name}"
-            try:
-                await WebUITranscriptRecorder(sessions).initialize()
-                assert [row["key"] for row in await sessions.state.list_sessions()] == [key]
-                session = await sessions.state.read(key)
-                assert session is not None
-                assert session.messages == [{"role": "user", "content": f"question {name}"}]
-                facts = await sessions.state.project_history(key, lambda history: history.all_facts())
-                assert [(fact.kind, fact.content.get("text")) for fact in facts] == [
-                    (HistoryKind.INPUT, f"question {name}"),
-                    (HistoryKind.ANSWER, f"answer {name}"),
-                    (HistoryKind.COMPLETION, None),
-                ]
-            finally:
-                await sessions.state.aclose()
-
-        await initialize("second")
-        assert not (locations["first"].sessions_dir / "sessions.sqlite3").exists()
-        await initialize("first")
-        await initialize("second")
-        await initialize("first")
-        assert {path: path.read_bytes() for path in sources} == sources
-
-    # Claimed legacy ownership survives deletion and prevents re-import into a new workspace.
-    owned_dir = tmp_path / "owned"
-    owned_root = owned_dir / "sessions"
-    legacy = owned_dir / "webui"
-    legacy.mkdir(parents=True)
-    key = "websocket:owned"
-    (legacy / f"{SessionManager.safe_key(key)}.jsonl").write_text(
-        '{"event":"user","chat_id":"owned","text":"keep ownership"}\n', encoding="utf-8",
-    )
-    first = SessionManager(owned_dir / "first", sessions_root=owned_root)
-    await first.state.migrate_history(HISTORY_IMPORT_MARKER, lambda rows: collect_legacy_history(
-        rows, directory=legacy, namespace=first.sessions_dir,
-    ))
-    await first.state.delete(key)
-    await first.state.aclose()
-    second = SessionManager(owned_dir / "second", sessions_root=owned_root)
-    await second.state.migrate_history(HISTORY_IMPORT_MARKER, lambda rows: collect_legacy_history(
-        rows, directory=legacy, namespace=second.sessions_dir,
-    ))
-    assert await second.state.read(key) is None
-    await second.state.aclose()

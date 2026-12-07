@@ -257,23 +257,6 @@ def ensure_replay_identities(lines: list[dict[str, Any]]) -> list[dict[str, Any]
     return annotated
 
 
-def _compact_completed_turns(
-    turns: list[list[dict[str, Any]]],
-) -> tuple[list[list[dict[str, Any]]], int]:
-    compacted: list[list[dict[str, Any]]] = []
-    dropped = 0
-    for turn in turns:
-        next_turn, turn_dropped = compact_completed_stream_deltas(turn)
-        compacted.append(next_turn)
-        dropped += turn_dropped
-    return compacted, dropped
-
-
-def compact_legacy_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    turns, _ = _compact_completed_turns(split_transcript_turns(records))
-    return [record for turn in turns for record in turn]
-
-
 _REPLAY_TURN_RECORD_RE = re.compile(r"^turn:(\d+):record:(\d+)$")
 
 
