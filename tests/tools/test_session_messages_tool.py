@@ -100,6 +100,30 @@ async def test_send_publishes_user_input_to_the_existing_target(
 
 
 @pytest.mark.asyncio
+async def test_send_rejects_own_handle(tmp_path: Path) -> None:
+    sessions = SessionManager(tmp_path)
+    _persist(sessions, "websocket:source")
+    source = _handle(sessions, "websocket:source")
+    bus = MessageBus()
+    scheduler = _Scheduler()
+    tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
+
+    with request_context(RequestContext(
+        channel="websocket", chat_id="source", session_key=source.session_key,
+    )):
+        result = await tool.execute(
+            to=f"@{source.name.upper()}",
+            content="Hello",
+            expect_reply=True,
+            reply_timeout_seconds=5,
+        )
+
+    assert result == f"Error: @{source.name} is this session; choose a different recipient"
+    assert bus.inbound.empty()
+    assert not scheduler.calls
+
+
+@pytest.mark.asyncio
 async def test_send_fails_when_target_does_not_exist(tmp_path: Path) -> None:
     sessions = SessionManager(tmp_path)
     _persist(sessions, "websocket:source")
