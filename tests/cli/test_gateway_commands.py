@@ -51,7 +51,6 @@ class FakeRuntime:
         self.started_options: GatewayStartOptions | None = None
         self.restarted_options: GatewayStartOptions | None = None
         self.stop_timeout: int | None = None
-        self.follow_tail: int | None = None
         self.validated_configs: list[Config] = []
         self.runtime_selectors: list[tuple[str | None, str | None]] = []
         self.config_selectors: list[tuple[str | None, str | None]] = []
@@ -75,10 +74,6 @@ class FakeRuntime:
 
     def read_log_tail(self, *, tail: int) -> list[str]:
         return [f"line {tail}"]
-
-    def follow_logs(self, *, tail: int) -> int:
-        self.follow_tail = tail
-        return 0
 
 
 class FakeServiceInstaller:

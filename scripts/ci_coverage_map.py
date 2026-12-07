@@ -33,10 +33,7 @@ def _normalize_repo_path(raw: str, root: Path) -> str | None:
 
 
 def _test_file_from_context(context: str) -> str | None:
-    if not context or "|" not in context:
-        nodeid = context
-    else:
-        nodeid = context.split("|", 1)[0]
+    nodeid = context.partition("|")[0]
     if "::" not in nodeid:
         return None
     test_file = nodeid.split("::", 1)[0].replace("\\", "/")

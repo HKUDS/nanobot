@@ -32,7 +32,6 @@ class _FakeStore:
         self.git = git
         self._last_dream_cursor = last_dream_cursor
         self._dream_prompt_result = dream_prompt_result
-        self.compact_history_called = False
         self.dream_lock = asyncio.Lock()
 
     def get_last_dream_cursor(self) -> int:
@@ -53,7 +52,7 @@ class _FakeStore:
         return ""
 
     def compact_history(self) -> None:
-        self.compact_history_called = True
+        pass
 
 
 class _FakeGit:
@@ -98,9 +97,6 @@ class _FakeGit:
     def revert(self, sha: str, *, message_prefix: str | None = None) -> str | None:
         self.revert_calls.append((sha, message_prefix))
         return self._revert_result
-
-    def auto_commit(self, message: str) -> str | None:
-        return None
 
 
 class _FakeBus:
