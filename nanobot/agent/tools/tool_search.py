@@ -28,9 +28,18 @@ def tool_view(registry: ToolRegistry, *, disabled: frozenset[str] = frozenset())
     return source
 
 
+def _nonblank(text: str | None) -> str | None:
+    return text if text and text.strip() else None
+
+
 def mcp_server_directory(tools: ToolRegistry) -> tuple[MCPServerInfo, ...]:
     """Describe only servers reachable through this view's discovery bridge."""
     return tools.server_directory() if isinstance(tools, _RunTools) else ()
+
+
+def is_discovery_search(tools: ToolRegistry, tool_name: str) -> bool:
+    """Whether tool_name belongs to this view's MCP discovery search gateway."""
+    return isinstance(tools, _RunTools) and tool_name == "tool_search" and tools._bridge_allowed()
 
 
 class _SearchTool(Tool):
@@ -44,8 +53,9 @@ class _SearchTool(Tool):
     def description(self) -> str:
         return (
             "Find MCP tools by server, operation, requested field, or exact tool name. "
-            "Returns names and full parameter schemas. To execute a match use call_tool, not a direct function call. "
-            "Search an other_matches name to get its schema."
+            "Returns names, full parameter schemas, and any server_instructions for the matches. "
+            "To execute a match use call_tool, not a direct function call. "
+            "Search an other_matches name to get its schema and any server_instructions."
         )
 
     def __init__(self, search: Callable[[str], str]) -> None:
@@ -102,6 +112,9 @@ class _RunTools(ToolRegistry):
         self._discovered: dict[str, MCPTool] = {}
         self._gateways = (_SearchTool(self._search), _CallTool(self))
 
+    def _bridge_allowed(self) -> bool:
+        return not any(name in self.disabled_names or self._source.has(name) for name in DISCOVERY_TOOLS)
+
     def _refresh(self) -> None:
         snapshot = self._source.get_definitions()
         request = current_request_context()
@@ -120,7 +133,7 @@ class _RunTools(ToolRegistry):
             elif tool is not None:
                 direct[name] = tool
         visible = [schema for schema in snapshot if self._schema_name(schema) in direct]
-        if deferred and not any(name in self.disabled_names or self._source.has(name) for name in DISCOVERY_TOOLS):
+        if deferred and self._bridge_allowed():
             for gateway in self._gateways:
                 direct[gateway.name] = gateway
                 visible.append(gateway.to_schema())
@@ -166,8 +179,10 @@ class _RunTools(ToolRegistry):
 
     def server_directory(self) -> tuple[MCPServerInfo, ...]:
         self._refresh()
-        records = {replace(tool.server_info, description=tool.server_info.description or None, instructions=None)
-                   for tool in self._catalog.values()}
+        records = {
+            replace(tool.server_info, description=_nonblank(tool.server_info.description), instructions=None)
+            for tool in self._catalog.values()
+        }
         return tuple(sorted(records, key=lambda info: (info.name, info.description or "")))
 
     def discovered_source(self, name: str) -> ToolRegistry | None:
@@ -184,14 +199,14 @@ class _RunTools(ToolRegistry):
         self._discovered.update((tool.name, tool) for tool in matches)
         result: dict[str, Any] = {"tools": [tool.to_schema()["function"] for tool in matches],
                                   "other_matches": ranked[_PAGE:]}
-        guidance: dict[MCPServerInfo, list[str]] = {}
+        guidance: dict[tuple[str, str], list[str]] = {}
         for tool in matches:
-            if tool.server_info.instructions:
-                guidance.setdefault(tool.server_info, []).append(tool.name)
+            if instructions := _nonblank(tool.server_info.instructions):
+                guidance.setdefault((tool.server_info.name, instructions), []).append(tool.name)
         if guidance:
             result["server_instructions"] = [
-                {"server": info.name, "tools": names, "instructions": info.instructions}
-                for info, names in guidance.items()
+                {"server": server, "tools": names, "instructions": instructions}
+                for (server, instructions), names in guidance.items()
             ]
         if not ranked:
             result["hint"] = "Try the MCP server name, an operation, or a parameter name."

@@ -428,6 +428,9 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
         await dir_provider.reload()
         updated = system_message()
         assert "- **Branch Library**" in updated and "Public holdings" not in updated
+        reloaded = json.loads(await view.execute("tool_search", {"query": "Branch Library"}))
+        assert "server_instructions" not in reloaded
+        assert len(reloaded["tools"]) == 2
         config.clear()
         await dir_provider.reload()
         assert "# MCP servers" not in system_message()

@@ -21,6 +21,7 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.context import TranscriptInput, message_content_blocks
+from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
@@ -837,7 +838,7 @@ class ContextGovernor:
         result: Any,
     ) -> Any:
         result = ensure_nonempty_tool_result(tool_name, result)
-        if tool_name in TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS:
+        if tool_name in TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS or is_discovery_search(config.tools, tool_name):
             return result
 
         def persist_text(text: str, call_id: str) -> str:

@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from nanobot.agent.tools.context import RequestContext, request_context
+from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.agent.tools.tool_search import mcp_server_directory, tool_view
 from nanobot.bus.queue import MessageBus
@@ -48,10 +49,14 @@ async def test_mcp_discovery_and_concurrent_dispatch_use_each_originating_chat(g
     async def rename(ctx, title):
         view = tool_view(registry)
         with request_context(ctx):
-            assert [s.name for s in mcp_server_directory(view)] == ["nanobot_op"]
+            assert mcp_server_directory(view) == (
+                MCPServerInfo("nanobot_op", description="Operations on the current saved WebUI chat."),
+            )
             hint, = await resolve_runtime_context(view.get_runtime_context_providers(), ctx)
             assert _RENAME in hint.content
-            found, = json.loads(await view.execute("tool_search", {"query": "rename"}))["tools"]
+            search_reply = json.loads(await view.execute("tool_search", {"query": "rename"}))
+            assert "server_instructions" not in search_reply
+            found, = search_reply["tools"]
             assert found["name"] == _RENAME
             assert set(found["parameters"]["properties"]) == {"title"}
             assert await view.execute("call_tool", {"name": found["name"], "arguments": {"title": title}}) == "Title updated."
