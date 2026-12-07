@@ -907,14 +907,15 @@ describe("ThreadComposer", () => {
       const form = container.querySelector("form")!;
       const input = screen.getByRole("textbox");
       const access = screen.getByRole("button", { name: "Workspace access mode: Full access" });
-      const meta = container.querySelector(".thread-composer-meta")!;
       const primary = container.querySelector(".thread-composer-footer-primary")!;
+      const actions = container.querySelector(".thread-composer-footer-actions")!;
       expect(form, variant).toHaveAttribute("data-compact-controls", "true");
       expect(container.querySelector(".thread-composer-surface"), variant).not.toHaveAttribute("data-compact");
       expect(primary, variant).toContainElement(access);
-      expect(meta, variant).toContainElement(screen.getByTestId("composer-context-usage"));
-      expect(within(meta as HTMLElement).getByText("Context 50%"), variant).toBeVisible();
-      expect(container.querySelector(".thread-composer-footer-actions"), variant).toContainElement(screen.getByLabelText("codex"));
+      expect(container.querySelector(".thread-composer-meta"), variant).toBeNull();
+      expect(actions, variant).toContainElement(screen.getByTestId("composer-context-usage"));
+      expect(screen.getByTestId("composer-context-usage"), variant).toHaveTextContent("");
+      expect(actions, variant).toContainElement(screen.getByLabelText("codex"));
       fireEvent.change(input, { target: { value: "keep this draft" } });
 
       width = 800;
@@ -924,17 +925,35 @@ describe("ThreadComposer", () => {
       expect(primary, variant).toContainElement(access);
       expect(screen.getByRole("textbox"), variant).toBe(input);
       expect(input, variant).toHaveValue("keep this draft");
-      expect(container.querySelector(".thread-composer-footer-actions"), variant).toContainElement(screen.getByLabelText("codex"));
+      expect(actions, variant).toContainElement(screen.getByLabelText("codex"));
+      expect(actions, variant).toContainElement(screen.getByTestId("composer-context-usage"));
       expect(screen.getAllByRole("button", { name: "Workspace access mode: Full access" }), variant).toHaveLength(1);
 
       width = 320;
       fireEvent(window, new Event("resize"));
       expect(form, variant).toHaveAttribute("data-compact-controls", "true");
+      const meta = container.querySelector(".thread-composer-meta")!;
+      expect(meta, variant).toContainElement(screen.getByTestId("composer-context-usage"));
+      expect(within(meta as HTMLElement).getByText("Context 50%"), variant).toBeVisible();
       expect(input, variant).toHaveValue("keep this draft");
       fireEvent.click(screen.getByRole("button", { name: "Send message" }));
       await waitFor(() => expect(onSend, variant).toHaveBeenCalledWith("keep this draft", undefined, undefined));
       expect(onWorkspaceScopeChange, variant).not.toHaveBeenCalled();
     }
+
+    // Transient CSS scale transforms shrink getBoundingClientRect() without changing layout width.
+    resetComposerTest();
+    vi.stubGlobal("innerWidth", 1280);
+    vi.spyOn(HTMLFormElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockReturnValue(rect({ width: 300, height: 160 }));
+    const scaled = render(
+      <ComposerUsagePopover context={{ contextTokens: 500, contextWindowTokens: 1000 }} rounds={[]}>
+        {(renderContextUsage) => <ThreadComposer onSend={vi.fn()} modelLabel="codex" renderContextUsage={renderContextUsage} />}
+      </ComposerUsagePopover>,
+    );
+    expect(scaled.container.querySelector("form")).not.toHaveAttribute("data-compact-controls");
+    expect(scaled.container.querySelector(".thread-composer-footer-actions")).toContainElement(screen.getByTestId("composer-context-usage"));
+    expect(scaled.container.querySelector(".thread-composer-meta")).toBeNull();
 
     const user = userEvent.setup();
     for (const variant of ["thread", "hero"] as const) {
